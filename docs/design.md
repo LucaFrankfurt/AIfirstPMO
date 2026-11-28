@@ -93,9 +93,12 @@ header rendered into that and did not fit: its controls wrapped onto a second ro
 strip below, and squeezed the title to nothing. The band was 900–940px, which is a laptop with the
 window not quite maximised, and nobody finds that by looking at one screenshot.
 
-- **The threshold is 764px of content**, which is what the busiest bar in the app needs — a project
-  header carrying saved views, five layout buttons, filter, display and the add button. Measured,
-  not guessed.
+- **The threshold is 764px of content**, which is what the busiest bar in the app needs — the row of
+  tools above a task list, carrying saved views, the query field, five layout buttons, filter and
+  display. Measured, not guessed: at 764px of content it is one line in German, the longest of the
+  three languages. That row used to be the project header, with the title and the add button in it
+  as well; at 1024px in German it ran 284px past its room and squeezed the title to six letters.
+  The header now carries only what belongs to the page, and the row stands above the list.
 - **Every use of the three must be inside `.main`.** A container query with no container never
   matches, so a label moved into the sidebar, or into a dialog (Radix portals those to `<body>`),
   would not turn compact — it would vanish.
@@ -217,18 +220,26 @@ Charts get `--chart-1` and `--chart-2`, re-stepped rather than flipped for dark.
 
 | Class | Token | Where |
 |---|---|---|
-| `rounded-sm` | `--radius-sm`, 7px | controls |
-| `rounded` | `--radius`, 10px | cards, panels |
-| `rounded-lg` | `--radius-lg`, 16px | sheets |
+| `rounded-xs` | `--radius-xs`, 4px | marks, swatches, code, a focus ring's corner |
+| `rounded-sm` | `--radius-sm`, 8px | controls, chips, a row's hover |
+| `rounded` | `--radius`, 12px | cards, fields, menus |
+| `rounded-lg` | `--radius-lg`, 16px | the content panel, popovers |
+| `rounded-xl` | `--radius-xl`, 28px | sheets and dialogs |
 | `rounded-full` | — | pills, dots, avatars |
 
-**Nothing else.** In the client's TypeScript that is enforced: `npm run check:tokens` refuses an
-arbitrary `rounded-[…]`, one of Tailwind's own steps, and a `borderRadius` written as a number in a
-style object. The hand-written rules in `app.css` still use `4px`, `5px` and `6px` here and there,
-which is a thing to remove as screens are ported, not a set of choices.
+The same steps as Material's shape scale, extra-small to extra-large. `xs` came last: the
+hand-written rules had 2px to 7px corners on things too small for 8px — a legend swatch, a chart
+bar, inline code — and rounding them to 8px would have made marks into blobs.
+
+**Nothing else**, in the TypeScript or in `app.css`. `npm run check:tokens` refuses an arbitrary
+`rounded-[…]`, one of Tailwind's own steps, a `borderRadius` written as a number in a style object,
+and in the stylesheet any corner that is not `var(--radius…)`, `0`, `50%` or `999px`. A corner that
+is half its box's height was a pill spelled as a number, and became `999px`.
 
 Two shadows: `shadow-sm` (`--shadow-sm`) for a raised control, `shadow` (`--shadow`) for something
-floating over the page. A card in a list gets a border, not a shadow.
+floating over the page. A card in a list gets a border, not a shadow. In the stylesheet a box-shadow
+with no blur passes — it is a ring, a focus outline or a drop line drawn without moving the layout,
+which is geometry rather than elevation; one with a blur has to be one of the two.
 
 Motion is short and only ever confirms something happened: the enter and exit of a menu or a sheet.
 Everything honours `prefers-reduced-motion`, and the Radix components carry `motion-reduce:animate-none`.
@@ -252,15 +263,23 @@ anything.
 | `text-input` | 16px | anything typed into on a phone — see below |
 
 Five sizes for the interface, and two that are not a matter of taste: a page read as a document
-has a title larger than any screen's, and a field on a phone has a floor set by iOS. The
-hand-written rules in `app.css` still carry sizes of their own, from 8px to 26px, which is not a
-scale but an accumulation — half a pixel of difference is a decision nobody made on purpose.
+has a title larger than any screen's, and a field on a phone has a floor set by iOS.
 
-**In the TypeScript there is nothing else.** `npm run check:tokens` refuses an arbitrary
+**There is nothing else, in the TypeScript or in `app.css`.** `npm run check:tokens` refuses an arbitrary
 `text-[…px]`, Tailwind's own `text-sm` and its siblings, and a `fontSize` written as a number in a
 style object. When the steps became classes, every arbitrary size was folded onto the nearest one:
 `12px` became `text-label`, `13px` became `text-body`, `11px` and `10px` became `text-caption`, and a
 `14px` heading became `text-title`. A half-pixel either way, on purpose this time.
+
+The hand-written rules followed later, and the same way. They held **26** font sizes from 8px to
+26px — not a scale but an accumulation, half a pixel of difference being a decision nobody made on
+purpose. Each became `var(--text-…)` at the nearest step, a tie going up, and `body` with them, from
+14px to 13.5px. One heading could not take the nearest: a markdown `h1` (22px) and `h2` (18px) both
+round to 19px, so the `h1` went up to `text-display` to keep the two apart. What stays off the
+scale is named in `tokens.mjs` with the reason: the guide's diagrams, which draw the app in
+miniature; an emoji in a picker, sized as an icon; a canvas label counter-scaled against the zoom;
+and the tab bar's labels, which at the caption step ran "Aufgaben" into "Posteingang" on a 340px
+phone — measured, not assumed.
 
 **The steps carry no line height.** Every one of them replaced an arbitrary size, and those set the
 size alone; a step that also set a line height would have moved every line of text it touched,
@@ -344,8 +363,8 @@ tidiness. Below `sm` they get one row each, label at the start, control at the e
 
 ## Components
 
-The interactive primitives are Radix underneath, in `kernel/design-system/ui/`. Their wrappers in
-`kernel/design-system/ui.tsx` keep the API the screens already use.
+The primitives live one to a file in `kernel/design-system/ui/`, and the interactive ones are Radix
+underneath.
 
 | | Built on | Why not by hand |
 |---|---|---|
@@ -354,6 +373,7 @@ The interactive primitives are Radix underneath, in `kernel/design-system/ui/`. 
 | `Tooltip` | Radix Tooltip | appears on keyboard focus, not only under a pointer |
 | `Button` | CVA | one focus ring, one disabled state, one height table |
 | `Input`/`Select`/`Textarea` | CVA | one focus treatment, and the 16px rule above |
+| `DataTable`/`Th`/`Td`/`Tr` | CVA | what a cell is — `numeric`, `optional`, `wraps`, `lead` — as a prop, so a misspelling is a type error rather than a cell that looks slightly wrong |
 
 Still hand-written and still candidates, in the order they are worth doing: `Select` (a native one
 cannot be styled consistently or show an icon per option), `Checkbox`, `Tabs`, `Popover` for the
@@ -439,8 +459,8 @@ The port is deliberately incremental. The order inside one screen:
 2. Replace `style={{ … }}` with Tailwind classes. The inline style props that are left are the main
    reason two screens that should look the same do not. A value that comes from data — a label's
    colour, a bar's width — stays a style; a size or a corner never does.
-3. Sizes, radii and shadows are already steps — `check:tokens` sees to it in the TypeScript. What is
-   left to fold is the hand-written rule the screen leaned on in `app.css`.
+3. Sizes, radii and shadows are already steps — `check:tokens` sees to it, in the TypeScript and in
+   `app.css`. A rule moved out of the stylesheet keeps its step as the class of the same name.
 4. Delete the CSS class from `app.css` **once the last screen stops using it, and not before** —
    `node scripts/unstyled.mjs` after a build is how you know. This is the step that went wrong: the
    commit that added the field components deleted `.field` while seventy-six `<div class="field">`
@@ -474,12 +494,12 @@ make the code worse:
 Everything that is a *component* — anything that appears twice — is Tailwind. Where that is not yet
 true, it is said here rather than left to be found:
 
-- **The data table** (`task-table`, `table-wrap`, and the cell markers `num`, `narrow`, `title`,
-  `actions`, `row-open`, `cell-link`, `wraps`) is still a block of descendant rules in `app.css`. It
-  is in the tables of most data screens, so it is a component and belongs in code. Written as one
-  utility string on `<table>` it would be the same rules in a form that is harder to read; what it
-  wants is a `DataTable` with `Th` and `Td` that take `numeric`, `optional`, `title` as props, and
-  each of the tables rewritten to use it. That is its own piece of work.
+- **The data table** was `.task-table`, a block of descendant rules that each cell opted into by
+  class name. It is `DataTable`, `Th`, `Td` and `Tr` in `ui/data-table.tsx` now, with `numeric`,
+  `optional`, `wraps` and `lead` as props — `lead` and not `title`, which is HTML's tooltip
+  attribute. What stays a class is `table-wrap`, the box a wide table scrolls in: `check:responsive`
+  knows it by name as a scroller that is meant, and the rule that lets it shrink inside a grid is
+  about its parent, which no prop on the table can reach.
 - **The long tail.** Most of the remaining classes are used by one screen each — `secret-flag`,
   `agenda-card`, `review-finding`, `ballot-mark` and their like. They are components of one screen,
   and they move when that screen is next worked on, by the steps in "Porting a screen" above.
