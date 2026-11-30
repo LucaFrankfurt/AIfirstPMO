@@ -91,6 +91,8 @@ const conversationView = (conversation: Row) => ({
   agent_read_at: conversation.agent_read_at ?? null,
   visitor_name: conversation.visitor_name ?? null,
   handover_at: conversation.handover_at ?? null,
+  // Who asked for a person: after `model` the assistant still answers what its pages cover.
+  handover_by: conversation.handover_by ?? null,
 });
 
 const listOf = (value: unknown): string[] => {
@@ -378,7 +380,7 @@ export function registerWidgetRoutes(router: Router): void {
   router.post('/w/:widget/handover', (ctx: Ctx) => {
     enforce(ctx, byAddress(ctx, LIMITS.widgetSignal, 'widget-signal'));
     const { widget, conversation } = visitorOf(ctx);
-    handOver(conversation, widget);
+    handOver(conversation, widget, 'visitor');
     return { ok: true };
   });
 
@@ -409,6 +411,7 @@ export function registerWidgetRoutes(router: Router): void {
     let after = Number(ctx.query.get('after') ?? 0) || 0;
     let read = Number(conversation.agent_read_at ?? 0);
     let handedOver = Number(conversation.handover_at ?? 0);
+    let handedBy = String(conversation.handover_by ?? '');
     let status = String(conversation.status);
     const newestElsewhere = () => Number(get<Row>(
       `SELECT MAX(m.seq) AS seq FROM conversations c
@@ -471,9 +474,10 @@ export function registerWidgetRoutes(router: Router): void {
         status = String(now.status);
         send('status', { status });
       }
-      if (Number(now.handover_at ?? 0) !== handedOver) {
+      if (Number(now.handover_at ?? 0) !== handedOver || String(now.handover_by ?? '') !== handedBy) {
         handedOver = Number(now.handover_at ?? 0);
-        send('handover', { handover_at: handedOver || null });
+        handedBy = String(now.handover_by ?? '');
+        send('handover', { handover_at: handedOver || null, handover_by: handedBy || null });
       }
       const newest = newestElsewhere();
       if (newest > elsewhere) {

@@ -230,10 +230,12 @@ export const supportRules = {
     const at = Number(row.created_at);
     const patch: Record<string, unknown> = { last_message_at: at, last_author: row.author };
     if ((row.author === 'visitor' || row.author === 'agent') && conversation.status === 'resolved') patch.status = 'open';
-    // A person answering takes the conversation over: the model goes quiet.
+    // A person answering takes the conversation over: the model goes quiet —
+    // including where it had handed over itself and gone on answering.
     if (row.author === 'agent') {
       patch.agent_read_at = at;
       if (!conversation.handover_at) patch.handover_at = at;
+      if (conversation.handover_by !== 'member') patch.handover_by = 'member';
     }
     writeEntity('conversation', String(conversation.id), patch, { ...opts, system: true });
   },

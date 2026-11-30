@@ -234,25 +234,49 @@ will answer you" line a colleague would then send.
 
 **Answer first.** The model answers a visitor's line itself, with "typing" while it writes, and names
 the pages it used under the answer. It answers one call at a time per conversation: lines that arrive
-while it is answering are answered together once it has, rather than one call a line. It hands the
-conversation to a person — goes quiet, and the team is told at once, and only once however often a
-person is asked for — when:
+while it is answering are answered together once it has, rather than one call a line.
 
-- it cannot answer from the pages, or the visitor is upset or asks about their own account (it says
-  so in one line, in the visitor's language);
-- the visitor presses "Talk to a person";
-- a member answers in the conversation (answering is taking over);
-- the widget's **answers a day** are spent — counted as the model being *asked*, a silent hand-over
-  included, and reserved before each call goes out, so visitors writing at once cannot all fit under
-  what is left;
-- the model does not answer, answers something that cannot be read, or leaves its answer empty.
+**Handing over is of a question, or of the conversation.** A person is asked for — the team is told
+at once, and only once however often — in two ways, recorded as who asked (`handover_by`):
+
+- **The model was unsure** (`model`): it cannot answer from the pages, the visitor asks about their
+  own account, the widget's **answers a day** are spent (counted as the model being *asked*, a
+  silent hand-over included, reserved before each call goes out, so visitors writing at once cannot
+  all fit under what is left), or the model does not answer, answers something that cannot be read,
+  or leaves its answer empty. That question goes to the team — and the model **goes on answering**
+  the next ones its pages cover. Another question it cannot answer goes to the team too (the
+  ordinary notification, once per burst), and the visitor is told that once in a row, not after
+  every line.
+- **A person, from here on** (`visitor`, `member`): the visitor presses "Talk to a person", asks for
+  one in words or is upset (the answer's `"person": true`), or a member writes in the conversation
+  (answering is taking over). The model is quiet after any of these — including after it had handed
+  over itself.
+
+Before, every hand-over made the model quiet. Measured on the live instance: a question handed over
+on 27 November ("can I get a discount") was followed by "how do I add a member of staff" — which the
+model had answered correctly four minutes earlier — and nobody answered it, nor the first; the
+conversation was resolved without a reply. A conversation handed over before `handover_by` existed
+reads as the quiet it was.
+
+**Waiting for a person stays visible.** The inbox counts a conversation as waiting for a reply
+(`awaitsReply`) while the visitor wrote last — and now also while a person was asked for and none
+has written since, though the model answered later questions; the conversation shows *Waits for a
+person*. Over MCP, `get_conversation` says `handed_over_by`.
+
+Measured on 30 November 2026 with `anthropic/claude-sonnet-5.5` through OpenRouter: a question the
+studio's pages do not answer was handed over without `"person"` 2 of 2 times, an upset visitor and
+"Kann ich bitte mit einem Menschen sprechen?" with it, 2 of 2 each; and in one conversation through
+the window — a question the pages do not answer, then the price of a membership, then a person asked
+for, then the opening hours — the model handed the first over, answered the second, handed the third
+over for good and was quiet at the fourth.
 
 **Nobody is left looking at their own question.** Where the model hands over with a sentence of its
 own, that sentence is the visitor's; where it hands over without one — an empty answer, an answer
 that cannot be read, a call that failed, the day's answers spent — Kolibri writes a fixed one, "A
 person from the team will reply here.", in the visitor's language (`support.handoverLine`). Not when
-a member took the conversation while the model was thinking: they answer, and a sentence saying that
-somebody will would be wrong. Not on "Talk to a person" either: the window answers that itself.
+a member took the conversation while the model was thinking, or the visitor asked for a person
+meanwhile: a person answers, and a sentence saying that somebody will would be wrong. Not on "Talk to
+a person" either: the window answers that itself.
 
 **The visitor's language is decided, not guessed.** `modules/support/language.ts` reads the
 visitor's own lines — the newest first, the two before it only when the newest is a "ok?" — for

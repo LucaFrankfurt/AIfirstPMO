@@ -232,7 +232,10 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
   const aiSwitch = useFeature('ai');
   // Read defensively: rows synced before these columns existed have neither.
   const assistant = widget?.assistant ?? 'off';
-  const assistantAnswering = assistant === 'answer' && !conversation.handover_at && modelOn && aiSwitch;
+  // Read defensively: a conversation synced before `handover_by` has none, and
+  // one handed over then is as quiet as it was.
+  const assistantAnswering = assistant === 'answer' && (!conversation.handover_at || conversation.handover_by === 'model')
+    && modelOn && aiSwitch;
   const canSuggest = canWrite && assistant !== 'off' && modelOn && aiSwitch;
 
   const messages = useQuery(
@@ -349,6 +352,13 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
             <strong className="truncate">{visitorLabel(conversation)}</strong>
             {assistantAnswering && (
               <Chip className="h-5 px-2 leading-5" tone="on" title={t('support.assistantAnsweringHint')}>{t('support.assistantAnswering')}</Chip>
+            )}
+            {/* The model asked for a person and answers on meanwhile: the
+                question it could not answer is still somebody's to answer. */}
+            {conversation.handover_by === 'model' && (
+              <Chip className="h-5 px-2 leading-5" title={t('support.waitsForPersonHint')}>
+                <Icon name="alert" size={12} className="text-warn" />{t('support.waitsForPerson')}
+              </Chip>
             )}
             <Chip className="h-5 px-2 leading-5" tone={conversation.verified ? 'on' : 'default'} title={t(conversation.verified ? 'support.verifiedHint' : 'support.unverifiedHint')}>
               {t(conversation.verified ? 'support.verified' : 'support.unverified')}

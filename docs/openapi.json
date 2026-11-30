@@ -1756,7 +1756,21 @@
               "number",
               "null"
             ],
-            "description": "When the model handed over, or a person took the conversation. The model is quiet after.",
+            "description": "When the model handed over, the visitor asked for a person, or a person took the conversation.",
+            "readOnly": true
+          },
+          "handover_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "member",
+              "visitor",
+              "model",
+              null
+            ],
+            "description": "Who asked for a person: `model` — it was unsure, and keeps answering what its pages cover until a person writes; `visitor` — they asked, or were upset; `member` — a person answered. The model is quiet after the last two. Read defensively: null on a conversation handed over before the column, which stays as quiet as it was.",
             "readOnly": true
           },
           "id": {
