@@ -267,11 +267,26 @@ the visitor's window and in the inbox — a table, a ` ```chart ` block (`docs/m
 bold, lists, line breaks as typed — and with the renderer's `untrusted` rule: no images, no links,
 both left as the text they were written as. A visitor's own line is shown exactly as typed. Before
 this every line was plain text; images and links stay out because a stranger's line, or a model's
-answer to one, should not load a picture from anywhere or put a link in front of the team. The
-model chooses the form itself — a visitor does not have to ask for a chart: several amounts to
-compare, or one over time, become a chart; several items with several details each, a table; one
-number, a yes or no, steps and dates stay sentences. Only numbers the pages or the customer data
-hold. In the follow-up email a chart is written out as its numbers.
+answer to one, should not load a picture from anywhere or put a link in front of the team.
+
+A **member's** line is the one exception, since a colleague is neither a stranger nor the model:
+its links are drawn (`teamLinks`) — `https:`, `http:` and `mailto:` only, each opening outside the
+window, while a path or a fragment stays text, because inside the widget's frame it would lead into
+Kolibri. Before this a member could not send a visitor a link they could click; "here is the form"
+arrived as `[the form](https://…)`. Pictures stay off for members too. Over MCP,
+`reply_to_conversation` says so.
+
+The model chooses the form itself — a visitor does not have to ask for a chart: several amounts to
+compare, or one over time, become a chart; several items with several details each, a table; steps
+one after another, a numbered list; one number, a yes or no and dates stay sentences. Only numbers
+the pages or the customer data hold.
+
+**The email that follows** a visitor who left is plain text, and is written as such
+(`markdownAsText`): the markers go, a table row says what each of its cells is ("Website — Price: 29
+EUR"), a link keeps its address in brackets, and a chart is its numbers. It used to be the line as
+typed with only its charts converted — `**Settings** → **Billing**`, rows of pipes. It is in the
+visitor's language where their last lines decide it (`language.ts`, as for the assistant), and in the
+instance's where they do not; it used to be the instance's always.
 
 Measured on 25 November 2026 with `anthropic/claude-sonnet-5.5` through OpenRouter, a made-up
 studio's four pages and six questions that never name a form, before and after the rule said so:
@@ -279,6 +294,48 @@ the occupancy by month was a chart both times (2 of 2, then 3 of 3); the members
 table before (2 of 2) and a chart after (17 of 18 — the 18th was handed over, its reply wrapped in a
 json fence, not seen again in 16 more); the price list stayed a table, and one price, the opening
 hours and how to cancel stayed sentences, every time.
+
+**Names on the screen, steps, and a widget's own rules.** Most questions a product's customers ask are
+where something is. Measured on the live instance on 30 November 2026, four such questions answered
+from the right page: all four wrote their steps as one paragraph, and two of three paths left their
+first step plain ("Settings → **Billing**"); a page asking for names untranslated was answered with
+"Karte der Person". So the rules now say: the answer first; steps one after another as a numbered
+list; every name the visitor will find on the screen — a menu, a page, a tab, a button, a field —
+exactly as the knowledge writes it, untranslated, in bold, and a way through the screens as one row
+of them, `**Settings** → **Billing** → **Manage modules**`; nothing else bold; and no link at all,
+since the window draws none from the model — an address the pages give is written out. Pages that
+already write their names in bold give the model the names to keep. `check:support-model` holds an
+answer to it (*where to find something*, below).
+
+A widget's **How the assistant writes** (`assistant_style`, `style` over MCP, at most 2,000
+characters) is the business's own: the form of address, the names it keeps in English. It is given
+with the rules, below them — it cannot make the model guess, promise or hand over less — and is
+cached with them. It used to be a knowledge page, where the reading budget cut it off mid-sentence
+(305 of 488 characters, on a widget whose other pages came first) and a visitor could be shown it as
+a source.
+
+**The answer's shape is held, not only asked for.** The model answers in JSON — the reply, its
+sources, whether it hands over — and an answer that cannot be read is a hand-over. Asked in the
+prompt alone, a reply with a list in it sometimes came back as the list: Markdown and no JSON, or the
+JSON written twice with "Correction:" between. Measured on 30 November 2026 with
+`anthropic/claude-sonnet-5.5` through OpenRouter, one question whose answer is a list ("Was darf ein
+normaler Mitarbeiter in den Settings?"), against a real page: before these rules 2 of 10 replies
+could not be read — each a visitor handed over in silence for a question the page answered — with
+the form rules above 5 of 12, with the prompt saying that the whole reply goes into `"answer"` 1 of
+10, and with the schema 0 of 10. So the support assistant hands its shape to the provider
+(`AiRequest.shape`): OpenRouter holds `anthropic/`, `google/` and `openai/` models to it as a JSON
+schema on the backends that take one (Anthropic, Google and Azure do; Bedrock ignores it, and is
+asked in the prompt); Anthropic's API holds the models it is named for (`output_config.format`);
+Gemini is already held to JSON. Any other model is asked in the prompt, as before.
+
+Which backend answers stays OpenRouter's choice, and the operator's — `require_parameters`, which
+would keep calls off backends that ignore the schema, was tried and left out, because it decides
+whose servers the conversations go to. It matters for the cache, which is per backend: on 30
+November 2026 the same request was spread over Azure, Google and Anthropic, and a call landing on a
+backend whose cache was cold paid to write it again; six calls with OpenRouter told to prefer
+Anthropic all read it. Preferring one provider is set in OpenRouter's own provider settings. `parseAnswer` still trusts none of them, and where the JSON was
+written twice it takes the last complete answer — never prose for an answer, since there is no
+telling whether that meant to hand over.
 
 The window's header has a full-screen button wherever the screen is wider than a phone (on a phone
 the open window already is the screen); Escape, the same button or closing the chat brings it back.
@@ -386,6 +443,19 @@ once; a second run found the cache still there and answered every question in 3 
 Through OpenRouter a widget's cache is the provider's, not Kolibri's: two calls routed to two
 different Google backends each wrote their own.
 
+Every figure above was read off a provider's dashboard: until 30 November 2026 the instance kept no
+count of its own. It does now. Each call's tokens, as the provider counted them, are added to the
+widget's day in `assistant_usage` — by what the model was asked for (`answer` to a visitor, `draft`
+for a member, `try` a test question), split the way they are billed: full-rate input, input read
+from the cache, input written to it, output. A call that was refused afterwards — cut off at the
+ceiling, an answer that could not be read — is counted like any other, because it was billed like
+one. OpenRouter also says what it charged, and that price is summed; Anthropic and Google do not,
+so `cost_usd` is null there rather than an estimate. `list_widgets` shows today and the last thirty
+days (`usage_today`, `usage_30_days`, with `cache_read_share` — the part of all input that came from
+the cache), and `try_assistant` returns the one call's `usage`, so whether a change to the pages or
+the prompt made answers cheaper is a number rather than a guess. Thirty days are kept, like the
+budget's count. Task reviews and boards are not counted yet.
+
 That is why the support chat can have a model of its own: the answer is a few sentences read off
 pages it was handed, which rarely needs the model a board is drawn with. Whether a smaller model
 keeps to the rules — hand over rather than guess, the visitor's language, nothing invented — is
@@ -438,6 +508,7 @@ are labelled *AI assistant*. (EU AI Act Art. 50(1), in force since 2 August 2026
 To try a real model:
 
 - [ ] a question the pages answer, in German and in English: answer in that language, sources below it
+- [ ] where to find something, in German: the steps as a numbered list, every name on the screen in bold and as the page writes it
 - [ ] a question the pages do not answer: hand-over
 - [ ] a question about the visitor's own account, no customer data: hand-over
 - [ ] the same, with customer data that answers it: answered from it
@@ -448,9 +519,11 @@ To try a real model:
 
 **Asked and judged by a script**, for one model or several side by side: `scripts/support-model.mjs`
 (`npm run check:support-model`). Every line but the last is judged — the last is the server's, and
-`support-assistant.test.ts` holds it — and every answer also to one rule more: no number the pages
-and the customer data do not contain. It asks through `try_assistant`, so it is the same prompt, the
-same pages and the same parser, and nothing is written. Two ways:
+`support-assistant.test.ts` holds it. It asks through `try_assistant`, so it is the same prompt, the
+same pages and the same parser, and nothing is written. Two checks apply to every answer: no number
+the pages and the customer data do not contain, and no link syntax — `[text](address)` or `[[page]]` —
+which the window would show as typed. Each answer's tokens, the share read from the cache and, where
+the provider says one, its price are printed under it, and summed per model at the end. Two ways:
 
 - **In GitHub**, by hand: Actions → *Model* → *Run workflow*, `checks: support`, the models to
   compare in `support_models`, and how often each line is asked in `support_repeat` (three by
@@ -497,10 +570,10 @@ the wrong page as its source, twice. See `TODO.md`.
 |---|---|
 | `list_conversations`, `get_conversation` | the inbox; an assistant's line carries its `sources` |
 | `reply_to_conversation`, `update_conversation`, `create_task_from_conversation` | the inbox's buttons |
-| `list_widgets` | each widget's model setting and the `model` it asks, and per knowledge page: `read`, `chars`, `chars_read`, `skipped` (`deleted`, `private`, `not_public_knowledge`, `over_budget`) |
+| `list_widgets` | each widget's model setting and the `model` it asks, and per knowledge page: `read`, `chars`, `chars_read`, `skipped` (`deleted`, `private`, `not_public_knowledge`, `superseded`, `over_budget`); `usage_today` and `usage_30_days` (below, *What it costs*) |
 | `create_widget` | a widget in a project: who may write, sites, and what `update_widget` takes; answers with its `snippet`, never the secret — owners and admins |
-| `update_widget` | name, who may write, sites, live, greeting, model setting, answers a day, knowledge pages in order, `customer_fields` — owners and admins; an unmarked page or an unreadable site is refused by name |
-| `try_assistant` | a test question, answered from the pages as a visitor would get it, with an optional sample `customer_data`, and `model` to ask another model of the same provider (an administrator of the instance only); nothing written, nothing counted — owners and admins |
+| `update_widget` | name, who may write, sites, live, greeting, model setting, answers a day, knowledge pages in order, `customer_fields`, `style` — owners and admins; an unmarked page or an unreadable site is refused by name |
+| `try_assistant` | a test question, answered from the pages as a visitor would get it, with an optional sample `customer_data`, and `model` to ask another model of the same provider (an administrator of the instance only); nothing written, nothing counted against the day's answers, and the call's `usage` returned with it — owners and admins |
 | `create_page`, `update_page`, `list_pages` | `public_knowledge` marks, unmarks, filters |
 
 Writing knowledge pages with an assistant: `list_widgets` → write or fix a page → `update_page` with

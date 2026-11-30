@@ -12,7 +12,7 @@
  * current Gemini model fail in a way that reads like something else entirely.
  */
 import { env } from '../../kernel/platform/env.ts';
-import { AiError, askProvider, detailOf, permanentStatus, type AiRequest } from './ai.ts';
+import { AiError, askProvider, detailOf, permanentStatus, tokens, type AiRequest } from './ai.ts';
 
 const DEFAULT_URL = 'https://generativelanguage.googleapis.com';
 export const DEFAULT_MODEL = 'gemini-2.5-flash';
@@ -57,8 +57,21 @@ interface Part {
   thought?: boolean;
 }
 
+/**
+ * `promptTokenCount` is the whole prompt, the cached part included. Google
+ * caches a prefix by itself and charges nothing to write it, so there is no
+ * write to count; thinking is billed as output, and counted apart from it.
+ */
+interface UsageMetadata {
+  promptTokenCount?: number;
+  cachedContentTokenCount?: number;
+  candidatesTokenCount?: number;
+  thoughtsTokenCount?: number;
+}
+
 interface Reply {
   candidates?: { content?: { parts?: Part[] }; finishReason?: string }[];
+  usageMetadata?: UsageMetadata;
 }
 
 export async function reviewWithGemini(request: AiRequest): Promise<string> {
@@ -91,6 +104,17 @@ export async function reviewWithGemini(request: AiRequest): Promise<string> {
   }
 
   const reply = await response.json().catch(() => null) as Reply | null;
+  const usage = reply?.usageMetadata;
+  if (usage) {
+    const read = tokens(usage.cachedContentTokenCount);
+    request.onUsage?.({
+      input: Math.max(0, tokens(usage.promptTokenCount) - read),
+      cacheRead: read,
+      cacheWrite: 0,
+      output: tokens(usage.candidatesTokenCount) + tokens(usage.thoughtsTokenCount),
+      costUsd: null,
+    });
+  }
   const candidate = reply?.candidates?.[0];
   const text = (candidate?.content?.parts ?? [])
     // A thought part is prose *about* the answer, and it only comes back when

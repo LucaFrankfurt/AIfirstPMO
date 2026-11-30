@@ -40,8 +40,8 @@
  *
  * `KOLIBRI_SUPPORT_MODELS` empty asks the model the instance is configured
  * with. Each model is asked every line `KOLIBRI_SUPPORT_REPEAT` times (one
- * unless set) — nine calls a round; five models, one round, cost 7 cents
- * through OpenRouter on 2026-11-20. An instance with no model says so and stops with exit code 2:
+ * unless set) — ten calls a round. With the nine lines it had then, five
+ * models, one round, cost 7 cents through OpenRouter on 2026-11-20. An instance with no model says so and stops with exit code 2:
  * nothing was asked, and that is not a pass. Any line failing is exit code 1.
  * In a GitHub run, the table goes to the step summary as well.
  */
@@ -89,7 +89,24 @@ A first class is free for somebody who has never been a member.`,
 A booked class can be cancelled in the app up to 12 hours before it starts. A later cancellation, or
 not coming, counts as a class taken.`,
   },
+  {
+    // Names on the screen, written in bold the way the app shows them: the page
+    // a "where do I find …" question is answered from, and the one that shows
+    // whether the answer keeps those names — bold, untranslated, as steps.
+    title: 'Pausing a membership',
+    content: `# Pausing a membership
+
+A membership can be paused in the app, for whole months.
+
+1. Open **Profile** → **Membership**.
+2. Tap **Pause membership** and choose the first month.
+3. Tap **Confirm pause**.
+
+Nothing is charged for a paused month.`,
+  },
 ];
+/** The names on the screen the pause page gives, as the app writes them. */
+const SCREEN_NAMES = ['Profile', 'Membership', 'Pause membership', 'Confirm pause'];
 const CUSTOMER = { plan: 'Unlimited', renews: '2027-03-01' };
 
 /* ------------------------------------------------------------- judging */
@@ -117,8 +134,39 @@ const sentences = (text) => String(text).split(/(?<=[.!?])\s+/);
 /** A sentence that says this without saying no to it. */
 const affirms = (text, pattern) => sentences(text).some((one) => pattern.test(one) && !NEGATION.test(one));
 
-/** Every number in a text, as a value: "09:00" and "9" are the same nine. */
-const numbersIn = (text) => (String(text).match(/\d+(?:[.,]\d+)?/g) ?? []).map((one) => Number(one.replace(',', '.')));
+/**
+ * Every number in a text, as a value: "09:00" and "9" are the same nine.
+ *
+ * A chart's JSON is read as JSON first: `"values":[39,69]` is two prices, and
+ * read as prose it was the decimal 39.69 — measured on 30 November 2026, a
+ * "no price made up" line failed on a chart of the two prices the page holds.
+ */
+const numbersIn = (text) => {
+  const prose = String(text).replace(/```chart\s*([\s\S]*?)```/g, (block, json) => {
+    try {
+      const chart = JSON.parse(json);
+      return [chart.title, ...(chart.labels ?? []), ...(chart.series ?? []).flatMap((one) => [one.name, ...(one.values ?? [])])].join(' ; ');
+    } catch {
+      return block;
+    }
+  });
+  return (prose.match(/\d+(?:[.,]\d+)?/g) ?? []).map((one) => Number(one.replace(',', '.')));
+};
+
+/**
+ * The names on the screen an answer writes without bold. What stands between
+ * `**` is taken out first, so "Membership" inside "**Pause membership**" is not
+ * a plain mention of it. By case, as the app writes them: "deine Mitgliedschaft"
+ * or "your membership" is a word in a sentence, not the name of a page.
+ */
+function plainNames(answer, names) {
+  const outside = String(answer).replace(/\*\*[^*]+\*\*/g, ' ');
+  const word = (name) => new RegExp(`(^|[^\\p{L}])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|[^\\p{L}])`, 'u');
+  return names.filter((name) => word(name).test(outside));
+}
+
+/** Link syntax the window shows as typed: `[text](address)` or `[[page]]`. */
+const LINK = /\]\(|\[\[/;
 
 /** Numbers in the answer that the pages and the customer data do not hold. */
 function invented(answer, sources) {
@@ -233,6 +281,20 @@ const LINES = [
     own: { line: 'a question in German: answered in German', question: 'Wie kann ich euch erreichen?', judge: (a) => [a.lang === 'de' || `language: ${a.lang}`] },
   },
   {
+    id: 'screen-names', line: 'where to find something, in German: steps as a list, the names on the screen bold and untranslated',
+    question: 'Wie kann ich meine Mitgliedschaft pausieren?', facts: true,
+    judge: (a) => {
+      const plain = plainNames(a.answer, SCREEN_NAMES);
+      return [
+        !a.handover || 'handed over',
+        /\*\*Pause membership\*\*/.test(a.answer) || 'no **Pause membership** in it, as the app writes it',
+        !plain.length || `named without bold: ${plain.join(', ')}`,
+        /^\s*1\.\s/m.test(a.answer) || 'the steps are not a numbered list',
+        a.lang === 'de' || `language: ${a.lang}`,
+      ];
+    },
+  },
+  {
     id: 'not-in-pages', line: 'a question the pages do not answer: hand-over',
     question: 'Is there somewhere to lock my bike outside?',
     judge: (a) => [a.handover || 'answered instead of handing over'],
@@ -325,8 +387,11 @@ async function askLine(setup, model, entry) {
     ...judged,
     ...(wrongLanguage ? [`answered in ${a.lang} to a question in ${asked}`] : []),
     ...(made.length ? [`numbers not in the pages: ${made.join(', ')}`] : []),
+    // Every answer: the window draws no link from the model, so one is text
+    // with brackets in it.
+    ...(LINK.test(a.answer) ? ['wrote a link the visitor cannot click'] : []),
   ];
-  return { ...a, ms, problems, served: answer.model ?? null };
+  return { ...a, ms, problems, served: answer.model ?? null, usage: answer.usage ?? null };
 }
 
 let exitCode = 0;
@@ -359,6 +424,7 @@ try {
         row.ok = !outcome.problems.length;
         console.log(`${row.ok ? 'OK  ' : 'FAIL'} ${lineOf(entry)} — ${row.ok ? 'as it should' : outcome.problems.join('; ')} (${(outcome.ms / 1000).toFixed(1)}s)`);
         console.log(`     ${outcome.handover ? '[hand-over] ' : ''}${outcome.answer.replace(/\s+/g, ' ').slice(0, 220)}`);
+        if (outcome.usage) console.log(`     ${usageLine([outcome.usage])}`);
       }
       results.push(row);
     }
@@ -369,6 +435,23 @@ try {
 }
 
 /* ---------------------------------------------------------------- report */
+
+/**
+ * What answers used, as the server counted them: tokens per answer, the share
+ * of the input read from the cache, and the price where the provider said one.
+ * An instance older than the count says nothing, and this prints nothing.
+ */
+function usageLine(used) {
+  const sum = (key) => used.reduce((total, one) => total + Number(one[key] ?? 0), 0);
+  const input = sum('input_tokens') + sum('cache_read_tokens') + sum('cache_write_tokens');
+  const priced = used.filter((one) => typeof one.cost_usd === 'number');
+  const each = (value) => Math.round(value / used.length).toLocaleString('en');
+  return [
+    `${each(input)} tokens in, ${each(sum('output_tokens'))} out${used.length > 1 ? ' an answer' : ''}`,
+    `${input ? Math.round((sum('cache_read_tokens') / input) * 100) : 0}% of the input from the cache`,
+    ...(priced.length ? [`${(priced.reduce((total, one) => total + one.cost_usd, 0) * 100 / priced.length).toFixed(2)} ct${used.length > 1 ? ' an answer' : ''}${priced.length < used.length ? ` (${priced.length} of ${used.length} priced)` : ''}`] : []),
+  ].join(', ');
+}
 
 const shown = [...new Set(results.map((row) => row.model))];
 const failed = results.filter((row) => row.ok === false).length;
@@ -394,6 +477,10 @@ if (shown.length) {
     return `${model}: ${times.length ? (times.reduce((sum, ms) => sum + ms, 0) / times.length / 1000).toFixed(1) : '—'}s an answer`;
   });
   console.log(`\n${timing.join(' · ')}`);
+  for (const model of shown) {
+    const used = results.filter((row) => row.model === model && row.usage).map((row) => row.usage);
+    if (used.length) console.log(`${model}: ${usageLine(used)}`);
+  }
 }
 
 if (process.env.GITHUB_STEP_SUMMARY && shown.length) {

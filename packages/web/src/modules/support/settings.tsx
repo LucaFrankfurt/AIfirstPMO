@@ -7,7 +7,7 @@
  */
 import { useEffect, useState } from 'react';
 import {
-  WIDGET_ASSISTANTS, WIDGET_IDENTITIES, cleanContextFields, cleanOrigins, contextFieldsText, isWidgetColor, widgetSnippet,
+  ASSISTANT_STYLE_MAX, WIDGET_ASSISTANTS, WIDGET_IDENTITIES, cleanContextFields, cleanOrigins, contextFieldsText, isWidgetColor, widgetSnippet,
   type Widget, type WidgetAssistant, type WidgetIdentity,
 } from '@kolibri/shared';
 import { Empty } from '../../kernel/design-system/ui/empty';
@@ -18,7 +18,7 @@ import { Button } from '../../kernel/design-system/ui/button';
 import { Chip } from '../../kernel/design-system/ui/chip';
 import { Input, Label, Select, Textarea, checkRow } from '../../kernel/design-system/ui/field';
 import { SectionHeading } from '../../kernel/design-system/ui/section';
-import { useT } from '../../kernel/i18n/i18n';
+import { currentLocale, useT } from '../../kernel/i18n/i18n';
 import { useFeature, useMembers, useRunsWorkspace } from '../../kernel/identity/session';
 import { api } from '../../kernel/sync/api';
 import { create, remove, update } from '../../kernel/sync/mutations';
@@ -138,6 +138,7 @@ function WidgetSheet({ widget, onClose }: { widget: Widget | null; onClose: () =
   const [knowledge, setKnowledge] = useState<string[]>(listOf<string>(widget?.knowledge));
   const [budget, setBudget] = useState(String(widget?.assistant_budget ?? 50));
   const [customerFields, setCustomerFields] = useState(contextFieldsText(widget?.context_fields));
+  const [style, setStyle] = useState(widget?.assistant_style ?? '');
   const aiSwitch = useFeature('ai');
   const [modelOn, setModelOn] = useState(true);
   useEffect(() => { api.config().then((config) => setModelOn(!!config.ai)).catch(() => setModelOn(false)); }, []);
@@ -166,6 +167,7 @@ function WidgetSheet({ widget, onClose }: { widget: Widget | null; onClose: () =
       reply_to: replyTo.trim() || null,
       assistant, knowledge, assistant_budget: Math.max(0, Math.round(Number(budget) || 0)),
       context_fields: cleanContextFields(customerFields),
+      assistant_style: style.trim().slice(0, ASSISTANT_STYLE_MAX) || null,
     };
     if (widget) update('widget', widget.id, values);
     else create('widget', values);
@@ -276,6 +278,17 @@ function WidgetSheet({ widget, onClose }: { widget: Widget | null; onClose: () =
               </div>
             )}
             {unread.size > 0 && <p className="m-0 text-label text-warn">{t('widgets.notPublic')}</p>}
+            {/* The business's own way of writing, where the admin sees it and the
+                reading budget cannot cut it off — it used to be a knowledge page. */}
+            <Label label={t('widgets.style')} hint={t('widgets.styleHint', { max: ASSISTANT_STYLE_MAX.toLocaleString(currentLocale()) })}>
+              <Textarea
+                rows={3}
+                maxLength={ASSISTANT_STYLE_MAX}
+                value={style}
+                placeholder={t('widgets.stylePlaceholder')}
+                onChange={(event) => setStyle(event.target.value)}
+              />
+            </Label>
             {/* Only where a host vouches for the visitor: an anonymous widget
                 has nobody to say anything about. */}
             {identity === 'signed' && (

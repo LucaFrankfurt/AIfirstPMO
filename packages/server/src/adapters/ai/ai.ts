@@ -14,7 +14,10 @@
 import { env } from '../../kernel/platform/env.ts';
 import { AiError } from '../../modules/ai-review/model.ts';
 
-export { AiError, type AiRequest, type Reviewer } from '../../modules/ai-review/model.ts';
+export { AiError, type AiRequest, type AiUsage, type Reviewer } from '../../modules/ai-review/model.ts';
+
+/** A token count as a provider wrote it: a whole number, never negative, zero when missing. */
+export const tokens = (value: unknown): number => Math.max(0, Math.round(Number(value) || 0));
 
 /**
  * Which failures are worth trying again, in HTTP's terms.

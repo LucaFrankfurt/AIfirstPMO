@@ -235,6 +235,11 @@ for (const [table, column, definition] of [
   // database lacks throws inside the write that set the manager, and takes the
   // incident's edit down with it.
   ['notifications', 'incident_id', 'TEXT'],
+  // How a widget's model writes, in the admin's words. It lived on a knowledge
+  // page before ("How the chat speaks"), where the reading budget cut it off
+  // mid-sentence and a visitor could be shown it as a source. Null on every
+  // widget before it, and read defensively on the screen: widgets have synced.
+  ['widgets', 'assistant_style', 'TEXT'],
 ] as const) {
   const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
   if (!columns.some((c) => c.name === column)) {

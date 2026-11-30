@@ -460,11 +460,11 @@ export function VisitorChat() {
       mine: line.author === 'visitor',
       author: line.author === 'bot' ? words.assistant : (line.agent ?? words.team),
       avatar: <TeamMark />,
-      // The team's and the assistant's lines may hold a table or a chart; the
-      // visitor's own stay exactly the text they typed.
+      // The team's and the assistant's lines may hold a table or a chart, and
+      // the team's a link; the visitor's own stay exactly the text they typed.
       body: line.author === 'visitor' || !line.body
         ? line.body
-        : <RichText source={line.body} tableLabel={words.chartTable} locale={locale} />,
+        : <RichText source={line.body} tableLabel={words.chartTable} locale={locale} teamLinks={line.author === 'agent'} />,
       at: line.created_at,
       pending: line.pending,
       below: line.sources?.length

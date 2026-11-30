@@ -23,8 +23,8 @@
  * do it this way.
  */
 import { createHmac } from 'node:crypto';
-import { chartsAsText } from '@kolibri/shared';
-import { get, run, type Row } from '../../kernel/platform/db/index.ts';
+import { markdownAsText } from '@kolibri/shared';
+import { all, get, run, type Row } from '../../kernel/platform/db/index.ts';
 import { env } from '../../kernel/platform/env.ts';
 import { defaultLocale, translate } from '../../kernel/i18n/i18n.ts';
 import { displayName, onCommitted } from '../../kernel/write-path/repo.ts';
@@ -32,6 +32,7 @@ import { onMailArrival } from '../../modules/mail/poll.ts';
 import type { FetchedMessage } from '../../modules/mail/store.ts';
 import { liveWidget, postVisitorMessage } from '../../modules/support/support.ts';
 import { onAnswered, respondTo } from '../../modules/support/assistant.ts';
+import { visitorLanguage } from '../../modules/support/language.ts';
 import { queueMail } from '../mail/mail.ts';
 
 /** Long enough that somebody still in the window reads it there first. */
@@ -79,8 +80,18 @@ function queueReply(entity: string, row: Row, before: Row | undefined): void {
     `SELECT 1 FROM email_queue WHERE id = ? AND sent_at IS NULL`, conversation.pending_mail,
   )) return;
   const widget = get<Row>(`SELECT name, reply_to FROM widgets WHERE id = ?`, conversation.widget_id);
-  // A visitor has no account and so no language of their own; the instance's is the best guess.
-  const locale = defaultLocale();
+  // A visitor has no account and so no language of their own — but they have
+  // written to us, and the words of their last lines say which of the three
+  // they write in, as they do for the assistant (`language.ts`). Where those
+  // words do not decide, the instance's language, as it always was. Before
+  // this, a German visitor of an English instance was answered in German and
+  // emailed "New reply from …" around it.
+  const said = all<Row>(
+    `SELECT body FROM conversation_messages WHERE conversation_id = ? AND author = 'visitor' AND deleted_at IS NULL
+      ORDER BY created_at DESC, rowid DESC LIMIT 3`,
+    conversation.id,
+  ).map((line) => String(line.body ?? ''));
+  const locale = visitorLanguage(said) ?? defaultLocale();
   const name = String(widget?.name ?? 'Kolibri');
   const replyTo = widget?.reply_to ? String(widget.reply_to) : undefined;
   const id = queueMail({
@@ -95,8 +106,9 @@ function queueReply(entity: string, row: Row, before: Row | undefined): void {
         agent: row.author === 'bot' ? translate(locale, 'support.assistant') : displayName(String(row.author_id ?? '')),
       }),
       '',
-      // A chart is JSON in the line; in a plain-text email it is its numbers.
-      chartsAsText(String(row.body ?? ''), locale),
+      // Plain text, which draws nothing: no bold markers, no rows of pipes; a
+      // link keeps its address, and a chart is its numbers.
+      markdownAsText(String(row.body ?? ''), locale),
       '',
       translate(locale, replyTo ? 'mail.supportAnswer' : 'mail.supportOpen'),
     ].join('\n'),

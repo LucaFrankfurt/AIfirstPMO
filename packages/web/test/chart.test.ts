@@ -10,7 +10,7 @@
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { CHART_LABELS_MAX, CHART_SERIES_MAX, chartsAsText, parseChart, renderMarkdown } from '@kolibri/shared';
+import { CHART_LABELS_MAX, CHART_SERIES_MAX, chartsAsText, markdownAsText, parseChart, renderMarkdown } from '@kolibri/shared';
 
 const fence = (spec: unknown) => `\`\`\`chart\n${typeof spec === 'string' ? spec : JSON.stringify(spec)}\n\`\`\``;
 const bookings = { type: 'bar', title: 'Bookings', labels: ['Sep', 'Oct', 'Nov'], series: [{ name: '2026', values: [12, 19, 25] }] };
@@ -97,6 +97,23 @@ describe('text from outside the workspace', () => {
     assert.match(html, /\[the offer\]\(https:\/\/example\.com\/offer\)/);
   });
 
+  it('draws a team member\'s web and mail links, opening outside the window, and still no picture', () => {
+    const html = renderMarkdown(`${line} [write us](mailto:help@example.com) [inside](/settings) [here](#top)`, { untrusted: true, teamLinks: true });
+    assert.match(html, /<a href="https:\/\/example\.com\/offer" target="_blank" rel="noopener noreferrer">the offer<\/a>/);
+    assert.match(html, /<a href="https:\/\/example\.com" target="_blank" rel="noopener noreferrer">https:\/\/example\.com<\/a>/, 'a bare address too');
+    assert.match(html, /<a href="mailto:help@example\.com">write us<\/a>/);
+    assert.doesNotMatch(html, /<img /, 'a picture is still not fetched');
+    // In a widget's frame a path leads into Kolibri, not anywhere the visitor meant to go.
+    assert.match(html, /\[inside\]\(\/settings\)/);
+    assert.match(html, /\[here\]\(#top\)/);
+    assert.doesNotMatch(html, /href="javascript:/);
+    assert.doesNotMatch(renderMarkdown('[x](javascript:alert(1))', { untrusted: true, teamLinks: true }), /<a /);
+  });
+
+  it('draws no link for anybody else, whatever the line says', () => {
+    assert.doesNotMatch(renderMarkdown(line, { untrusted: true, teamLinks: false }), /<a /);
+  });
+
   it('still draws tables, charts and emphasis', () => {
     const html = renderMarkdown(`**Plans**\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n${fence(bookings)}`, { untrusted: true });
     assert.match(html, /<strong>Plans<\/strong>/);
@@ -123,5 +140,38 @@ describe('a chat line', () => {
   it('keeps its line breaks when asked to, as a chat always did', () => {
     assert.equal(renderMarkdown('Hi,\nthanks', { breaks: true }), '<p>Hi,<br />thanks</p>');
     assert.equal(renderMarkdown('Hi,\nthanks'), '<p>Hi, thanks</p>', 'a page wraps as it always has');
+  });
+});
+
+describe('a chat line as plain text, for the email after it', () => {
+  it('drops the markers and keeps the words, the lines and the addresses', () => {
+    const text = markdownAsText([
+      '## Before you start',
+      'Open **Profile** → **Membership** and _then_ `Pause`.  ',
+      '- one',
+      '* two',
+      'Write [to us](mailto:help@example.com), read [the help](https://example.com/help) or https://example.com.',
+      'See [[Billing|the billing page]] and [[Prices]], ~~old~~, \\*literal\\*, {3/8}.',
+      '> quoted',
+    ].join('\n'));
+    assert.equal(text, [
+      'Before you start',
+      'Open Profile → Membership and then Pause.',
+      '- one',
+      '* two',
+      'Write to us (help@example.com), read the help (https://example.com/help) or https://example.com.',
+      'See the billing page and Prices, old, *literal*, 3/8.',
+      'quoted',
+    ].join('\n'));
+  });
+
+  it('says what each cell of a table row is, and keeps a table without a header as its cells', () => {
+    assert.equal(markdownAsText('| Plan | Price | Classes |\n|---|---:|---|\n| **Basic** | 39 EUR | 2 a week |\n| Unlimited | 69 EUR | |'),
+      'Basic — Price: 39 EUR, Classes: 2 a week\nUnlimited — Price: 69 EUR');
+    assert.equal(markdownAsText('| a | b |\n| c | d |'), 'a — b\nc — d');
+  });
+
+  it('writes a link out once where its words are its address', () => {
+    assert.equal(markdownAsText('[https://example.com](https://example.com) [help@example.com](mailto:help@example.com)'), 'https://example.com help@example.com');
   });
 });

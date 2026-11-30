@@ -15,7 +15,7 @@
  * stranger's conversation on the website to find out.
  */
 import {
-  CONTEXT_FIELDS_MAX, CONTEXT_LONG_FIELDS_MAX, CONTEXT_LONG_VALUE_MAX, CONTEXT_VALUE_MAX, SUPPORT_MESSAGE_MAX,
+  ASSISTANT_STYLE_MAX, CONTEXT_FIELDS_MAX, CONTEXT_LONG_FIELDS_MAX, CONTEXT_LONG_VALUE_MAX, CONTEXT_VALUE_MAX, SUPPORT_MESSAGE_MAX,
   WIDGET_ASSISTANTS, WIDGET_IDENTITIES, awaitsReply, cleanContextFields, cleanOrigins,
   excerpt, unreadByTeam, visitorLabel, widgetSnippet, type Conversation, type WidgetIdentity,
 } from '@kolibri/shared';
@@ -25,7 +25,7 @@ import { hasFeature } from '../../../kernel/platform/features.ts';
 import { uid } from '../../../kernel/platform/ids.ts';
 import { isLocale, localeOf } from '../../../kernel/i18n/i18n.ts';
 import { canSeeProject, displayName, parseIds, serialize, writeEntity } from '../../../kernel/write-path/repo.ts';
-import { answersToday, knowledgeOf, tryAssistant, type KnowledgePage } from '../../../modules/support/assistant.ts';
+import { answersToday, knowledgeOf, tryAssistant, usageOf, type KnowledgePage } from '../../../modules/support/assistant.ts';
 import { modelFor } from '../../../modules/ai-review/model.ts';
 import { contextFieldsOf, conversationAsTask, messagesOf, parseFiles } from '../../../modules/support/support.ts';
 import {
@@ -141,6 +141,12 @@ function widgetView(row: Row) {
     model: env.aiEnabled ? (env.ai.supportModel || modelFor(env.aiProvider)?.model || null) : null,
     answers_today: answersToday(String(row.id)),
     answers_a_day: Number(row.assistant_budget ?? 0),
+    style: row.assistant_style ?? null,
+    // What the model used, as the provider counted it: today, and the thirty
+    // days the instance keeps. By kind, so test questions do not read as
+    // visitors' answers.
+    usage_today: usageOf(String(row.id), 1),
+    usage_30_days: usageOf(String(row.id), 30),
     knowledge: knowledgeOf(row).map(knowledgeView),
     customer_fields: row.identity === 'signed' ? contextFieldsOf(row) : [],
     // The two script tags for the host's page. Never the secret: that is the
@@ -166,6 +172,11 @@ const WIDGET_SETTINGS = {
   assistant: { type: 'string', enum: [...WIDGET_ASSISTANTS] },
   knowledge: { type: 'array', items: { type: 'string' }, description: 'Page ids or exact titles, in order' },
   answers_a_day: { type: 'number', description: 'Calls to the model a day, hand-overs included; past it, every conversation goes to a person' },
+  style: {
+    type: 'string',
+    description: `How the model writes for this business, in your words — the form of address, names it keeps untranslated. `
+      + `Below Kolibri's own rules, which it cannot change; at most ${ASSISTANT_STYLE_MAX} characters; "" for none`,
+  },
   customer_fields: {
     type: 'array',
     description: 'The whole list; [] for none',
@@ -222,6 +233,12 @@ function widgetPatch(args: Record<string, any>, workspaceId: string, ctx: McpCtx
     patch.assistant = args.assistant;
   }
   if (args.answers_a_day !== undefined) patch.assistant_budget = Number(args.answers_a_day);
+  if (args.style !== undefined) {
+    const style = str(args.style) ?? '';
+    // Said rather than cut: the end of a rule is where its exception usually is.
+    if (style.length > ASSISTANT_STYLE_MAX) throw new McpError(`style is at most ${ASSISTANT_STYLE_MAX} characters; this is ${style.length}`);
+    patch.assistant_style = style || null;
+  }
   if (args.customer_fields !== undefined) {
     if (!Array.isArray(args.customer_fields)) throw new McpError('customer_fields is a list of {key, label, long}');
     if (args.customer_fields.length > CONTEXT_FIELDS_MAX) throw new McpError(`At most ${CONTEXT_FIELDS_MAX} fields`);
@@ -361,7 +378,9 @@ export const supportTools: ToolDef[] = [
     description:
       'Write a line to the visitor, as you. They see it live in the widget, and by email after a '
       + 'few minutes if they have left. It reopens a resolved conversation and takes over from the '
-      + 'model. Plain text; there is no markdown in the widget.',
+      + 'model. Markdown is drawn in the widget: bold, lists, tables, a ```chart block, and links — https, http '
+      + 'and mailto, opening outside the window; a picture is not. The email is the same words as plain text, '
+      + 'a link with its address in brackets.',
     schema: {
       type: 'object',
       properties: {
@@ -461,6 +480,10 @@ export const supportTools: ToolDef[] = [
       + `(\`assistant\`: off, suggest or answer), and the knowledge pages it reads. ${KNOWLEDGE_RULES} `
       + '`model_ready` is false while no model is configured on the server or AI assistance is off for the workspace. '
       + '`answers_today` counts the times the model was asked today, a hand-over included, against `answers_a_day`. '
+      + '`usage_today` and `usage_30_days` are the tokens the provider counted, by what the model was asked for '
+      + '(`answer` to a visitor, `draft` for a member, `try` a test question): full-rate input, input read from and '
+      + 'written to the cache, output, `cache_read_share` of all input, and `cost_usd` summed over the `priced_calls` '
+      + 'whose provider said a price (OpenRouter does; Anthropic and Google do not). '
       + '`model` is the model the assistant asks: `KOLIBRI_AI_SUPPORT_MODEL` when the server sets one, otherwise the server\'s model. '
       + '`customer_fields` are the facts a signed-in visitor\'s token may carry in its `ctx` claim for the model.',
     readOnly: true,
@@ -522,7 +545,9 @@ export const supportTools: ToolDef[] = [
       + 'title. `customer_fields` replaces the facts a signed-in visitor\'s token may carry in `ctx` — '
       + '`{key, label, long}`, key lowercase letters, digits and underscores, at most 20; a value up to '
       + `${CONTEXT_VALUE_MAX} characters, or ${CONTEXT_LONG_VALUE_MAX} for a \`long\` field (at most ${CONTEXT_LONG_FIELDS_MAX}); the model is given them `
-      + `only for a visitor the host signed in. ${NO_SECRET} Owners and admins only.`,
+      + `only for a visitor the host signed in. \`style\` is how the model writes for this business, in your words — `
+      + 'the form of address, names it keeps untranslated — below Kolibri\'s own rules, which it cannot change. '
+      + `${NO_SECRET} Owners and admins only.`,
     schema: {
       type: 'object',
       required: ['widget'],
@@ -560,7 +585,8 @@ export const supportTools: ToolDef[] = [
       + 'say. `customer_data` is a sample `ctx` claim for a signed-in visitor, kept to the widget\'s '
       + '`customer_fields` as a real token is. `model` asks another model of the same provider instead of the '
       + 'configured one, to compare them before choosing — an administrator of the instance only, since it spends '
-      + 'the instance\'s key on a model nobody configured. One model call on the instance\'s key. Owners and admins only.',
+      + 'the instance\'s key on a model nobody configured. `usage` is what the call used, as the provider counted it, '
+      + 'and is added to the widget\'s `try` usage. One model call on the instance\'s key. Owners and admins only.',
     readOnly: true,
     schema: {
       type: 'object',
@@ -587,8 +613,20 @@ export const supportTools: ToolDef[] = [
       }
       const read = knowledgeOf(row).filter((page) => !page.skipped);
       try {
-        const answer = await tryAssistant(row, question, args.customer_data, model);
-        return { ...answer, pages_read: read.map((page) => page.title), model: model || env.ai.supportModel || modelFor(env.aiProvider)?.model || null };
+        const { usage, ...answer } = await tryAssistant(row, question, args.customer_data, model);
+        return {
+          ...answer,
+          pages_read: read.map((page) => page.title),
+          model: model || env.ai.supportModel || modelFor(env.aiProvider)?.model || null,
+          // This one call, as the provider counted it; null where it gave no count.
+          usage: usage && {
+            input_tokens: usage.input,
+            cache_read_tokens: usage.cacheRead,
+            cache_write_tokens: usage.cacheWrite,
+            output_tokens: usage.output,
+            cost_usd: usage.costUsd,
+          },
+        };
       } catch (error) {
         throw new McpError(error instanceof Error ? error.message : 'The model did not answer');
       }

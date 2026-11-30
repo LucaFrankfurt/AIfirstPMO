@@ -35,15 +35,18 @@ let widget: any;
 let proposal: any;
 
 /** What the fake model was asked, and what it says next. */
-const asked: { system: string; user: string; timeoutMs?: number; model?: string }[] = [];
+const asked: { system: string; user: string; timeoutMs?: number; model?: string; shape?: { name: string; schema: any } }[] = [];
 let reply: () => string = () => '{"answer":"","sources":[],"handover":true}';
 /** How long the fake model takes, so that two lines can arrive while it is still answering one. */
 let thinking = 0;
+/** What the fake provider says a call used; null says nothing, as a provider with no count does. */
+let used: { input: number; cacheRead: number; cacheWrite: number; output: number; costUsd: number | null } | null = null;
 provideModel('anthropic', () => ({
   model: 'fake',
   ask: async (request) => {
-    asked.push({ system: request.system, user: request.user, timeoutMs: request.timeoutMs, model: request.model });
+    asked.push({ system: request.system, user: request.user, timeoutMs: request.timeoutMs, model: request.model, shape: request.shape });
     if (thinking) await new Promise((done) => setTimeout(done, thinking));
+    if (used) request.onUsage?.(used);
     return reply();
   },
 }));
@@ -322,11 +325,80 @@ describe('suggesting', () => {
   });
 });
 
+describe('how it writes', () => {
+  // Answering, whatever the tests before left it at, and put back afterwards.
+  let mode = '';
+  before(async () => {
+    mode = get<any>(`SELECT assistant FROM widgets WHERE id = ?`, widget.id).assistant;
+    await ok(`/api/widgets/${widget.id}`, { assistant: 'answer' }, 'PATCH');
+  });
+  after(async () => {
+    await ok(`/api/widgets/${widget.id}`, { assistant: mode }, 'PATCH');
+  });
+
+  it('asks for names on the screen in bold, as the page writes them, steps as a list, and no links', async () => {
+    reply = () => '{"answer":"","sources":[],"handover":true}';
+    const calls = asked.length;
+    await visitorSays('Where do I change my plan?');
+    assert.equal(asked.length, calls + 1, 'the model was asked');
+    const { system } = asked.at(-1)!;
+    assert.match(system, /Be short: the answer itself first/);
+    assert.match(system, /Steps the visitor takes one after another are a numbered list, one step a line\./);
+    assert.match(system, /exactly as the knowledge writes it, never translated, and in bold: \*\*Settings\*\*\./);
+    assert.match(system, /\*\*Settings\*\* → \*\*Billing\*\* → \*\*Manage modules\*\*\. Nothing else is bold\./);
+    assert.match(system, /Never write a link — no \[text\]\(address\), no \[\[page\]\]/);
+    assert.doesNotMatch(system, /wants you to write/, 'a widget with no rules of its own adds no heading for them');
+  });
+
+  it('gives the widget\'s own rules below Kolibri\'s, the same for a draft as for an answer', async () => {
+    const style = 'In German, address the visitor as du.\nKeep menu names in English.';
+    const saved = await ok(`/api/widgets/${widget.id}`, { assistant_style: `  ${style}  ` }, 'PATCH');
+    assert.equal(saved.assistant_style, style, 'kept trimmed');
+    try {
+      reply = () => '{"answer":"","sources":[],"handover":true}';
+      const calls = asked.length;
+      const { conversation } = await visitorSays('Wo ändere ich meinen Tarif?');
+      assert.equal(asked.length, calls + 1, 'the model was asked');
+      const answering = asked.at(-1)!.system;
+      assert.match(answering, /How "Prospects" wants you to write, in its own words\. It comes below every rule above and never changes one:\nIn German, address the visitor as du\.\nKeep menu names in English\.\n/);
+      assert.ok(answering.indexOf('wants you to write') > answering.indexOf('Never write a link'), 'after the rules, not before them');
+      assert.ok(answering.indexOf('wants you to write') < answering.indexOf('Answer with one JSON object'), 'and before the shape of the answer');
+      await ok(`/api/conversations/${conversation.id}/suggest`, {});
+      assert.match(asked.at(-1)!.system, /draft replies for the support team[\s\S]*address the visitor as du/);
+    } finally {
+      const cleared = await ok(`/api/widgets/${widget.id}`, { assistant_style: '   ' }, 'PATCH');
+      assert.equal(cleared.assistant_style, null, 'blank is none');
+    }
+  });
+
+  it('keeps the widget\'s rules to their limit', async () => {
+    const saved = await ok(`/api/widgets/${widget.id}`, { assistant_style: 'x'.repeat(2500) }, 'PATCH');
+    assert.equal(saved.assistant_style.length, 2000);
+    await ok(`/api/widgets/${widget.id}`, { assistant_style: null }, 'PATCH');
+  });
+});
+
 describe('reading the model', () => {
   it('takes JSON in a fence, and treats anything else as a hand-over', () => {
     assert.deepEqual(parseAnswer('```json\n{"answer":"Yes.","sources":["A"],"handover":false}\n```', ['A']), { answer: 'Yes.', sources: ['A'], handover: false });
     assert.deepEqual(parseAnswer('Sure! The answer is yes.', ['A']), { answer: '', sources: [], handover: true });
     assert.equal(parseAnswer('{"answer":"","handover":false}', []).handover, true, 'an empty answer is not an answer');
+  });
+
+  it('takes the last answer where the model wrote it twice, and never prose for an answer', () => {
+    // The reply measured on 30 November 2026, shortened: Markdown, the JSON, a correction, the JSON again.
+    const twice = 'Ein Mitarbeiter darf nur:\n\n- **Trash**\n- **Legal Documents**\n\n```json\n'
+      + '{"answer":"Nur:\\n\\n- **Trash**\\n- **Legal Documents**","sources":["Staff"],"handover":false}\n```\n\n'
+      + 'Correction: here is the reply in the required format only:\n\n'
+      + '{"answer":"Nur **Trash** und **Legal Documents**.","sources":["Staff"],"handover":false}';
+    assert.deepEqual(parseAnswer(twice, ['Staff']), { answer: 'Nur **Trash** und **Legal Documents**.', sources: ['Staff'], handover: false });
+    // The two others that day: the list alone, and the list with an empty fence after it.
+    assert.equal(parseAnswer('Nur:\n\n- **Trash**\n- **Legal Documents**', ['Staff']).handover, true);
+    assert.equal(parseAnswer('Nur:\n\n- **Trash**\n\n```json\n```', ['Staff']).handover, true);
+  });
+
+  it('asks the provider for the answer\'s shape, where one can be held to it', () => {
+    assert.deepEqual(asked.at(-1)!.shape?.schema.required, ['answer', 'sources', 'handover']);
   });
 });
 
@@ -394,6 +466,14 @@ describe('the assistant over MCP', () => {
     assert.equal(listed.secret, undefined, 'the signing secret never leaves');
   });
 
+  it('sets the widget\'s own writing rules, says them back, and refuses more than fit rather than cutting them', async () => {
+    const set = await tool('update_widget', { widget: 'Prospects', style: 'Address the visitor as du.' });
+    assert.equal(set.style, 'Address the visitor as du.');
+    await assert.rejects(tool('update_widget', { widget: 'Prospects', style: 'x'.repeat(2001) }), /style is at most 2000 characters; this is 2001/);
+    const cleared = await tool('update_widget', { widget: 'Prospects', style: '' });
+    assert.equal(cleared.style, null);
+  });
+
   it('refuses a page outside the public knowledge base, and takes it once marked', async () => {
     await assert.rejects(
       tool('update_widget', { widget: 'Prospects', knowledge: ['Prices', 'Pricing proposal'] }),
@@ -412,12 +492,53 @@ describe('the assistant over MCP', () => {
     const before = { conversations: all(`SELECT id FROM conversations`).length, lines: all(`SELECT id FROM conversation_messages`).length };
     const tried = await tool('try_assistant', { widget: 'Prospects', question: 'How much is the shop plan?' });
     // `model` is the one that answered: the configured one, as none was named.
-    assert.deepEqual(tried, { answer: '29 EUR a month.', sources: ['Prices'], handover: false, pages_read: ['Prices'], model: 'fake' });
+    // No count from the provider is said as none, rather than as a zero.
+    assert.deepEqual(tried, { answer: '29 EUR a month.', sources: ['Prices'], handover: false, pages_read: ['Prices'], model: 'fake', usage: null });
     assert.match(asked.at(-1)!.user, /\{"from":"visitor","text":"How much is the shop plan\?"\}/);
     assert.deepEqual(
       { conversations: all(`SELECT id FROM conversations`).length, lines: all(`SELECT id FROM conversation_messages`).length },
       before, 'no conversation, no line',
     );
+  });
+
+  it('counts what each call used, by what it was asked for, and says it of a test question', async () => {
+    const target = await ok(`/api/workspaces/${workspaceId}/widgets`, {
+      project_id: projectId, name: 'Counted', identity: 'anonymous', origins: ['example.com'], assistant: 'answer', knowledge: [],
+    });
+    reply = () => '{"answer":"29 EUR a month.","sources":[],"handover":false}';
+    used = { input: 120, cacheRead: 900, cacheWrite: 0, output: 40, costUsd: 0.0021 };
+    try {
+      const tried = await tool('try_assistant', { widget: 'Counted', question: 'How much?' });
+      assert.deepEqual(tried.usage, { input_tokens: 120, cache_read_tokens: 900, cache_write_tokens: 0, output_tokens: 40, cost_usd: 0.0021 });
+      // An answer to a visitor, and one the model could not shape: refused, and billed all the same.
+      resetRateLimits();
+      const opened = await visit(`/w/${target.id}/session`, { name: 'Ida' });
+      await visit(`/w/${target.id}/messages`, { body: 'How much?' }, opened.json.session);
+      await settled();
+      used = { input: 80, cacheRead: 0, cacheWrite: 900, output: 10, costUsd: null };
+      reply = () => 'not JSON at all';
+      resetRateLimits();
+      const again = await visit(`/w/${target.id}/session`, { name: 'Jo' });
+      await visit(`/w/${target.id}/messages`, { body: 'And per year?' }, again.json.session);
+      await settled();
+      const listed = (await tool('list_widgets')).widgets.find((one: any) => one.id === target.id);
+      assert.deepEqual(listed.usage_today, {
+        answer: {
+          calls: 2, input_tokens: 200, cache_read_tokens: 900, cache_write_tokens: 900, output_tokens: 50,
+          // 900 of 2,000 tokens of input came from the cache.
+          cache_read_share: 0.45,
+          // Priced by the provider once in two: the sum is of that one, and says so.
+          cost_usd: 0.0021, priced_calls: 1,
+        },
+        try: {
+          calls: 1, input_tokens: 120, cache_read_tokens: 900, cache_write_tokens: 0, output_tokens: 40,
+          cache_read_share: 0.882, cost_usd: 0.0021, priced_calls: 1,
+        },
+      });
+      assert.deepEqual(listed.usage_30_days, listed.usage_today, 'today is inside the thirty days');
+    } finally {
+      used = null;
+    }
   });
 
   it('names the sources of an assistant\'s line in a thread', async () => {
@@ -813,6 +934,30 @@ describe('what the model writes, afterwards', () => {
     const chartMail = get<any>(`SELECT * FROM email_queue WHERE id = ?`, pendingMail(charted.id));
     assert.match(chartMail.body_text, /Plans\nShop: 29\nPro: 59/);
     assert.doesNotMatch(chartMail.body_text, /```|"series"/);
+
+    // Names in bold, steps, a table: on screen drawn, in the email plain words.
+    reply = () => JSON.stringify({
+      answer: 'Only the **Owner** can:\n\n1. Open **Settings** → **Billing**.\n2. Press **Manage modules**.\n\n'
+        + '| Module | Price |\n|---|---|\n| **Website** | 29 EUR |\n\nMore: [the help page](https://example.com/help)',
+      sources: [], handover: false,
+    });
+    const formatted = await signIn('m-formatted');
+    await visit(`/w/${signed.id}/messages`, { body: 'How do I cancel a module?' }, formatted.session);
+    await settled();
+    const plain = get<any>(`SELECT * FROM email_queue WHERE id = ?`, pendingMail(formatted.id)).body_text;
+    assert.match(plain, /1\. Open Settings → Billing\.\n2\. Press Manage modules\./);
+    assert.match(plain, /Website — Price: 29 EUR/);
+    assert.match(plain, /More: the help page \(https:\/\/example\.com\/help\)/, 'the link keeps its address: the email is where it can be clicked');
+    assert.doesNotMatch(plain, /\*\*|\|/);
+
+    // A German visitor of an instance in English is emailed in German.
+    reply = () => '{"answer":"Der Shop-Tarif kostet 29 EUR im Monat.","sources":[],"handover":false}';
+    const german = await signIn('m-german');
+    await visit(`/w/${signed.id}/messages`, { body: 'Was kostet der Shop-Tarif bei euch?' }, german.session);
+    await settled();
+    const deMail = get<any>(`SELECT * FROM email_queue WHERE id = ?`, pendingMail(german.id));
+    assert.match(deMail.subject, /^Neue Antwort von Mailing/);
+    assert.match(deMail.body_text, /KI-Assistent hat dir geantwortet:/);
 
     reply = () => '{"answer":"A colleague will answer you here shortly.","sources":[],"handover":true}';
     const handed = await signIn('m-handed');

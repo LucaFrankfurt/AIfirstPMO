@@ -252,7 +252,9 @@ legend for two or three series. Three series because three colours stay apart fo
 colour vision, on both themes — checked with the data-viz palette script; the third is
 `--chart-3`. A block that is not a chart this understands — bad JSON, a fourth series, a value that
 is not a number — stays as the code it is, rather than becoming a chart of what it might have meant.
-Where nothing draws, the support chat's follow-up email, a chart is written out as its numbers.
+Where nothing draws, the support chat's follow-up email, a chart is written out as its numbers — and
+the rest of the line as plain words: no markers, a table row as what each cell is, a link with its
+address in brackets (`markdownAsText`, `docs/support.md`).
 
 A page turned into an HTML page keeps a chart's table and loses its drawing: the HTML allowlist has
 no `<figure>` of this kind.

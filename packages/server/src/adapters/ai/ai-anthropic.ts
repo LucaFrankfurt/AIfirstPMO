@@ -16,7 +16,7 @@
  * needs.
  */
 import { env } from '../../kernel/platform/env.ts';
-import { AiError, askProvider, detailOf, permanentStatus, type AiRequest } from './ai.ts';
+import { AiError, askProvider, detailOf, permanentStatus, tokens, type AiRequest } from './ai.ts';
 
 const DEFAULT_URL = 'https://api.anthropic.com';
 export const DEFAULT_MODEL = 'claude-opus-5-5';
@@ -36,6 +36,19 @@ const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
 const FALLS_BACK = new Set(['claude-fable-5-2', 'claude-fable-5-1', 'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5']);
 
 /**
+ * Models that take a JSON schema for their answer (`output_config.format`),
+ * named for the same reason as the list above: one that does not answers the
+ * field with a 400, and a 400 on every call is a support widget that hands
+ * every visitor over. A model outside it is asked for JSON in the prompt, as
+ * every model was before. Fable is left out on purpose: an organisation with
+ * its own encryption keys gets no structured outputs from it.
+ */
+const HOLDS_SCHEMA = new Set([
+  'claude-opus-5-5', 'claude-opus-5', 'claude-opus-4-8', 'claude-opus-4-7', 'claude-opus-4-6',
+  'claude-sonnet-5-5', 'claude-sonnet-5', 'claude-sonnet-4-6', 'claude-haiku-5-5', 'claude-haiku-4-5',
+]);
+
+/**
  * The prompt as the Messages API takes it: one string, or — when the caller
  * says how much of it is the same every time — that part as a block of its own
  * marked for caching, so a support widget's knowledge pages are read at the
@@ -52,7 +65,14 @@ function contentOf(request: AiRequest): string | { type: 'text'; text: string; c
 }
 
 interface Block { type: string; text?: string }
-interface Reply { content?: Block[]; stop_reason?: string; model?: string }
+interface Usage {
+  /** The input billed at the full rate: what was neither read from the cache nor written to it. */
+  input_tokens?: number;
+  cache_creation_input_tokens?: number;
+  cache_read_input_tokens?: number;
+  output_tokens?: number;
+}
+interface Reply { content?: Block[]; stop_reason?: string; model?: string; usage?: Usage }
 
 export async function reviewWithAnthropic(request: AiRequest): Promise<string> {
   const base = env.ai.baseUrl || DEFAULT_URL;
@@ -70,7 +90,10 @@ export async function reviewWithAnthropic(request: AiRequest): Promise<string> {
       model,
       max_tokens: request.maxTokens,
       system: request.system,
-      output_config: { effort: request.effort ?? 'low' },
+      output_config: {
+        effort: request.effort ?? 'low',
+        ...(request.shape && HOLDS_SCHEMA.has(model) ? { format: { type: 'json_schema', schema: request.shape.schema } } : {}),
+      },
       messages: [{ role: 'user', content: contentOf(request) }],
       ...(fallsBack ? { fallbacks: 'default' } : {}),
     }),
@@ -85,6 +108,18 @@ export async function reviewWithAnthropic(request: AiRequest): Promise<string> {
   }
 
   const reply = await response.json().catch(() => null) as Reply | null;
+  // Counted before the reply is judged: a refusal or a reply cut off at the
+  // ceiling was billed like any other. The Messages API bills no price of its
+  // own, so the cost is left to whoever knows the rates.
+  if (reply?.usage) {
+    request.onUsage?.({
+      input: tokens(reply.usage.input_tokens),
+      cacheRead: tokens(reply.usage.cache_read_input_tokens),
+      cacheWrite: tokens(reply.usage.cache_creation_input_tokens),
+      output: tokens(reply.usage.output_tokens),
+      costUsd: null,
+    });
+  }
   // A safety refusal is a 200 with nothing in it worth reading. Saying so is
   // better than handing the parser an empty string and reporting bad JSON.
   // With fallbacks on, this is the whole chain having declined.

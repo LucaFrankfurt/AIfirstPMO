@@ -195,6 +195,19 @@ describe('the Anthropic adapter, for a support widget', () => {
       assert.equal(fake.seen[0].body.model, 'claude-opus-5-5');
     });
   });
+
+  it('holds the answer to its shape on a model that takes one, and only asks on any other', async () => {
+    const fake = await fakeProvider(reply);
+    const shape = { name: 'support_answer', schema: { type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'], additionalProperties: false } };
+    await withProvider(fake, {}, async () => {
+      await reviewWithAnthropic({ ...ask, shape, model: 'claude-sonnet-5-5' });
+      assert.deepEqual(fake.seen.at(-1)!.body.output_config, { effort: 'low', format: { type: 'json_schema', schema: shape.schema } });
+      await reviewWithAnthropic({ ...ask, shape, model: 'claude-3-5-haiku-latest' });
+      assert.deepEqual(fake.seen.at(-1)!.body.output_config, { effort: 'low' }, 'a model outside the list would answer the field with a 400');
+      await reviewWithAnthropic({ ...ask, model: 'claude-sonnet-5-5' });
+      assert.deepEqual(fake.seen.at(-1)!.body.output_config, { effort: 'low' }, 'a task review has no shape to hold');
+    });
+  });
 });
 
 describe('a model the caller names', () => {
@@ -404,6 +417,21 @@ describe('the OpenRouter adapter', () => {
     });
   });
 
+  it('holds the answer to its shape where the model\'s backends can be, leaves the route alone, and asks for JSON elsewhere', async () => {
+    const fake = await fakeProvider(() => ({ json: { choices: [{ message: { content: '{}' } }] } }));
+    const shape = { name: 'support_answer', schema: { type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'], additionalProperties: false } };
+    await withProvider(fake, {}, async () => {
+      await reviewWithOpenRouter({ ...ask, shape, model: 'anthropic/claude-sonnet-5.5' });
+      const held = fake.seen.at(-1)!.body;
+      assert.deepEqual(held.response_format, { type: 'json_schema', json_schema: { name: 'support_answer', strict: true, schema: shape.schema } });
+      assert.equal(held.provider, undefined, 'whose servers answer is the operator\'s to choose, in OpenRouter');
+      await reviewWithOpenRouter({ ...ask, shape, model: 'meta-llama/llama-5' });
+      assert.deepEqual(fake.seen.at(-1)!.body.response_format, { type: 'json_object' }, 'a gateway is not asked to understand a schema');
+      await reviewWithOpenRouter({ ...ask, model: 'anthropic/claude-sonnet-5.5' });
+      assert.deepEqual(fake.seen.at(-1)!.body.response_format, { type: 'json_object' }, 'nothing changes for a caller with no shape');
+    });
+  });
+
   it('notices an error delivered with a 200', async () => {
     const fake = await fakeProvider(() => ({ json: { error: { message: 'no credits' } } }));
     await withProvider(fake, {}, async () => {
@@ -411,6 +439,63 @@ describe('the OpenRouter adapter', () => {
         assert.match(error.message, /no credits/);
         return true;
       });
+    });
+  });
+});
+
+describe('what a call used', () => {
+  /** Ask, and keep what the adapter reported; a rejected ask still reports. */
+  async function usageOf(asking: (request: typeof ask & { onUsage: (usage: any) => void }) => Promise<string>): Promise<any[]> {
+    const reported: any[] = [];
+    await asking({ ...ask, onUsage: (usage) => reported.push(usage) }).catch(() => undefined);
+    return reported;
+  }
+
+  it('reads Anthropic\'s split, and counts a reply cut off at the ceiling', async () => {
+    const fake = await fakeProvider(() => ({
+      json: {
+        stop_reason: 'max_tokens',
+        content: [{ type: 'text', text: '{"verdict":"needs-' }],
+        usage: { input_tokens: 21, cache_creation_input_tokens: 0, cache_read_input_tokens: 2546, output_tokens: 500 },
+      },
+    }));
+    await withProvider(fake, {}, async () => {
+      assert.deepEqual(await usageOf(reviewWithAnthropic), [{ input: 21, cacheRead: 2546, cacheWrite: 0, output: 500, costUsd: null }]);
+    });
+  });
+
+  it('takes the cache out of OpenRouter\'s prompt count, and keeps the price it billed', async () => {
+    // The usage of a real reply through OpenRouter, 30 November 2026, its page written to the cache.
+    const fake = await fakeProvider(() => ({
+      json: {
+        choices: [{ message: { content: '{}' } }],
+        usage: {
+          prompt_tokens: 2567, completion_tokens: 49, cost: 0.006897,
+          prompt_tokens_details: { cached_tokens: 0, cache_write_tokens: 2546 },
+        },
+      },
+    }));
+    await withProvider(fake, {}, async () => {
+      assert.deepEqual(await usageOf(reviewWithOpenRouter), [{ input: 21, cacheRead: 0, cacheWrite: 2546, output: 49, costUsd: 0.006897 }]);
+    });
+  });
+
+  it('counts Gemini\'s thinking as output, and its cache as read', async () => {
+    const fake = await fakeProvider(() => ({
+      json: {
+        candidates: [{ content: { parts: [{ text: '{}' }] }, finishReason: 'STOP' }],
+        usageMetadata: { promptTokenCount: 1000, cachedContentTokenCount: 800, candidatesTokenCount: 30, thoughtsTokenCount: 70 },
+      },
+    }));
+    await withProvider(fake, {}, async () => {
+      assert.deepEqual(await usageOf(reviewWithGemini), [{ input: 200, cacheRead: 800, cacheWrite: 0, output: 100, costUsd: null }]);
+    });
+  });
+
+  it('says nothing where the reply carries no count', async () => {
+    const fake = await fakeProvider(() => ({ json: { choices: [{ message: { content: '{}' } }] } }));
+    await withProvider(fake, {}, async () => {
+      assert.deepEqual(await usageOf(reviewWithOpenRouter), []);
     });
   });
 });

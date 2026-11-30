@@ -16,7 +16,7 @@
 import { escapeHtml, safeUrl, unescapeHtml } from './escape.ts';
 import { htmlText, sanitizeHtml } from './html.ts';
 import { headingAt, slugCounter, splitTarget, withoutCode } from './links.ts';
-import { chartHtml, parseChart } from './chart.ts';
+import { chartHtml, chartsAsText, parseChart } from './chart.ts';
 
 /**
  * What this workspace's work is called, so a reference can be recognised.
@@ -114,6 +114,20 @@ export interface MarkdownOptions {
    * renders as it always has.
    */
   untrusted?: boolean;
+  /**
+   * With `untrusted`: links drawn all the same, for a line a member of the
+   * team wrote. Until this a team member could not send a visitor a link they
+   * could click — "here is the form" arrived as `[the form](https://…)`. The
+   * rule was meant for a stranger's words and a model's answer to them, and a
+   * colleague is neither.
+   *
+   * Only `https:`, `http:` and `mailto:`, each opening outside the
+   * window: a path or a fragment stays text, since inside a widget's frame it
+   * would lead into Kolibri rather than anywhere the visitor meant to go.
+   * Images stay off — a picture loaded from wherever a line pointed is still
+   * not something a visitor's window should fetch.
+   */
+  teamLinks?: boolean;
   /**
    * Every line break in a paragraph is kept, as a chat line was before this
    * renderer drew it: "Hi,⏎thanks" from a visitor or a colleague is two lines,
@@ -297,15 +311,18 @@ function inline(text: string, refs?: MarkdownOptions): string {
     return url ? `<img src="${url}" alt="${alt}" loading="lazy" />` : match;
   });
 
+  // A member's line in the support chat: links, but only the kind that leave the window.
+  const outward = !!refs?.untrusted && !!refs.teamLinks;
   out = out.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+&quot;(?:(?!&quot;).)*&quot;)?\)/g, (match, label: string, href: string) => {
-    if (refs?.untrusted) return match;
+    if (refs?.untrusted && !outward) return match;
     const url = safeUrl(href);
     if (!url) return match;
+    if (outward && !/^(https?:|mailto:)/i.test(url)) return match;
     const external = /^https?:/i.test(url);
     return `<a href="${url}"${external ? ' target="_blank" rel="noopener noreferrer"' : ''}>${label}</a>`;
   });
 
-  if (!refs?.untrusted) out = out.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>');
+  if (!refs?.untrusted || outward) out = out.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>');
   // After the links, so a URL that happens to hold braces is already an anchor
   // and is left alone; before the emphasis rules, which have nothing to say
   // about braces either way.
@@ -735,6 +752,71 @@ function blocks(lines: string[], refs: MarkdownOptions | undefined, state: Rende
   closeParagraph();
   closeLists();
   return html.join('\n');
+}
+
+/**
+ * A chat line as plain text, keeping its lines: for the email that follows a
+ * support answer to a visitor who left, which is text and draws nothing.
+ *
+ * It used to be the line as written, with only its charts turned into
+ * numbers, so the email said `**Settings** → **Billing**` and a table arrived
+ * as rows of pipes — and once the assistant was asked to put every name on the
+ * screen in bold, most answers would have. Emphasis loses its markers, a link
+ * keeps its address in brackets (the email is the one place it can be
+ * clicked from), a table row says what each of its cells is, and a chart is
+ * its numbers (`chartsAsText`). Lists and line breaks stay as they were.
+ */
+export function markdownAsText(source: string, locale?: string): string {
+  const lines = chartsAsText(String(source ?? ''), locale).replace(/\r\n?/g, '\n').split('\n');
+  const out: string[] = [];
+  let header: string[] | null = null;
+  const cells = (row: string) => row.trim().replace(/^\||\|$/g, '').split('|').map((cell) => inlineAsText(cell.trim()));
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
+    const isRow = /^\s*\|.*\|\s*$/.test(line);
+    if (!isRow) {
+      header = null;
+      out.push(inlineAsText(line.replace(/^\s{0,3}#{1,6}\s+/, '').replace(/^\s{0,3}>\s?/, '')));
+      continue;
+    }
+    // A separator row says the row above was the header; it is not itself said.
+    if (/^\s*\|?(\s*:?-{3,}:?\s*\|)+\s*:?-*:?\s*\|?\s*$/.test(line)) continue;
+    if (!header && /^\s*\|?(\s*:?-{3,}:?\s*\|)+/.test(lines[index + 1] ?? '')) {
+      header = cells(line);
+      continue;
+    }
+    const row = cells(line);
+    const [first, ...rest] = row;
+    // An empty cell says nothing, so neither does its column's name.
+    const named = rest.map((cell, at) => (!cell.trim() ? '' : header?.[at + 1] ? `${header[at + 1]}: ${cell}` : cell)).filter(Boolean);
+    out.push(named.length ? `${first} — ${named.join(', ')}` : first);
+  }
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/** What a backslash may escape in a line, each held as a character of its own while the markers go. */
+const ESCAPABLE = '\\`*_{}[]()#+-.!|>~';
+
+/** One line's emphasis, links and page links as the words they are, for plain text. */
+function inlineAsText(text: string): string {
+  return text
+    .replace(/(?: {2,}|\\)$/, '')
+    // Held first: `\*literal\*` is two asterisks, not the edges of an emphasis.
+    .replace(/\\([\\`*_{}[\]()#+\-.!|>~])/g, (_, char: string) => String.fromCharCode(0xE100 + ESCAPABLE.indexOf(char)))
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/!\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g, (_, alt: string, src: string) => (alt.trim() ? `${alt.trim()} (${src})` : src))
+    .replace(/\[\[([^[\]|\n]+)(?:\|([^[\]\n]*))?\]\]/g, (_, title: string, alias: string | undefined) => (alias?.trim() || title.trim()))
+    .replace(/\[([^\]]+)\]\(([^)\s]+)[^)]*\)/g, (_, label: string, href: string) => {
+      const address = href.replace(/^mailto:/i, '');
+      return label.trim() === address || label.trim() === href ? href.replace(/^mailto:/i, '') : `${label} (${address})`;
+    })
+    .replace(BAR, (_, left: string, unit: string) => (unit === '%' ? `${left}%` : `${left}/${unit.slice(1).trim()}`))
+    .replace(/\*\*((?:[^*]|\*(?!\*))+?)\*\*/g, '$1')
+    .replace(/(^|\W)__((?:[^_]|_(?!_))+?)__(?=\W|$)/g, '$1$2')
+    .replace(/(^|[^*])\*([^*\s][^*]*)\*(?!\*)/g, '$1$2')
+    .replace(/(^|\W)_([^_\s][^_]*)_(?=\W|$)/g, '$1$2')
+    .replace(/~~([^~]+)~~/g, '$1')
+    .replace(/[\uE100-\uE1FF]/g, (char) => ESCAPABLE[char.charCodeAt(0) - 0xE100] ?? char);
 }
 
 /** First meaningful line, for previews and list rows. */

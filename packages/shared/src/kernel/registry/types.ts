@@ -2661,6 +2661,12 @@ export interface Widget extends Base {
    * Read defensively — a widget synced before the column existed has none.
    */
   context_fields?: WidgetContextField[];
+  /**
+   * How the model writes for this business, in the admin's words: the form of
+   * address, names it never translates. Optional because a widget synced
+   * before the column existed has none.
+   */
+  assistant_style?: string | null;
   created_by: ID | null;
 }
 
