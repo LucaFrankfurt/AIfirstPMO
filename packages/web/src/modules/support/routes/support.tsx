@@ -269,6 +269,9 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
     const agent = message.author === 'agent' || (!message.author && !!message.author_id);
     const author = agent ? members.get(message.author_id ?? '') : undefined;
     const sources = Array.isArray(message.sources) ? message.sources : [];
+    // Read defensively: a line synced before these columns has neither.
+    const sourceIds = Array.isArray(message.source_ids) ? message.source_ids : [];
+    const links = Array.isArray(message.links) ? message.links : [];
     return {
       id: message.id,
       // The model writes for the team, so its lines are on the team's side,
@@ -281,11 +284,23 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
       // Ours and the assistant's may hold a table or a chart; the visitor's
       // line stays exactly the text they typed.
       body: (agent || bot) && message.body
-        ? <RichText source={message.body} tableLabel={t('insights.tableView')} locale={locale} teamLinks={agent} />
+        ? <RichText source={message.body} tableLabel={t('insights.tableView')} locale={locale} teamLinks={agent} linkAllow={bot ? links : undefined} />
         : message.body,
       at: message.created_at,
       meta: bot ? <span>{t('support.assistantLabel')}</span> : undefined,
-      below: sources.length ? <span className="mt-0.5 px-1 text-caption text-muted">{t('support.sources')}: {sources.join(', ')}</span> : undefined,
+      // The pages an answer rests on, each a way to the page itself — by id,
+      // so a page renamed since still opens.
+      below: sources.length ? (
+        <span className="mt-0.5 px-1 text-caption text-muted">
+          {t('support.sources')}:{' '}
+          {sources.map((title, at) => (
+            <span key={`${title}-${at}`}>
+              {at > 0 && ', '}
+              {sourceIds[at] ? <Link className="underline" to={`/pages/${sourceIds[at]}`}>{title}</Link> : title}
+            </span>
+          ))}
+        </span>
+      ) : undefined,
       files: filesOf(message).map((file) => ({ key: file.hash, name: file.name, type: file.type, src: fileSrc(fileUrl(file)), width: file.width, height: file.height })),
     };
   });

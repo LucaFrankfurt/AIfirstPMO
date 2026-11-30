@@ -355,7 +355,8 @@ describe('how it writes', () => {
     assert.match(system, /Steps the visitor takes one after another are a numbered list, one step a line\./);
     assert.match(system, /exactly as the knowledge writes it, never translated, and in bold: \*\*Settings\*\*\./);
     assert.match(system, /\*\*Settings\*\* → \*\*Billing\*\* → \*\*Manage modules\*\*\. Nothing else is bold\./);
-    assert.match(system, /Never write a link — no \[text\]\(address\), no \[\[page\]\]/);
+    assert.match(system, /A link only to an address the knowledge gives/);
+    assert.match(system, /never write \[\[page\]\]: a page is named by its title/);
     assert.doesNotMatch(system, /wants you to write/, 'a widget with no rules of its own adds no heading for them');
   });
 
@@ -610,6 +611,73 @@ describe('knowledge that does not fit', () => {
   });
 });
 
+describe('links in an answer', () => {
+  let linked: any;
+  let help: any;
+  before(async () => {
+    help = await ok(`/api/workspaces/${workspaceId}/pages`, {
+      title: 'Cancelling', public_knowledge: true, public_url: '  https://help.example.com/cancelling  ',
+      content: 'Cancel up to a day before at https://app.example.com/bookings. Questions: support@example.com.',
+    });
+    linked = await ok(`/api/workspaces/${workspaceId}/widgets`, {
+      project_id: projectId, name: 'Linked', identity: 'anonymous', origins: ['example.com'], assistant: 'answer',
+      knowledge: [help.id], assistant_budget: 100,
+    });
+  });
+
+  it('keeps a page\'s public address, as a web address or not at all', async () => {
+    assert.equal(get<any>(`SELECT public_url FROM pages WHERE id = ?`, help.id).public_url, 'https://help.example.com/cancelling', 'trimmed');
+    const odd = await ok(`/api/workspaces/${workspaceId}/pages`, { title: 'Odd', public_url: 'javascript:alert(1)' });
+    assert.equal(get<any>(`SELECT public_url FROM pages WHERE id = ?`, odd.id).public_url, null, 'never a script, put in front of a visitor as a link');
+    const ftp = await ok(`/api/workspaces/${workspaceId}/pages`, { title: 'Odder', public_url: 'ftp://files.example.com/x' });
+    assert.equal(get<any>(`SELECT public_url FROM pages WHERE id = ?`, ftp.id).public_url, null);
+  });
+
+  it('tells the model where a page can be read, and keeps only the links the pages hold', async () => {
+    reply = () => JSON.stringify({
+      answer: 'Cancel in [your bookings](https://app.example.com/bookings) up to a day before — see [the help](https://help.example.com/cancelling). '
+        + 'Or [ask us](mailto:support@example.com). Not [this](https://evil.example/phish), nor [[Cancelling]], nor ![a picture](https://help.example.com/cancelling). '
+        + 'Also https://app.example.com/bookings.',
+      sources: ['Cancelling'], handover: false,
+    });
+    resetRateLimits();
+    const opened = (await visit(`/w/${linked.id}/session`, { name: 'Lea' })).json;
+    await visit(`/w/${linked.id}/messages`, { body: 'How do I cancel?' }, opened.session);
+    await settled();
+    assert.match(asked.at(-1)!.user, /### Cancelling\n\(A visitor can read this page at https:\/\/help\.example\.com\/cancelling\)\n/);
+    const line = linesOf(opened.conversation.id).at(-1);
+    assert.equal(line.body,
+      'Cancel in [your bookings](https://app.example.com/bookings) up to a day before — see [the help](https://help.example.com/cancelling). '
+      + 'Or [ask us](mailto:support@example.com). Not this, nor Cancelling, nor a picture. '
+      + 'Also https://app.example.com/bookings.');
+    assert.deepEqual(JSON.parse(line.links), ['https://app.example.com/bookings', 'https://help.example.com/cancelling', 'mailto:support@example.com']);
+    assert.deepEqual(JSON.parse(line.source_ids), [help.id], 'by id, which a rename does not change');
+
+    // The visitor's window: the checked addresses, and the source linked where it can be read.
+    const thread = (await visit(`/w/${linked.id}/messages`, undefined, opened.session)).json;
+    const bot = thread.messages.find((one: any) => one.author === 'bot');
+    assert.deepEqual(bot.links, JSON.parse(line.links));
+    assert.deepEqual(bot.source_links, [{ title: 'Cancelling', url: 'https://help.example.com/cancelling' }]);
+    const mine = thread.messages.find((one: any) => one.author === 'visitor');
+    assert.equal(mine.links, undefined, 'only the model\'s lines carry them');
+  });
+
+  it('links a source by its page as it is now: renamed still links, unmarked links nowhere', async () => {
+    resetRateLimits();
+    const opened = (await visit(`/w/${linked.id}/session`, { name: 'Max' })).json;
+    reply = () => '{"answer":"A day before.","sources":["Cancelling"],"handover":false}';
+    await visit(`/w/${linked.id}/messages`, { body: 'When can I cancel?' }, opened.session);
+    await settled();
+    await ok(`/api/pages/${help.id}`, { title: 'Cancelling a booking' }, 'PATCH');
+    let bot = (await visit(`/w/${linked.id}/messages`, undefined, opened.session)).json.messages.find((one: any) => one.author === 'bot');
+    assert.deepEqual(bot.source_links, [{ title: 'Cancelling', url: 'https://help.example.com/cancelling' }], 'the title it was answered with, the address it has now');
+    await ok(`/api/pages/${help.id}`, { public_knowledge: false }, 'PATCH');
+    bot = (await visit(`/w/${linked.id}/messages`, undefined, opened.session)).json.messages.find((one: any) => one.author === 'bot');
+    assert.deepEqual(bot.source_links, [{ title: 'Cancelling', url: null }], 'a page no longer public sends nobody to it');
+    await ok(`/api/pages/${help.id}`, { title: 'Cancelling', public_knowledge: true }, 'PATCH');
+  });
+});
+
 describe('the assistant over MCP', () => {
   let token = '';
   let rpc = 0;
@@ -641,6 +709,13 @@ describe('the assistant over MCP', () => {
     assert.equal(listed.secret, undefined, 'the signing secret never leaves');
   });
 
+  it('gives a page a public address, refuses one that is no address, and clears it', async () => {
+    const page = await tool('update_page', { page: 'Prices', public_url: 'https://help.example.com/prices' });
+    assert.equal(page.public_url, 'https://help.example.com/prices');
+    await assert.rejects(tool('update_page', { page: 'Prices', public_url: 'help.example.com/prices' }), /public_url is a web address starting with https:\/\//);
+    assert.equal((await tool('update_page', { page: 'Prices', public_url: '' })).public_url, null);
+  });
+
   it('sets the widget\'s own writing rules, says them back, and refuses more than fit rather than cutting them', async () => {
     const set = await tool('update_widget', { widget: 'Prospects', style: 'Address the visitor as du.' });
     assert.equal(set.style, 'Address the visitor as du.');
@@ -669,7 +744,7 @@ describe('the assistant over MCP', () => {
     // `model` is the one that answered: the configured one, as none was named.
     // No count from the provider is said as none, rather than as a zero.
     assert.deepEqual(tried, {
-      answer: '29 EUR a month.', sources: ['Prices'], handover: false, pages_read: ['Prices'], knowledge_mode: 'whole', model: 'fake', usage: null,
+      answer: '29 EUR a month.', sources: ['Prices'], handover: false, links: [], pages_read: ['Prices'], knowledge_mode: 'whole', model: 'fake', usage: null,
     });
     assert.match(asked.at(-1)!.user, /\{"from":"visitor","text":"How much is the shop plan\?"\}/);
     assert.deepEqual(
@@ -1124,7 +1199,8 @@ describe('what the model writes, afterwards', () => {
     const plain = get<any>(`SELECT * FROM email_queue WHERE id = ?`, pendingMail(formatted.id)).body_text;
     assert.match(plain, /1\. Open Settings → Billing\.\n2\. Press Manage modules\./);
     assert.match(plain, /Website — Price: 29 EUR/);
-    assert.match(plain, /More: the help page \(https:\/\/example\.com\/help\)/, 'the link keeps its address: the email is where it can be clicked');
+    assert.match(plain, /More: the help page\.?$/m, 'a link no page holds is its words, in the window and the email alike');
+    assert.doesNotMatch(plain, /example\.com\/help/);
     assert.doesNotMatch(plain, /\*\*|\|/);
 
     // A German visitor of an instance in English is emailed in German.

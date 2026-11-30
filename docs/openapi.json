@@ -1924,9 +1924,31 @@
             "type": "string",
             "readOnly": true
           },
+          "links": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The addresses a model's line may link to, checked by the server against the pages it was given; a link to anything else is drawn as its words. Empty on every line but the model's, and on its lines written before the check.",
+            "readOnly": true
+          },
           "seq": {
             "type": "number",
             "description": "Server-assigned, workspace-monotonic sync cursor.",
+            "readOnly": true
+          },
+          "source_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The same pages by id, in the same order. Read defensively: a line synced before the column has none.",
             "readOnly": true
           },
           "sources": {
@@ -1934,7 +1956,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The knowledge pages a model's answer rests on, by title.",
+            "description": "The knowledge pages a model's answer rests on, by title — as they were called when it answered.",
             "readOnly": true
           },
           "updated_at": {
@@ -3874,6 +3896,13 @@
               "null"
             ],
             "description": "Written for people outside the workspace: everything on it may be told to a visitor. Only a page marked so can be a support assistant's knowledge. A mark rather than a separate kind of page, because the risk it answers is a sentence, not a format: a planning page with a margin calculation in it was given to a widget, and the model quoted its proposals to a customer as prices. The mark is what the person editing the page sees. Read it defensively — a page synced before the column existed has none."
+          },
+          "public_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where a visitor can read this page themselves, e.g. a help centre's article: what a support answer's source links to. Optional because a page synced before the column existed has none."
           },
           "seq": {
             "type": "number",

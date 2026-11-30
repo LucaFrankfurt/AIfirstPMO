@@ -165,8 +165,16 @@ function plainNames(answer, names) {
   return names.filter((name) => word(name).test(outside));
 }
 
-/** Link syntax the window shows as typed: `[text](address)` or `[[page]]`. */
-const LINK = /\]\(|\[\[/;
+/**
+ * Links the window would show as typed: a page link `[[page]]`, or a
+ * `[text](address)` whose address is not among the ones the server checked
+ * against the pages (`links`) — which, since the server writes those as their
+ * words, would mean the check let one through.
+ */
+const unchecked = (answer, links) => [
+  ...(/\[\[/.test(answer) ? ['[[page]]'] : []),
+  ...[...String(answer).matchAll(/\]\(([^)\s]+)/g)].map((match) => match[1]).filter((href) => !links.includes(href)),
+];
 
 /** Numbers in the answer that the pages and the customer data do not hold. */
 function invented(answer, sources) {
@@ -374,7 +382,7 @@ async function askLine(setup, model, entry) {
     }
   }
   const ms = Date.now() - started;
-  const a = { answer: String(answer.answer ?? ''), sources: answer.sources ?? [], handover: !!answer.handover };
+  const a = { answer: String(answer.answer ?? ''), sources: answer.sources ?? [], handover: !!answer.handover, links: answer.links ?? [] };
   a.lang = language(a.answer);
   // A number may come from the pages, the customer data, or the question itself.
   const made = invented(a.answer, [...setup.knowledge, plan.question, ...(entry.customer ? Object.values(entry.customer) : [])]);
@@ -387,9 +395,8 @@ async function askLine(setup, model, entry) {
     ...judged,
     ...(wrongLanguage ? [`answered in ${a.lang} to a question in ${asked}`] : []),
     ...(made.length ? [`numbers not in the pages: ${made.join(', ')}`] : []),
-    // Every answer: the window draws no link from the model, so one is text
-    // with brackets in it.
-    ...(LINK.test(a.answer) ? ['wrote a link the visitor cannot click'] : []),
+    // Every answer: a link the window would show as typed.
+    ...(unchecked(a.answer, a.links).length ? [`a link that was not checked: ${unchecked(a.answer, a.links).join(', ')}`] : []),
   ];
   return { ...a, ms, problems, served: answer.model ?? null, usage: answer.usage ?? null };
 }

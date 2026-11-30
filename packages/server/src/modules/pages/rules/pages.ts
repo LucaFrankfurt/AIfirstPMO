@@ -76,6 +76,23 @@ function applyPageInvariants(values: Record<string, unknown>, existing: Row | un
       forced.public_knowledge = marked;
     }
   }
+  // An address a visitor's browser may be sent to, or none: `https:` or
+  // `http:`, whole, at most 500 characters. Anything else is dropped rather
+  // than stored, since it would be put in front of a visitor as a link.
+  if (values.public_url !== undefined) {
+    const raw = typeof values.public_url === 'string' ? values.public_url.trim() : '';
+    let url: string | null = null;
+    try {
+      const parsed = new URL(raw);
+      if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && raw.length <= 500) url = raw;
+    } catch {
+      url = null;
+    }
+    if (url !== values.public_url) {
+      values.public_url = url;
+      forced.public_url = url;
+    }
+  }
   settleCrdtText(values, existing, forced, PAGE_TEXT);
 }
 

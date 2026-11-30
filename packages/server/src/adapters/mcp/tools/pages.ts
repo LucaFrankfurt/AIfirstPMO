@@ -51,6 +51,24 @@ const pageView = (row: Row): Record<string, unknown> => {
   return rest;
 };
 
+const PUBLIC_URL = 'Where a visitor can read this page themselves, e.g. a help centre\'s article (https://…). A support '
+  + 'answer that rests on the page links its source there, and may link the address in its words.';
+
+/**
+ * A public address, or none — refused aloud where the screen would quietly
+ * drop it, since a typo here is a source that links nowhere and nobody says why.
+ */
+function publicUrl(value: unknown): string | null {
+  const raw = typeof value === 'string' ? value.trim() : '';
+  if (!raw) return null;
+  try {
+    if (['https:', 'http:'].includes(new URL(raw).protocol) && raw.length <= 500) return raw;
+  } catch {
+    // Said below.
+  }
+  throw new McpError(`public_url is a web address starting with https://, at most 500 characters — not "${raw.slice(0, 80)}"`);
+}
+
 /** `public_knowledge` as the write path stores it. */
 const marked = (value: unknown): number => (value === true || Number(value) === 1 ? 1 : 0);
 
@@ -367,6 +385,7 @@ export const pageTools: ToolDef[] = [
           description: "How finished it is — a rung's name, its id, or one of `draft`, `review`, `final`. Left out, it starts on the workspace's draft.",
         },
         public_knowledge: { type: 'boolean', description: PUBLIC_KNOWLEDGE },
+        public_url: { type: 'string', description: PUBLIC_URL },
         ...ORGANISE,
       },
     },
@@ -405,6 +424,7 @@ export const pageTools: ToolDef[] = [
         // puts it on the workspace's draft — one answer, not two.
         ...(args.status === undefined ? {} : { status_id: findStatus(String(args.status), workspaceId).id }),
         ...(args.public_knowledge === undefined ? {} : { public_knowledge: marked(args.public_knowledge) }),
+        ...(args.public_url === undefined ? {} : { public_url: publicUrl(args.public_url) }),
       }, writeOpts(workspaceId, ctx));
       if (!board) return pageView(row);
       const made = writeEntity('artboard', uid(), {
@@ -439,6 +459,7 @@ export const pageTools: ToolDef[] = [
           description: "Move it to this rung — a name, an id, or one of `draft`, `review`, `final`.",
         },
         public_knowledge: { type: 'boolean', description: `Mark or unmark it. ${PUBLIC_KNOWLEDGE}` },
+        public_url: { type: 'string', description: `${PUBLIC_URL} \`""\` clears it.` },
         ...ORGANISE,
         workspace_id: { type: 'string' },
       },
@@ -467,6 +488,7 @@ export const pageTools: ToolDef[] = [
       if (args.format !== undefined) patch.format = asFormat(args.format);
       if (args.parent !== undefined) Object.assign(patch, reparent(page, String(args.parent), workspaceId, ctx));
       if (args.public_knowledge !== undefined) patch.public_knowledge = marked(args.public_knowledge);
+      if (args.public_url !== undefined) patch.public_url = publicUrl(args.public_url);
       Object.assign(patch, organise(args, page, workspaceId, ctx));
       const { row } = writeEntity('page', page.id, patch, writeOpts(workspaceId, ctx));
       // Said in the answer, because rewriting other people's pages is a real

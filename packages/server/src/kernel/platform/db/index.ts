@@ -244,6 +244,14 @@ for (const [table, column, definition] of [
   // widget before it, so none reads a page more than it did: a knowledge base
   // of 77 pages was read 6 at a time, and saying "all of it" is the admin's.
   ['widgets', 'knowledge_subpages', 'INTEGER NOT NULL DEFAULT 0'],
+  // Where a visitor can read a knowledge page, and which pages and addresses
+  // a model's line rests on and may link to. None on any row before them: a
+  // page has no public address until somebody gives it one, and a line the
+  // model wrote before its links were checked links nowhere — read
+  // defensively on the screens, since both tables have synced.
+  ['pages', 'public_url', 'TEXT'],
+  ['conversation_messages', 'source_ids', `TEXT NOT NULL DEFAULT '[]'`],
+  ['conversation_messages', 'links', `TEXT NOT NULL DEFAULT '[]'`],
 ] as const) {
   const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
   if (!columns.some((c) => c.name === column)) {

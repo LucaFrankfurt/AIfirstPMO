@@ -121,6 +121,23 @@ function summaryView(conversation: Row) {
 }
 
 /** A message as the visitor sees it: who answered is a name, not a user id; the model is the model. */
+/**
+ * Where a visitor can read each page a model's line rests on, as the page says
+ * now: its public address while it is still public knowledge, or none. By id,
+ * so a page renamed since still links; by the title the line was written with,
+ * which is what the visitor read under it.
+ */
+function sourceLinks(message: Row): { title: string; url: string | null }[] {
+  const titles = listOf(message.sources).map(String);
+  const ids = listOf(message.source_ids).map(String);
+  const pages = new Map(ids.length ? all<Row>(
+    `SELECT id, public_url FROM pages
+      WHERE id IN (${ids.map(() => '?').join(',')}) AND deleted_at IS NULL AND public_knowledge = 1 AND access <> 'private'`,
+    ...ids,
+  ).map((row) => [String(row.id), row.public_url ? String(row.public_url) : null]) : []);
+  return titles.map((title, at) => ({ title, url: pages.get(ids[at] ?? '') ?? null }));
+}
+
 const messageView = (message: Row) => ({
   id: message.id,
   author: message.author,
@@ -128,6 +145,9 @@ const messageView = (message: Row) => ({
   body: message.body,
   files: parseFiles(message.files),
   sources: listOf(message.sources),
+  // Only for the model's lines: the pages it rests on, linked where they can
+  // be read, and the addresses its words may link to.
+  ...(message.author === 'bot' ? { source_links: sourceLinks(message), links: listOf(message.links).map(String) } : {}),
   created_at: message.created_at,
   seq: message.seq,
 });

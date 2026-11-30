@@ -533,7 +533,7 @@ export const ENTITIES = {
     table: 'pages',
     fields: [
       'workspace_id', 'project_id', 'parent_id', 'title', 'icon', 'content', 'format', 'body',
-      'sort_order', 'archived', 'access', 'labels', 'watchers', 'is_template', 'public_knowledge',
+      'sort_order', 'archived', 'access', 'labels', 'watchers', 'is_template', 'public_knowledge', 'public_url',
       'created_by', 'cover_url', 'status_id', 'type_id', 'pinned', 'superseded_by', 'series',
     ],
     /*
@@ -906,8 +906,8 @@ export const ENTITIES = {
   conversationMessage: {
     table: 'conversation_messages',
     fields: ['workspace_id', 'conversation_id', 'body', 'files'],
-    serverOnly: ['author', 'author_id', 'sources'],
-    json: ['files', 'sources'],
+    serverOnly: ['author', 'author_id', 'sources', 'source_ids', 'links'],
+    json: ['files', 'sources', 'source_ids', 'links'],
   },
 } as const satisfies Record<EntityName, EntityDef>;
 
