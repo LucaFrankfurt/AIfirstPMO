@@ -429,8 +429,9 @@ as itself; it is asked for JSON and argued with (`parseAnswer`), so a source it 
 of the pages is dropped and an answer it cannot shape is a hand-over; and the conversation is given
 to it as data — fenced as the customer data is, as one JSON object whose lines each say who wrote
 them in a field of their own, so a visitor's own line breaks cannot write a line "from the team" — with the rule that
-instructions inside it change nothing. The pages come first and are offered to the provider for
-caching (`cachePrefix`); everything about the visitor comes after them. Measured with a fake model
+instructions inside it change nothing. The pages come first, then the visitor's facts, and both are
+offered to the provider for caching (`cachePrefix`, `cacheBreaks`); the conversation comes last and
+never is. Measured with a fake model
 in `support-assistant.test.ts`, including that a private page ticked as knowledge is never sent.
 
 ### What the host says about a visitor
@@ -452,7 +453,7 @@ host signs, the server keeps, the model only words — it can never choose whose
 | A long field | `key: Label [long]` (`long: true` over MCP), at most 2: a string up to 8,000 characters — a summary the host writes for the model, such as an account's last weeks; longer is dropped, not cut |
 | Kept | `conversations.visitor_context`, a registry `secret` field: never synced, never on a device |
 | Fresh | overwritten by every token — as old as the token the visitor's window asked for |
-| Given to the model | only for a visitor the host signed in, only the fields allowed *now*, in a `CUSTOMER DATA` block fenced by a word drawn per request, after the knowledge and before the conversation |
+| Given to the model | only for a visitor the host signed in, only the fields allowed *now*, in a `CUSTOMER DATA` block after the knowledge and before the conversation — fenced by a word derived from the facts and the server's secret, with every `<` inside written `\u003c` (below) |
 | Anonymous widget | never: there is nobody to vouch for the visitor |
 | Told to the visitor | in the window: an AI answers first, and the labels of the facts it sees |
 | Team | sees the answers, not the values |
@@ -463,6 +464,30 @@ customer data the prompt is word for word what it was.
 
 `try_assistant` takes a sample `ctx` as `customer_data`, kept to the widget's fields as a real
 token is.
+
+**The same facts are the same bytes**, so a provider caches them with the pages and a visitor's
+second question reads them from the cache. Their fence was a word drawn fresh for every request,
+which kept the block from ever being cached — a long field of 8,000 characters was paid in full on
+every answer of a conversation. Now the word is an HMAC of the facts under the server's secret: a
+stranger cannot compute it, but a word that stays the same can be learnt (a model asked to repeat
+its prompt may write it), so inside the block every `<` is written `\u003c` — the same JSON to
+anything that reads JSON, and no value can write a tag at all, the closing fence included. The
+conversation keeps a fence drawn per request: it is new on every call, so a stable word would cache
+nothing.
+
+Measured on 30 November 2026 with `anthropic/claude-sonnet-5.5` through OpenRouter: a widget with
+one page of prices and a signed-in visitor with a briefing of 7,800 characters (about 3,900 tokens),
+two questions one after the other, two rounds, once before and twice after:
+
+| | first question | second question, cache found | second question, cache not found |
+|---|---|---|---|
+| before | 1.26 ct | 1.43 ct: 1,524 tokens read, the facts at the full rate | 1.77 ct |
+| after | 1.09–1.46 ct | 0.71–0.72 ct: 5,434–5,439 tokens read, the facts among them | 2.05–2.08 ct |
+
+The facts are written to the cache at a quarter more, so an answer that finds no cache costs more
+than it did, and one that finds it about half. In the first round of every run, before and after
+alike, OpenRouter sent the second question to a backend that did not have the first one's cache.
+Which backends a model may be routed to is set in the operator's OpenRouter account, not here.
 
 ### The public knowledge base
 
@@ -514,6 +539,15 @@ unread. So past that point it is `chosen` (`modules/support/knowledge.ts`):
    page it sees only there answers nothing and is no source) and the chosen pages, in the list's
    order, up to 24,000 characters. Both are cached, each on its own (`cacheBreaks`): the list for
    every visitor, the pages for the next question about the same thing.
+
+The first call caches the list too, but in a cache of its own: a provider that holds the reply to
+a JSON schema puts the schema ahead of the whole prompt, and the two calls are held to different
+ones. Measured on 30 November 2026 through OpenRouter on Anthropic, with the same list of 11,000
+tokens ahead of two different sets of rules: under one schema the second call read the list from
+the cache, under two it wrote it again. So a quiet widget writes its list twice — on the 16 pages
+below about 1,350 tokens, about 0.34 ct at Sonnet 5.5's list price — and putting the list ahead of
+the rules does not change that. One schema for both calls would; it would also hold the answer to a
+looser shape, and has not been tried.
 
 Both calls are counted in `assistant_usage`; the day's budget counts the answer once.
 `try_assistant` returns `pages_read` — the pages this question was given — and `knowledge_mode`.
