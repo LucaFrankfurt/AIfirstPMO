@@ -1218,6 +1218,9 @@ CREATE TABLE IF NOT EXISTS pages (
   -- Written for people outside the workspace. Only a page marked so can be a
   -- support assistant's knowledge.
   public_knowledge INTEGER NOT NULL DEFAULT 0,
+  -- Where a visitor can read the page themselves — a help centre's article.
+  -- What a support answer's source links to, and an address it may link.
+  public_url   TEXT,
   created_by   TEXT,
   cover_url    TEXT,
   -- How finished the page is: a row in `page_statuses`. NULL on every page
@@ -2416,6 +2419,11 @@ CREATE TABLE IF NOT EXISTS conversation_messages (
   files           TEXT NOT NULL DEFAULT '[]',
   -- The knowledge pages a model's answer rests on, by title.
   sources         TEXT NOT NULL DEFAULT '[]',
+  -- The same pages by id, in the same order: a title is renamed, an id is not.
+  source_ids      TEXT NOT NULL DEFAULT '[]',
+  -- The addresses a model's line may link to, checked by the server against
+  -- the pages it was given. A link to any other is drawn as its words.
+  links           TEXT NOT NULL DEFAULT '[]',
   created_at      INTEGER NOT NULL,
   updated_at      INTEGER NOT NULL,
   deleted_at      INTEGER,

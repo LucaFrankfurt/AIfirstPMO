@@ -110,6 +110,19 @@ describe('text from outside the workspace', () => {
     assert.doesNotMatch(renderMarkdown('[x](javascript:alert(1))', { untrusted: true, teamLinks: true }), /<a /);
   });
 
+  it('draws a model\'s links only to the addresses the server checked, and leaves the rest as typed', () => {
+    const allow = ['https://help.example.com/a', 'mailto:help@example.com'];
+    const html = renderMarkdown('[Help](https://help.example.com/a) [Evil](https://evil.example) [Mail](mailto:help@example.com) '
+      + 'See https://help.example.com/a. Or https://evil.example. ![pic](https://help.example.com/a) [x](javascript:alert(1))', { untrusted: true, linkAllow: allow });
+    assert.match(html, /<a href="https:\/\/help\.example\.com\/a" target="_blank" rel="noopener noreferrer">Help<\/a>/);
+    assert.match(html, /<a href="mailto:help@example\.com">Mail<\/a>/);
+    assert.match(html, /\[Evil\]\(https:\/\/evil\.example\)/, 'not on the list: the text it was written as');
+    assert.match(html, /See <a href="https:\/\/help\.example\.com\/a" target="_blank" rel="noopener noreferrer">https:\/\/help\.example\.com\/a<\/a>\./, 'a bare address on the list, without its full stop');
+    assert.match(html, /Or https:\/\/evil\.example\./);
+    assert.doesNotMatch(html, /<img |javascript:alert\(1\)"/);
+    assert.doesNotMatch(renderMarkdown('[Help](https://help.example.com/a)', { untrusted: true, linkAllow: [] }), /<a /, 'an empty list is no link at all');
+  });
+
   it('draws no link for anybody else, whatever the line says', () => {
     assert.doesNotMatch(renderMarkdown(line, { untrusted: true, teamLinks: false }), /<a /);
   });

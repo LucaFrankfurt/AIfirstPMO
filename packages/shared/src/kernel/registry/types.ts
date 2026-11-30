@@ -1474,6 +1474,12 @@ export interface Page extends Base {
    * defensively — a page synced before the column existed has none.
    */
   public_knowledge?: number;
+  /**
+   * Where a visitor can read this page themselves, e.g. a help centre's
+   * article: what a support answer's source links to. Optional because a page
+   * synced before the column existed has none.
+   */
+  public_url?: string | null;
   created_by: ID;
   cover_url: string | null;
   /**
@@ -2716,8 +2722,16 @@ export interface ConversationMessage extends Base {
   author_id: ID | null;
   body: string;
   files: ConversationFile[];
-  /** The knowledge pages a model's answer rests on, by title. */
+  /** The knowledge pages a model's answer rests on, by title — as they were called when it answered. */
   sources: string[];
+  /** The same pages by id, in the same order. Read defensively: a line synced before the column has none. */
+  source_ids?: ID[];
+  /**
+   * The addresses a model's line may link to, checked by the server against the
+   * pages it was given; a link to anything else is drawn as its words. Empty
+   * on every line but the model's, and on its lines written before the check.
+   */
+  links?: string[];
 }
 
 export interface EntityMap {

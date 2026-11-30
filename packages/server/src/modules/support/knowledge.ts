@@ -63,6 +63,8 @@ export interface KnowledgePage {
   keywords: string;
   /** Its section headings, for the list of pages. */
   sections: string[];
+  /** Where a visitor can read the page themselves, if somebody said so: an address the answer may link. */
+  url: string | null;
 }
 
 /** Read whole while the pages fit, chosen per question once they do not. */
@@ -170,7 +172,7 @@ export function knowledgeOf(widget: Row): Knowledge {
   const reached = reach(widget, named);
   const ids = reached.map((one) => one.id);
   const rows = new Map(all<Row>(
-    `SELECT p.id, p.title, p.content, p.format, p.access, p.public_knowledge, p.deleted_at, p.superseded_by,
+    `SELECT p.id, p.title, p.content, p.format, p.access, p.public_knowledge, p.public_url, p.deleted_at, p.superseded_by,
             (SELECT kind FROM page_statuses s WHERE s.id = p.status_id AND s.deleted_at IS NULL) AS kind
        FROM pages p
       WHERE p.id IN (${ids.map(() => '?').join(',')}) AND p.workspace_id = ?`,
@@ -182,6 +184,7 @@ export function knowledgeOf(widget: Row): Knowledge {
     const page = {
       id, title: String(row?.title ?? ''), text: '', chars: text.length, via,
       summary: summaryOf(text), keywords: excerpt(KEYWORDS.exec(text)?.[1] ?? '', 160), sections: sectionsOf(text),
+      url: row?.public_url ? String(row.public_url) : null,
     };
     const skipped: KnowledgeSkip | null = !row || row.deleted_at ? 'deleted'
       : row.access === 'private' ? 'private'
@@ -239,8 +242,62 @@ export function indexText(knowledge: Knowledge): string {
   return `PAGES — every page of the knowledge, one a line:\n${lines.join('\n')}`;
 }
 
-/** The pages given to a question, as the model reads them. */
+/**
+ * The pages given to a question, as the model reads them — each with the
+ * address a visitor can read it at, where it has one, so an answer may send
+ * them there.
+ */
 export function knowledgeText(pages: KnowledgePage[]): string {
   if (!pages.length) return 'KNOWLEDGE: (none)';
-  return `KNOWLEDGE:\n${pages.map((page) => `### ${page.title}\n${page.text}`).join('\n\n')}`;
+  return `KNOWLEDGE:\n${pages.map((page) =>
+    `### ${page.title}\n${page.url ? `(A visitor can read this page at ${page.url})\n` : ''}${page.text}`).join('\n\n')}`;
+}
+
+/** A web address as written in prose: up to the first space or bracket, without the punctuation that ends a sentence. */
+const WEB = /https?:\/\/[^\s<>()[\]"'`]+/g;
+const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+const trimmed = (url: string): string => url.replace(/[.,;:!?]+$/, '');
+
+/**
+ * Every address the pages given to a question hold — written in them, or
+ * where one can be read — as a link would carry it: a web address as it is,
+ * an email address as `mailto:`. What an answer may link to, and nothing else.
+ */
+export function addressesOf(pages: KnowledgePage[]): Set<string> {
+  const out = new Set<string>();
+  for (const page of pages) {
+    for (const match of page.text.matchAll(WEB)) out.add(trimmed(match[0]));
+    for (const match of page.text.matchAll(EMAIL)) out.add(`mailto:${match[0]}`);
+    if (page.url) out.add(page.url);
+  }
+  return out;
+}
+
+/**
+ * A model's line with only the links it may have: each `[words](address)`
+ * kept where the address is one the pages hold, and written as its words
+ * where it is not; a page link `[[Title]]` written as the title; a picture as
+ * its words. `links` is every address the line keeps — markdown links and
+ * bare addresses alike — which is what the window will draw as a link, and
+ * nothing more.
+ *
+ * Why a list kept beside the line rather than a check where it is drawn: the
+ * window and the inbox draw it, and neither knows which pages the answer was
+ * given. A line written before this has no list and links nowhere, as it
+ * never did.
+ */
+export function checkLinks(text: string, allowed: Set<string>): { body: string; links: string[] } {
+  const links = new Set<string>();
+  const may = (address: string) => allowed.has(address) || allowed.has(address.replace(/\/$/, '')) || allowed.has(`${address}/`);
+  const body = text
+    .replace(/!\[([^\]]*)\]\(([^)\s]*)[^)]*\)/g, (_, words: string) => words)
+    .replace(/\[\[([^[\]|\n]+)(?:\|([^[\]\n]*))?\]\]/g, (_, title: string, alias: string | undefined) => (alias?.trim() || title.trim()))
+    .replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (_, words: string, href: string) => {
+      if (!may(href)) return words;
+      links.add(href);
+      return `[${words}](${href})`;
+    });
+  // A bare address the pages hold is a link too, where the window draws one.
+  for (const match of body.matchAll(WEB)) if (may(trimmed(match[0]))) links.add(trimmed(match[0]));
+  return { body, links: [...links] };
 }

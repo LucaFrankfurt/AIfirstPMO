@@ -129,6 +129,13 @@ export interface MarkdownOptions {
    */
   teamLinks?: boolean;
   /**
+   * With `untrusted`: these addresses, and only these, are drawn as links — a
+   * model's line carries the ones the server checked against the pages it was
+   * given (`links`). Matched whole; any other link stays the text it was
+   * written as, the way every link in a model's line did before it was checked.
+   */
+  linkAllow?: readonly string[];
+  /**
    * Every line break in a paragraph is kept, as a chat line was before this
    * renderer drew it: "Hi,⏎thanks" from a visitor or a colleague is two lines,
    * not a soft wrap.
@@ -313,16 +320,25 @@ function inline(text: string, refs?: MarkdownOptions): string {
 
   // A member's line in the support chat: links, but only the kind that leave the window.
   const outward = !!refs?.untrusted && !!refs.teamLinks;
+  // A model's line: the addresses the server checked, and no others. Compared
+  // unescaped, as the server stored them; the line itself is escaped by now.
+  const checked = refs?.untrusted && !outward && refs.linkAllow?.length ? new Set(refs.linkAllow) : null;
+  const allowedHere = (href: string) => !refs?.untrusted || outward || !!checked?.has(unescapeHtml(href));
   out = out.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+&quot;(?:(?!&quot;).)*&quot;)?\)/g, (match, label: string, href: string) => {
-    if (refs?.untrusted && !outward) return match;
+    if (!allowedHere(href)) return match;
     const url = safeUrl(href);
     if (!url) return match;
-    if (outward && !/^(https?:|mailto:)/i.test(url)) return match;
+    if ((outward || checked) && !/^(https?:|mailto:)/i.test(url)) return match;
     const external = /^https?:/i.test(url);
     return `<a href="${url}"${external ? ' target="_blank" rel="noopener noreferrer"' : ''}>${label}</a>`;
   });
 
   if (!refs?.untrusted || outward) out = out.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>');
+  else if (checked) {
+    // A bare address on the list, without the full stop that ends its sentence.
+    out = out.replace(/(^|[\s(])(https?:\/\/[^\s<)]+?)([.,;:!?]*)(?=$|[\s<)])/g, (match, before: string, url: string, after: string) =>
+      (checked.has(unescapeHtml(url)) ? `${before}<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>${after}` : match));
+  }
   // After the links, so a URL that happens to hold braces is already an anchor
   // and is left alone; before the emphasis rules, which have nothing to say
   // about braces either way.

@@ -276,6 +276,25 @@ Kolibri. Before this a member could not send a visitor a link they could click; 
 arrived as `[the form](https://…)`. Pictures stay off for members too. Over MCP,
 `reply_to_conversation` says so.
 
+**The model's links are checked, not banned.** A model's line may link an address the pages it was
+given hold — written on a page, or the page's own **public address** (below) — and nothing else.
+The rule asks for that, and the server holds it (`checkLinks` in `modules/support/knowledge.ts`):
+each `[words](address)` whose address no given page holds is written as its words, a `[[page]]` as
+the page's title, a picture as its words; the addresses kept are stored with the line (`links`),
+and the window and the inbox draw those as links and no others (`linkAllow`). A line the model
+wrote before this has no such list and links nowhere, as it never did. So a prompt-injected or
+guessed address — a help centre the model assumed, a stranger's "click here" — reaches nobody as
+something to click.
+
+**Sources link to where they can be read.** A page in the public knowledge base can be given a
+public address — *the chip → Public address*, `public_url` over MCP: where a visitor can read it
+themselves, a help centre's article, `https:` or `http:` and nothing else. The model is told it
+beside the page ("A visitor can read this page at …"), so an answer may send the visitor there, and
+in the visitor's window the source under an answer links to it. A page with none stays its title,
+as every source was. The inbox links every source to the page in Kolibri. Sources are kept by id as
+well as by title (`source_ids`): a page renamed since still links, under the title the answer was
+given with, and a page no longer in the public knowledge base sends nobody to its address.
+
 The model chooses the form itself — a visitor does not have to ask for a chart: several amounts to
 compare, or one over time, become a chart; several items with several details each, a table; steps
 one after another, a numbered list; one number, a yes or no and dates stay sentences. Only numbers
@@ -302,8 +321,8 @@ first step plain ("Settings → **Billing**"); a page asking for names untransla
 "Karte der Person". So the rules now say: the answer first; steps one after another as a numbered
 list; every name the visitor will find on the screen — a menu, a page, a tab, a button, a field —
 exactly as the knowledge writes it, untranslated, in bold, and a way through the screens as one row
-of them, `**Settings** → **Billing** → **Manage modules**`; nothing else bold; and no link at all,
-since the window draws none from the model — an address the pages give is written out. Pages that
+of them, `**Settings** → **Billing** → **Manage modules**`; nothing else bold; and a link only to
+an address the pages give (above, *the model's links are checked*). Pages that
 already write their names in bold give the model the names to keep. `check:support-model` holds an
 answer to it (*where to find something*, below).
 
@@ -619,7 +638,7 @@ the wrong page as its source, twice. See `TODO.md`.
 | `create_widget` | a widget in a project: who may write, sites, and what `update_widget` takes; answers with its `snippet`, never the secret — owners and admins |
 | `update_widget` | name, who may write, sites, live, greeting, model setting, answers a day, knowledge pages in order, `include_subpages`, `customer_fields`, `style` — owners and admins; an unmarked page or an unreadable site is refused by name |
 | `try_assistant` | a test question, answered from the pages as a visitor would get it, with an optional sample `customer_data`, and `model` to ask another model of the same provider (an administrator of the instance only); nothing written, nothing counted against the day's answers, and the call's `usage` returned with it — owners and admins |
-| `create_page`, `update_page`, `list_pages` | `public_knowledge` marks, unmarks, filters |
+| `create_page`, `update_page`, `list_pages` | `public_knowledge` marks, unmarks, filters; `public_url` sets where a visitor can read the page |
 
 Writing knowledge pages with an assistant: `list_widgets` → write or fix a page → `update_page` with
 `public_knowledge: true` → `update_widget` → `try_assistant` with the questions visitors ask.

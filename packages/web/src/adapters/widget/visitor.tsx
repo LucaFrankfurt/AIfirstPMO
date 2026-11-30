@@ -37,6 +37,10 @@ interface Line {
   files: ConversationFile[];
   /** The knowledge pages a model's answer rests on, by title. */
   sources?: string[];
+  /** The same pages, each with where the visitor can read it — none where it has no public address. */
+  source_links?: { title: string; url: string | null }[];
+  /** The addresses a model's line may link to, checked by the server; nothing else in it is a link. */
+  links?: string[];
   created_at: number;
   seq: number;
   pending?: boolean;
@@ -464,11 +468,19 @@ export function VisitorChat() {
       // the team's a link; the visitor's own stay exactly the text they typed.
       body: line.author === 'visitor' || !line.body
         ? line.body
-        : <RichText source={line.body} tableLabel={words.chartTable} locale={locale} teamLinks={line.author === 'agent'} />,
+        : (
+          <RichText
+            source={line.body}
+            tableLabel={words.chartTable}
+            locale={locale}
+            teamLinks={line.author === 'agent'}
+            linkAllow={line.author === 'bot' ? line.links : undefined}
+          />
+        ),
       at: line.created_at,
       pending: line.pending,
       below: line.sources?.length
-        ? <span className="mt-0.5 px-1 text-caption text-muted">{words.sources}: {line.sources.join(', ')}</span>
+        ? <span className="mt-0.5 px-1 text-caption text-muted">{words.sources}: <Sources line={line} /></span>
         : undefined,
       failed: line.failed ? (
         <button type="button" className="underline" onClick={() => void send(line.body, line.files, line.id)}>
@@ -728,5 +740,26 @@ function Introduce({ greeting, onStart }: { greeting: string; onStart: (values: 
       </Button>
       <p className="m-0 text-center text-caption text-muted">{words.replyByEmail}</p>
     </form>
+  );
+}
+
+/**
+ * What a model's answer rests on: each page by the title it had then, and a
+ * link where the page has a public address — a help centre's article the
+ * visitor can open. A page with none stays its title, as every source was.
+ */
+function Sources({ line }: { line: Line }) {
+  const linked = line.source_links ?? (line.sources ?? []).map((title) => ({ title, url: null }));
+  return (
+    <>
+      {linked.map((source, at) => (
+        <span key={`${source.title}-${at}`}>
+          {at > 0 && ', '}
+          {source.url
+            ? <a className="underline" href={source.url} target="_blank" rel="noopener noreferrer">{source.title}</a>
+            : source.title}
+        </span>
+      ))}
+    </>
   );
 }
