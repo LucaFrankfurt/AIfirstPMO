@@ -200,8 +200,9 @@ sent the plain string, so a local gateway speaking the same shape is never asked
 mark. The support assistant marks its knowledge pages, so from a widget's
 second visitor on they are read at the cached rate. A caller may name more places inside that
 prefix to cache up to (`cacheBreaks`, at most four marks in all): where a widget's pages do not fit,
-the list of every page is cached on its own and the pages chosen for a question after it
-(`docs/support.md`). A prefix below the provider's minimum is simply not cached.
+the list of every page is cached on its own and the pages chosen for a question after it, and a
+signed-in visitor's facts after the pages (`docs/support.md`). A schema (`shape`, below) is part of
+what is cached: two calls held to two schemas share no cache, however alike their prompts begin. A prefix below the provider's minimum is simply not cached.
 
 **And what the answer must be.** A caller with a JSON shape for the answer says so (`shape`): the
 Anthropic adapter holds the models that take one to it (`output_config.format`), the OpenRouter

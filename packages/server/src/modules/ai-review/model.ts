@@ -15,16 +15,18 @@ export interface AiRequest {
   user: string;
   /**
    * How many characters at the start of `user` are the same on every call of
-   * this kind — a support widget's knowledge pages, say. A provider that can
-   * cache a prompt's prefix may cache up to here; the rest never is. Leave it
-   * out and nothing of `user` is offered for caching.
+   * this kind, or for a while — a support widget's knowledge pages, then the
+   * facts about one visitor. A provider that can cache a prompt's prefix may
+   * cache up to here; the rest never is. Leave it out and nothing of `user` is
+   * offered for caching.
    */
   cachePrefix?: number;
   /**
-   * More places inside that prefix to cache up to, for a prompt whose start is
-   * the same for everybody and whose next part is the same for a while: a
-   * support widget's list of pages, then the pages one question was given.
-   * Each is a character count from the start of `user`, below `cachePrefix`.
+   * More places inside that prefix to cache up to, for a prompt whose parts
+   * live for different times: a support widget's list of pages, the same for
+   * every visitor; the pages one question was given, the same for the next
+   * question about them; then, up to `cachePrefix`, one visitor's facts. Each
+   * is a character count from the start of `user`, below `cachePrefix`.
    */
   cacheBreaks?: number[];
   /** A ceiling, not a target. A review that hits it was going wrong anyway. */
