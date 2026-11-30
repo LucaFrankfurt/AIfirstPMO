@@ -1,6 +1,7 @@
 /**
  * A support line as the team or the assistant wrote it: tables, charts and
- * emphasis drawn, nothing fetched and nothing to click.
+ * emphasis drawn, nothing fetched, and a link to click only where a member of
+ * the team wrote it (`teamLinks`).
  *
  * The visitor's window and the team's inbox both draw these, and both used to
  * show every line as plain text. Tables and charts are what the support chat
@@ -14,10 +15,16 @@
 import { useMemo } from 'react';
 import { renderMarkdown } from '@kolibri/shared';
 
-export function RichText({ source, tableLabel, locale }: { source: string; tableLabel: string; locale: string }) {
+export function RichText({ source, tableLabel, locale, teamLinks = false }: {
+  source: string;
+  tableLabel: string;
+  locale: string;
+  /** A member of the team wrote it: web and email links are drawn. Never for the model's lines. */
+  teamLinks?: boolean;
+}) {
   const html = useMemo(
-    () => ({ __html: renderMarkdown(source, { untrusted: true, breaks: true, chartTableLabel: tableLabel, locale }) }),
-    [source, tableLabel, locale],
+    () => ({ __html: renderMarkdown(source, { untrusted: true, teamLinks, breaks: true, chartTableLabel: tableLabel, locale }) }),
+    [source, tableLabel, locale, teamLinks],
   );
   return <div className="md" dangerouslySetInnerHTML={html} />;
 }

@@ -6494,6 +6494,13 @@
             "type": "number",
             "description": "Answers a day the model may give from this widget."
           },
+          "assistant_style": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "How the model writes for this business, in the admin's words: the form of address, names it never translates. Optional because a widget synced before the column existed has none."
+          },
           "color": {
             "type": [
               "string",
@@ -6572,6 +6579,13 @@
               "type": "string"
             },
             "description": "The pages the model may read, and nothing else."
+          },
+          "knowledge_subpages": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "1: the pages under each of `knowledge` are read too, on the same terms. Optional because a widget synced before the column existed has none."
           },
           "name": {
             "type": "string"

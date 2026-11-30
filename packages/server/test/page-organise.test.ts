@@ -22,7 +22,7 @@ const { all, get, run } = await import('../src/kernel/platform/db/index.ts');
 const { resetRateLimits } = await import('../src/kernel/identity/ratelimit.ts');
 const { untiePageOrder } = await import('../src/modules/pages/order.ts');
 const { backfillPageStatuses, backfillPageTypes } = await import('../src/kernel/write-path/bootstrap.ts');
-const { knowledgeOf } = await import('../src/modules/support/assistant.ts');
+const { knowledgeOf } = await import('../src/modules/support/knowledge.ts');
 const { emptyTrash } = await import('../src/modules/trash/trash.ts');
 const { copyProject } = await import('../src/modules/planning/copy.ts');
 const { exportWorkspace, importWorkspace } = await import('../src/adapters/transfer/workspace-transfer.ts');
@@ -244,7 +244,7 @@ describe('a page replaced by another', () => {
     const current = await page({ title: 'New prices', content: '29 €', public_knowledge: 1 });
     await patch(old.id, { superseded_by: current.id });
     const read = knowledgeOf({ workspace_id: workspaceId, knowledge: JSON.stringify([old.id, current.id]) } as any);
-    assert.deepEqual(read.map((one: any) => one.skipped), ['superseded', null]);
+    assert.deepEqual(read.pages.map((one: any) => one.skipped), ['superseded', null]);
   });
 });
 

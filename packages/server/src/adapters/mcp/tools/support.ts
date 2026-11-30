@@ -15,7 +15,7 @@
  * stranger's conversation on the website to find out.
  */
 import {
-  CONTEXT_FIELDS_MAX, CONTEXT_LONG_FIELDS_MAX, CONTEXT_LONG_VALUE_MAX, CONTEXT_VALUE_MAX, SUPPORT_MESSAGE_MAX,
+  ASSISTANT_STYLE_MAX, CONTEXT_FIELDS_MAX, CONTEXT_LONG_FIELDS_MAX, CONTEXT_LONG_VALUE_MAX, CONTEXT_VALUE_MAX, SUPPORT_MESSAGE_MAX,
   WIDGET_ASSISTANTS, WIDGET_IDENTITIES, awaitsReply, cleanContextFields, cleanOrigins,
   excerpt, unreadByTeam, visitorLabel, widgetSnippet, type Conversation, type WidgetIdentity,
 } from '@kolibri/shared';
@@ -25,7 +25,8 @@ import { hasFeature } from '../../../kernel/platform/features.ts';
 import { uid } from '../../../kernel/platform/ids.ts';
 import { isLocale, localeOf } from '../../../kernel/i18n/i18n.ts';
 import { canSeeProject, displayName, parseIds, serialize, writeEntity } from '../../../kernel/write-path/repo.ts';
-import { answersToday, knowledgeOf, tryAssistant, type KnowledgePage } from '../../../modules/support/assistant.ts';
+import { answersToday, tryAssistant, usageOf } from '../../../modules/support/assistant.ts';
+import { knowledgeOf, type KnowledgePage } from '../../../modules/support/knowledge.ts';
 import { modelFor } from '../../../modules/ai-review/model.ts';
 import { contextFieldsOf, conversationAsTask, messagesOf, parseFiles } from '../../../modules/support/support.ts';
 import {
@@ -111,19 +112,21 @@ function requireWidgetAdmin(ctx: McpCtx, workspaceId: string): void {
   }
 }
 
-/** One knowledge page as the caller needs to judge it: read or not, and how much. */
-const knowledgeView = (page: KnowledgePage) => ({
+/** One knowledge page as the caller needs to judge it: read or not, how much, and through which named page. */
+const knowledgeView = (titles: Map<string, string>) => (page: KnowledgePage) => ({
   id: page.id,
   title: page.title,
   read: !page.skipped,
   chars: page.chars,
   chars_read: page.text.length,
+  ...(page.via ? { sub_page_of: titles.get(page.via) ?? page.via } : {}),
   ...(page.skipped ? { skipped: page.skipped } : {}),
 });
 
 /** A widget as its settings show it, minus the signing secret, plus what the model reads. */
 function widgetView(row: Row) {
   const widget = serialize('widget', row) as Record<string, any>;
+  const knowledge = knowledgeOf(row);
   const project = get<Row>(`SELECT name FROM projects WHERE id = ?`, row.project_id);
   return {
     id: row.id,
@@ -141,7 +144,16 @@ function widgetView(row: Row) {
     model: env.aiEnabled ? (env.ai.supportModel || modelFor(env.aiProvider)?.model || null) : null,
     answers_today: answersToday(String(row.id)),
     answers_a_day: Number(row.assistant_budget ?? 0),
-    knowledge: knowledgeOf(row).map(knowledgeView),
+    style: row.assistant_style ?? null,
+    // What the model used, as the provider counted it: today, and the thirty
+    // days the instance keeps. By kind, so test questions do not read as
+    // visitors' answers.
+    usage_today: usageOf(String(row.id), 1),
+    usage_30_days: usageOf(String(row.id), 30),
+    include_subpages: !!Number(row.knowledge_subpages),
+    // Whole while the pages fit, chosen per question once they do not.
+    knowledge_mode: knowledge.mode,
+    knowledge: knowledge.pages.map(knowledgeView(new Map(knowledge.pages.map((page) => [page.id, page.title])))),
     customer_fields: row.identity === 'signed' ? contextFieldsOf(row) : [],
     // The two script tags for the host's page. Never the secret: that is the
     // one thing here that signs a visitor in as anybody, and a tool's answer
@@ -165,7 +177,16 @@ const WIDGET_SETTINGS = {
   greeting: { type: 'string', description: 'The first line a visitor reads; "" for none' },
   assistant: { type: 'string', enum: [...WIDGET_ASSISTANTS] },
   knowledge: { type: 'array', items: { type: 'string' }, description: 'Page ids or exact titles, in order' },
+  include_subpages: {
+    type: 'boolean',
+    description: 'Read the pages under each listed page too, as far as they are marked as public knowledge — one page at the top of a knowledge base brings all of it',
+  },
   answers_a_day: { type: 'number', description: 'Calls to the model a day, hand-overs included; past it, every conversation goes to a person' },
+  style: {
+    type: 'string',
+    description: `How the model writes for this business, in your words — the form of address, names it keeps untranslated. `
+      + `Below Kolibri's own rules, which it cannot change; at most ${ASSISTANT_STYLE_MAX} characters; "" for none`,
+  },
   customer_fields: {
     type: 'array',
     description: 'The whole list; [] for none',
@@ -222,6 +243,16 @@ function widgetPatch(args: Record<string, any>, workspaceId: string, ctx: McpCtx
     patch.assistant = args.assistant;
   }
   if (args.answers_a_day !== undefined) patch.assistant_budget = Number(args.answers_a_day);
+  if (args.include_subpages !== undefined) {
+    if (typeof args.include_subpages !== 'boolean') throw new McpError('include_subpages is true or false');
+    patch.knowledge_subpages = args.include_subpages ? 1 : 0;
+  }
+  if (args.style !== undefined) {
+    const style = str(args.style) ?? '';
+    // Said rather than cut: the end of a rule is where its exception usually is.
+    if (style.length > ASSISTANT_STYLE_MAX) throw new McpError(`style is at most ${ASSISTANT_STYLE_MAX} characters; this is ${style.length}`);
+    patch.assistant_style = style || null;
+  }
   if (args.customer_fields !== undefined) {
     if (!Array.isArray(args.customer_fields)) throw new McpError('customer_fields is a list of {key, label, long}');
     if (args.customer_fields.length > CONTEXT_FIELDS_MAX) throw new McpError(`At most ${CONTEXT_FIELDS_MAX} fields`);
@@ -255,10 +286,13 @@ function widgetPatch(args: Record<string, any>, workspaceId: string, ctx: McpCtx
 const NO_SECRET = 'The signing secret a host site needs for a signed widget is never given here — it signs any visitor in as anybody, '
   + 'and an answer here ends up in a transcript. An admin copies it from Settings → Widgets.';
 
-const KNOWLEDGE_RULES = 'The model reads a page only while it is marked as public knowledge, not private and not replaced by a newer page, '
-  + 'in the order listed, the first 8,000 characters of each and 24,000 in all; `chars_read` below `chars` '
-  + 'means the end of the page is never read. `skipped` says why a page is not read: `deleted`, `private`, '
-  + '`not_public_knowledge`, `superseded` or `over_budget`.';
+const KNOWLEDGE_RULES = 'The model reads a page only while it is marked as public knowledge, not private and not replaced by a newer page; '
+  + 'with `include_subpages`, the pages under each listed page are reached too (`sub_page_of`), and read on the same terms. '
+  + 'Of each page it reads the first 8,000 characters (`chars_read` below `chars` means the end is never read). '
+  + '`knowledge_mode` `whole`: every page fits in 24,000 characters and is read for every question. `chosen`: they do not, '
+  + 'so for each question the model first picks up to 4 pages from a list of all of them — title, first line, a `Keywords:` '
+  + 'line, section headings — and answers from those. `skipped` says why a page is not read: `deleted`, `private`, '
+  + '`not_public_knowledge` or `superseded`.';
 
 /** Who said a line, as a person reading the thread would name them. */
 const speaker = (message: Row, visitor: string): { from: string; name: string } => {
@@ -361,7 +395,9 @@ export const supportTools: ToolDef[] = [
     description:
       'Write a line to the visitor, as you. They see it live in the widget, and by email after a '
       + 'few minutes if they have left. It reopens a resolved conversation and takes over from the '
-      + 'model. Plain text; there is no markdown in the widget.',
+      + 'model. Markdown is drawn in the widget: bold, lists, tables, a ```chart block, and links — https, http '
+      + 'and mailto, opening outside the window; a picture is not. The email is the same words as plain text, '
+      + 'a link with its address in brackets.',
     schema: {
       type: 'object',
       properties: {
@@ -461,6 +497,10 @@ export const supportTools: ToolDef[] = [
       + `(\`assistant\`: off, suggest or answer), and the knowledge pages it reads. ${KNOWLEDGE_RULES} `
       + '`model_ready` is false while no model is configured on the server or AI assistance is off for the workspace. '
       + '`answers_today` counts the times the model was asked today, a hand-over included, against `answers_a_day`. '
+      + '`usage_today` and `usage_30_days` are the tokens the provider counted, by what the model was asked for '
+      + '(`answer` to a visitor, `draft` for a member, `try` a test question): full-rate input, input read from and '
+      + 'written to the cache, output, `cache_read_share` of all input, and `cost_usd` summed over the `priced_calls` '
+      + 'whose provider said a price (OpenRouter does; Anthropic and Google do not). '
       + '`model` is the model the assistant asks: `KOLIBRI_AI_SUPPORT_MODEL` when the server sets one, otherwise the server\'s model. '
       + '`customer_fields` are the facts a signed-in visitor\'s token may carry in its `ctx` claim for the model.',
     readOnly: true,
@@ -522,7 +562,9 @@ export const supportTools: ToolDef[] = [
       + 'title. `customer_fields` replaces the facts a signed-in visitor\'s token may carry in `ctx` — '
       + '`{key, label, long}`, key lowercase letters, digits and underscores, at most 20; a value up to '
       + `${CONTEXT_VALUE_MAX} characters, or ${CONTEXT_LONG_VALUE_MAX} for a \`long\` field (at most ${CONTEXT_LONG_FIELDS_MAX}); the model is given them `
-      + `only for a visitor the host signed in. ${NO_SECRET} Owners and admins only.`,
+      + `only for a visitor the host signed in. \`style\` is how the model writes for this business, in your words — `
+      + 'the form of address, names it keeps untranslated — below Kolibri\'s own rules, which it cannot change. '
+      + `${NO_SECRET} Owners and admins only.`,
     schema: {
       type: 'object',
       required: ['widget'],
@@ -560,7 +602,10 @@ export const supportTools: ToolDef[] = [
       + 'say. `customer_data` is a sample `ctx` claim for a signed-in visitor, kept to the widget\'s '
       + '`customer_fields` as a real token is. `model` asks another model of the same provider instead of the '
       + 'configured one, to compare them before choosing — an administrator of the instance only, since it spends '
-      + 'the instance\'s key on a model nobody configured. One model call on the instance\'s key. Owners and admins only.',
+      + 'the instance\'s key on a model nobody configured. `usage` is what the call used, as the provider counted it, '
+      + 'and is added to the widget\'s `try` usage — both calls, where the pages were chosen. `pages_read` are the pages '
+      + 'the answer was given: all of them while they fit (`knowledge_mode` `whole`), the ones chosen for this question '
+      + 'once they do not (`chosen`). One model call on the instance\'s key. Owners and admins only.',
     readOnly: true,
     schema: {
       type: 'object',
@@ -585,10 +630,23 @@ export const supportTools: ToolDef[] = [
       if (model && !ctx.auth.isAdmin) {
         throw new McpError('Only an administrator of this instance may ask another model', -32000);
       }
-      const read = knowledgeOf(row).filter((page) => !page.skipped);
       try {
-        const answer = await tryAssistant(row, question, args.customer_data, model);
-        return { ...answer, pages_read: read.map((page) => page.title), model: model || env.ai.supportModel || modelFor(env.aiProvider)?.model || null };
+        const { usage, mode, pages, ...answer } = await tryAssistant(row, question, args.customer_data, model);
+        return {
+          ...answer,
+          // What this question was given: every page while they fit, the chosen ones once they do not.
+          pages_read: pages,
+          knowledge_mode: mode,
+          model: model || env.ai.supportModel || modelFor(env.aiProvider)?.model || null,
+          // This one call, as the provider counted it; null where it gave no count.
+          usage: usage && {
+            input_tokens: usage.input,
+            cache_read_tokens: usage.cacheRead,
+            cache_write_tokens: usage.cacheWrite,
+            output_tokens: usage.output,
+            cost_usd: usage.costUsd,
+          },
+        };
       } catch (error) {
         throw new McpError(error instanceof Error ? error.message : 'The model did not answer');
       }

@@ -880,7 +880,7 @@ export const ENTITIES = {
     table: 'widgets',
     fields: [
       'workspace_id', 'project_id', 'name', 'origins', 'identity', 'greeting', 'color', 'agents', 'enabled', 'reply_to',
-      'assistant', 'knowledge', 'assistant_budget', 'context_fields', 'created_by',
+      'assistant', 'knowledge', 'knowledge_subpages', 'assistant_budget', 'context_fields', 'assistant_style', 'created_by',
     ],
     secret: ['secret'],
     json: ['origins', 'agents', 'knowledge', 'context_fields'],

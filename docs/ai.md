@@ -198,8 +198,17 @@ its own marked for caching, and so does the OpenRouter adapter for `anthropic/` 
 models — the two whose models cache through OpenRouter only when told what to. Every other model is
 sent the plain string, so a local gateway speaking the same shape is never asked to understand the
 mark. The support assistant marks its knowledge pages, so from a widget's
-second visitor on they are read at the cached rate. A prefix below the provider's minimum is simply
-not cached.
+second visitor on they are read at the cached rate. A caller may name more places inside that
+prefix to cache up to (`cacheBreaks`, at most four marks in all): where a widget's pages do not fit,
+the list of every page is cached on its own and the pages chosen for a question after it
+(`docs/support.md`). A prefix below the provider's minimum is simply not cached.
+
+**And what the answer must be.** A caller with a JSON shape for the answer says so (`shape`): the
+Anthropic adapter holds the models that take one to it (`output_config.format`), the OpenRouter
+adapter its `anthropic/`, `google/` and `openai/` models (`response_format` `json_schema`), and every
+other model is asked in the prompt as before. **And what a call used**: each adapter reports the
+provider's own count through `onUsage` — input at the full rate, read from the cache, written to it,
+output, and OpenRouter's price.
 
 `thinkingLevel` is a Gemini 3 field and sending it to 2.5 is an error, so the major version is read
 out of the model name. A name that is not a recognisable `gemini-N` — your own gateway, named

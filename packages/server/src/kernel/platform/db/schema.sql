@@ -2349,10 +2349,15 @@ CREATE TABLE IF NOT EXISTS widgets (
   assistant    TEXT NOT NULL DEFAULT 'off',
   -- JSON list of page ids the model may read, and nothing else.
   knowledge    TEXT NOT NULL DEFAULT '[]',
+  -- 1: the pages under each of those are read too, on the same terms.
+  knowledge_subpages INTEGER NOT NULL DEFAULT 0,
   -- Answers a day the model may give from this widget.
   assistant_budget INTEGER NOT NULL DEFAULT 50,
   -- JSON list of {key, label}: the facts a host's token may carry in `ctx`.
   context_fields TEXT NOT NULL DEFAULT '[]',
+  -- How the model writes for this business — the form of address, the names
+  -- it keeps untranslated — in the admin's words. Below Kolibri's own rules.
+  assistant_style TEXT,
   created_by   TEXT,
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL,
@@ -2432,4 +2437,25 @@ CREATE TABLE IF NOT EXISTS assistant_calls (
   day       TEXT NOT NULL,
   calls     INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (widget_id, day)
+);
+
+-- What a widget's model used, a day at a time and by what it was asked for:
+-- 'answer' to a visitor, 'draft' for a member, 'try' a test question. Tokens
+-- in the split they are billed in, so the share read from the cache — which is
+-- most of what an answer costs or saves — is a count rather than an estimate.
+-- `calls` are the calls a provider answered with a count; `priced` the ones it
+-- also said a price for (OpenRouter does, Anthropic and Google do not), and
+-- `cost_micro_usd` is the sum of those prices only. Server-only; never synced.
+CREATE TABLE IF NOT EXISTS assistant_usage (
+  widget_id          TEXT NOT NULL,
+  day                TEXT NOT NULL,
+  kind               TEXT NOT NULL,
+  calls              INTEGER NOT NULL DEFAULT 0,
+  input_tokens       INTEGER NOT NULL DEFAULT 0,
+  cache_read_tokens  INTEGER NOT NULL DEFAULT 0,
+  cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+  output_tokens      INTEGER NOT NULL DEFAULT 0,
+  priced             INTEGER NOT NULL DEFAULT 0,
+  cost_micro_usd     INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (widget_id, day, kind)
 );

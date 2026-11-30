@@ -281,7 +281,7 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
       // Ours and the assistant's may hold a table or a chart; the visitor's
       // line stays exactly the text they typed.
       body: (agent || bot) && message.body
-        ? <RichText source={message.body} tableLabel={t('insights.tableView')} locale={locale} />
+        ? <RichText source={message.body} tableLabel={t('insights.tableView')} locale={locale} teamLinks={agent} />
         : message.body,
       at: message.created_at,
       meta: bot ? <span>{t('support.assistantLabel')}</span> : undefined,

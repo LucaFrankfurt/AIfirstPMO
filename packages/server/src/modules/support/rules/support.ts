@@ -8,7 +8,7 @@
  * row, and who wrote it is the server's to say.
  */
 import {
-  SUPPORT_MESSAGE_MAX, cleanContextFields, cleanOrigins, isWidgetAssistant, isWidgetColor, isWidgetIdentity,
+  ASSISTANT_STYLE_MAX, SUPPORT_MESSAGE_MAX, cleanContextFields, cleanOrigins, isWidgetAssistant, isWidgetColor, isWidgetIdentity,
   type ConversationFile,
 } from '@kolibri/shared';
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
@@ -85,6 +85,10 @@ function applyWidgetInvariants(values: Record<string, unknown>, forced: Record<s
     const encoded = JSON.stringify(cleanContextFields(parseList(values.context_fields)));
     if (encoded !== values.context_fields) settle('context_fields', encoded);
   }
+  if (values.knowledge_subpages !== undefined) {
+    const on = values.knowledge_subpages === true || Number(values.knowledge_subpages) === 1 ? 1 : 0;
+    if (on !== values.knowledge_subpages) settle('knowledge_subpages', on);
+  }
   if (values.assistant_budget !== undefined) {
     const budget = Math.round(Number(values.assistant_budget));
     const clamped = Number.isFinite(budget) ? Math.min(10_000, Math.max(0, budget)) : 50;
@@ -93,6 +97,11 @@ function applyWidgetInvariants(values: Record<string, unknown>, forced: Record<s
   if (values.color !== undefined && values.color !== null && !isWidgetColor(values.color)) settle('color', null);
   if (typeof values.name === 'string' && values.name.trim() !== values.name) settle('name', values.name.trim());
   if (typeof values.greeting === 'string' && values.greeting.length > 500) settle('greeting', values.greeting.slice(0, 500));
+  if (values.assistant_style !== undefined) {
+    // Empty is none, so the prompt says nothing rather than an empty heading.
+    const style = typeof values.assistant_style === 'string' ? values.assistant_style.trim().slice(0, ASSISTANT_STYLE_MAX) : '';
+    if ((style || null) !== values.assistant_style) settle('assistant_style', style || null);
+  }
   if (values.reply_to !== undefined) {
     const address = typeof values.reply_to === 'string' ? values.reply_to.trim().toLowerCase() : '';
     const valid = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(address);

@@ -100,6 +100,13 @@ export function pickContext(raw: unknown, fields: WidgetContextField[]): Record<
 /** Long enough for a stack trace pasted by a customer, short enough to refuse a novel. */
 export const SUPPORT_MESSAGE_MAX = 4000;
 
+/**
+ * How long a widget's own writing rules may be. They are sent with every
+ * answer — cached with the rules, but read — and a page of them would be a
+ * knowledge page by another name.
+ */
+export const ASSISTANT_STYLE_MAX = 2000;
+
 /** How long a "typing" signal lasts without being repeated. */
 export const SUPPORT_TYPING_MS = 6000;
 

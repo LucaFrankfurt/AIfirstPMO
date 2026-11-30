@@ -10,7 +10,7 @@
  * hundreds of models and picking one for somebody is picking their bill.
  */
 import { env } from '../../kernel/platform/env.ts';
-import { AiError, askProvider, detailOf, permanentStatus, type AiRequest } from './ai.ts';
+import { AiError, askProvider, cacheCuts, cachedParts, detailOf, permanentStatus, tokens, type AiRequest } from './ai.ts';
 
 const DEFAULT_URL = 'https://openrouter.ai/api';
 export const DEFAULT_MODEL = 'anthropic/claude-opus-4.5';
@@ -32,21 +32,63 @@ export const DEFAULT_MODEL = 'anthropic/claude-opus-4.5';
  */
 const MARKS_CACHE = ['anthropic/', 'google/'];
 
+/**
+ * Namespaces whose models OpenRouter can hold to a JSON schema, on the
+ * backends that take one. Listed on 30 November 2026 for
+ * `anthropic/claude-sonnet-5.5`: Anthropic, Google and Azure take
+ * `structured_outputs`, Bedrock does not — and a backend that does not ignores
+ * the schema, so the answer is asked for in the prompt there as everywhere.
+ *
+ * The route is left alone. `require_parameters` would keep a call off the
+ * backends that ignore the schema, and was tried: it is a choice of whose
+ * servers a widget's conversations go to, which is the operator's, not this
+ * file's (OpenRouter's own provider settings are where it is made). Measured
+ * the same day, five calls without it all landed on backends that held the
+ * schema, and six pinned to Anthropic all read the pages from the cache —
+ * a cache being per backend, the fewer backends, the more often it is warm.
+ * Anything outside this list is asked for JSON the old way: a gateway on this
+ * machine is not asked to understand a schema.
+ */
+const HOLDS_SCHEMA = ['anthropic/', 'google/', 'openai/'];
+
 type Part = { type: 'text'; text: string; cache_control?: { type: 'ephemeral' } };
+
+/** JSON, and the schema too where the caller has one and the model's backends can be held to it. */
+function formatOf(request: AiRequest, model: string): Record<string, unknown> {
+  if (!request.shape || !HOLDS_SCHEMA.some((prefix) => model.startsWith(prefix))) {
+    return { response_format: { type: 'json_object' } };
+  }
+  return {
+    response_format: { type: 'json_schema', json_schema: { name: request.shape.name, strict: true, schema: request.shape.schema } },
+  };
+}
 
 /** The user's turn: one string, or the part that is the same every time marked for caching. */
 function contentOf(request: AiRequest, model: string): string | Part[] {
-  const cut = Math.min(request.cachePrefix ?? 0, request.user.length);
-  if (cut <= 0 || cut >= request.user.length || !MARKS_CACHE.some((prefix) => model.startsWith(prefix))) return request.user;
-  return [
-    { type: 'text', text: request.user.slice(0, cut), cache_control: { type: 'ephemeral' } },
-    { type: 'text', text: request.user.slice(cut) },
-  ];
+  const cuts = cacheCuts(request);
+  if (!cuts.length || !MARKS_CACHE.some((prefix) => model.startsWith(prefix))) return request.user;
+  return cachedParts(request, cuts);
+}
+
+/**
+ * OpenAI's shape, which counts every token of the prompt in `prompt_tokens` —
+ * the cached and the newly cached included — and says how many of them were
+ * which underneath. `cost` is OpenRouter's own: what it billed, in dollars.
+ * Read off a real reply on 30 November 2026: a widget's page written to the
+ * cache (`cache_write_tokens` 2,546 of 2,567) and, asked again, read from it
+ * (`cached_tokens` 2,546), at 0.69 and then 0.08 cents.
+ */
+interface Usage {
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  cost?: number;
+  prompt_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number };
 }
 
 interface Reply {
   choices?: { message?: { content?: string }; finish_reason?: string }[];
   error?: { message?: string };
+  usage?: Usage;
 }
 
 export async function reviewWithOpenRouter(request: AiRequest): Promise<string> {
@@ -65,7 +107,7 @@ export async function reviewWithOpenRouter(request: AiRequest): Promise<string> 
     body: JSON.stringify({
       model,
       max_tokens: request.maxTokens,
-      response_format: { type: 'json_object' },
+      ...formatOf(request, model),
       messages: [
         { role: 'system', content: request.system },
         { role: 'user', content: contentOf(request, model) },
@@ -82,6 +124,18 @@ export async function reviewWithOpenRouter(request: AiRequest): Promise<string> 
   }
 
   const reply = await response.json().catch(() => null) as Reply | null;
+  if (reply?.usage) {
+    const read = tokens(reply.usage.prompt_tokens_details?.cached_tokens);
+    const written = tokens(reply.usage.prompt_tokens_details?.cache_write_tokens);
+    const cost = reply.usage.cost;
+    request.onUsage?.({
+      input: Math.max(0, tokens(reply.usage.prompt_tokens) - read - written),
+      cacheRead: read,
+      cacheWrite: written,
+      output: tokens(reply.usage.completion_tokens),
+      costUsd: typeof cost === 'number' && Number.isFinite(cost) ? cost : null,
+    });
+  }
   // A 200 carrying an error object. OpenRouter answers this way when the model
   // behind it failed rather than the gateway, and the status says nothing.
   if (reply?.error?.message) throw new AiError(`OpenRouter: ${reply.error.message}`, false);

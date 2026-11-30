@@ -2653,6 +2653,11 @@ export interface Widget extends Base {
   assistant: WidgetAssistant;
   /** The pages the model may read, and nothing else. */
   knowledge: ID[];
+  /**
+   * 1: the pages under each of `knowledge` are read too, on the same terms.
+   * Optional because a widget synced before the column existed has none.
+   */
+  knowledge_subpages?: number;
   /** Answers a day the model may give from this widget. */
   assistant_budget: number;
   /**
@@ -2661,6 +2666,12 @@ export interface Widget extends Base {
    * Read defensively — a widget synced before the column existed has none.
    */
   context_fields?: WidgetContextField[];
+  /**
+   * How the model writes for this business, in the admin's words: the form of
+   * address, names it never translates. Optional because a widget synced
+   * before the column existed has none.
+   */
+  assistant_style?: string | null;
   created_by: ID | null;
 }
 

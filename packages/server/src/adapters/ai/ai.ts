@@ -12,9 +12,36 @@
  * than having it read back out of the message later.
  */
 import { env } from '../../kernel/platform/env.ts';
-import { AiError } from '../../modules/ai-review/model.ts';
+import { AiError, type AiRequest } from '../../modules/ai-review/model.ts';
 
-export { AiError, type AiRequest, type Reviewer } from '../../modules/ai-review/model.ts';
+export { AiError, type AiRequest, type AiUsage, type Reviewer } from '../../modules/ai-review/model.ts';
+
+/**
+ * Where to cut the user's turn into parts, each but the last marked for
+ * caching: every break the caller asked for, in order, once, inside the text.
+ * Empty where nothing is to be cached, or everything would be.
+ */
+export function cacheCuts(request: AiRequest): number[] {
+  const length = request.user.length;
+  return [...new Set([...(request.cacheBreaks ?? []), request.cachePrefix ?? 0])]
+    .filter((cut) => cut > 0 && cut < length)
+    .sort((a, b) => a - b)
+    // Anthropic takes four marks a request, and a part this short would not be cached anyway.
+    .slice(-4);
+}
+
+/** The user's turn as parts cut at `cacheCuts`, each but the last marked for caching. */
+export function cachedParts(request: AiRequest, cuts: number[]): { type: 'text'; text: string; cache_control?: { type: 'ephemeral' } }[] {
+  const edges = [0, ...cuts, request.user.length];
+  return edges.slice(1).map((end, at) => ({
+    type: 'text' as const,
+    text: request.user.slice(edges[at], end),
+    ...(at < cuts.length ? { cache_control: { type: 'ephemeral' as const } } : {}),
+  }));
+}
+
+/** A token count as a provider wrote it: a whole number, never negative, zero when missing. */
+export const tokens = (value: unknown): number => Math.max(0, Math.round(Number(value) || 0));
 
 /**
  * Which failures are worth trying again, in HTTP's terms.
