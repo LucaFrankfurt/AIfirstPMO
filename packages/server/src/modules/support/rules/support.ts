@@ -8,7 +8,7 @@
  * row, and who wrote it is the server's to say.
  */
 import {
-  ASSISTANT_STYLE_MAX, SUPPORT_MESSAGE_MAX, cleanContextFields, cleanOrigins, isWidgetAssistant, isWidgetColor, isWidgetIdentity,
+  ASSISTANT_STYLE_MAX, SUPPORT_MESSAGE_MAX, cleanAppScreens, cleanContextFields, cleanOrigins, isWidgetAssistant, isWidgetColor, isWidgetIdentity,
   type ConversationFile,
 } from '@kolibri/shared';
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
@@ -80,6 +80,10 @@ function applyWidgetInvariants(values: Record<string, unknown>, forced: Record<s
   if (values.knowledge !== undefined) {
     const encoded = JSON.stringify(parseIds(parseList(values.knowledge)).slice(0, 20));
     if (encoded !== values.knowledge) settle('knowledge', encoded);
+  }
+  if (values.app_screens !== undefined) {
+    const encoded = JSON.stringify(cleanAppScreens(parseList(values.app_screens)));
+    if (encoded !== values.app_screens) settle('app_screens', encoded);
   }
   if (values.context_fields !== undefined) {
     const encoded = JSON.stringify(cleanContextFields(parseList(values.context_fields)));

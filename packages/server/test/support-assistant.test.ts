@@ -26,7 +26,7 @@ const { provideModel, AiError } = await import('../src/modules/ai-review/model.t
 const { parseAnswer, parseChoice, settled } = await import('../src/modules/support/assistant.ts');
 const { knowledgeOf } = await import('../src/modules/support/knowledge.ts');
 const { visitorLanguage } = await import('../src/modules/support/language.ts');
-const { CONTEXT_LONG_VALUE_MAX, awaitsReply, contextFieldsText } = await import('@kolibri/shared');
+const { CONTEXT_LONG_VALUE_MAX, appScreensText, awaitsReply, contextFieldsText, isAppPath } = await import('@kolibri/shared');
 
 let base = '';
 let cookie = '';
@@ -782,6 +782,50 @@ describe('links in an answer', () => {
   });
 });
 
+describe('screens of the visitor\'s app', () => {
+  let app: any;
+  before(async () => {
+    app = await ok(`/api/workspaces/${workspaceId}/widgets`, {
+      project_id: projectId, name: 'In the app', identity: 'anonymous', origins: ['example.com'], assistant: 'answer', knowledge: [],
+      app_screens: 'Staff: /dashboard/staff\nSettings → Billing: /dashboard/settings#billing\nNot a path: dashboard\nTwice: /dashboard/staff\nOff site: //evil.example/x',
+    });
+  });
+
+  it('keeps the screens an admin typed, as paths on the host\'s own site', () => {
+    assert.deepEqual(app.app_screens, [
+      { name: 'Staff', path: '/dashboard/staff' }, { name: 'Settings → Billing', path: '/dashboard/settings#billing' },
+    ], 'no path, a path named twice and another host are dropped');
+    assert.equal(appScreensText(app.app_screens), 'Staff: /dashboard/staff\nSettings → Billing: /dashboard/settings#billing');
+    assert.equal(isAppPath('/a\\b'), false, 'a backslash a browser reads as a slash');
+  });
+
+  it('tells the model the screens and keeps only links to them', async () => {
+    reply = () => JSON.stringify({
+      answer: 'Open [**Staff**](app:/dashboard/staff), not [**Admin**](app:/admin) nor [this](app://evil.example).',
+      sources: [], handover: false, person: false,
+    });
+    resetRateLimits();
+    const opened = (await visit(`/w/${app.id}/session`, { name: 'Ola' })).json;
+    await visit(`/w/${app.id}/messages`, { body: 'Where do I add staff?' }, opened.session);
+    await settled();
+    assert.match(asked.at(-1)!.system, /SCREENS of the visitor's app, each a name and where it is:\n- Staff: \/dashboard\/staff\n- Settings → Billing: \/dashboard\/settings#billing\n/);
+    assert.match(asked.at(-1)!.system, /\[\*\*Staff\*\*\]\(app:\/dashboard\/staff\)/, 'shown how, with one of its own screens');
+    const line = linesOf(opened.conversation.id).at(-1);
+    assert.equal(line.body, 'Open [**Staff**](app:/dashboard/staff), not **Admin** nor this.');
+    assert.deepEqual(JSON.parse(line.links), ['app:/dashboard/staff']);
+  });
+
+  it('gives a draft no screens: a member is not in the visitor\'s app', async () => {
+    resetRateLimits();
+    const opened = (await visit(`/w/${app.id}/session`, { name: 'Pia' })).json;
+    await visit(`/w/${app.id}/messages`, { body: 'Where is billing?' }, opened.session);
+    await settled();
+    reply = () => '{"answer":"In settings.","sources":[],"handover":false,"person":false}';
+    await ok(`/api/conversations/${opened.conversation.id}/suggest`, {});
+    assert.doesNotMatch(asked.at(-1)!.system, /SCREENS/);
+  });
+});
+
 describe('the assistant over MCP', () => {
   let token = '';
   let rpc = 0;
@@ -818,6 +862,14 @@ describe('the assistant over MCP', () => {
     assert.equal(page.public_url, 'https://help.example.com/prices');
     await assert.rejects(tool('update_page', { page: 'Prices', public_url: 'help.example.com/prices' }), /public_url is a web address starting with https:\/\//);
     assert.equal((await tool('update_page', { page: 'Prices', public_url: '' })).public_url, null);
+  });
+
+  it('sets the screens of the host\'s app, and refuses a path that is not one by name', async () => {
+    const set = await tool('update_widget', { widget: 'Prospects', app_screens: [{ name: 'Staff', path: '/dashboard/staff' }] });
+    assert.deepEqual(set.app_screens, [{ name: 'Staff', path: '/dashboard/staff' }]);
+    await assert.rejects(tool('update_widget', { widget: 'Prospects', app_screens: [{ name: 'Elsewhere', path: 'https://evil.example/' }] }),
+      /Each screen has a name and a path on the host's own site starting with \//);
+    assert.deepEqual((await tool('update_widget', { widget: 'Prospects', app_screens: [] })).app_screens, []);
   });
 
   it('sets the widget\'s own writing rules, says them back, and refuses more than fit rather than cutting them', async () => {

@@ -15,7 +15,7 @@
 import { useMemo } from 'react';
 import { renderMarkdown } from '@kolibri/shared';
 
-export function RichText({ source, tableLabel, locale, teamLinks = false, linkAllow }: {
+export function RichText({ source, tableLabel, locale, teamLinks = false, linkAllow, onAppLink }: {
   source: string;
   tableLabel: string;
   locale: string;
@@ -23,15 +23,30 @@ export function RichText({ source, tableLabel, locale, teamLinks = false, linkAl
   teamLinks?: boolean;
   /** The model wrote it: the addresses the server checked against its pages, and no others, are drawn. */
   linkAllow?: readonly string[];
+  /**
+   * Where the host page may be sent to a screen of its own app: a checked
+   * `app:` link is a button, and this is told its path. Left out, it is words.
+   */
+  onAppLink?: (path: string) => void;
 }) {
   const allow = (linkAllow ?? []).join('\n');
+  const appLinks = !!onAppLink;
   const html = useMemo(
     () => ({
       __html: renderMarkdown(source, {
-        untrusted: true, teamLinks, linkAllow: allow ? allow.split('\n') : undefined, breaks: true, chartTableLabel: tableLabel, locale,
+        untrusted: true, teamLinks, linkAllow: allow ? allow.split('\n') : undefined, appLinks, breaks: true, chartTableLabel: tableLabel, locale,
       }),
     }),
-    [source, tableLabel, locale, teamLinks, allow],
+    [source, tableLabel, locale, teamLinks, allow, appLinks],
   );
-  return <div className="md" dangerouslySetInnerHTML={html} />;
+  return (
+    <div
+      className="md"
+      onClick={onAppLink ? (event) => {
+        const button = (event.target as HTMLElement).closest<HTMLElement>('[data-app-path]');
+        if (button?.dataset.appPath) onAppLink(button.dataset.appPath);
+      } : undefined}
+      dangerouslySetInnerHTML={html}
+    />
+  );
 }

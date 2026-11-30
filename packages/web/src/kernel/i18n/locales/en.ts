@@ -3716,6 +3716,8 @@ export const en = {
   'widgets.style': 'How the assistant writes',
   'widgets.styleHint': 'Your own rules for every answer, e.g. the form of address or names it never translates. They come after Kolibri’s rules and cannot change them: they cannot make it guess, promise or hand over less. At most {max} characters.',
   'widgets.stylePlaceholder': 'In German, address the visitor as du. Keep menu and button names in English.',
+  'widgets.screens': 'Screens of your app',
+  'widgets.screensHint': 'One per line as Name: /path. When an answer sends the visitor to one of them, its name becomes a link that opens that screen in your app — where the snippet on your page says navigate. Paths on your own site only.',
   'support.suggest': 'Suggest a reply',
   'support.suggestNothing': 'The knowledge pages say nothing about this.',
   'support.assistantLabel': 'AI assistant',

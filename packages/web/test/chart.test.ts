@@ -123,6 +123,17 @@ describe('text from outside the workspace', () => {
     assert.doesNotMatch(renderMarkdown('[Help](https://help.example.com/a)', { untrusted: true, linkAllow: [] }), /<a /, 'an empty list is no link at all');
   });
 
+  it('draws a checked screen of the visitor\'s app as a button where the window may move the page, and as words elsewhere', () => {
+    const line = 'Open [**Staff**](app:/dashboard/staff) or [Admin](app:/admin).';
+    const inWindow = renderMarkdown(line, { untrusted: true, linkAllow: ['app:/dashboard/staff'], appLinks: true });
+    assert.match(inWindow, /<button type="button" class="md-app-link" data-app-path="\/dashboard\/staff"><strong>Staff<\/strong><\/button>/);
+    assert.match(inWindow, /or Admin\./, 'a screen nobody checked is its words');
+    assert.doesNotMatch(inWindow, /href="app:/, 'never an address the frame would follow');
+    const inbox = renderMarkdown(line, { untrusted: true, linkAllow: ['app:/dashboard/staff'] });
+    assert.match(inbox, /Open <strong>Staff<\/strong> or Admin\./, 'the inbox and a host that has not allowed it: words');
+    assert.equal(markdownAsText(line), 'Open Staff or Admin.', 'and in an email');
+  });
+
   it('draws no link for anybody else, whatever the line says', () => {
     assert.doesNotMatch(renderMarkdown(line, { untrusted: true, teamLinks: false }), /<a /);
   });

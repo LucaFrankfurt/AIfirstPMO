@@ -173,6 +173,42 @@ The snippet the settings screen shows, for a signed widget:
 opens costs the host's server nothing. Also accepted: `color`, `position: 'left'`, and
 `launcher: false` together with `window.KolibriChat.open()` for a button of the site's own.
 
+### Sending the visitor to a screen of the app
+
+A widget can name the screens of the host's own app (*Screens of your app*, `app_screens` over MCP):
+one per line as `Name: /path` — `Staff: /dashboard/staff`, `Settings → Billing:
+/dashboard/settings#billing`, paths on the host's own site, at most 60. The model is given them with
+its rules, and where an answer sends the visitor to one of them it links the name:
+`[**Staff**](app:/dashboard/staff)`. The server keeps only those paths, as it keeps only the
+addresses the pages hold (*the model's links are checked*, above); any other `app:` link is its
+words.
+
+A click moves the host page only where the page says the chat may:
+
+```html
+<script>
+  window.kolibriChat = {
+    widget: '<widget id>',
+    token: () => fetch('/api/support-chat-token').then((r) => r.text()),
+    // Your router's push — or `true` to load the path as a page.
+    navigate: (path) => router.push(path),
+  };
+</script>
+```
+
+The window draws the name as a link once the loader has said it may (`canNavigate`, in the same
+message that says whether it may go full screen); without `navigate` the name stays bold words. On a
+click the frame posts `kolibri-chat:navigate` with the path, and the loader checks it again — one
+`/`, no scheme, no other host, no backslash, on its own origin — before it calls `navigate` or loads
+the page; full screen ends, and on a phone, where the chat is the whole screen, it closes. The inbox
+and the email show the name, not a link: a member is not in the visitor's app. A draft for a member
+is given no screens.
+
+Measured in a browser on 30 November 2026 with `anthropic/claude-sonnet-5.5` through OpenRouter: a
+host page with `navigate`, a widget with *Staff: /dashboard/staff* and a page on adding staff; asked
+"How do I add a new member of staff?", the answer linked **Staff**, and a click handed the host page
+`/dashboard/staff`. The same page without `navigate` showed **Staff** as bold text, no link.
+
 ### Next.js
 
 The token, signed on the server with `jose`:

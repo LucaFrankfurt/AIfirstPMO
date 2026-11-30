@@ -2621,6 +2621,13 @@ export type ConversationAuthor = 'visitor' | 'agent' | 'bot';
 export type WidgetAssistant = 'off' | 'suggest' | 'answer';
 
 /** One fact about a signed-in visitor the host may put in its token, and what the model calls it. */
+/** A screen of the host's app a widget's model may send a visitor to: what it is called, and where. */
+export interface WidgetAppScreen {
+  name: string;
+  /** On the host's own origin: `/` and a path, no scheme, no host. */
+  path: string;
+}
+
 export interface WidgetContextField {
   /** The name inside the token's `ctx` claim. */
   key: string;
@@ -2678,6 +2685,11 @@ export interface Widget extends Base {
    * before the column existed has none.
    */
   assistant_style?: string | null;
+  /**
+   * The screens of the host's app the model may link a visitor to. Optional
+   * because a widget synced before the column existed has none.
+   */
+  app_screens?: WidgetAppScreen[];
   created_by: ID | null;
 }
 
