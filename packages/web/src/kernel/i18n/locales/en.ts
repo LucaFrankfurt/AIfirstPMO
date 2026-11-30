@@ -3721,6 +3721,8 @@ export const en = {
   'support.assistantLabel': 'AI assistant',
   'support.assistantAnswering': 'Assistant answering',
   'support.assistantAnsweringHint': 'The model answers this visitor until it hands over. Answering takes over from it.',
+  'support.waitsForPerson': 'Waits for a person',
+  'support.waitsForPersonHint': 'The assistant could not answer a question here and asked for a person. It goes on answering what its pages cover until somebody from the team writes.',
   'support.sources': 'From',
   'widgets.enabled': 'Live',
   'widgets.enabledHint': 'Off hides the window on every site without deleting anything.',

@@ -25,7 +25,7 @@ import { hasFeature } from '../../../kernel/platform/features.ts';
 import { uid } from '../../../kernel/platform/ids.ts';
 import { isLocale, localeOf } from '../../../kernel/i18n/i18n.ts';
 import { canSeeProject, displayName, parseIds, serialize, writeEntity } from '../../../kernel/write-path/repo.ts';
-import { answersToday, tryAssistant, usageOf } from '../../../modules/support/assistant.ts';
+import { answersToday, modelMayAnswer, tryAssistant, usageOf } from '../../../modules/support/assistant.ts';
 import { knowledgeOf, type KnowledgePage } from '../../../modules/support/knowledge.ts';
 import { modelFor } from '../../../modules/ai-review/model.ts';
 import { contextFieldsOf, conversationAsTask, messagesOf, parseFiles } from '../../../modules/support/support.ts';
@@ -359,7 +359,9 @@ export const supportTools: ToolDef[] = [
       'A conversation with its thread, oldest first: who said each line (`visitor`, `member` or '
       + '`assistant`), when, and the names of any pictures. An assistant\'s line names the knowledge '
       + 'pages it rests on in `sources`, as the visitor saw them. `assistant_answering` is true while the '
-      + 'widget\'s model is still answering it; a member answering takes over.',
+      + 'widget\'s model is still answering it; a member answering takes over. `handed_over_by` says who asked for a person: '
+      + '`model` (it was unsure of a question; that one waits for you, and it still answers what its pages cover until '
+      + 'somebody writes), `visitor` (by the button, in words, or upset) or `member`.',
     readOnly: true,
     schema: {
       type: 'object',
@@ -378,7 +380,10 @@ export const supportTools: ToolDef[] = [
       const limit = Math.min(200, Math.max(1, Math.round(Number(args.limit) || 100)));
       return {
         ...summary(row, widgetNames(workspaceId)),
-        assistant_answering: widget?.assistant === 'answer' && !row.handover_at,
+        assistant_answering: widget?.assistant === 'answer' && modelMayAnswer(row),
+        // Who asked for a person: `model` (unsure; it still answers what its pages
+        // cover until a person writes), `visitor`, `member`, or null for nobody.
+        handed_over_by: row.handover_at ? (row.handover_by ?? 'member') : null,
         messages: messagesOf(String(row.id), limit).map((message) => ({
           ...speaker(message, visitor),
           body: message.body ?? '',

@@ -3709,6 +3709,8 @@ export const fr: Catalogue = {
   'support.assistantLabel': 'Assistant IA',
   'support.assistantAnswering': 'L’assistant répond',
   'support.assistantAnsweringHint': 'Le modèle répond à ce visiteur jusqu’à ce qu’il passe la main. Répondre reprend la main.',
+  'support.waitsForPerson': 'Attend une personne',
+  'support.waitsForPersonHint': 'L’assistant n’a pas pu répondre à une question et a demandé une personne. Il continue de répondre à ce que ses pages couvrent jusqu’à ce que quelqu’un de l’équipe écrive.',
   'support.sources': 'Source',
   'widgets.enabled': 'Actif',
   'widgets.enabledHint': 'Désactivé masque la fenêtre partout sans rien supprimer.',

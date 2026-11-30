@@ -2700,9 +2700,20 @@ export interface Conversation extends Base {
   /** The newest message the team has seen. Shared: one person reading is the team reading. */
   agent_read_at: number | null;
   visitor_read_at: number | null;
-  /** When the model handed over, or a person took the conversation. The model is quiet after. */
+  /** When the model handed over, the visitor asked for a person, or a person took the conversation. */
   handover_at: number | null;
+  /**
+   * Who asked for a person: `model` — it was unsure, and keeps answering what
+   * its pages cover until a person writes; `visitor` — they asked, or were
+   * upset; `member` — a person answered. The model is quiet after the last two.
+   * Read defensively: null on a conversation handed over before the column,
+   * which stays as quiet as it was.
+   */
+  handover_by?: HandoverBy | null;
 }
+
+/** Who asked for a person in a support conversation. See `Conversation.handover_by`. */
+export type HandoverBy = 'model' | 'visitor' | 'member';
 
 /** A picture or file sent in a conversation. */
 export interface ConversationFile {

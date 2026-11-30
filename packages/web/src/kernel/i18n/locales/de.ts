@@ -3715,6 +3715,8 @@ export const de: Catalogue = {
   'support.assistantLabel': 'KI-Assistent',
   'support.assistantAnswering': 'Assistent antwortet',
   'support.assistantAnsweringHint': 'Das Modell antwortet diesem Besucher, bis es übergibt. Wer antwortet, übernimmt.',
+  'support.waitsForPerson': 'Wartet auf einen Menschen',
+  'support.waitsForPersonHint': 'Der Assistent konnte hier eine Frage nicht beantworten und hat an das Team übergeben. Er beantwortet weiter, was seine Seiten abdecken, bis jemand aus dem Team schreibt.',
   'support.sources': 'Aus',
   'widgets.enabled': 'Aktiv',
   'widgets.enabledHint': 'Aus blendet das Fenster auf allen Seiten aus, ohne etwas zu löschen.',

@@ -112,10 +112,10 @@ How "${widget}" wants you to write, in its own words. It comes below every rule 
 ${style}
 ` : ''}
 Answer with one JSON object and nothing before or after it. The whole reply — its lists, tables and bold included — is the string "answer", every line break in it written as \\n:
-{"answer":"the reply","sources":["the exact title of each page you used"],"handover":true|false}
+{"answer":"the reply","sources":["the exact title of each page you used"],"handover":true|false,"person":true|false}
 ${forTeam
-    ? 'When the knowledge does not cover it, set "handover" to true and "answer" to an empty string.'
-    : 'When "handover" is true, "answer" is one short sentence telling the visitor that a person from the team will reply here.'}`;
+    ? 'When the knowledge does not cover it, set "handover" to true and "answer" to an empty string. "person" is false.'
+    : 'When "handover" is true, "answer" is one short sentence telling the visitor that a person from the team will reply here. "person" is true when the visitor asked for a person or is upset: from then on a person answers, not you. Otherwise it is false — a question the knowledge does not answer is no reason for it.'}`;
 
 /** One fact the host's token gave about the visitor, by the label the widget gives it. */
 export interface Fact {
@@ -189,6 +189,12 @@ export interface Answer {
   answer: string;
   sources: string[];
   handover: boolean;
+  /**
+   * The visitor asked for a person or is upset: the model is quiet from here
+   * on. Without it — a question the pages do not answer — it hands that one
+   * question over and goes on answering the ones they do.
+   */
+  person: boolean;
 }
 
 /**
@@ -203,8 +209,9 @@ const ANSWER_SHAPE = {
       answer: { type: 'string' },
       sources: { type: 'array', items: { type: 'string' } },
       handover: { type: 'boolean' },
+      person: { type: 'boolean' },
     },
-    required: ['answer', 'sources', 'handover'],
+    required: ['answer', 'sources', 'handover', 'person'],
     additionalProperties: false,
   },
 };
@@ -247,13 +254,16 @@ function answerObject(raw: string): Record<string, unknown> {
 export function parseAnswer(text: string, titles: string[]): Answer {
   const raw = String(text ?? '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
   try {
-    const parsed = answerObject(raw) as { answer?: unknown; sources?: unknown; handover?: unknown };
+    const parsed = answerObject(raw) as { answer?: unknown; sources?: unknown; handover?: unknown; person?: unknown };
     const answer = typeof parsed.answer === 'string' ? parsed.answer.trim().slice(0, SUPPORT_MESSAGE_MAX) : '';
     const named: unknown[] = Array.isArray(parsed.sources) ? parsed.sources : [];
     const sources = [...new Set(named.filter((one): one is string => typeof one === 'string' && titles.includes(one)))];
-    return { answer, sources, handover: parsed.handover === true || !answer };
+    // A visitor who wants a person is handed over, whatever the other flag says.
+    const person = parsed.person === true;
+    return { answer, sources, handover: parsed.handover === true || person || !answer, person };
   } catch {
-    return { answer: '', sources: [], handover: true };
+    // Unreadable is not "the visitor wants a person": the model may answer the next line.
+    return { answer: '', sources: [], handover: true, person: false };
   }
 }
 
@@ -546,12 +556,13 @@ export async function tryAssistant(widget: Row, question: string, customer?: unk
  * a "a colleague will answer you" line is a sentence for a visitor, and in a
  * member's box it would be sent by somebody who is that colleague.
  */
-export async function draftReply(conversation: Row): Promise<Answer> {
+export async function draftReply(conversation: Row): Promise<Omit<Answer, 'person'>> {
   const widget = get<Row>(`SELECT * FROM widgets WHERE id = ?`, conversation.widget_id);
   if (!widget || !assistantReady(widget)) throw new AiError('The assistant is not switched on for this widget', true);
   // The count is the widget's business, kept in `assistant_usage`; the member
   // waiting for a draft is given the draft.
-  const { usage: _counted, mode: _mode, pages: _read, sourceIds: _ids, links: _links, ...answer } = await ask(
+  // Whether a visitor wants a person is the window's question, not a draft's.
+  const { usage: _counted, mode: _mode, pages: _read, sourceIds: _ids, links: _links, person: _person, ...answer } = await ask(
     widget, transcriptText(conversation), true, 'draft', contextOf(widget, conversation), undefined, lastSources(String(conversation.id)),
   );
   return answer.handover ? { ...answer, answer: '' } : answer;
@@ -621,26 +632,56 @@ export function forgetOldCalls(now = Date.now()): number {
   return forgotten;
 }
 
+/**
+ * Whether the model may still answer in a conversation: nobody has asked for
+ * a person, or only the model has — it was unsure of one question and the
+ * visitor may well ask another its pages answer. A visitor who asked for a
+ * person, and a person who wrote, end it. So does a conversation handed over
+ * before `handover_by` existed, which reads as the quiet it always was.
+ */
+export const modelMayAnswer = (conversation: { handover_at?: unknown; handover_by?: unknown }): boolean =>
+  !conversation.handover_at || conversation.handover_by === 'model';
+
 /** The model answers first in this conversation, right now. */
 const answering = (widget: Row | undefined, conversation: Row): boolean =>
-  !!widget && widget.assistant === 'answer' && !conversation.handover_at && assistantReady(widget);
+  !!widget && widget.assistant === 'answer' && modelMayAnswer(conversation) && assistantReady(widget);
+
+/** Who asks for a person through `handOver`: the model, unsure, or the visitor — by the button, or in so many words. */
+export type HandingOver = 'model' | 'visitor';
 
 /**
- * A person takes it from here: the model goes quiet, and the team is told now,
- * about the line a person has to pick up — once.
+ * A person is asked for, and the team is told now, about the line a person
+ * has to pick up — once. True when this call is what handed over.
  *
  * Once per hand-over, not once per call: the window hides "I would like a
  * person" after one click, but the route did not, and thirty calls were thirty
  * notifications on everybody's phone. A conversation already handed over —
  * by the model, by the visitor, or by a member answering — has somebody on it,
  * and the visitor's next line reaches them the ordinary way, once per burst.
+ *
+ * `by` decides what the model does next. The model, unsure of one question,
+ * hands that question over and goes on answering the ones its pages cover;
+ * the visitor asking for a person ends its part. Measured on the live
+ * instance, before: a question handed over on 27 November was followed by
+ * "how do I add a member of staff", which the model had answered correctly
+ * four minutes earlier — and nobody answered it, nor the first. A visitor who
+ * asks after the model already has makes it quiet; the team was told already.
  */
-export function handOver(conversation: Row, widget?: Row): boolean {
+export function handOver(conversation: Row, widget?: Row, by: HandingOver = 'model'): boolean {
   const owner = widget ?? get<Row>(`SELECT * FROM widgets WHERE id = ?`, conversation.widget_id);
   if (!owner) return false;
   const current = get<Row>(`SELECT * FROM conversations WHERE id = ?`, conversation.id);
-  if (!current || current.deleted_at || current.handover_at) return false;
-  writeEntity('conversation', String(current.id), { handover_at: Date.now() }, asWidget(owner));
+  if (!current || current.deleted_at) return false;
+  if (current.handover_at) {
+    if (by === 'visitor' && current.handover_by === 'model') {
+      writeEntity('conversation', String(current.id), { handover_by: 'visitor' }, asWidget(owner));
+      // Told about the conversation when the model handed over; told now that
+      // the visitor wants a person, the ordinary way.
+      tellAboutNewest(owner, current);
+    }
+    return false;
+  }
+  writeEntity('conversation', String(current.id), { handover_at: Date.now(), handover_by: by }, asWidget(owner));
   const last = get<Row>(
     `SELECT * FROM conversation_messages WHERE conversation_id = ? AND author = 'visitor' AND deleted_at IS NULL
       ORDER BY created_at DESC LIMIT 1`,
@@ -667,21 +708,44 @@ export function handOver(conversation: Row, widget?: Row): boolean {
  * window itself and does not come through here. Written after the hand-over,
  * like any line in a conversation already handed over, so no email carries it.
  */
-function handOverAloud(conversation: Row, widget: Row | null | undefined): void {
-  if (!widget || !handOver(conversation, widget)) return;
+function handOverAloud(conversation: Row, widget: Row | null | undefined, by: HandingOver = 'model'): void {
+  if (!widget) return;
+  if (!handOver(conversation, widget, by) && !handedOnAgain(widget, conversation)) return;
   const texts = all<Row>(
     `SELECT body FROM conversation_messages WHERE conversation_id = ? AND author = 'visitor' AND deleted_at IS NULL
       ORDER BY created_at DESC, rowid DESC LIMIT 3`,
     conversation.id,
   ).map((line) => String(line.body ?? ''));
+  const said = translate(visitorLanguage(texts) ?? defaultLocale(), 'support.handoverLine');
+  // Said once in a row: a visitor whose next three lines go to the team too
+  // is told so once, not three times.
+  const lastBot = get<Row>(
+    `SELECT body FROM conversation_messages WHERE conversation_id = ? AND author = 'bot' AND deleted_at IS NULL
+      ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+    conversation.id,
+  );
+  if (lastBot?.body === said) return;
   writeEntity('conversationMessage', uid(), {
     workspace_id: conversation.workspace_id,
     conversation_id: String(conversation.id),
     author: 'bot',
     author_id: null,
-    body: translate(visitorLanguage(texts) ?? defaultLocale(), 'support.handoverLine'),
+    body: said,
     sources: [],
   }, asWidget(widget));
+}
+
+/**
+ * One more question handed over in a conversation the model handed over
+ * before, and is still answering in: the team hears of the new line the
+ * ordinary way, once per burst. False — nothing to say — where a person has
+ * the conversation now.
+ */
+function handedOnAgain(widget: Row, conversation: Row): boolean {
+  const current = get<Row>(`SELECT * FROM conversations WHERE id = ?`, conversation.id);
+  if (!current || current.deleted_at || current.handover_by !== 'model') return false;
+  tellAboutNewest(widget, current);
+  return true;
 }
 
 /** Somebody who hears that the model answered a visitor, with the conversation and the line it wrote. */
@@ -799,9 +863,13 @@ async function answerFirst(widget: Row, conversation: Row): Promise<void> {
   } finally {
     setTyping(id, 'agent', false);
   }
-  // A person may have taken it while the model was thinking: they win.
-  const now = get<Row>(`SELECT handover_at, deleted_at FROM conversations WHERE id = ?`, id);
-  if (!now || now.deleted_at || now.handover_at) return;
+  // A person may have taken it while the model was thinking, or the visitor
+  // asked for one: they win. A hand-over the model made itself, earlier, is no
+  // such thing — it goes on answering what its pages cover.
+  const now = get<Row>(`SELECT handover_at, handover_by, deleted_at FROM conversations WHERE id = ?`, id);
+  if (!now || now.deleted_at || !modelMayAnswer(now)) return;
+  // A visitor who asked for a person, or is upset, gets one, and only one.
+  const by: HandingOver = answer.person ? 'visitor' : 'model';
   // Handed over first, then the line that says so. The order is what lets the
   // email that follows an answer tell the two apart: a line written into a
   // conversation already handed over is "a person will reply here", and the
@@ -810,10 +878,11 @@ async function answerFirst(widget: Row, conversation: Row): Promise<void> {
     // Nothing to say is a hand-over, whatever the flag: an answer left empty
     // with "handover" false would otherwise leave the visitor with silence
     // and the team with no idea anybody was waiting.
-    handOverAloud(conversation, widget);
+    handOverAloud(conversation, widget, by);
     return;
   }
-  if (answer.handover) handOver(conversation, widget);
+  // Handed over before, by the model: this is one more question for the team.
+  if (answer.handover && !handOver(conversation, widget, by)) handedOnAgain(widget, conversation);
   const { row: line } = writeEntity('conversationMessage', uid(), {
     workspace_id: conversation.workspace_id,
     conversation_id: id,

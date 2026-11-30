@@ -167,9 +167,19 @@ export function visitorLabel(conversation: Pick<Conversation, 'visitor_name' | '
     || `#${conversation.visitor_id.slice(0, 6)}`;
 }
 
-/** Whether the visitor wrote last and nobody has answered yet. */
-export const awaitsReply = (conversation: Pick<Conversation, 'status' | 'last_author'>): boolean =>
-  conversation.status === 'open' && conversation.last_author === 'visitor';
+/**
+ * Whether somebody is waiting for a person: the visitor wrote last and nobody
+ * has answered — or a person was asked for and none has written since.
+ *
+ * The second is new with the model answering on after it handed over. Before,
+ * an answer from it after a hand-over left the visitor's earlier question
+ * looking answered: measured on the live instance, a question handed over on
+ * 27 November was followed by two more the model could have taken, and the
+ * conversation was resolved with nobody having replied to the first.
+ */
+export const awaitsReply = (conversation: Pick<Conversation, 'status' | 'last_author'> & { handover_by?: string | null }): boolean =>
+  conversation.status === 'open'
+  && (conversation.last_author === 'visitor' || conversation.handover_by === 'model' || conversation.handover_by === 'visitor');
 
 /** Whether the team has not yet seen the newest message. */
 export const unreadByTeam = (conversation: Pick<Conversation, 'last_message_at' | 'last_author' | 'agent_read_at'>): boolean =>

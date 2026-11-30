@@ -252,6 +252,10 @@ for (const [table, column, definition] of [
   ['pages', 'public_url', 'TEXT'],
   ['conversation_messages', 'source_ids', `TEXT NOT NULL DEFAULT '[]'`],
   ['conversation_messages', 'links', `TEXT NOT NULL DEFAULT '[]'`],
+  // Who asked for a person. Null on every conversation handed over before it,
+  // and read as the quiet it always was: only a hand-over the model made from
+  // now on lets it go on answering what its pages cover.
+  ['conversations', 'handover_by', 'TEXT'],
 ] as const) {
   const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
   if (!columns.some((c) => c.name === column)) {

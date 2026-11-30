@@ -2391,6 +2391,11 @@ CREATE TABLE IF NOT EXISTS conversations (
   visitor_read_at INTEGER,
   -- When the model handed over, or a person took the conversation.
   handover_at     INTEGER,
+  -- Who asked for a person: 'model' (it was unsure, and keeps answering what
+  -- its pages cover until a person writes), 'visitor' (they asked, or were
+  -- upset: the model is quiet) or 'member' (a person answered: quiet). Null
+  -- on a conversation handed over before it, which stays as quiet as it was.
+  handover_by     TEXT,
   -- The queued email a reply is waiting behind, withdrawn if the visitor reads
   -- the reply first. Server-only.
   pending_mail    TEXT,

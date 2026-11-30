@@ -898,7 +898,7 @@ export const ENTITIES = {
     fields: ['workspace_id', 'status', 'assignee_id', 'agent_read_at'],
     serverOnly: [
       'project_id', 'widget_id', 'visitor_id', 'visitor_name', 'visitor_email', 'verified',
-      'task_id', 'last_message_at', 'last_author', 'visitor_read_at', 'handover_at',
+      'task_id', 'last_message_at', 'last_author', 'visitor_read_at', 'handover_at', 'handover_by',
     ],
     secret: ['pending_mail', 'visitor_context'],
   },

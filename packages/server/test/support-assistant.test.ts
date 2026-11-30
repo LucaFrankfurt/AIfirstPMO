@@ -26,7 +26,7 @@ const { provideModel, AiError } = await import('../src/modules/ai-review/model.t
 const { parseAnswer, parseChoice, settled } = await import('../src/modules/support/assistant.ts');
 const { knowledgeOf } = await import('../src/modules/support/knowledge.ts');
 const { visitorLanguage } = await import('../src/modules/support/language.ts');
-const { CONTEXT_LONG_VALUE_MAX, contextFieldsText } = await import('@kolibri/shared');
+const { CONTEXT_LONG_VALUE_MAX, awaitsReply, contextFieldsText } = await import('@kolibri/shared');
 
 let base = '';
 let cookie = '';
@@ -200,6 +200,108 @@ describe('answering first', () => {
  * question about prices answered in German, and the first question of a
  * session handed over with nothing said to the visitor at all.
  */
+describe('after the model hands over', () => {
+  let soft: any;
+  before(async () => {
+    soft = await ok(`/api/workspaces/${workspaceId}/widgets`, {
+      project_id: projectId, name: 'Soft', identity: 'anonymous', origins: ['example.com'], assistant: 'answer', knowledge: [], assistant_budget: 100,
+    });
+  });
+  const handsOver = () => '{"answer":"A person from the team will reply here.","sources":[],"handover":true,"person":false}';
+  const answers = (text: string) => () => JSON.stringify({ answer: text, sources: [], handover: false, person: false });
+  async function opens(): Promise<{ session: string; id: string }> {
+    resetRateLimits();
+    const json = (await visit(`/w/${soft.id}/session`, { name: 'Vera' })).json;
+    return { session: json.session, id: json.conversation.id };
+  }
+  async function says(words: string, at: { session: string }): Promise<void> {
+    resetRateLimits();
+    await visit(`/w/${soft.id}/messages`, { body: words }, at.session);
+    await settled();
+  }
+  const conversationOf = (id: string) => get<any>(`SELECT * FROM conversations WHERE id = ?`, id);
+  const botLines = (id: string) => linesOf(id).filter((line) => line.author === 'bot').map((line) => line.body);
+
+  it('hands that question over and answers the next, while the team still sees somebody waiting', async () => {
+    const at = await opens();
+    reply = handsOver;
+    const before = supportNotifications();
+    await says('Can I get a discount?', at);
+    assert.equal(conversationOf(at.id).handover_by, 'model');
+    assert.ok(supportNotifications() > before, 'the team is told at once');
+    reply = answers('The shop plan is 29 EUR a month.');
+    const calls = asked.length;
+    await says('And what does the shop plan cost?', at);
+    assert.equal(asked.length, calls + 1, 'the model is asked again');
+    assert.equal(linesOf(at.id).at(-1).body, 'The shop plan is 29 EUR a month.');
+    const now = conversationOf(at.id);
+    assert.equal(now.handover_by, 'model', 'still waiting for a person');
+    assert.equal(now.last_author, 'bot');
+    assert.equal(awaitsReply(now), true, 'the first question waits for a person, though the model answered last');
+    const thread = (await visit(`/w/${soft.id}/messages`, undefined, at.session)).json;
+    assert.equal(thread.conversation.handover_by, 'model', 'the window is told who asked');
+  });
+
+  it('hands a second question it cannot answer to the team as well, and tells the visitor once', async () => {
+    const at = await opens();
+    reply = () => '{"answer":"","sources":[],"handover":true,"person":false}';
+    await says('Can you refund me?', at);
+    const afterFirst = supportNotifications();
+    await says('And send me a copy of the invoice?', at);
+    assert.ok(supportNotifications() > afterFirst, 'the team hears of the second question');
+    await says('With VAT on it?', at);
+    assert.deepEqual(botLines(at.id), ['A person from the team will reply here.'], 'said once, not after every line');
+  });
+
+  it('goes quiet when the visitor asks for a person in so many words', async () => {
+    const at = await opens();
+    reply = () => '{"answer":"Of course — a person from the team will reply here.","sources":[],"handover":true,"person":true}';
+    await says('I want to talk to a human.', at);
+    assert.equal(conversationOf(at.id).handover_by, 'visitor');
+    const calls = asked.length;
+    await says('Hello?', at);
+    assert.equal(asked.length, calls, 'the model is not asked again');
+  });
+
+  it('goes quiet when the visitor presses for a person after the model handed over, and the team hears', async () => {
+    const at = await opens();
+    reply = handsOver;
+    await says('Can I get a discount?', at);
+    reply = answers('We open at 9.');
+    await says('When do you open?', at);
+    const before = supportNotifications();
+    assert.equal((await visit(`/w/${soft.id}/handover`, {}, at.session)).status, 200);
+    assert.equal(conversationOf(at.id).handover_by, 'visitor');
+    assert.ok(supportNotifications() > before, 'the visitor wants a person now: said, not assumed');
+    const calls = asked.length;
+    await says('Anyone?', at);
+    assert.equal(asked.length, calls);
+  });
+
+  it('goes quiet when a person answers after the model handed over, and stops waiting', async () => {
+    const at = await opens();
+    reply = handsOver;
+    await says('Can I get a discount?', at);
+    await ok(`/api/workspaces/${workspaceId}/conversation-messages`, { conversation_id: at.id, body: 'Ada here — 10 % for you.' });
+    const now = conversationOf(at.id);
+    assert.equal(now.handover_by, 'member');
+    assert.equal(awaitsReply(now), false, 'a person answered');
+    const calls = asked.length;
+    await says('Thanks!', at);
+    assert.equal(asked.length, calls, 'and the model is quiet');
+  });
+
+  it('keeps a conversation handed over before this as quiet as it was', async () => {
+    const at = await opens();
+    reply = answers('Hello!');
+    await says('Hi', at);
+    run(`UPDATE conversations SET handover_at = ?, handover_by = NULL WHERE id = ?`, Date.now(), at.id);
+    const calls = asked.length;
+    await says('Still there?', at);
+    assert.equal(asked.length, calls);
+  });
+});
+
 describe('the visitor\'s language', () => {
   it('tells the model the language the visitor writes in', async () => {
     reply = () => '{"answer":"It is 29 EUR a month.","sources":[],"handover":false}';
@@ -390,8 +492,10 @@ describe('how it writes', () => {
 
 describe('reading the model', () => {
   it('takes JSON in a fence, and treats anything else as a hand-over', () => {
-    assert.deepEqual(parseAnswer('```json\n{"answer":"Yes.","sources":["A"],"handover":false}\n```', ['A']), { answer: 'Yes.', sources: ['A'], handover: false });
-    assert.deepEqual(parseAnswer('Sure! The answer is yes.', ['A']), { answer: '', sources: [], handover: true });
+    assert.deepEqual(parseAnswer('```json\n{"answer":"Yes.","sources":["A"],"handover":false}\n```', ['A']), { answer: 'Yes.', sources: ['A'], handover: false, person: false });
+    assert.deepEqual(parseAnswer('Sure! The answer is yes.', ['A']), { answer: '', sources: [], handover: true, person: false });
+    assert.deepEqual(parseAnswer('{"answer":"A person will reply.","sources":[],"handover":false,"person":true}', []),
+      { answer: 'A person will reply.', sources: [], handover: true, person: true }, 'a visitor who wants a person is handed over, whatever the other flag says');
     assert.equal(parseAnswer('{"answer":"","handover":false}', []).handover, true, 'an empty answer is not an answer');
   });
 
@@ -401,14 +505,14 @@ describe('reading the model', () => {
       + '{"answer":"Nur:\\n\\n- **Trash**\\n- **Legal Documents**","sources":["Staff"],"handover":false}\n```\n\n'
       + 'Correction: here is the reply in the required format only:\n\n'
       + '{"answer":"Nur **Trash** und **Legal Documents**.","sources":["Staff"],"handover":false}';
-    assert.deepEqual(parseAnswer(twice, ['Staff']), { answer: 'Nur **Trash** und **Legal Documents**.', sources: ['Staff'], handover: false });
+    assert.deepEqual(parseAnswer(twice, ['Staff']), { answer: 'Nur **Trash** und **Legal Documents**.', sources: ['Staff'], handover: false, person: false });
     // The two others that day: the list alone, and the list with an empty fence after it.
     assert.equal(parseAnswer('Nur:\n\n- **Trash**\n- **Legal Documents**', ['Staff']).handover, true);
     assert.equal(parseAnswer('Nur:\n\n- **Trash**\n\n```json\n```', ['Staff']).handover, true);
   });
 
   it('asks the provider for the answer\'s shape, where one can be held to it', () => {
-    assert.deepEqual(asked.at(-1)!.shape?.schema.required, ['answer', 'sources', 'handover']);
+    assert.deepEqual(asked.at(-1)!.shape?.schema.required, ['answer', 'sources', 'handover', 'person']);
   });
 });
 
@@ -744,7 +848,7 @@ describe('the assistant over MCP', () => {
     // `model` is the one that answered: the configured one, as none was named.
     // No count from the provider is said as none, rather than as a zero.
     assert.deepEqual(tried, {
-      answer: '29 EUR a month.', sources: ['Prices'], handover: false, links: [], pages_read: ['Prices'], knowledge_mode: 'whole', model: 'fake', usage: null,
+      answer: '29 EUR a month.', sources: ['Prices'], handover: false, person: false, links: [], pages_read: ['Prices'], knowledge_mode: 'whole', model: 'fake', usage: null,
     });
     assert.match(asked.at(-1)!.user, /\{"from":"visitor","text":"How much is the shop plan\?"\}/);
     assert.deepEqual(
