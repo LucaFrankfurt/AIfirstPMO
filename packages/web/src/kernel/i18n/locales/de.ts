@@ -3710,6 +3710,8 @@ export const de: Catalogue = {
   'widgets.style': 'Wie der Assistent schreibt',
   'widgets.styleHint': 'Deine eigenen Regeln für jede Antwort, z. B. die Anrede oder Namen, die er nie übersetzt. Sie gelten nach Kolibris Regeln und können sie nicht ändern: Raten, Versprechen oder seltener Übergeben lassen sie nicht zu. Höchstens {max} Zeichen.',
   'widgets.stylePlaceholder': 'Sprich Besucher auf Deutsch mit du an. Menü- und Button-Namen bleiben englisch.',
+  'widgets.screens': 'Bildschirme deiner App',
+  'widgets.screensHint': 'Einer pro Zeile als Name: /pfad. Schickt eine Antwort Besucher zu einem davon, wird sein Name zum Link, der diesen Bildschirm in deiner App öffnet – sofern das Snippet auf deiner Seite navigate erlaubt. Nur Pfade deiner eigenen Seite.',
   'support.suggest': 'Antwort vorschlagen',
   'support.suggestNothing': 'Die Wissensseiten sagen dazu nichts.',
   'support.assistantLabel': 'KI-Assistent',

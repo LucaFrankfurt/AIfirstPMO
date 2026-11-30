@@ -155,6 +155,10 @@ export function VisitorChat() {
    */
   const [full, setFull] = useState(false);
   const [canExpand, setCanExpand] = useState(false);
+  // Whether the host page lets the chat send it to one of its own screens
+  // (`navigate` in the loader's options). Until it says so, a screen the
+  // assistant names is its words.
+  const [canNavigate, setCanNavigate] = useState(false);
   const [images, setImages] = useState<Record<string, string>>({});
   /** Bumped to open the stream again after it closed for a reason that was not the session. */
   const [attempt, setAttempt] = useState(0);
@@ -224,6 +228,7 @@ export function VisitorChat() {
       setOpen(!!event.data.open);
       setFull(!!event.data.full);
       setCanExpand(!!event.data.canExpand);
+      setCanNavigate(!!event.data.canNavigate);
     };
     window.addEventListener('message', heard);
     // Asked rather than waited for: the loader's own message, sent when it
@@ -475,6 +480,7 @@ export function VisitorChat() {
             locale={locale}
             teamLinks={line.author === 'agent'}
             linkAllow={line.author === 'bot' ? line.links : undefined}
+            onAppLink={line.author === 'bot' && canNavigate ? (path) => tell({ type: 'kolibri-chat:navigate', path }) : undefined}
           />
         ),
       at: line.created_at,

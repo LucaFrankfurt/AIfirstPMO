@@ -15,8 +15,8 @@
  * stranger's conversation on the website to find out.
  */
 import {
-  ASSISTANT_STYLE_MAX, CONTEXT_FIELDS_MAX, CONTEXT_LONG_FIELDS_MAX, CONTEXT_LONG_VALUE_MAX, CONTEXT_VALUE_MAX, SUPPORT_MESSAGE_MAX,
-  WIDGET_ASSISTANTS, WIDGET_IDENTITIES, awaitsReply, cleanContextFields, cleanOrigins,
+  APP_SCREENS_MAX, ASSISTANT_STYLE_MAX, CONTEXT_FIELDS_MAX, CONTEXT_LONG_FIELDS_MAX, CONTEXT_LONG_VALUE_MAX, CONTEXT_VALUE_MAX, SUPPORT_MESSAGE_MAX,
+  WIDGET_ASSISTANTS, WIDGET_IDENTITIES, awaitsReply, cleanAppScreens, cleanContextFields, cleanOrigins, isAppPath,
   excerpt, unreadByTeam, visitorLabel, widgetSnippet, type Conversation, type WidgetIdentity,
 } from '@kolibri/shared';
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
@@ -145,6 +145,7 @@ function widgetView(row: Row) {
     answers_today: answersToday(String(row.id)),
     answers_a_day: Number(row.assistant_budget ?? 0),
     style: row.assistant_style ?? null,
+    app_screens: widget.app_screens ?? [],
     // What the model used, as the provider counted it: today, and the thirty
     // days the instance keeps. By kind, so test questions do not read as
     // visitors' answers.
@@ -182,6 +183,13 @@ const WIDGET_SETTINGS = {
     description: 'Read the pages under each listed page too, as far as they are marked as public knowledge — one page at the top of a knowledge base brings all of it',
   },
   answers_a_day: { type: 'number', description: 'Calls to the model a day, hand-overs included; past it, every conversation goes to a person' },
+  app_screens: {
+    type: 'array',
+    description: 'The whole list of screens of the host\'s app the model may link a visitor to — {name, path}, path on the host\'s own '
+      + 'site starting with /, e.g. {"name": "Staff", "path": "/dashboard/staff"}; [] for none. The host page has to allow it too: '
+      + '`navigate` in the snippet\'s options',
+    items: { type: 'object', properties: { name: { type: 'string' }, path: { type: 'string' } }, required: ['name', 'path'] },
+  },
   style: {
     type: 'string',
     description: `How the model writes for this business, in your words — the form of address, names it keeps untranslated. `
@@ -246,6 +254,17 @@ function widgetPatch(args: Record<string, any>, workspaceId: string, ctx: McpCtx
   if (args.include_subpages !== undefined) {
     if (typeof args.include_subpages !== 'boolean') throw new McpError('include_subpages is true or false');
     patch.knowledge_subpages = args.include_subpages ? 1 : 0;
+  }
+  if (args.app_screens !== undefined) {
+    if (!Array.isArray(args.app_screens)) throw new McpError('app_screens is a list of {name, path}');
+    if (args.app_screens.length > APP_SCREENS_MAX) throw new McpError(`At most ${APP_SCREENS_MAX} screens`);
+    // Said rather than dropped: a path the window would never open is a link
+    // that quietly is not one.
+    const odd = args.app_screens.filter((screen: any) => !screen?.name || !isAppPath(String(screen?.path ?? '').trim()));
+    if (odd.length) {
+      throw new McpError(`Each screen has a name and a path on the host's own site starting with / — not ${odd.map((screen: any) => JSON.stringify(screen)).join(', ')}`);
+    }
+    patch.app_screens = cleanAppScreens(args.app_screens);
   }
   if (args.style !== undefined) {
     const style = str(args.style) ?? '';
@@ -569,6 +588,8 @@ export const supportTools: ToolDef[] = [
       + `${CONTEXT_VALUE_MAX} characters, or ${CONTEXT_LONG_VALUE_MAX} for a \`long\` field (at most ${CONTEXT_LONG_FIELDS_MAX}); the model is given them `
       + `only for a visitor the host signed in. \`style\` is how the model writes for this business, in your words — `
       + 'the form of address, names it keeps untranslated — below Kolibri\'s own rules, which it cannot change. '
+      + '`app_screens` are the screens of the host\'s app the model may link a visitor to ({name, path}, the whole list); '
+      + 'a click moves the host page only where its snippet allows it (`navigate`). '
       + `${NO_SECRET} Owners and admins only.`,
     schema: {
       type: 'object',

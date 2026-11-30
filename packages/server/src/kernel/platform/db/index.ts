@@ -256,6 +256,9 @@ for (const [table, column, definition] of [
   // and read as the quiet it always was: only a hand-over the model made from
   // now on lets it go on answering what its pages cover.
   ['conversations', 'handover_by', 'TEXT'],
+  // The screens of the host's app a widget's model may link to. None on every
+  // widget before it: the model sent nobody anywhere until somebody said where.
+  ['widgets', 'app_screens', `TEXT NOT NULL DEFAULT '[]'`],
 ] as const) {
   const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
   if (!columns.some((c) => c.name === column)) {

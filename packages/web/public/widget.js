@@ -19,6 +19,10 @@
  *   color     the button's colour, '#rrggbb' (the window takes the widget's own)
  *   position  'right' (default) or 'left'
  *   launcher  false to draw no button; open it with window.KolibriChat.open()
+ *   navigate  where the assistant may send the visitor in this site: a function
+ *             given the path of one of the widget's screens — your router's
+ *             push — or true to load that path. Left out, it sends nobody
+ *             anywhere and a screen it names is just its name.
  *
  * The chat's header has a full-screen button wherever the screen is wider than
  * a phone; Escape, the same button or closing the chat brings it back.
@@ -96,7 +100,32 @@
   // and whether full screen means anything here — on a phone the panel already
   // is the whole screen, and a button that changed nothing would be noise.
   function tellState() {
-    post({ type: 'kolibri-chat:visibility', open: opened, full: full, canExpand: window.innerWidth > 480 });
+    post({ type: 'kolibri-chat:visibility', open: opened, full: full, canExpand: window.innerWidth > 480, canNavigate: canNavigate() });
+  }
+
+  // Whether the page lets the chat move it: said by the site, never assumed.
+  function canNavigate() {
+    var navigate = config().navigate;
+    return typeof navigate === 'function' || navigate === true;
+  }
+
+  // A screen of this site the assistant linked, asked for from inside the
+  // frame. A path on this origin and nothing else — no scheme, no other host,
+  // no backslash a browser would read as a slash — whatever the frame says.
+  function go(path) {
+    var navigate = config().navigate;
+    if (typeof path !== 'string' || !/^\/(?!\/)[^\s\\]*$/.test(path) || !canNavigate()) return;
+    var target = new URL(path, window.location.origin);
+    if (target.origin !== window.location.origin) return;
+    // Out of the way of the screen the visitor was sent to: full screen ends,
+    // and on a phone, where the panel is the whole screen, it closes.
+    if (full) setFull(false);
+    if (window.innerWidth <= 480) close();
+    if (typeof navigate === 'function') {
+      try { navigate(target.pathname + target.search + target.hash); } catch (error) { /* the site's own router */ }
+    } else {
+      window.location.assign(target.href);
+    }
   }
 
   function setFull(on) {
@@ -117,6 +146,7 @@
     // and it would never learn it may go full screen.
     else if (data.type === 'kolibri-chat:hello') tellState();
     else if (data.type === 'kolibri-chat:unread') setBadge(opened ? 0 : Number(data.count) || 0);
+    else if (data.type === 'kolibri-chat:navigate') go(data.path);
   });
 
   function mount() {

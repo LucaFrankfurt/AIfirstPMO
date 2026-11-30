@@ -6525,6 +6525,25 @@
             },
             "description": "Who is told about a new message. Empty means the workspace's owners and admins."
           },
+          "app_screens": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string",
+                  "description": "On the host's own origin: `/` and a path, no scheme, no host."
+                }
+              }
+            },
+            "description": "The screens of the host's app the model may link a visitor to. Optional because a widget synced before the column existed has none."
+          },
           "assistant": {
             "type": "string",
             "enum": [

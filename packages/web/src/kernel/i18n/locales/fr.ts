@@ -3704,6 +3704,8 @@ export const fr: Catalogue = {
   'widgets.style': 'Comment l’assistant écrit',
   'widgets.styleHint': 'Vos propres règles pour chaque réponse, p. ex. la forme d’adresse ou les noms qu’il ne traduit jamais. Elles passent après les règles de Kolibri et ne peuvent pas les changer : elles ne le font ni deviner, ni promettre, ni transférer moins souvent. {max} caractères au plus.',
   'widgets.stylePlaceholder': 'En français, vouvoyez le visiteur. Gardez les noms des menus et des boutons en anglais.',
+  'widgets.screens': 'Écrans de votre application',
+  'widgets.screensHint': 'Un par ligne sous la forme Nom : /chemin. Quand une réponse envoie le visiteur vers l’un d’eux, son nom devient un lien qui ouvre cet écran dans votre application — si le snippet de votre page autorise navigate. Uniquement des chemins de votre propre site.',
   'support.suggest': 'Proposer une réponse',
   'support.suggestNothing': 'Les pages de connaissance n’en disent rien.',
   'support.assistantLabel': 'Assistant IA',

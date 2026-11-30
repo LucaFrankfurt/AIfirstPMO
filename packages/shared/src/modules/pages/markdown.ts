@@ -136,6 +136,14 @@ export interface MarkdownOptions {
    */
   linkAllow?: readonly string[];
   /**
+   * With `linkAllow`: a checked `app:` link — a screen of the host's app, by its
+   * path — is drawn as a button carrying the path (`data-app-path`), for the
+   * window to ask the host page to go there. Off — the inbox, an email, a host
+   * that has not said the chat may move it — it is its words, as is an `app:`
+   * link nobody checked.
+   */
+  appLinks?: boolean;
+  /**
    * Every line break in a paragraph is kept, as a chat line was before this
    * renderer drew it: "Hi,⏎thanks" from a visitor or a colleague is two lines,
    * not a soft wrap.
@@ -325,6 +333,13 @@ function inline(text: string, refs?: MarkdownOptions): string {
   const checked = refs?.untrusted && !outward && refs.linkAllow?.length ? new Set(refs.linkAllow) : null;
   const allowedHere = (href: string) => !refs?.untrusted || outward || !!checked?.has(unescapeHtml(href));
   out = out.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+&quot;(?:(?!&quot;).)*&quot;)?\)/g, (match, label: string, href: string) => {
+    // A screen of the host's app: never an address the browser follows here.
+    const app = /^app:(\/(?!\/)[^\s\\"'<>]*)$/i.exec(unescapeHtml(href));
+    if (app) {
+      return checked?.has(unescapeHtml(href)) && refs?.appLinks
+        ? `<button type="button" class="md-app-link" data-app-path="${escapeHtml(app[1])}">${label}</button>`
+        : label;
+    }
     if (!allowedHere(href)) return match;
     const url = safeUrl(href);
     if (!url) return match;
@@ -823,6 +838,8 @@ function inlineAsText(text: string): string {
     .replace(/!\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g, (_, alt: string, src: string) => (alt.trim() ? `${alt.trim()} (${src})` : src))
     .replace(/\[\[([^[\]|\n]+)(?:\|([^[\]\n]*))?\]\]/g, (_, title: string, alias: string | undefined) => (alias?.trim() || title.trim()))
     .replace(/\[([^\]]+)\]\(([^)\s]+)[^)]*\)/g, (_, label: string, href: string) => {
+      // A screen of the visitor's app means nothing outside it: its name is enough.
+      if (/^app:/i.test(href)) return label;
       const address = href.replace(/^mailto:/i, '');
       return label.trim() === address || label.trim() === href ? href.replace(/^mailto:/i, '') : `${label} (${address})`;
     })

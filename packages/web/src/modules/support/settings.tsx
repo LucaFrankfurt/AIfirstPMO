@@ -7,7 +7,8 @@
  */
 import { useEffect, useState } from 'react';
 import {
-  ASSISTANT_STYLE_MAX, WIDGET_ASSISTANTS, WIDGET_IDENTITIES, cleanContextFields, cleanOrigins, contextFieldsText, isWidgetColor, widgetSnippet,
+  ASSISTANT_STYLE_MAX, WIDGET_ASSISTANTS, WIDGET_IDENTITIES, appScreensText, cleanAppScreens, cleanContextFields, cleanOrigins,
+  contextFieldsText, isWidgetColor, widgetSnippet,
   type Widget, type WidgetAssistant, type WidgetIdentity,
 } from '@kolibri/shared';
 import { Empty } from '../../kernel/design-system/ui/empty';
@@ -140,6 +141,7 @@ function WidgetSheet({ widget, onClose }: { widget: Widget | null; onClose: () =
   const [budget, setBudget] = useState(String(widget?.assistant_budget ?? 50));
   const [customerFields, setCustomerFields] = useState(contextFieldsText(widget?.context_fields));
   const [style, setStyle] = useState(widget?.assistant_style ?? '');
+  const [screens, setScreens] = useState(appScreensText(widget?.app_screens));
   const aiSwitch = useFeature('ai');
   const [modelOn, setModelOn] = useState(true);
   useEffect(() => { api.config().then((config) => setModelOn(!!config.ai)).catch(() => setModelOn(false)); }, []);
@@ -169,6 +171,7 @@ function WidgetSheet({ widget, onClose }: { widget: Widget | null; onClose: () =
       assistant, knowledge, knowledge_subpages: subpages ? 1 : 0, assistant_budget: Math.max(0, Math.round(Number(budget) || 0)),
       context_fields: cleanContextFields(customerFields),
       assistant_style: style.trim().slice(0, ASSISTANT_STYLE_MAX) || null,
+      app_screens: cleanAppScreens(screens),
     };
     if (widget) update('widget', widget.id, values);
     else create('widget', values);
@@ -298,6 +301,11 @@ function WidgetSheet({ widget, onClose }: { widget: Widget | null; onClose: () =
                 placeholder={t('widgets.stylePlaceholder')}
                 onChange={(event) => setStyle(event.target.value)}
               />
+            </Label>
+            {/* Where in the host's own app the model may send a visitor: the
+                host page has to allow it too (`navigate` in the snippet). */}
+            <Label label={t('widgets.screens')} hint={t('widgets.screensHint')}>
+              <Textarea rows={3} value={screens} placeholder={'Staff: /dashboard/staff\nSettings → Billing: /dashboard/settings#billing'} onChange={(event) => setScreens(event.target.value)} />
             </Label>
             {/* Only where a host vouches for the visitor: an anonymous widget
                 has nobody to say anything about. */}

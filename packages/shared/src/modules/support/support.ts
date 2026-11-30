@@ -4,7 +4,7 @@
  * The server decides with these and the settings screen previews with them, so
  * a site the screen accepts is a site the server will let frame the widget.
  */
-import type { Conversation, WidgetAssistant, WidgetContextField, WidgetIdentity } from '../../kernel/registry/types.ts';
+import type { Conversation, WidgetAppScreen, WidgetAssistant, WidgetContextField, WidgetIdentity } from '../../kernel/registry/types.ts';
 
 export const WIDGET_IDENTITIES = ['signed', 'anonymous'] as const satisfies readonly WidgetIdentity[];
 
@@ -71,6 +71,47 @@ export function cleanContextFields(value: unknown): WidgetContextField[] {
   }
   return out;
 }
+
+/**
+ * The screens of the host's own app a widget's model may send a visitor to:
+ * `Name: /path` a line in the form, `{ name, path }` over MCP.
+ *
+ * A path, not an address: it is where the host's page goes when the visitor
+ * clicks it, on the host's own origin, and only where the host said the chat
+ * may move it (`navigate` in the loader's options). So it starts with one `/`,
+ * holds no space or backslash, and is at most 200 characters; a line that is
+ * no such path is dropped, and so is a path named twice. Sixty at most — a map
+ * of an app, not of every state it has.
+ */
+export const APP_SCREENS_MAX = 60;
+export const isAppPath = (value: unknown): value is string =>
+  typeof value === 'string' && /^\/(?!\/)[^\s\\]{0,199}$/.test(value);
+
+export function cleanAppScreens(value: unknown): WidgetAppScreen[] {
+  const entries: unknown[] = typeof value === 'string' ? value.split('\n') : Array.isArray(value) ? value : [];
+  const out: WidgetAppScreen[] = [];
+  for (const entry of entries) {
+    let name = '';
+    let path = '';
+    if (typeof entry === 'string') {
+      // The last colon before the path: a name may hold one of its own.
+      const match = /^(.*?)\s*:\s*(\/\S*)\s*$/.exec(entry.trim());
+      name = match?.[1]?.trim() ?? '';
+      path = match?.[2] ?? '';
+    } else if (entry && typeof entry === 'object') {
+      name = String((entry as Record<string, unknown>).name ?? '').trim();
+      path = String((entry as Record<string, unknown>).path ?? '').trim();
+    }
+    if (!name || !isAppPath(path) || out.some((screen) => screen.path === path)) continue;
+    out.push({ name: name.slice(0, 80), path });
+    if (out.length === APP_SCREENS_MAX) break;
+  }
+  return out;
+}
+
+/** The screens as the settings form shows them: one `Name: /path` a line. */
+export const appScreensText = (screens: WidgetAppScreen[] | undefined): string =>
+  (screens ?? []).map((screen) => `${screen.name}: ${screen.path}`).join('\n');
 
 /** The fields as the settings form shows them: one `key: Label` a line, `[long]` after a long one. */
 export const contextFieldsText = (fields: WidgetContextField[] | undefined): string =>

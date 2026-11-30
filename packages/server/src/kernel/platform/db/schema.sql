@@ -2361,6 +2361,9 @@ CREATE TABLE IF NOT EXISTS widgets (
   -- How the model writes for this business — the form of address, the names
   -- it keeps untranslated — in the admin's words. Below Kolibri's own rules.
   assistant_style TEXT,
+  -- JSON list of {name, path}: screens of the host's app the model may link a
+  -- visitor to, on the host's own origin and only where the host lets it.
+  app_screens  TEXT NOT NULL DEFAULT '[]',
   created_by   TEXT,
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL,
