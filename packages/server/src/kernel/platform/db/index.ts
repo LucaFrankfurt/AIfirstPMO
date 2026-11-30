@@ -240,6 +240,10 @@ for (const [table, column, definition] of [
   // mid-sentence and a visitor could be shown it as a source. Null on every
   // widget before it, and read defensively on the screen: widgets have synced.
   ['widgets', 'assistant_style', 'TEXT'],
+  // Whether a widget reads the pages under the ones it names. Off on every
+  // widget before it, so none reads a page more than it did: a knowledge base
+  // of 77 pages was read 6 at a time, and saying "all of it" is the admin's.
+  ['widgets', 'knowledge_subpages', 'INTEGER NOT NULL DEFAULT 0'],
 ] as const) {
   const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
   if (!columns.some((c) => c.name === column)) {

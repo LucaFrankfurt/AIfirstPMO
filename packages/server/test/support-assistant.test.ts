@@ -23,7 +23,8 @@ const { server } = await import('../src/index.ts');
 const { all, get, run } = await import('../src/kernel/platform/db/index.ts');
 const { resetRateLimits } = await import('../src/kernel/identity/ratelimit.ts');
 const { provideModel, AiError } = await import('../src/modules/ai-review/model.ts');
-const { knowledgeOf, parseAnswer, settled } = await import('../src/modules/support/assistant.ts');
+const { parseAnswer, parseChoice, settled } = await import('../src/modules/support/assistant.ts');
+const { knowledgeOf } = await import('../src/modules/support/knowledge.ts');
 const { visitorLanguage } = await import('../src/modules/support/language.ts');
 const { CONTEXT_LONG_VALUE_MAX, contextFieldsText } = await import('@kolibri/shared');
 
@@ -35,8 +36,13 @@ let widget: any;
 let proposal: any;
 
 /** What the fake model was asked, and what it says next. */
-const asked: { system: string; user: string; timeoutMs?: number; model?: string; shape?: { name: string; schema: any } }[] = [];
+const asked: {
+  system: string; user: string; timeoutMs?: number; model?: string; shape?: { name: string; schema: any };
+  cachePrefix?: number; cacheBreaks?: number[];
+}[] = [];
 let reply: () => string = () => '{"answer":"","sources":[],"handover":true}';
+/** What the fake model chooses, where the pages do not fit and it is asked which to read. */
+let choice: () => string = () => '{"pages":[]}';
 /** How long the fake model takes, so that two lines can arrive while it is still answering one. */
 let thinking = 0;
 /** What the fake provider says a call used; null says nothing, as a provider with no count does. */
@@ -44,10 +50,13 @@ let used: { input: number; cacheRead: number; cacheWrite: number; output: number
 provideModel('anthropic', () => ({
   model: 'fake',
   ask: async (request) => {
-    asked.push({ system: request.system, user: request.user, timeoutMs: request.timeoutMs, model: request.model, shape: request.shape });
+    asked.push({
+      system: request.system, user: request.user, timeoutMs: request.timeoutMs, model: request.model, shape: request.shape,
+      cachePrefix: request.cachePrefix, cacheBreaks: request.cacheBreaks,
+    });
     if (thinking) await new Promise((done) => setTimeout(done, thinking));
     if (used) request.onUsage?.(used);
-    return reply();
+    return request.shape?.name === 'support_pages' ? choice() : reply();
   },
 }));
 
@@ -406,23 +415,27 @@ describe('the knowledge', () => {
   it('says of every page it names whether it is read, and why not', () => {
     const row = get<any>(`SELECT * FROM widgets WHERE id = ?`, widget.id);
     assert.deepEqual(
-      knowledgeOf(row).map((page) => [page.title, page.skipped]),
+      knowledgeOf(row).pages.map((page) => [page.title, page.skipped]),
       [['Prices', null], ['Margins', 'private'], ['Pricing proposal', 'not_public_knowledge']],
     );
     const stored = get<any>(`SELECT public_knowledge FROM pages WHERE id = ?`, proposal.id);
     assert.equal(stored.public_knowledge, 0, 'nothing is marked unless somebody marks it');
   });
 
-  it('reads in the widget\'s order, 8,000 characters a page and 24,000 in all', async () => {
+  it('reads in the widget\'s order, 8,000 characters a page, and whole while they fit in 24,000', async () => {
     const long = async (title: string) => (await ok(`/api/workspaces/${workspaceId}/pages`, {
       title, content: 'x'.repeat(9_000), public_knowledge: true,
     })).id;
     const ids = [await long('One'), await long('Two'), await long('Three'), await long('Four')];
-    const pages = knowledgeOf({ workspace_id: workspaceId, knowledge: JSON.stringify([ids[3], ...ids.slice(0, 3)]) });
-    assert.deepEqual(pages.map((page) => page.title), ['Four', 'One', 'Two', 'Three'], 'the admin\'s order, not the database\'s');
-    assert.deepEqual(pages.map((page) => page.text.length), [8_000, 8_000, 8_000, 0]);
-    assert.equal(pages[0].chars, 9_000, 'how long the page is, so a reader can see the end is never read');
-    assert.equal(pages[3].skipped, 'over_budget');
+    const three = knowledgeOf({ workspace_id: workspaceId, knowledge: JSON.stringify([ids[2], ids[0], ids[1]]) });
+    assert.equal(three.mode, 'whole', 'three pages of 8,000 are 24,000: they fit');
+    assert.deepEqual(three.pages.map((page) => page.title), ['Three', 'One', 'Two'], 'the admin\'s order, not the database\'s');
+    assert.deepEqual(three.pages.map((page) => page.text.length), [8_000, 8_000, 8_000]);
+    assert.equal(three.pages[0].chars, 9_000, 'how long the page is, so a reader can see the end is never read');
+    const four = knowledgeOf({ workspace_id: workspaceId, knowledge: JSON.stringify([ids[3], ...ids.slice(0, 3)]) });
+    assert.equal(four.mode, 'chosen', 'a fourth does not fit: chosen among, rather than the last one left unread');
+    assert.deepEqual(four.pages.map((page) => [page.title, page.skipped, page.text.length]),
+      [['Four', null, 8_000], ['One', null, 8_000], ['Two', null, 8_000], ['Three', null, 8_000]]);
   });
 
   it('stores the mark as a yes or a no, and records who set it', async () => {
@@ -432,6 +445,168 @@ describe('the knowledge', () => {
     assert.equal(get<any>(`SELECT public_knowledge FROM pages WHERE id = ?`, page.id).public_knowledge, 1);
     const trail = all<any>(`SELECT field, new_value FROM activities WHERE page_id = ? AND field = 'public_knowledge'`, page.id);
     assert.equal(trail.length, 1, 'the history says who put it in the public knowledge base');
+  });
+});
+
+describe('knowledge that does not fit', () => {
+  // A handbook: a top page and five topics under it, each too long for all
+  // five to be read at once, one sub-page nobody marked, one a level deeper.
+  let handbook: any;
+  let tree: any;
+  const topics = ['Booking', 'Cancelling', 'Services', 'Staff', 'Billing'];
+  const page = async (values: Record<string, unknown>) => ok(`/api/workspaces/${workspaceId}/pages`, values);
+
+  before(async () => {
+    handbook = await page({ title: 'Handbook', content: '> Everything about the studio app.', public_knowledge: true });
+    for (const topic of topics) {
+      const made = await page({
+        title: topic, parent_id: handbook.id, public_knowledge: true,
+        content: `> How ${topic.toLowerCase()} works in the app.\nKeywords: ${topic.toLowerCase()}, ${topic === 'Cancelling' ? 'stornieren, absagen' : 'app'}\n\n## Steps\nThe ${topic} answer is ${topics.indexOf(topic) + 10}.\n${'.'.repeat(7_000)}`,
+      });
+      if (topic === 'Staff') {
+        await page({ title: 'Staff roles', parent_id: made.id, public_knowledge: true, content: '> Who may do what.\nOwners may.' });
+      }
+    }
+    await page({ title: 'Internal notes', parent_id: handbook.id, content: 'Our margin is 80 percent.' });
+    tree = await ok(`/api/workspaces/${workspaceId}/widgets`, {
+      project_id: projectId, name: 'Handbook chat', identity: 'anonymous', origins: ['example.com'],
+      assistant: 'answer', knowledge: [handbook.id], knowledge_subpages: 1, assistant_budget: 100,
+    });
+  });
+
+  /** A new visitor of the handbook widget who has said one thing. */
+  async function asks(words: string, earlier?: { session: string; id: string }): Promise<{ session: string; id: string; conversation: any }> {
+    resetRateLimits();
+    const opened = earlier ?? await (async () => {
+      const json = (await visit(`/w/${tree.id}/session`, { name: 'Ida' })).json;
+      return { session: json.session as string, id: json.conversation.id as string };
+    })();
+    await visit(`/w/${tree.id}/messages`, { body: words }, opened.session);
+    await settled();
+    return { ...opened, conversation: get<any>(`SELECT * FROM conversations WHERE id = ?`, opened.id) };
+  }
+
+  it('reads the pages under a named one, in the tree\'s order, and still only the marked ones', () => {
+    const knowledge = knowledgeOf(get<any>(`SELECT * FROM widgets WHERE id = ?`, tree.id));
+    assert.deepEqual(knowledge.pages.map((one) => [one.title, one.skipped]), [
+      ['Handbook', null], ['Booking', null], ['Cancelling', null], ['Services', null], ['Staff', null],
+      ['Staff roles', null], ['Billing', null], ['Internal notes', 'not_public_knowledge'],
+    ]);
+    assert.equal(knowledge.pages[5].via, handbook.id, 'a page two levels down came through the named one');
+    assert.equal(knowledge.mode, 'chosen', 'five pages of 7,000 characters do not fit in 24,000');
+    const cancelling = knowledge.pages[2];
+    assert.equal(cancelling.summary, 'How cancelling works in the app.');
+    assert.equal(cancelling.keywords, 'cancelling, stornieren, absagen');
+    assert.deepEqual(cancelling.sections, ['Steps']);
+  });
+
+  it('reads only the named page while the widget does not ask for its sub-pages', async () => {
+    await ok(`/api/widgets/${tree.id}`, { knowledge_subpages: 0 }, 'PATCH');
+    const knowledge = knowledgeOf(get<any>(`SELECT * FROM widgets WHERE id = ?`, tree.id));
+    assert.deepEqual(knowledge.pages.map((one) => one.title), ['Handbook']);
+    assert.equal(knowledge.mode, 'whole');
+    await ok(`/api/widgets/${tree.id}`, { knowledge_subpages: true }, 'PATCH');
+    assert.equal(get<any>(`SELECT knowledge_subpages FROM widgets WHERE id = ?`, tree.id).knowledge_subpages, 1, 'stored as a one');
+  });
+
+  it('asks first which pages answer, from a list of them all, then answers from those alone', async () => {
+    choice = () => '{"pages":[6,3]}';
+    reply = () => '{"answer":"The Cancelling answer is 11.","sources":["Cancelling","Services","Billing"],"handover":false}';
+    const calls = asked.length;
+    const { conversation } = await asks('Wie storniere ich einen Termin?');
+    assert.equal(asked.length - calls, 2, 'one call to choose, one to answer');
+    const [chooser, answerer] = asked.slice(-2);
+    assert.match(chooser.system, /You choose which pages of the support knowledge of "Handbook chat"/);
+    assert.match(chooser.user, /^PAGES — every page of the knowledge, one a line:\n\[1\] Handbook — Everything about the studio app\./);
+    assert.match(chooser.user, /\n\[3\] Cancelling — How cancelling works in the app\. \| Keywords: cancelling, stornieren, absagen \| Sections: Steps\n/);
+    assert.doesNotMatch(chooser.user, /Internal notes|margin/, 'a page nobody marked is not even listed');
+    assert.equal(chooser.cachePrefix, chooser.user.indexOf('CONVERSATION'), 'the list is the cached part, the conversation is not');
+    assert.match(chooser.user, /Wie storniere ich einen Termin\?/);
+
+    assert.ok(answerer.user.startsWith(chooser.user.slice(0, chooser.cachePrefix)), 'the same list, so the same cache');
+    assert.match(answerer.system, /PAGES lists every page the knowledge has/);
+    const read = answerer.user.slice(answerer.user.indexOf('KNOWLEDGE:'));
+    assert.match(read, /### Cancelling\n> How cancelling works[\s\S]*### Staff roles\n/, 'in the list\'s order, not the choice\'s');
+    assert.doesNotMatch(read, /### Booking|### Billing|### Services/);
+    assert.deepEqual(answerer.cacheBreaks, [chooser.cachePrefix], 'the list cached on its own');
+    assert.equal(answerer.cachePrefix, answerer.user.indexOf('CONVERSATION'), 'and the pages after it, up to the conversation');
+
+    const line = linesOf(conversation.id).at(-1);
+    assert.equal(line.body, 'The Cancelling answer is 11.');
+    assert.deepEqual(JSON.parse(line.sources), ['Cancelling'], 'a page it was not given is no source, though it is on the list');
+  });
+
+  it('keeps to the pages of the last answer when the choice cannot be read, and says them outside the fence', async () => {
+    choice = () => '{"pages":[3]}';
+    reply = () => '{"answer":"The Cancelling answer is 11.","sources":["Cancelling"],"handover":false}';
+    const first = await asks('Wie storniere ich einen Termin?');
+    choice = () => 'I think the cancelling page.';
+    reply = () => '{"answer":"Shorter: 11.","sources":["Cancelling"],"handover":false}';
+    await asks('Kürzer bitte', first);
+    const [chooser, answerer] = asked.slice(-2);
+    assert.match(chooser.user, /<\/DATA-[0-9a-f]+>[\s\S]*\nThe last answer rested on: \[3\] Cancelling\.$/);
+    assert.match(answerer.user, /### Cancelling\n/);
+    assert.doesNotMatch(answerer.user, /### Booking/);
+  });
+
+  it('gives no page where none is chosen, and still asks the model, which may greet', async () => {
+    choice = () => '{"pages":[]}';
+    reply = () => '{"answer":"Hello! How can I help?","sources":[],"handover":false}';
+    const { conversation } = await asks('Hallo');
+    assert.match(asked.at(-1)!.user, /KNOWLEDGE: \(none\)/);
+    assert.equal(linesOf(conversation.id).at(-1).body, 'Hello! How can I help?');
+  });
+
+  it('reads the choice it can and drops the rest', () => {
+    assert.deepEqual(parseChoice('{"pages":[2,2,9,"3",0,1.5]}', 5), [2, 3]);
+    assert.deepEqual(parseChoice('```json\n{"pages":[5,4,3,2,1]}\n```', 5), [5, 4, 3, 2], 'four at most');
+    assert.deepEqual(parseChoice('{"pages":[]}', 5), [], 'none is a choice');
+    assert.equal(parseChoice('the second one', 5), null, 'nothing readable is not');
+    assert.equal(parseChoice('{"page":2}', 5), null);
+  });
+
+  it('says over MCP which pages a question was given, and counts both calls', async () => {
+    const token = (await ok('/api/tokens', { name: 'mcp-tree', workspaceId })).token;
+    const tool = async (name: string, args: Record<string, unknown>) => {
+      const response = await fetch(`${base}/mcp`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+      });
+      const body = await response.json() as any;
+      if (body.error || body.result?.isError) throw new Error(JSON.stringify(body.error ?? body.result.content));
+      return body.result.structuredContent;
+    };
+    choice = () => '{"pages":[4]}';
+    reply = () => '{"answer":"Services: 12.","sources":["Services"],"handover":false}';
+    used = { input: 100, cacheRead: 2000, cacheWrite: 0, output: 20, costUsd: 0.001 };
+    try {
+      const tried = await tool('try_assistant', { widget: 'Handbook chat', question: 'Wie lege ich eine Massage an?' });
+      assert.equal(tried.knowledge_mode, 'chosen');
+      assert.deepEqual(tried.pages_read, ['Services'], 'the pages this question was given, not all of them');
+      assert.deepEqual(tried.usage, { input_tokens: 200, cache_read_tokens: 4000, cache_write_tokens: 0, output_tokens: 40, cost_usd: 0.002 });
+    } finally {
+      used = null;
+    }
+    const listed = (await tool('list_widgets', {})).widgets.find((one: any) => one.id === tree.id);
+    assert.equal(listed.include_subpages, true);
+    assert.equal(listed.knowledge_mode, 'chosen');
+    const roles = listed.knowledge.find((one: any) => one.title === 'Staff roles');
+    assert.equal(roles.sub_page_of, 'Handbook');
+    assert.equal(listed.knowledge.find((one: any) => one.title === 'Internal notes').skipped, 'not_public_knowledge');
+    const off = await tool('update_widget', { widget: 'Handbook chat', include_subpages: false });
+    assert.deepEqual([off.include_subpages, off.knowledge_mode, off.knowledge.length], [false, 'whole', 1]);
+    await tool('update_widget', { widget: 'Handbook chat', include_subpages: true });
+  });
+
+  it('reads an HTML page as its words, not its tags', async () => {
+    const html = await page({
+      title: 'Opening hours', format: 'html', public_knowledge: true,
+      content: '<h2>Opening hours</h2><p style="color:red">Monday to Friday, <strong>9 to 5</strong>.</p>',
+    });
+    const knowledge = knowledgeOf({ workspace_id: workspaceId, knowledge: JSON.stringify([html.id]) } as any);
+    assert.doesNotMatch(knowledge.pages[0].text, /<|style/);
+    assert.match(knowledge.pages[0].text, /Monday to Friday, 9 to 5\./);
   });
 });
 
@@ -493,7 +668,9 @@ describe('the assistant over MCP', () => {
     const tried = await tool('try_assistant', { widget: 'Prospects', question: 'How much is the shop plan?' });
     // `model` is the one that answered: the configured one, as none was named.
     // No count from the provider is said as none, rather than as a zero.
-    assert.deepEqual(tried, { answer: '29 EUR a month.', sources: ['Prices'], handover: false, pages_read: ['Prices'], model: 'fake', usage: null });
+    assert.deepEqual(tried, {
+      answer: '29 EUR a month.', sources: ['Prices'], handover: false, pages_read: ['Prices'], knowledge_mode: 'whole', model: 'fake', usage: null,
+    });
     assert.match(asked.at(-1)!.user, /\{"from":"visitor","text":"How much is the shop plan\?"\}/);
     assert.deepEqual(
       { conversations: all(`SELECT id FROM conversations`).length, lines: all(`SELECT id FROM conversation_messages`).length },

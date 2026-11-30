@@ -136,6 +136,7 @@ function WidgetSheet({ widget, onClose }: { widget: Widget | null; onClose: () =
   const [replyTo, setReplyTo] = useState(widget?.reply_to ?? '');
   const [assistant, setAssistant] = useState<WidgetAssistant>(widget?.assistant ?? 'off');
   const [knowledge, setKnowledge] = useState<string[]>(listOf<string>(widget?.knowledge));
+  const [subpages, setSubpages] = useState(!!Number(widget?.knowledge_subpages ?? 0));
   const [budget, setBudget] = useState(String(widget?.assistant_budget ?? 50));
   const [customerFields, setCustomerFields] = useState(contextFieldsText(widget?.context_fields));
   const [style, setStyle] = useState(widget?.assistant_style ?? '');
@@ -165,7 +166,7 @@ function WidgetSheet({ widget, onClose }: { widget: Widget | null; onClose: () =
       name: name.trim(), project_id: projectId, identity, origins, greeting: greeting.trim() || null,
       color: isWidgetColor(color) ? color : null, agents, enabled: enabled ? 1 : 0,
       reply_to: replyTo.trim() || null,
-      assistant, knowledge, assistant_budget: Math.max(0, Math.round(Number(budget) || 0)),
+      assistant, knowledge, knowledge_subpages: subpages ? 1 : 0, assistant_budget: Math.max(0, Math.round(Number(budget) || 0)),
       context_fields: cleanContextFields(customerFields),
       assistant_style: style.trim().slice(0, ASSISTANT_STYLE_MAX) || null,
     };
@@ -278,6 +279,15 @@ function WidgetSheet({ widget, onClose }: { widget: Widget | null; onClose: () =
               </div>
             )}
             {unread.size > 0 && <p className="m-0 text-label text-warn">{t('widgets.notPublic')}</p>}
+            {/* One page at the top of a knowledge base, instead of twenty picked
+                by hand: what is under it is read on the same terms. */}
+            <label className={checkRow}>
+              <input type="checkbox" checked={subpages} onChange={(event) => setSubpages(event.target.checked)} />
+              <span>
+                <span>{t('widgets.subpages')}</span>
+                <span className="text-label text-muted">{t('widgets.subpagesHint')}</span>
+              </span>
+            </label>
             {/* The business's own way of writing, where the admin sees it and the
                 reading budget cannot cut it off — it used to be a knowledge page. */}
             <Label label={t('widgets.style')} hint={t('widgets.styleHint', { max: ASSISTANT_STYLE_MAX.toLocaleString(currentLocale()) })}>

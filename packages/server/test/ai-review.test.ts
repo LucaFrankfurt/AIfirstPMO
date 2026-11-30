@@ -172,6 +172,24 @@ describe('the Anthropic adapter, for a support widget', () => {
     });
   });
 
+  it('caches the list of pages on its own and the chosen pages after it, where the caller says so', async () => {
+    const fake = await fakeProvider(reply);
+    const list = 'PAGES:\n[1] Prices\n[2] Hours\n\n';
+    const pages = 'KNOWLEDGE:\n### Prices\n29 EUR\n\n';
+    await withProvider(fake, { model: 'claude-opus-5-5' }, async () => {
+      const user = `${list}${pages}CONVERSATION: price?`;
+      await reviewWithAnthropic({ ...ask, user, cachePrefix: list.length + pages.length, cacheBreaks: [list.length] });
+      assert.deepEqual(fake.seen[0].body.messages[0].content, [
+        { type: 'text', text: list, cache_control: { type: 'ephemeral' } },
+        { type: 'text', text: pages, cache_control: { type: 'ephemeral' } },
+        { type: 'text', text: 'CONVERSATION: price?' },
+      ]);
+      // A break at the end, or past it, or twice, is no break: nothing is left to split off.
+      await reviewWithAnthropic({ ...ask, user, cachePrefix: user.length, cacheBreaks: [list.length, list.length, 0, user.length + 5] });
+      assert.deepEqual(fake.seen[1].body.messages[0].content.map((part: any) => part.text), [list, `${pages}CONVERSATION: price?`]);
+    });
+  });
+
   it('asks for a fallback on a model that takes one, and never on one that does not', async () => {
     const taking = await fakeProvider(reply);
     await withProvider(taking, { model: 'claude-opus-5-5' }, async () => {

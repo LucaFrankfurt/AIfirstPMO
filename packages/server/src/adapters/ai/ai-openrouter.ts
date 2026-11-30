@@ -10,7 +10,7 @@
  * hundreds of models and picking one for somebody is picking their bill.
  */
 import { env } from '../../kernel/platform/env.ts';
-import { AiError, askProvider, detailOf, permanentStatus, tokens, type AiRequest } from './ai.ts';
+import { AiError, askProvider, cacheCuts, cachedParts, detailOf, permanentStatus, tokens, type AiRequest } from './ai.ts';
 
 const DEFAULT_URL = 'https://openrouter.ai/api';
 export const DEFAULT_MODEL = 'anthropic/claude-opus-4.5';
@@ -65,12 +65,9 @@ function formatOf(request: AiRequest, model: string): Record<string, unknown> {
 
 /** The user's turn: one string, or the part that is the same every time marked for caching. */
 function contentOf(request: AiRequest, model: string): string | Part[] {
-  const cut = Math.min(request.cachePrefix ?? 0, request.user.length);
-  if (cut <= 0 || cut >= request.user.length || !MARKS_CACHE.some((prefix) => model.startsWith(prefix))) return request.user;
-  return [
-    { type: 'text', text: request.user.slice(0, cut), cache_control: { type: 'ephemeral' } },
-    { type: 'text', text: request.user.slice(cut) },
-  ];
+  const cuts = cacheCuts(request);
+  if (!cuts.length || !MARKS_CACHE.some((prefix) => model.startsWith(prefix))) return request.user;
+  return cachedParts(request, cuts);
 }
 
 /**

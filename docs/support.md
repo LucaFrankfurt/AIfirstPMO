@@ -398,8 +398,13 @@ no other page.
 | the history | who added it, who removed it |
 | a widget's form | only these pages are offered; one chosen and no longer marked is struck through, *not read* |
 
-- Reading order: the widget's list, top first. The first 8,000 characters of a page, 24,000 in all;
-  the rest is not read.
+- Reading order: the widget's list, top first — and with **Read the pages under these too**
+  (`knowledge_subpages`, `include_subpages` over MCP), each listed page followed by the pages under
+  it, depth first, in the tree's order. A sub-page is read on the same terms: marked, not private,
+  not replaced; one nobody marked is listed in `list_widgets`, and not read. Archived and template
+  pages are not reached. At most 200 pages a widget.
+- The first 8,000 characters of a page. An HTML page and a board are read as their words, not their
+  tags; a canvas keeps its words on its boards and reads as nothing.
 - A private page is never read, marked or not.
 - A new page, and a page made from a template, starts unmarked.
 - The upgrade marks nothing: a widget whose pages are unmarked hands every question over until
@@ -407,6 +412,46 @@ no other page.
 - Why a mark on the page and not only a choice in the widget: a planning page chosen as knowledge
   had its proposed prices quoted to a visitor as prices, and nothing on the page said a visitor
   would read it.
+
+### When the pages do not fit
+
+While every readable page fits in 24,000 characters (each counted up to its 8,000), the model reads
+all of them for every question — `knowledge_mode` `whole`, as it always has been. Once they do not,
+it would have read the first ones and none of the rest: the first real instance had 77 pages in its
+public knowledge base, its widget read 6, and "what happens when an appointment is cancelled" or
+"how do I add a massage" went to a person while *Appointments*, *Booking rules* and *Services* sat
+unread. So past that point it is `chosen` (`modules/support/knowledge.ts`):
+
+1. **A list of every page**, one line each: a number, the title, the page's first line of prose,
+   a `Keywords:` line if the page has one (also `Stichworte:`, `Suchbegriffe:`, `Mots-clés:`), its
+   `##` headings. The same for every visitor, so it is the part a provider caches.
+2. **A first call** is given the list and the end of the conversation and names up to four pages —
+   by meaning, not by words, because visitors write German and the pages may be English ("Termin
+   stornieren" shares no word with *Cancelling an appointment*). A follow-up keeps to the last
+   answer's pages; they are said to it outside the fence. A greeting or a request for a person
+   names none. A choice that cannot be read is the last answer's pages. It has the answer's
+   shape rules: a JSON schema where the provider holds one.
+3. **The answer** is given the list (so it knows what the knowledge covers — and the rule that a
+   page it sees only there answers nothing and is no source) and the chosen pages, in the list's
+   order, up to 24,000 characters. Both are cached, each on its own (`cacheBreaks`): the list for
+   every visitor, the pages for the next question about the same thing.
+
+Both calls are counted in `assistant_usage`; the day's budget counts the answer once.
+`try_assistant` returns `pages_read` — the pages this question was given — and `knowledge_mode`.
+
+A page helps the list by opening with one line that says what it is about (`> Who sees and does
+what in the dashboard`) and, where visitors use other words than the page, a `Keywords:` line in
+their words and language.
+
+Measured on 30 November 2026 with `anthropic/claude-sonnet-5.5` through OpenRouter, 16 pages of the
+real knowledge base (110,000 characters) and ten questions visitors had asked the live instance,
+each twice. Read whole in the widget's order — the old way, which read 6 of the 16 — 6 of the 18
+answers the pages hold were given, the rest handed over. Chosen, 17 of 18; the one hand-over was
+a question the pages answer only in part (how long an approval takes — they say how it works, not
+how long), and the question no page is about (a Shopify integration) was handed over both times.
+An answer took 5.4 seconds on average against 3.0 — two calls — and cost 1.85 cents on average,
+0.52 to 3.54: the chosen pages differ from question to question, so they are read from the cache
+less often than one fixed set of pages.
 
 ### What it costs
 
@@ -570,9 +615,9 @@ the wrong page as its source, twice. See `TODO.md`.
 |---|---|
 | `list_conversations`, `get_conversation` | the inbox; an assistant's line carries its `sources` |
 | `reply_to_conversation`, `update_conversation`, `create_task_from_conversation` | the inbox's buttons |
-| `list_widgets` | each widget's model setting and the `model` it asks, and per knowledge page: `read`, `chars`, `chars_read`, `skipped` (`deleted`, `private`, `not_public_knowledge`, `superseded`, `over_budget`); `usage_today` and `usage_30_days` (below, *What it costs*) |
+| `list_widgets` | each widget's model setting and the `model` it asks, `include_subpages`, `knowledge_mode` (`whole` or `chosen`), and per knowledge page: `read`, `chars`, `chars_read`, `sub_page_of`, `skipped` (`deleted`, `private`, `not_public_knowledge`, `superseded`); `usage_today` and `usage_30_days` (below, *What it costs*) |
 | `create_widget` | a widget in a project: who may write, sites, and what `update_widget` takes; answers with its `snippet`, never the secret — owners and admins |
-| `update_widget` | name, who may write, sites, live, greeting, model setting, answers a day, knowledge pages in order, `customer_fields`, `style` — owners and admins; an unmarked page or an unreadable site is refused by name |
+| `update_widget` | name, who may write, sites, live, greeting, model setting, answers a day, knowledge pages in order, `include_subpages`, `customer_fields`, `style` — owners and admins; an unmarked page or an unreadable site is refused by name |
 | `try_assistant` | a test question, answered from the pages as a visitor would get it, with an optional sample `customer_data`, and `model` to ask another model of the same provider (an administrator of the instance only); nothing written, nothing counted against the day's answers, and the call's `usage` returned with it — owners and admins |
 | `create_page`, `update_page`, `list_pages` | `public_knowledge` marks, unmarks, filters |
 

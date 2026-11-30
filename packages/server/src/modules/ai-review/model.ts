@@ -20,6 +20,13 @@ export interface AiRequest {
    * out and nothing of `user` is offered for caching.
    */
   cachePrefix?: number;
+  /**
+   * More places inside that prefix to cache up to, for a prompt whose start is
+   * the same for everybody and whose next part is the same for a while: a
+   * support widget's list of pages, then the pages one question was given.
+   * Each is a character count from the start of `user`, below `cachePrefix`.
+   */
+  cacheBreaks?: number[];
   /** A ceiling, not a target. A review that hits it was going wrong anyway. */
   maxTokens: number;
   /**

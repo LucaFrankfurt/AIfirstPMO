@@ -16,7 +16,7 @@
  * needs.
  */
 import { env } from '../../kernel/platform/env.ts';
-import { AiError, askProvider, detailOf, permanentStatus, tokens, type AiRequest } from './ai.ts';
+import { AiError, askProvider, cacheCuts, cachedParts, detailOf, permanentStatus, tokens, type AiRequest } from './ai.ts';
 
 const DEFAULT_URL = 'https://api.anthropic.com';
 export const DEFAULT_MODEL = 'claude-opus-5-5';
@@ -56,12 +56,8 @@ const HOLDS_SCHEMA = new Set([
  * minimum is simply not cached; nothing fails.
  */
 function contentOf(request: AiRequest): string | { type: 'text'; text: string; cache_control?: { type: 'ephemeral' } }[] {
-  const cut = Math.min(request.cachePrefix ?? 0, request.user.length);
-  if (cut <= 0 || cut >= request.user.length) return request.user;
-  return [
-    { type: 'text', text: request.user.slice(0, cut), cache_control: { type: 'ephemeral' } },
-    { type: 'text', text: request.user.slice(cut) },
-  ];
+  const cuts = cacheCuts(request);
+  return cuts.length ? cachedParts(request, cuts) : request.user;
 }
 
 interface Block { type: string; text?: string }

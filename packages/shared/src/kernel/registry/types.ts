@@ -2653,6 +2653,11 @@ export interface Widget extends Base {
   assistant: WidgetAssistant;
   /** The pages the model may read, and nothing else. */
   knowledge: ID[];
+  /**
+   * 1: the pages under each of `knowledge` are read too, on the same terms.
+   * Optional because a widget synced before the column existed has none.
+   */
+  knowledge_subpages?: number;
   /** Answers a day the model may give from this widget. */
   assistant_budget: number;
   /**

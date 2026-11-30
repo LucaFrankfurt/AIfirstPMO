@@ -3691,6 +3691,8 @@ export const fr: Catalogue = {
   'widgets.knowledgeAdd': 'Ajouter une page…',
   'widgets.knowledgeNone': 'Aucune page n’est encore dans la base de connaissances publique. Ajoutez-en une depuis le menu de la page.',
   'widgets.notPublic': 'pas dans la base de connaissances publique, donc pas lue',
+  'widgets.subpages': 'Lire aussi les sous-pages',
+  'widgets.subpagesHint': 'Chaque page sous une page choisie est lue aussi, si elle fait partie de la base de connaissances publique. Tant que toutes les pages tiennent, l’assistant les lit toutes à chaque question ; sinon, il choisit d’abord, dans une liste de toutes les pages, les quelques-unes qui correspondent à la question.',
   'widgets.untitledPage': 'Page sans titre',
   'widgets.customerFields': 'Ce qu’il peut savoir d’un visiteur connecté',
   'widgets.customerFieldsHint': 'Les informations que votre site place dans le claim ctx du jeton, une par ligne sous la forme key: Libellé, p. ex. plan: Offre. Le reste du claim est ignoré. Une valeur peut faire 200 caractères ; avec [long] en fin de ligne 8 000, pour un résumé que votre site rédige pour le modèle (2 champs de ce type au plus).',

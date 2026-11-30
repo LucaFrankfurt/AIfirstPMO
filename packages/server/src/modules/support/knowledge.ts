@@ -1,0 +1,246 @@
+/**
+ * What a support widget's model may read, and how much of it at once.
+ *
+ * A widget names pages — and, where it says so, everything under them. Of
+ * those it reads only the ones marked as public knowledge (`knowledgeOf`).
+ * Then one of two things:
+ *
+ * - **Whole**, while they fit: every page, up to 8,000 characters of each and
+ *   24,000 in all, the same for every visitor and cached. This is how it has
+ *   always been, and for a handful of pages it is still the best there is.
+ * - **Chosen**, once they do not: a numbered list of every page — its title,
+ *   what it is about, its keywords — and, for each question, the few pages a
+ *   first call picks from that list (`assistant.ts`).
+ *
+ * Why the second exists, measured on the first real instance on 30 November
+ * 2026: its knowledge base had 77 pages marked as public knowledge, and its
+ * widget could read 6 of them before the budget ran out — "what happens when
+ * an appointment is cancelled" and "how do I add a massage" were handed to a
+ * person while pages called *Appointments*, *Booking rules* and *Services*
+ * sat in the base, unread. Before this, past the budget a page was simply not
+ * read (`over_budget`), in the order the admin listed them.
+ *
+ * Chosen by a model rather than by words, because the visitors write German
+ * and the pages are English: "Termin stornieren" shares no word with "Cancel
+ * an appointment", and a word count would have chosen nothing.
+ */
+import { compareOrder, excerpt, htmlText } from '@kolibri/shared';
+import { all, type Row } from '../../kernel/platform/db/index.ts';
+import { parseIds } from '../../kernel/write-path/repo.ts';
+
+/** How much of one page the model reads, and of all of them. A handbook, not a library. */
+export const PAGE_CHARS = 8_000;
+export const KNOWLEDGE_CHARS = 24_000;
+/** How many pages one question is given, once they do not all fit. */
+export const CHOSEN_PAGES = 4;
+/** How many pages a widget reaches at most, its sub-pages included. */
+export const KNOWLEDGE_PAGES_MAX = 200;
+/** How deep under a named page its sub-pages are looked for. */
+const DEPTH = 8;
+
+/**
+ * Why a page a widget reaches is not read: gone, private, not marked, or
+ * replaced by a newer page. There was a fifth, `over_budget` — read whole in
+ * the admin's order, the last pages left out — and there is no such page any
+ * more: pages that do not fit are chosen among instead.
+ */
+export type KnowledgeSkip = 'deleted' | 'private' | 'not_public_knowledge' | 'superseded';
+
+/** One page a widget reaches, what the model reads of it, and what the list of pages says about it. */
+export interface KnowledgePage {
+  id: string;
+  title: string;
+  /** What it reads when it is given this page — the start of it, up to what the budget leaves. */
+  text: string;
+  /** How long the page is, as text; more than `text` means the end is never read. */
+  chars: number;
+  skipped: KnowledgeSkip | null;
+  /** The named page it was reached through, for a sub-page; null for a page the widget names itself. */
+  via: string | null;
+  /** Its first line of prose, for the list of pages. */
+  summary: string;
+  /** What the page says visitors call its subject (`Keywords:` and its kin), for the list of pages. */
+  keywords: string;
+  /** Its section headings, for the list of pages. */
+  sections: string[];
+}
+
+/** Read whole while the pages fit, chosen per question once they do not. */
+export type KnowledgeMode = 'whole' | 'chosen';
+
+export interface Knowledge {
+  mode: KnowledgeMode;
+  /** Every page the widget reaches, in reading order, the skipped ones included and said why. */
+  pages: KnowledgePage[];
+}
+
+/**
+ * A page as text the model can read. Markdown is read as written; an HTML page
+ * or a board as its words — the tags, the styles and the scripts of one are
+ * thousands of characters that say nothing to anybody. A canvas keeps its
+ * words on its boards, not here, and reads as nothing.
+ */
+function textOf(row: Row): string {
+  const content = String(row.content ?? '');
+  return row.format === 'html' || row.format === 'board' ? htmlText(content) : row.format === 'canvas' ? '' : content;
+}
+
+/** The line a page says its subject is called by, in the words a visitor uses. */
+const KEYWORDS = /^\s*(?:keywords|stichworte|suchbegriffe|schlagworte|mots[- ]cl[ée]s)\s*:\s*(.+)$/im;
+
+/**
+ * The first line of a page that says something: past its title, its tables
+ * and its rules — the line a well-kept page opens with, "> Who sees and does
+ * what in the dashboard". Then made plain, and short.
+ */
+function summaryOf(text: string): string {
+  const line = text.split('\n').map((one) => one.trim()).find((one) => one
+    && !/^#{1,6}\s/.test(one) && !one.startsWith('|') && !/^[-*_]{3,}$/.test(one) && !KEYWORDS.test(one)
+    && !/^```/.test(one)) ?? '';
+  return excerpt(line, 160);
+}
+
+const sectionsOf = (text: string): string[] =>
+  [...text.matchAll(/^##\s+(.+?)\s*#*$/gm)].map((match) => excerpt(match[1], 60)).slice(0, 12);
+
+/**
+ * Every page the widget's named pages bring, in order: a named page, then —
+ * where the widget reads sub-pages — what is under it, depth first, each
+ * level in the tree's own order. A page reached twice is read once, where it
+ * is reached first. Deleted, archived and template pages are not reached.
+ */
+function reach(widget: Row, named: string[]): { id: string; via: string | null }[] {
+  const out: { id: string; via: string | null }[] = [];
+  const seen = new Set<string>();
+  const add = (id: string, via: string | null) => {
+    if (seen.has(id) || out.length >= KNOWLEDGE_PAGES_MAX) return;
+    seen.add(id);
+    out.push({ id, via });
+  };
+  if (!Number(widget.knowledge_subpages)) {
+    for (const id of named) add(id, null);
+    return out;
+  }
+  // The tree under the named pages, a level at a time: one query a level
+  // rather than one a page, and never deeper than DEPTH.
+  const children = new Map<string, Row[]>();
+  const asked = new Set<string>();
+  let level = named;
+  for (let depth = 0; depth < DEPTH && level.length; depth++) {
+    for (const id of level) asked.add(id);
+    const rows = all<Row>(
+      `SELECT id, parent_id, sort_order, created_at FROM pages
+        WHERE parent_id IN (${level.map(() => '?').join(',')}) AND workspace_id = ?
+          AND deleted_at IS NULL AND archived = 0 AND is_template = 0`,
+      ...level, widget.workspace_id,
+    );
+    for (const row of rows) {
+      const list = children.get(String(row.parent_id)) ?? [];
+      list.push(row);
+      children.set(String(row.parent_id), list);
+    }
+    // A page whose children were asked for already is not asked again: a
+    // tree written by hand over years can hold a loop.
+    level = [...new Set(rows.map((row) => String(row.id)))].filter((id) => !asked.has(id));
+  }
+  const walk = (id: string, via: string | null) => {
+    add(id, via);
+    const under = (children.get(id) ?? [])
+      .sort((a, b) => compareOrder(String(a.sort_order), String(b.sort_order)) || Number(a.created_at) - Number(b.created_at));
+    for (const row of under) if (!seen.has(String(row.id))) walk(String(row.id), via ?? id);
+  };
+  for (const id of named) walk(id, null);
+  return out;
+}
+
+/**
+ * Every page the widget reaches, with what the model reads of each, and
+ * whether it reads them whole or chooses among them.
+ *
+ * A page is read only when it is marked as public knowledge. The mark is the
+ * one place somebody says "a visitor may be told this", and it sits on the page
+ * where the next person editing it sees it — a choice in a widget's settings
+ * is invisible from the page, which is how an internal proposal was quoted to
+ * a customer as a price. Reaching a page through its parent does not change
+ * that: a sub-page nobody marked is listed, and not read.
+ */
+export function knowledgeOf(widget: Row): Knowledge {
+  const named = parseIds(widget.knowledge);
+  if (!named.length) return { mode: 'whole', pages: [] };
+  const reached = reach(widget, named);
+  const ids = reached.map((one) => one.id);
+  const rows = new Map(all<Row>(
+    `SELECT p.id, p.title, p.content, p.format, p.access, p.public_knowledge, p.deleted_at, p.superseded_by,
+            (SELECT kind FROM page_statuses s WHERE s.id = p.status_id AND s.deleted_at IS NULL) AS kind
+       FROM pages p
+      WHERE p.id IN (${ids.map(() => '?').join(',')}) AND p.workspace_id = ?`,
+    ...ids, widget.workspace_id,
+  ).map((row) => [String(row.id), row]));
+  const pages: KnowledgePage[] = reached.map(({ id, via }) => {
+    const row = rows.get(id);
+    const text = row ? textOf(row) : '';
+    const page = {
+      id, title: String(row?.title ?? ''), text: '', chars: text.length, via,
+      summary: summaryOf(text), keywords: excerpt(KEYWORDS.exec(text)?.[1] ?? '', 160), sections: sectionsOf(text),
+    };
+    const skipped: KnowledgeSkip | null = !row || row.deleted_at ? 'deleted'
+      : row.access === 'private' ? 'private'
+        : Number(row.public_knowledge) !== 1 ? 'not_public_knowledge'
+          // A page somebody replaced is still marked as fit for a visitor — it
+          // was, once — and is exactly the page a customer must not be quoted:
+          // last quarter's prices, said with today's confidence.
+          : row.superseded_by || row.kind === 'superseded' ? 'superseded'
+            : null;
+    return { ...page, skipped, text: skipped ? '' : text.slice(0, PAGE_CHARS) };
+  });
+  // Whole while every readable page fits as far as it is read at all — a page
+  // past 8,000 characters is cut there either way. Read whole past that, the
+  // last pages would be cut at the budget or not read at all; chosen, any of
+  // them may be given to a question.
+  const readable = pages.filter((page) => !page.skipped);
+  const fits = readable.reduce((sum, page) => sum + page.text.length, 0) <= KNOWLEDGE_CHARS;
+  return { mode: fits ? 'whole' : 'chosen', pages };
+}
+
+/**
+ * The pages one question is given, as far as the budget goes: whole, every
+ * readable page; chosen, the ones picked, in the order of the list of pages
+ * (not of the picking), so two questions about the same pages send the same
+ * text — which is what lets a provider's cache serve the second.
+ */
+export function given(knowledge: Knowledge, chosen?: Set<string>): KnowledgePage[] {
+  let budget = KNOWLEDGE_CHARS;
+  const out: KnowledgePage[] = [];
+  for (const page of knowledge.pages) {
+    if (page.skipped || budget <= 0) continue;
+    if (knowledge.mode === 'chosen' && !chosen?.has(page.id)) continue;
+    const text = page.text.slice(0, budget);
+    budget -= text.length;
+    out.push({ ...page, text });
+  }
+  return out;
+}
+
+/** The pages that may be given to a question, numbered from one as the list of pages numbers them. */
+export const listed = (knowledge: Knowledge): KnowledgePage[] => knowledge.pages.filter((page) => !page.skipped);
+
+/**
+ * The list of pages: one line each — its number, its title, what it is about,
+ * what visitors call it, its sections. The same for every visitor of the
+ * widget, so it is the part of a prompt a provider caches.
+ */
+export function indexText(knowledge: Knowledge): string {
+  const lines = listed(knowledge).map((page, at) => [
+    `[${at + 1}] ${page.title}`,
+    ...(page.summary ? [` — ${page.summary}`] : []),
+    ...(page.keywords ? [` | Keywords: ${page.keywords}`] : []),
+    ...(page.sections.length ? [` | Sections: ${page.sections.join(' · ')}`] : []),
+  ].join(''));
+  return `PAGES — every page of the knowledge, one a line:\n${lines.join('\n')}`;
+}
+
+/** The pages given to a question, as the model reads them. */
+export function knowledgeText(pages: KnowledgePage[]): string {
+  if (!pages.length) return 'KNOWLEDGE: (none)';
+  return `KNOWLEDGE:\n${pages.map((page) => `### ${page.title}\n${page.text}`).join('\n\n')}`;
+}

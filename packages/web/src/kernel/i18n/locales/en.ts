@@ -3703,6 +3703,8 @@ export const en = {
   'widgets.knowledgeAdd': 'Add a page…',
   'widgets.knowledgeNone': 'No page is in the public knowledge base yet. Add one from the page’s menu.',
   'widgets.notPublic': 'not in the public knowledge base, so not read',
+  'widgets.subpages': 'Read the pages under these too',
+  'widgets.subpagesHint': 'Every page below a chosen one is read as well, if it is in the public knowledge base. While all pages fit, the assistant reads them all for every question; once they do not, it first picks the few that fit the question from a list of all of them.',
   'widgets.untitledPage': 'Untitled page',
   'widgets.customerFields': 'What it may know about a signed-in visitor',
   'widgets.customerFieldsHint': 'Facts your site puts in the token’s ctx claim, one per line as key: Label, e.g. plan: Plan. Anything else in the claim is dropped. A value may be 200 characters long; with [long] at the end of the line 8,000, for a summary your site writes for the model (at most 2 such fields).',

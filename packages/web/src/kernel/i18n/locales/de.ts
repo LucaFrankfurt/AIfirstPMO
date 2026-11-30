@@ -3697,6 +3697,8 @@ export const de: Catalogue = {
   'widgets.knowledgeAdd': 'Seite hinzufügen…',
   'widgets.knowledgeNone': 'Noch keine Seite ist in der öffentlichen Wissensbasis. Füg eine über das Menü der Seite hinzu.',
   'widgets.notPublic': 'nicht in der öffentlichen Wissensbasis, wird nicht gelesen',
+  'widgets.subpages': 'Unterseiten mitlesen',
+  'widgets.subpagesHint': 'Jede Seite unter einer gewählten wird mitgelesen, sofern sie in der öffentlichen Wissensbasis ist. Solange alle Seiten passen, liest der Assistent bei jeder Frage alle; sobald nicht, wählt er zuerst aus einer Liste aller Seiten die wenigen, die zur Frage passen.',
   'widgets.untitledPage': 'Seite ohne Titel',
   'widgets.customerFields': 'Was er über angemeldete Besucher wissen darf',
   'widgets.customerFieldsHint': 'Angaben, die deine Seite im ctx-Claim des Tokens mitschickt, eine pro Zeile als key: Bezeichnung, z. B. plan: Tarif. Alles andere im Claim wird verworfen. Ein Wert darf 200 Zeichen lang sein; mit [long] am Zeilenende 8.000, für eine Zusammenfassung, die deine Seite für das Modell schreibt (höchstens 2 solche Felder).',

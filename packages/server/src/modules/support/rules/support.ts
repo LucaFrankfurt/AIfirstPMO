@@ -85,6 +85,10 @@ function applyWidgetInvariants(values: Record<string, unknown>, forced: Record<s
     const encoded = JSON.stringify(cleanContextFields(parseList(values.context_fields)));
     if (encoded !== values.context_fields) settle('context_fields', encoded);
   }
+  if (values.knowledge_subpages !== undefined) {
+    const on = values.knowledge_subpages === true || Number(values.knowledge_subpages) === 1 ? 1 : 0;
+    if (on !== values.knowledge_subpages) settle('knowledge_subpages', on);
+  }
   if (values.assistant_budget !== undefined) {
     const budget = Math.round(Number(values.assistant_budget));
     const clamped = Number.isFinite(budget) ? Math.min(10_000, Math.max(0, budget)) : 50;

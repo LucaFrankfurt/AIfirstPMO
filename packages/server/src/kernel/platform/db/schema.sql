@@ -2349,6 +2349,8 @@ CREATE TABLE IF NOT EXISTS widgets (
   assistant    TEXT NOT NULL DEFAULT 'off',
   -- JSON list of page ids the model may read, and nothing else.
   knowledge    TEXT NOT NULL DEFAULT '[]',
+  -- 1: the pages under each of those are read too, on the same terms.
+  knowledge_subpages INTEGER NOT NULL DEFAULT 0,
   -- Answers a day the model may give from this widget.
   assistant_budget INTEGER NOT NULL DEFAULT 50,
   -- JSON list of {key, label}: the facts a host's token may carry in `ctx`.
