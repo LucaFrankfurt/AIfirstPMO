@@ -36,7 +36,7 @@ import { serverClock } from '../../kernel/write-path/bootstrap.ts';
 import { writeEntity, type WriteOpts } from '../../kernel/write-path/repo.ts';
 import { AiError, modelFor, type AiRequest, type AiUsage } from '../ai-review/model.ts';
 import { defaultLocale, translate } from '../../kernel/i18n/i18n.ts';
-import { LANGUAGE_NAMES, visitorLanguage, type VisitorLanguage } from './language.ts';
+import { LANGUAGE_NAMES, visitorLanguage, writtenLanguage, type WrittenLanguage } from './language.ts';
 import { contextFieldsOf, contextOf, setTyping, tellTeam } from './support.ts';
 import {
   CHOSEN_PAGES, addressesOf, checkLinks, given, indexText, knowledgeOf, knowledgeText, listed,
@@ -205,8 +205,8 @@ function conversationText(visitor: string, lines: { from: string; text: string }
 }
 
 /** The language of the visitor's own lines, newest first; the team's and the model's do not count. */
-function languageOf(lines: { from: string; text: string }[]): VisitorLanguage | null {
-  return visitorLanguage(lines.filter((line) => line.from === 'visitor').map((line) => line.text).reverse());
+function languageOf(lines: { from: string; text: string }[]): WrittenLanguage | null {
+  return writtenLanguage(lines.filter((line) => line.from === 'visitor').map((line) => line.text).reverse());
 }
 
 function transcriptText(conversation: Row): string {
@@ -299,7 +299,11 @@ export function parseAnswer(text: string, titles: string[]): Answer {
     const sources = [...new Set(named.filter((one): one is string => typeof one === 'string' && titles.includes(one)))];
     // A visitor who wants a person is handed over, whatever the other flag says.
     const person = parsed.person === true;
-    return { answer, sources, handover: parsed.handover === true || person || !answer, person };
+    const handover = parsed.handover === true || person || !answer;
+    // A hand-over says a person will answer, and rests on no page: measured on
+    // the live instance on 1 December 2026, "I'm connecting you with a person"
+    // came with *Contact us* under it as its source.
+    return { answer, sources: handover ? [] : sources, handover, person };
   } catch {
     // Unreadable is not "the visitor wants a person": the model may answer the next line.
     return { answer: '', sources: [], handover: true, person: false };
