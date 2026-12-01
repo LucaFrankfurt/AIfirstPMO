@@ -207,6 +207,8 @@ services:
       KOLIBRI_AI_SUPPORT_MODEL: "${KOLIBRI_AI_SUPPORT_MODEL:-}"
       # For a gateway, a proxy, or a model on this docker network.
       KOLIBRI_AI_BASE_URL: "${KOLIBRI_AI_BASE_URL:-}"
+      # OpenRouter only: the backends to try first, e.g. anthropic — a cache is per backend.
+      KOLIBRI_AI_OPENROUTER_PROVIDERS: "${KOLIBRI_AI_OPENROUTER_PROVIDERS:-}"
       KOLIBRI_AI_TIMEOUT_MS: "${KOLIBRI_AI_TIMEOUT_MS:-20000}"
       # Reviews one person may ask for: a burst, then one back every N seconds.
       KOLIBRI_AI_BURST: "${KOLIBRI_AI_BURST:-10}"

@@ -114,6 +114,11 @@ const httpUrl = (value: string): string | null => {
  * a space or a stray "bot" prefix pasted from a chat window fails with 404 from
  * an API nobody wants to read the documentation of at that moment.
  */
+/** OpenRouter's names for the backends behind a model: `anthropic`, `google-vertex`, `amazon-bedrock`. */
+const providerSlugs = (value: string): string | null =>
+  (value.split(',').map((one) => one.trim()).filter(Boolean).every((one) => /^[a-z0-9][a-z0-9./-]{0,63}$/i.test(one))
+    ? null : 'Names as OpenRouter writes them, separated by commas — anthropic, google-vertex');
+
 const botToken = (value: string): string | null =>
   (/^\d{5,}:[A-Za-z0-9_-]{20,}$/.test(value) ? null : 'A bot token looks like 123456789:AA… — paste the whole line BotFather sent');
 
@@ -235,6 +240,14 @@ export const SETTINGS: SettingSpec[] = [
     inherits: true,
   },
   { key: 'KOLIBRI_AI_BASE_URL', group: 'ai', set: 'ai', kind: 'text', read: () => env.ai.baseUrl, check: httpUrl },
+  {
+    key: 'KOLIBRI_AI_OPENROUTER_PROVIDERS',
+    group: 'ai',
+    set: 'ai',
+    kind: 'text',
+    read: () => env.ai.openrouterProviders.join(', '),
+    check: providerSlugs,
+  },
   /*
    * Where the nightly snapshot goes, when it is not only a directory.
    *

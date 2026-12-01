@@ -142,6 +142,10 @@ KOLIBRI_AI_SUPPORT_MODEL=
 # gateway works through the OpenRouter adapter.
 KOLIBRI_AI_BASE_URL=
 
+# OpenRouter only: the backends to send a model's calls to first, in order,
+# comma-separated (anthropic, google-vertex, …); the others stay as fallbacks.
+KOLIBRI_AI_OPENROUTER_PROVIDERS=
+
 # A review's. A board waits at least five minutes, or this if it is longer.
 KOLIBRI_AI_TIMEOUT_MS=20000
 # Requests one person may make: a burst of this many, one back every N seconds.
@@ -200,9 +204,19 @@ sent the plain string, so a local gateway speaking the same shape is never asked
 mark. The support assistant marks its knowledge pages, so from a widget's
 second visitor on they are read at the cached rate. A caller may name more places inside that
 prefix to cache up to (`cacheBreaks`, at most four marks in all): where a widget's pages do not fit,
-the list of every page is cached on its own and the pages chosen for a question after it, and a
-signed-in visitor's facts after the pages (`docs/support.md`). A schema (`shape`, below) is part of
-what is cached: two calls held to two schemas share no cache, however alike their prompts begin. A prefix below the provider's minimum is simply not cached.
+the pages chosen for a question are cached, and a signed-in visitor's facts after them
+(`docs/support.md`). Material that two calls read first and are told different things about — a
+widget's list of pages, which the call choosing pages and the call answering both read — goes ahead
+of the instructions (`preface`), a part of its own marked for caching: behind two sets of rules it was
+two prefixes. A schema (`shape`, below) is part of what is cached, ahead of everything, so such calls
+are held to one: two calls held to two schemas share no cache, however alike their prompts begin.
+
+**OpenRouter's backends.** OpenRouter serves one model from several backends — an `anthropic/`
+model from Anthropic, Google and Azure — and a cache belongs to one of them. Left to itself it spread
+two calls with the same start over them, and the second found the first one's cache only when both
+had gone to the same one (two rounds in five, 1 December 2026). `KOLIBRI_AI_OPENROUTER_PROVIDERS`
+names the backends to send to first, in order (`provider.order`, the others kept as fallbacks);
+empty leaves the choice to OpenRouter. A prefix below the provider's minimum is simply not cached.
 
 **And what the answer must be.** A caller with a JSON shape for the answer says so (`shape`): the
 Anthropic adapter holds the models that take one to it (`output_config.format`), the OpenRouter

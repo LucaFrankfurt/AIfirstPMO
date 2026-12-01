@@ -17,7 +17,7 @@ import { canSeeProject, serialize } from '../../../kernel/write-path/repo.ts';
 import { env } from '../../../kernel/platform/env.ts';
 import { byValue, enforce } from '../../../kernel/identity/ratelimit.ts';
 import { AiError } from '../../ai-review/model.ts';
-import { draftReply } from '../assistant.ts';
+import { answersToday, draftReply, usageOf } from '../assistant.ts';
 import { conversationAsTask, sealWidgetSecret, setTyping, typingIn, widgetSecret } from '../support.ts';
 
 /** The same allowance a task review has: a person clicking, paced like one. */
@@ -58,6 +58,23 @@ function widgetForWriter(ctx: Ctx): Row {
 }
 
 export function registerSupportRoutes(router: Router): void {
+  /**
+   * What a widget's model used, today and over the last thirty days, by what
+   * it was asked for — as the provider counted it (`assistant_usage`). The
+   * numbers `list_widgets` gives over MCP, for the widget's settings, where
+   * whoever pays the key looks; admins, as for the rest of those settings.
+   */
+  router.get('/api/widgets/:id/usage', (ctx: Ctx) => {
+    const widget = widgetForAdmin(ctx);
+    const id = String(widget.id);
+    return {
+      today: usageOf(id, 1),
+      last_30_days: usageOf(id, 30),
+      answers_today: answersToday(id),
+      answers_a_day: Number(widget.assistant_budget ?? 0),
+    };
+  });
+
   /** The secret a host site signs its visitors' tokens with. Admins only, and only on request. */
   router.get('/api/widgets/:id/secret', (ctx: Ctx) => ({ secret: widgetSecret(widgetForWriter(ctx)) }));
 

@@ -23,7 +23,7 @@ const { server } = await import('../src/index.ts');
 const { all, get, run } = await import('../src/kernel/platform/db/index.ts');
 const { resetRateLimits } = await import('../src/kernel/identity/ratelimit.ts');
 const { provideModel, AiError } = await import('../src/modules/ai-review/model.ts');
-const { parseAnswer, parseChoice, settled } = await import('../src/modules/support/assistant.ts');
+const { parseAnswer, parseChoice, plainLabels, settled } = await import('../src/modules/support/assistant.ts');
 const { knowledgeOf } = await import('../src/modules/support/knowledge.ts');
 const { visitorLanguage } = await import('../src/modules/support/language.ts');
 const { CONTEXT_LONG_VALUE_MAX, appScreensText, awaitsReply, contextFieldsText, isAppPath } = await import('@kolibri/shared');
@@ -38,7 +38,7 @@ let proposal: any;
 /** What the fake model was asked, and what it says next. */
 const asked: {
   system: string; user: string; timeoutMs?: number; model?: string; shape?: { name: string; schema: any };
-  cachePrefix?: number; cacheBreaks?: number[];
+  cachePrefix?: number; cacheBreaks?: number[]; preface?: string;
 }[] = [];
 let reply: () => string = () => '{"answer":"","sources":[],"handover":true}';
 /** What the fake model chooses, where the pages do not fit and it is asked which to read. */
@@ -52,11 +52,12 @@ provideModel('anthropic', () => ({
   ask: async (request) => {
     asked.push({
       system: request.system, user: request.user, timeoutMs: request.timeoutMs, model: request.model, shape: request.shape,
-      cachePrefix: request.cachePrefix, cacheBreaks: request.cacheBreaks,
+      cachePrefix: request.cachePrefix, cacheBreaks: request.cacheBreaks, preface: request.preface,
     });
     if (thinking) await new Promise((done) => setTimeout(done, thinking));
     if (used) request.onUsage?.(used);
-    return request.shape?.name === 'support_pages' ? choice() : reply();
+    // Both calls are held to one shape; the one choosing pages says so first.
+    return /^You choose which pages/.test(request.system) ? choice() : reply();
   },
 }));
 
@@ -313,6 +314,15 @@ describe('the visitor\'s language', () => {
     assert.match(asked.at(-1)!.user, /The visitor writes in French\./);
   });
 
+  it('gives way to a language the visitor asks for', async () => {
+    reply = () => '{"answer":"Cumartesi 14:00\'e kadar.","sources":[],"handover":false}';
+    await visitorSays('Kannst du mir bitte auf Türkisch antworten?');
+    // On the live instance, asked in German whether it could write Turkish,
+    // the model said no: Kolibri's own line said German and nothing else.
+    assert.match(asked.at(-1)!.user, /The visitor writes in German\. Write "answer" in German, [^\n]* unless the visitor has asked in this conversation to be answered in another language: then in that one\./);
+    assert.match(asked.at(-1)!.system, /Write in the language the visitor writes in, or in the one they ask you to answer in\./);
+  });
+
   it('says nothing where the words do not decide, and leaves it to the model', async () => {
     reply = () => '{"answer":"Yes?","sources":[],"handover":false}';
     await visitorSays('ok?');
@@ -416,7 +426,9 @@ describe('suggesting', () => {
     const { conversation } = await visitorSays('Price?');
     assert.equal(linesOf(conversation.id).filter((line) => line.author === 'bot').length, 0, 'in suggest mode the model does not answer visitors');
     const draft = await ok(`/api/conversations/${conversation.id}/suggest`, {});
-    assert.deepEqual(draft, { answer: 'The shop plan is 29 EUR a month.', sources: ['Prices'], handover: false });
+    const prices = get<any>(`SELECT id FROM pages WHERE title = 'Prices' AND deleted_at IS NULL`);
+    assert.deepEqual(draft, { answer: 'The shop plan is 29 EUR a month.', sources: ['Prices'], handover: false, source_ids: [prices.id] },
+      'the page by id too, which the inbox links to');
     assert.equal(linesOf(conversation.id).length, 1, 'a draft is not a message');
   });
 
@@ -447,6 +459,30 @@ describe('how it writes', () => {
     await ok(`/api/widgets/${widget.id}`, { assistant: mode }, 'PATCH');
   });
 
+  it('writes a line that is only a bold label plain, and leaves names and code alone', () => {
+    // Measured on 30 November 2026: 7 such lines in 75 answers, against the rule.
+    const answer = [
+      '**Person hat noch keinen Zugang:**',
+      '1. Öffne **Staff** → **Add staff**.',
+      '**Person hat schon Zugang**:',
+      '1. Öffne **Staff**.',
+      '**Settings**',
+      '```chart',
+      '**kept:**',
+      '```',
+    ].join('\n');
+    assert.equal(plainLabels(answer), [
+      'Person hat noch keinen Zugang:',
+      '1. Öffne **Staff** → **Add staff**.',
+      'Person hat schon Zugang:',
+      '1. Öffne **Staff**.',
+      '**Settings**',
+      '```chart',
+      '**kept:**',
+      '```',
+    ].join('\n'));
+  });
+
   it('asks for names on the screen in bold, as the page writes them, steps as a list, and no links', async () => {
     reply = () => '{"answer":"","sources":[],"handover":true}';
     const calls = asked.length;
@@ -456,7 +492,7 @@ describe('how it writes', () => {
     assert.match(system, /Be short: the answer itself first/);
     assert.match(system, /Steps the visitor takes one after another are a numbered list, one step a line\./);
     assert.match(system, /exactly as the knowledge writes it, never translated, and in bold: \*\*Settings\*\*\./);
-    assert.match(system, /\*\*Settings\*\* → \*\*Billing\*\* → \*\*Manage modules\*\*\. Nothing else is bold\./);
+    assert.match(system, /\*\*Settings\*\* → \*\*Billing\*\* → \*\*Manage modules\*\*\. Nothing else is bold: no headings, and a line that introduces a case or a part is plain text ending in a colon\./);
     assert.match(system, /A link only to an address the knowledge gives/);
     assert.match(system, /never write \[\[page\]\]: a page is named by its title/);
     assert.doesNotMatch(system, /wants you to write/, 'a widget with no rules of its own adds no heading for them');
@@ -512,7 +548,7 @@ describe('reading the model', () => {
   });
 
   it('asks the provider for the answer\'s shape, where one can be held to it', () => {
-    assert.deepEqual(asked.at(-1)!.shape?.schema.required, ['answer', 'sources', 'handover', 'person']);
+    assert.deepEqual(asked.at(-1)!.shape?.schema.required, ['answer', 'sources', 'handover', 'person', 'pages']);
   });
 });
 
@@ -566,7 +602,7 @@ describe('knowledge that does not fit', () => {
     for (const topic of topics) {
       const made = await page({
         title: topic, parent_id: handbook.id, public_knowledge: true,
-        content: `> How ${topic.toLowerCase()} works in the app.\nKeywords: ${topic.toLowerCase()}, ${topic === 'Cancelling' ? 'stornieren, absagen' : 'app'}\n\n## Steps\nThe ${topic} answer is ${topics.indexOf(topic) + 10}.\n${'.'.repeat(7_000)}`,
+        content: `> How ${topic.toLowerCase()} works in the app.\nKeywords: ${topic.toLowerCase()}, ${topic === 'Cancelling' ? 'stornieren, absagen' : 'app'}\n\n## Steps\nThe ${topic} answer is ${topics.indexOf(topic) + 10}.\n${topic === 'Cancelling' ? '## Refunds\nNone.\n' : ''}${'.'.repeat(7_000)}`,
       });
       if (topic === 'Staff') {
         await page({ title: 'Staff roles', parent_id: made.id, public_knowledge: true, content: '> Who may do what.\nOwners may.' });
@@ -602,7 +638,7 @@ describe('knowledge that does not fit', () => {
     const cancelling = knowledge.pages[2];
     assert.equal(cancelling.summary, 'How cancelling works in the app.');
     assert.equal(cancelling.keywords, 'cancelling, stornieren, absagen');
-    assert.deepEqual(cancelling.sections, ['Steps']);
+    assert.deepEqual(cancelling.sections, ['Steps', 'Refunds']);
   });
 
   it('reads only the named page while the widget does not ask for its sub-pages', async () => {
@@ -622,19 +658,23 @@ describe('knowledge that does not fit', () => {
     assert.equal(asked.length - calls, 2, 'one call to choose, one to answer');
     const [chooser, answerer] = asked.slice(-2);
     assert.match(chooser.system, /You choose which pages of the support knowledge of "Handbook chat"/);
-    assert.match(chooser.user, /^PAGES — every page of the knowledge, one a line:\n\[1\] Handbook — Everything about the studio app\./);
-    assert.match(chooser.user, /\n\[3\] Cancelling — How cancelling works in the app\. \| Keywords: cancelling, stornieren, absagen \| Sections: Steps\n/);
-    assert.doesNotMatch(chooser.user, /Internal notes|margin/, 'a page nobody marked is not even listed');
-    assert.equal(chooser.cachePrefix, chooser.user.indexOf('CONVERSATION'), 'the list is the cached part, the conversation is not');
+    assert.match(chooser.preface!, /^PAGES — every page of the knowledge, one a line:\n\[1\] Handbook — Everything about the studio app\./);
+    assert.match(chooser.preface!, /\n\[3\] Cancelling — How cancelling works in the app\. \| Keywords: cancelling, stornieren, absagen \| Sections: Refunds(\n|$)/);
+    assert.doesNotMatch(chooser.preface!, /Steps/, 'a heading five of the seven pages have is the template\'s, and says nothing about which to read');
+    assert.doesNotMatch(chooser.preface!, /Internal notes|margin/, 'a page nobody marked is not even listed');
+    assert.ok(chooser.user.startsWith('CONVERSATION'), 'the list ahead of the rules, the conversation after them');
+    assert.equal(chooser.cachePrefix, undefined, 'nothing of the conversation is offered for caching');
     assert.match(chooser.user, /Wie storniere ich einen Termin\?/);
 
-    assert.ok(answerer.user.startsWith(chooser.user.slice(0, chooser.cachePrefix)), 'the same list first');
+    assert.equal(answerer.preface, chooser.preface, 'the same list ahead of both sets of rules');
+    assert.deepEqual(answerer.shape, chooser.shape, 'and one shape for both: a provider puts it ahead of everything, so two would be two caches');
     assert.match(answerer.system, /PAGES lists every page the knowledge has/);
-    const read = answerer.user.slice(answerer.user.indexOf('KNOWLEDGE:'));
+    assert.ok(answerer.user.startsWith('KNOWLEDGE:'), 'then the chosen pages');
+    const read = answerer.user.slice(0, answerer.user.indexOf('CONVERSATION'));
     assert.match(read, /### Cancelling\n> How cancelling works[\s\S]*### Staff roles\n/, 'in the list\'s order, not the choice\'s');
     assert.doesNotMatch(read, /### Booking|### Billing|### Services/);
-    assert.equal(answerer.cachePrefix, answerer.user.indexOf('CONVERSATION'), 'cached up to the conversation');
-    assert.deepEqual(answerer.cacheBreaks, [chooser.cachePrefix, answerer.cachePrefix], 'the list on its own, then the pages after it');
+    assert.equal(answerer.cachePrefix, answerer.user.indexOf('CONVERSATION'), 'the pages cached, up to the conversation');
+    assert.deepEqual(answerer.cacheBreaks, [answerer.cachePrefix], 'no customer data here, so nothing between them');
 
     const line = linesOf(conversation.id).at(-1);
     assert.equal(line.body, 'The Cancelling answer is 11.');
@@ -944,6 +984,12 @@ describe('the assistant over MCP', () => {
         },
       });
       assert.deepEqual(listed.usage_30_days, listed.usage_today, 'today is inside the thirty days');
+      // The same numbers for the widget's settings screen, to an admin.
+      const shown = await ok(`/api/widgets/${target.id}/usage`);
+      assert.deepEqual(shown.today, listed.usage_today);
+      assert.deepEqual(shown.last_30_days, listed.usage_30_days);
+      assert.equal(shown.answers_today, 2, 'two lines the model was asked about, the unreadable one included');
+      assert.equal(shown.answers_a_day, listed.answers_a_day);
     } finally {
       used = null;
     }

@@ -11,6 +11,18 @@
 export interface AiRequest {
   /** The standing instructions. Identical on every call, so it caches well. */
   system: string;
+  /**
+   * Material read ahead of `system`, for calls that read the same thing first
+   * and are told different things to do with it: a support widget's list of
+   * pages, which the call choosing pages and the call answering both read.
+   * Offered for caching on its own.
+   *
+   * A provider caches a prompt from its first character, and the instructions
+   * come first: behind two sets of rules, one list is two prefixes, written
+   * to the cache twice. Ahead of them it is one — as long as both calls are
+   * held to the same `shape`, which a provider puts ahead of everything.
+   */
+  preface?: string;
   /** The task, as text. Everything that differs between two calls is here. */
   user: string;
   /**

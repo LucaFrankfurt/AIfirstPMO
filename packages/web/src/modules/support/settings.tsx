@@ -19,6 +19,7 @@ import { Button } from '../../kernel/design-system/ui/button';
 import { Chip } from '../../kernel/design-system/ui/chip';
 import { Input, Label, Select, Textarea, checkRow } from '../../kernel/design-system/ui/field';
 import { SectionHeading } from '../../kernel/design-system/ui/section';
+import { WidgetUsage } from './widget-usage';
 import { currentLocale, useT } from '../../kernel/i18n/i18n';
 import { useFeature, useMembers, useRunsWorkspace } from '../../kernel/identity/session';
 import { api } from '../../kernel/sync/api';
@@ -319,6 +320,7 @@ function WidgetSheet({ widget, onClose }: { widget: Widget | null; onClose: () =
                 <Input type="number" min={0} max={10000} value={budget} onChange={(event) => setBudget(event.target.value)} />
               </Label>
             )}
+            {widget && <WidgetUsage widgetId={widget.id} />}
           </>
         )}
         <Label label={t('widgets.replyTo')} hint={t('widgets.replyToHint')}>

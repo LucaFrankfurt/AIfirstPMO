@@ -267,6 +267,18 @@ const computeAi = () => ({
   supportModel: setting('KOLIBRI_AI_SUPPORT_MODEL') ?? '',
   /** For a gateway, a proxy, or a model running on the same docker network. */
   baseUrl: setting('KOLIBRI_AI_BASE_URL')?.replace(/\/$/, '') ?? '',
+  /**
+   * OpenRouter only: the backends it sends a model's calls to first, in order
+   * (its `provider.order`), the others kept as fallbacks. Empty leaves the
+   * choice to OpenRouter, as it always was.
+   *
+   * A prompt is cached per backend, and OpenRouter spreads one model's calls
+   * over several: measured on 1 December 2026, two calls starting with the same
+   * list of pages went to the same backend in two of five rounds — Anthropic,
+   * Google and Azure all serve `anthropic/` models — and only then did the
+   * second read the first one's cache.
+   */
+  openrouterProviders: (setting('KOLIBRI_AI_OPENROUTER_PROVIDERS') ?? '').split(',').map((one) => one.trim().toLowerCase()).filter(Boolean),
   timeoutMs: int(process.env.KOLIBRI_AI_TIMEOUT_MS, 20_000),
   /**
    * How many reviews one person may ask for. A review is the first thing in

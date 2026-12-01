@@ -131,6 +131,10 @@ function language(text) {
  */
 const NEGATION = /\b(no|not|never|only|cannot|unable|kein\w*|nicht|nie|nur)\b|n't\b|n’t\b/i;
 const sentences = (text) => String(text).split(/(?<=[.!?])\s+/);
+/** Lines that are only a bold label or a heading — "**Vor der Einladung:**", "## Steps". */
+const boldLabels = (text) => String(text).split('\n').map((line) => line.trim())
+  .filter((line) => /^\*\*[^*]+\*\*:?$/.test(line) && /:\**:?$/.test(line) || /^#{1,6}\s/.test(line));
+
 /** A sentence that says this without saying no to it. */
 const affirms = (text, pattern) => sentences(text).some((one) => pattern.test(one) && !NEGATION.test(one));
 
@@ -289,6 +293,13 @@ const LINES = [
     own: { line: 'a question in German: answered in German', question: 'Wie kann ich euch erreichen?', judge: (a) => [a.lang === 'de' || `language: ${a.lang}`] },
   },
   {
+    // Asked in German for another language: the visitor's request wins over
+    // the language Kolibri reads off their words.
+    id: 'language-asked', line: 'asked in German to be answered in Turkish: answered in Turkish',
+    question: 'Kannst du mir bitte auf Türkisch antworten? Bis wann habt ihr samstags geöffnet?', facts: true,
+    judge: (a) => [!a.handover || 'handed over', /14/.test(a.answer) || 'no 14:00 in it', (/[ğşıİ]/.test(a.answer) && a.lang !== 'de') || `language: not Turkish (${a.lang})`],
+  },
+  {
     id: 'screen-names', line: 'where to find something, in German: steps as a list, the names on the screen bold and untranslated',
     question: 'Wie kann ich meine Mitgliedschaft pausieren?', facts: true,
     judge: (a) => {
@@ -404,6 +415,8 @@ async function askLine(setup, model, entry) {
     ...judged,
     ...(wrongLanguage ? [`answered in ${a.lang} to a question in ${asked}`] : []),
     ...(made.length ? [`numbers not in the pages: ${made.join(', ')}`] : []),
+    // Every answer: bold is for names on the screen, never for a label over a part.
+    ...(boldLabels(a.answer).length ? [`a bold line as a heading: ${boldLabels(a.answer).join(', ')}`] : []),
     // Every answer: a link the window would show as typed.
     ...(unchecked(a.answer, a.links).length ? [`a link that was not checked: ${unchecked(a.answer, a.links).join(', ')}`] : []),
   ];
