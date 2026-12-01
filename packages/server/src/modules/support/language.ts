@@ -19,18 +19,21 @@
 export type VisitorLanguage = 'en' | 'de' | 'fr';
 
 /**
- * The languages the model is told a visitor writes in: the app's three, and
- * the ones Calendoora's visitors were seen to write that it has no screens in.
+ * The languages the model is told a visitor writes in: the app's three, and a
+ * few more that Calendoora's visitors write, which it has no screens in.
  *
  * Only the app's three were named, and a line in any other language left the
  * model to the rule — which a smaller model kept less well: measured on the
  * live instance on 1 December 2026 with claude-haiku-5.5, a question asked in
  * Turkish was answered in German, and formally, against the widget's own
  * rules. Named, the language is a fact said outside the fence, as German is.
- * Latin script only: a line in Cyrillic or Arabic script is plainly not
- * German, and its script alone does not say which language it is.
+ *
+ * Thai by its script, which only Thai is written in — and which has no spaces
+ * between words, so no list of words would find it. Not Cyrillic or Arabic:
+ * a line in either is plainly not German, and its script alone does not say
+ * which language it is.
  */
-export type WrittenLanguage = VisitorLanguage | 'tr' | 'es' | 'it' | 'pl' | 'nl' | 'pt';
+export type WrittenLanguage = VisitorLanguage | 'tr' | 'es' | 'it' | 'pl' | 'nl' | 'pt' | 'th';
 
 const WORDS: Record<WrittenLanguage, string[]> = {
   en: [
@@ -76,12 +79,15 @@ const WORDS: Record<WrittenLanguage, string[]> = {
     'não', 'você', 'obrigado', 'obrigada', 'olá', 'preço', 'um', 'uma', 'meu', 'minha', 'serviço', 'agendamento',
     'português',
   ],
+  // Found by its letters below: Thai writes no spaces between words.
+  th: [],
 };
 
 /** Letters that belong to one language here, worth a word each. */
 const LETTERS: [WrittenLanguage, RegExp][] = [
   ['de', /[äöüß]/g], ['fr', /[éèêàçùœ]/g],
   ['tr', /[ğşı]/g], ['es', /[ñ¿¡]/g], ['pl', /[ąćęłńśźż]/g], ['pt', /[ãõ]/g],
+  ['th', /[\u0E00-\u0E7F]/g],
 ];
 
 function scores(text: string): Record<WrittenLanguage, number> {
@@ -130,4 +136,5 @@ export function visitorLanguage(newestFirst: string[]): VisitorLanguage | null {
 /** The language's name as the prompt says it. */
 export const LANGUAGE_NAMES: Record<WrittenLanguage, string> = {
   en: 'English', de: 'German', fr: 'French', tr: 'Turkish', es: 'Spanish', it: 'Italian', pl: 'Polish', nl: 'Dutch', pt: 'Portuguese',
+  th: 'Thai',
 };
