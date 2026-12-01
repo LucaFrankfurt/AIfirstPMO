@@ -11,18 +11,6 @@
 export interface AiRequest {
   /** The standing instructions. Identical on every call, so it caches well. */
   system: string;
-  /**
-   * Material read ahead of `system`, for calls that read the same thing first
-   * and are told different things to do with it: a support widget's list of
-   * pages, which the call choosing pages and the call answering both read.
-   * Offered for caching on its own.
-   *
-   * A provider caches a prompt from its first character, and the instructions
-   * come first: behind two sets of rules, one list is two prefixes, written
-   * to the cache twice. Ahead of them it is one — as long as both calls are
-   * held to the same `shape`, which a provider puts ahead of everything.
-   */
-  preface?: string;
   /** The task, as text. Everything that differs between two calls is here. */
   user: string;
   /**
@@ -35,10 +23,10 @@ export interface AiRequest {
   cachePrefix?: number;
   /**
    * More places inside that prefix to cache up to, for a prompt whose parts
-   * live for different times: a support widget's list of pages, the same for
-   * every visitor; the pages one question was given, the same for the next
-   * question about them; then, up to `cachePrefix`, one visitor's facts. Each
-   * is a character count from the start of `user`, below `cachePrefix`.
+   * live for different times: a support widget's pages, the same for every
+   * visitor, then, up to `cachePrefix`, one visitor's facts, the same for each
+   * of their questions. Each is a character count from the start of `user`,
+   * below `cachePrefix`.
    */
   cacheBreaks?: number[];
   /** A ceiling, not a target. A review that hits it was going wrong anyway. */

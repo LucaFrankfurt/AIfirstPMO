@@ -190,23 +190,6 @@ describe('the Anthropic adapter, for a support widget', () => {
     });
   });
 
-  it('reads a preface ahead of the rules, cached on its own, and keeps to four marks with it', async () => {
-    const fake = await fakeProvider(reply);
-    const list = 'PAGES:\n[1] Prices\n[2] Hours';
-    await withProvider(fake, { model: 'claude-opus-5-5' }, async () => {
-      await reviewWithAnthropic({ ...ask, preface: list, user: 'abcdefgh', cachePrefix: 6, cacheBreaks: [2, 4, 5] });
-      assert.deepEqual(fake.seen[0].body.system, [
-        { type: 'text', text: list, cache_control: { type: 'ephemeral' } },
-        { type: 'text', text: ask.system },
-      ], 'the same list ahead of two sets of rules is one prefix');
-      const parts = fake.seen[0].body.messages[0].content;
-      assert.deepEqual(parts.map((part: any) => part.text), ['abcd', 'e', 'f', 'gh'], 'the earliest break gives way to the preface');
-      assert.equal(parts.filter((part: any) => part.cache_control).length, 3, 'three marks here and one on the preface: Anthropic takes four');
-      await reviewWithAnthropic(ask);
-      assert.equal(fake.seen[1].body.system, ask.system, 'without a preface, the rules as the plain string they were');
-    });
-  });
-
   it('asks for a fallback on a model that takes one, and never on one that does not', async () => {
     const taking = await fakeProvider(reply);
     await withProvider(taking, { model: 'claude-opus-5-5' }, async () => {
@@ -296,14 +279,6 @@ describe('the Gemini adapter', () => {
       // 2.5 has no `thinkingLevel`, and sending it there is an error rather
       // than a field that gets ignored.
       assert.equal(call.body.generationConfig.thinkingConfig, undefined);
-    });
-  });
-
-  it('puts a preface ahead of the rules, as a part of its own', async () => {
-    const fake = await fakeProvider(() => ({ json: { candidates: [{ content: { parts: [{ text: '{}' }] } }] } }));
-    await withProvider(fake, { model: 'gemini-2.5-flash' }, async () => {
-      await reviewWithGemini({ ...ask, preface: 'PAGES:\n[1] Prices' });
-      assert.deepEqual(fake.seen[0].body.systemInstruction.parts, [{ text: 'PAGES:\n[1] Prices' }, { text: ask.system }]);
     });
   });
 
@@ -431,22 +406,6 @@ describe('the OpenRouter adapter', () => {
         assert.deepEqual(cached, { type: 'text', text: shared, cache_control: { type: 'ephemeral' } }, model);
         assert.deepEqual(rest, { type: 'text', text: 'CONVERSATION: price?' }, 'what differs per visitor is never cached');
       }
-    });
-  });
-
-  it('reads a preface ahead of the rules: marked on the models that need telling, as text on the rest', async () => {
-    const fake = await fakeProvider(() => ({ json: { choices: [{ message: { content: '{}' } }] } }));
-    const list = 'PAGES:\n[1] Prices';
-    await withProvider(fake, {}, async () => {
-      await reviewWithOpenRouter({ ...ask, preface: list, model: 'anthropic/claude-sonnet-5.5' });
-      assert.deepEqual(fake.seen.at(-1)!.body.messages[0].content, [
-        { type: 'text', text: list, cache_control: { type: 'ephemeral' } },
-        { type: 'text', text: ask.system },
-      ]);
-      await reviewWithOpenRouter({ ...ask, preface: list, model: 'openai/gpt-6' });
-      assert.equal(fake.seen.at(-1)!.body.messages[0].content, `${list}\n\n${ask.system}`, 'first, which is all a prefix cache needs');
-      await reviewWithOpenRouter({ ...ask, model: 'anthropic/claude-sonnet-5.5' });
-      assert.equal(fake.seen.at(-1)!.body.messages[0].content, ask.system, 'without one, as it was');
     });
   });
 

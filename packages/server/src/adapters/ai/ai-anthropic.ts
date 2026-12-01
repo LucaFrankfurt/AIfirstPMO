@@ -16,7 +16,7 @@
  * needs.
  */
 import { env } from '../../kernel/platform/env.ts';
-import { AiError, askProvider, cacheCuts, cachedParts, detailOf, permanentStatus, systemParts, tokens, type AiRequest } from './ai.ts';
+import { AiError, askProvider, cacheCuts, cachedParts, detailOf, permanentStatus, tokens, type AiRequest } from './ai.ts';
 
 const DEFAULT_URL = 'https://api.anthropic.com';
 export const DEFAULT_MODEL = 'claude-opus-5-5';
@@ -85,7 +85,7 @@ export async function reviewWithAnthropic(request: AiRequest): Promise<string> {
     body: JSON.stringify({
       model,
       max_tokens: request.maxTokens,
-      system: systemParts(request),
+      system: request.system,
       output_config: {
         effort: request.effort ?? 'low',
         ...(request.shape && HOLDS_SCHEMA.has(model) ? { format: { type: 'json_schema', schema: request.shape.schema } } : {}),

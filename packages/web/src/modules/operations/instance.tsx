@@ -84,6 +84,7 @@ const LABEL: Record<string, TranslationKey> = {
   KOLIBRI_AI_API_KEY: 'instance.aiKey',
   KOLIBRI_AI_MODEL: 'instance.aiModel',
   KOLIBRI_AI_SUPPORT_MODEL: 'instance.aiSupportModel',
+  KOLIBRI_AI_SUPPORT_CHOOSER_MODEL: 'instance.aiChooserModel',
   KOLIBRI_AI_BASE_URL: 'instance.aiBaseUrl',
   KOLIBRI_AI_OPENROUTER_PROVIDERS: 'instance.aiOpenrouterProviders',
   KOLIBRI_BACKUP_HOUR: 'instance.backupHour',

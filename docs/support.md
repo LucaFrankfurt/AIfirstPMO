@@ -554,27 +554,30 @@ unread. So past that point it is `chosen` (`modules/support/knowledge.ts`):
    answer's pages; they are said to it outside the fence. A greeting or a request for a person
    names none. A choice that cannot be read is the last answer's pages. It has the answer's
    shape rules: a JSON schema where the provider holds one.
-3. **The answer** is given the list (so it knows what the knowledge covers — and the rule that a
-   page it sees only there answers nothing and is no source) and the chosen pages, in the list's
-   order, up to 24,000 characters. Both are cached, each on its own (`cacheBreaks`): the list for
-   every visitor, the pages for the next question about the same thing.
+3. **The answer** is given the chosen pages, in the list's order, up to 24,000 characters — and not
+   the list. They are cached (`cacheBreaks`), for the next question about the same thing.
 
-**The list is one cache for both calls.** Both read it, so it is not in either's question but
-ahead of both sets of rules (`AiRequest.preface`), and both calls are held to one shape — the
-answer's four fields and the choice's `pages`, each call writing the other's empty. Both halves are
-needed. A provider caches a prompt from its first character, and the rules come first: behind two
-sets of rules one list is two prefixes. And a provider that holds the reply to a JSON schema puts the
-schema ahead of everything: measured on 30 November 2026 through OpenRouter on Anthropic, the same
-list of 11,000 tokens ahead of two different sets of rules was read from the cache (11,148 tokens)
-under one schema, and written again under two.
+**The answer used to be given the list too**, so it knew what the knowledge covered, and that was
+most of what a first answer cost. A provider caches a prompt from its first character and the rules
+come first, so behind two sets of rules the one list was two prefixes, written to the cache twice.
+Measured on the live instance on 1 December 2026, with 95 pages: a first answer after a quiet spell
+wrote 25,732 tokens to the cache, 7.0 ct, of which the list — about 8,000 tokens, twice — was
+roughly 4 ct. Sharing one cache between the two calls was tried and measured first: it needs both
+calls held to one JSON schema (a provider puts the schema ahead of the whole prompt: the same list
+ahead of two sets of rules was read from the cache under one schema, 11,148 tokens, and written
+again under two) *and* both calls sent to the same backend, which OpenRouter did in two rounds of
+five. The answer rests on the pages it is given and hands over where they do not answer; the list
+only gave it titles it had not read.
 
-Only where both calls reach the same backend. OpenRouter serves an `anthropic/` model from
-Anthropic, Google and Azure, each with its own cache, and spread the two calls between them: measured
-on 1 December 2026, the second read the first one's list in two of five rounds, each time when both
-had gone to the same backend. `KOLIBRI_AI_OPENROUTER_PROVIDERS` (also Settings → Server → Model)
-names the backends to try first — `anthropic` — and keeps the others as fallbacks (`docs/ai.md`).
-On the live instance on 1 December a first answer after a quiet spell wrote 20,565 tokens to the
-cache, 5.5 ct, for a list of 76 pages and the four pages chosen.
+**The choice can have a model of its own** (`KOLIBRI_AI_SUPPORT_CHOOSER_MODEL`, also Settings →
+Server → Model; empty is the support chat's model): it reads the list and names a few numbers, far
+less than writing the answer, and the list is most of what it reads.
+
+`KOLIBRI_AI_OPENROUTER_PROVIDERS` names the backends OpenRouter tries first — `anthropic` — and
+keeps the others as fallbacks (`docs/ai.md`). OpenRouter serves an `anthropic/` model from
+Anthropic, Google and Azure, each with its own cache, and spread calls between them: a cache found
+by the next call is a cache on the same backend — the list for the next visitor's choice, the pages
+for a follow-up, a visitor's facts.
 
 Both calls are counted in `assistant_usage`; the day's budget counts the answer once.
 `try_assistant` returns `pages_read` — the pages this question was given — and `knowledge_mode`.

@@ -82,9 +82,7 @@ export async function reviewWithGemini(request: AiRequest): Promise<string> {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-goog-api-key': env.ai.key },
     body: JSON.stringify({
-      // The preface first and a part of its own: Google caches a prefix by
-      // itself, so the same list ahead of two sets of rules is one prefix.
-      systemInstruction: { parts: [...(request.preface ? [{ text: request.preface }] : []), { text: request.system }] },
+      systemInstruction: { parts: [{ text: request.system }] },
       contents: [{ role: 'user', parts: [{ text: request.user }] }],
       generationConfig: {
         maxOutputTokens: request.maxTokens + THINKING_ROOM,

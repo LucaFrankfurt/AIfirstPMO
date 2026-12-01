@@ -138,6 +138,10 @@ KOLIBRI_AI_MODEL=
 # provider and key, so a model that provider has. Empty: the model above.
 KOLIBRI_AI_SUPPORT_MODEL=
 
+# The model that picks which knowledge pages a support answer is given, where
+# they are too many to give all. Empty: the support chat's model.
+KOLIBRI_AI_SUPPORT_CHOOSER_MODEL=
+
 # A gateway, a proxy, or a model on the same docker network. An OpenAI-shaped
 # gateway works through the OpenRouter adapter.
 KOLIBRI_AI_BASE_URL=
@@ -205,11 +209,10 @@ mark. The support assistant marks its knowledge pages, so from a widget's
 second visitor on they are read at the cached rate. A caller may name more places inside that
 prefix to cache up to (`cacheBreaks`, at most four marks in all): where a widget's pages do not fit,
 the pages chosen for a question are cached, and a signed-in visitor's facts after them
-(`docs/support.md`). Material that two calls read first and are told different things about — a
-widget's list of pages, which the call choosing pages and the call answering both read — goes ahead
-of the instructions (`preface`), a part of its own marked for caching: behind two sets of rules it was
-two prefixes. A schema (`shape`, below) is part of what is cached, ahead of everything, so such calls
-are held to one: two calls held to two schemas share no cache, however alike their prompts begin.
+(`docs/support.md`). The system prompt and a schema (`shape`, below) come ahead of all of it: two
+calls with different rules, or held to two schemas, share no cache, however alike their questions
+begin — measured on 30 November 2026, one list ahead of two sets of rules was read from the cache
+under one schema and written again under two.
 
 **OpenRouter's backends.** OpenRouter serves one model from several backends — an `anthropic/`
 model from Anthropic, Google and Azure — and a cache belongs to one of them. Left to itself it spread

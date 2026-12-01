@@ -38,7 +38,7 @@ let proposal: any;
 /** What the fake model was asked, and what it says next. */
 const asked: {
   system: string; user: string; timeoutMs?: number; model?: string; shape?: { name: string; schema: any };
-  cachePrefix?: number; cacheBreaks?: number[]; preface?: string;
+  cachePrefix?: number; cacheBreaks?: number[];
 }[] = [];
 let reply: () => string = () => '{"answer":"","sources":[],"handover":true}';
 /** What the fake model chooses, where the pages do not fit and it is asked which to read. */
@@ -52,12 +52,11 @@ provideModel('anthropic', () => ({
   ask: async (request) => {
     asked.push({
       system: request.system, user: request.user, timeoutMs: request.timeoutMs, model: request.model, shape: request.shape,
-      cachePrefix: request.cachePrefix, cacheBreaks: request.cacheBreaks, preface: request.preface,
+      cachePrefix: request.cachePrefix, cacheBreaks: request.cacheBreaks,
     });
     if (thinking) await new Promise((done) => setTimeout(done, thinking));
     if (used) request.onUsage?.(used);
-    // Both calls are held to one shape; the one choosing pages says so first.
-    return /^You choose which pages/.test(request.system) ? choice() : reply();
+    return request.shape?.name === 'support_pages' ? choice() : reply();
   },
 }));
 
@@ -548,7 +547,7 @@ describe('reading the model', () => {
   });
 
   it('asks the provider for the answer\'s shape, where one can be held to it', () => {
-    assert.deepEqual(asked.at(-1)!.shape?.schema.required, ['answer', 'sources', 'handover', 'person', 'pages']);
+    assert.deepEqual(asked.at(-1)!.shape?.schema.required, ['answer', 'sources', 'handover', 'person']);
   });
 });
 
@@ -658,18 +657,19 @@ describe('knowledge that does not fit', () => {
     assert.equal(asked.length - calls, 2, 'one call to choose, one to answer');
     const [chooser, answerer] = asked.slice(-2);
     assert.match(chooser.system, /You choose which pages of the support knowledge of "Handbook chat"/);
-    assert.match(chooser.preface!, /^PAGES — every page of the knowledge, one a line:\n\[1\] Handbook — Everything about the studio app\./);
-    assert.match(chooser.preface!, /\n\[3\] Cancelling — How cancelling works in the app\. \| Keywords: cancelling, stornieren, absagen \| Sections: Refunds(\n|$)/);
-    assert.doesNotMatch(chooser.preface!, /Steps/, 'a heading five of the seven pages have is the template\'s, and says nothing about which to read');
-    assert.doesNotMatch(chooser.preface!, /Internal notes|margin/, 'a page nobody marked is not even listed');
-    assert.ok(chooser.user.startsWith('CONVERSATION'), 'the list ahead of the rules, the conversation after them');
-    assert.equal(chooser.cachePrefix, undefined, 'nothing of the conversation is offered for caching');
+    const list = chooser.user.slice(0, chooser.user.indexOf('CONVERSATION'));
+    assert.match(list, /^PAGES — every page of the knowledge, one a line:\n\[1\] Handbook — Everything about the studio app\./);
+    assert.match(list, /\n\[3\] Cancelling — How cancelling works in the app\. \| Keywords: cancelling, stornieren, absagen \| Sections: Refunds\n/);
+    assert.doesNotMatch(list, /Steps/, 'a heading five of the seven pages have is the template\'s, and says nothing about which to read');
+    assert.doesNotMatch(list, /Internal notes|margin/, 'a page nobody marked is not even listed');
+    assert.equal(chooser.cachePrefix, list.length, 'the list is the cached part, the conversation is not');
     assert.match(chooser.user, /Wie storniere ich einen Termin\?/);
 
-    assert.equal(answerer.preface, chooser.preface, 'the same list ahead of both sets of rules');
-    assert.deepEqual(answerer.shape, chooser.shape, 'and one shape for both: a provider puts it ahead of everything, so two would be two caches');
-    assert.match(answerer.system, /PAGES lists every page the knowledge has/);
-    assert.ok(answerer.user.startsWith('KNOWLEDGE:'), 'then the chosen pages');
+    // The answer is given the chosen pages and not the list: the list, written
+    // to the cache by both calls, was most of what a first answer cost.
+    assert.doesNotMatch(answerer.user, /PAGES —/);
+    assert.match(answerer.system, /The pages under KNOWLEDGE were chosen for this question from a larger knowledge\. Answer from them alone\./);
+    assert.ok(answerer.user.startsWith('KNOWLEDGE:'), 'the chosen pages first');
     const read = answerer.user.slice(0, answerer.user.indexOf('CONVERSATION'));
     assert.match(read, /### Cancelling\n> How cancelling works[\s\S]*### Staff roles\n/, 'in the list\'s order, not the choice\'s');
     assert.doesNotMatch(read, /### Booking|### Billing|### Services/);
@@ -679,6 +679,20 @@ describe('knowledge that does not fit', () => {
     const line = linesOf(conversation.id).at(-1);
     assert.equal(line.body, 'The Cancelling answer is 11.');
     assert.deepEqual(JSON.parse(line.sources), ['Cancelling'], 'a page it was not given is no source, though it is on the list');
+  });
+
+  it('asks the choice of a model of its own where one is set, and the answer of the support chat\'s', async () => {
+    await ok('/api/instance/settings', { settings: { KOLIBRI_AI_SUPPORT_CHOOSER_MODEL: 'claude-haiku-5-5' } });
+    try {
+      choice = () => '{"pages":[3]}';
+      reply = () => '{"answer":"The Cancelling answer is 11.","sources":["Cancelling"],"handover":false}';
+      await asks('Wie storniere ich einen Termin?');
+      const [chooser, answerer] = asked.slice(-2);
+      assert.equal(chooser.model, 'claude-haiku-5-5', 'naming a few numbers off a list');
+      assert.equal(answerer.model, undefined, 'the answer from the model that writes answers');
+    } finally {
+      await ok('/api/instance/settings', { settings: { KOLIBRI_AI_SUPPORT_CHOOSER_MODEL: null } });
+    }
   });
 
   it('keeps to the pages of the last answer when the choice cannot be read, and says them outside the fence', async () => {
