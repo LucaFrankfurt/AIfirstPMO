@@ -411,7 +411,7 @@ describe('the visitor\'s language', () => {
     assert.equal(visitorLanguage(['ok?', 'Wie kann ich mich anmelden?']), 'de', 'and the ones before it when it cannot');
   });
 
-  it('names six more languages to the model, and keeps the app\'s own text to its three', () => {
+  it('names more languages to the model, and keeps the app\'s own text to its three', () => {
     const cases: [string, string][] = [
       ['Bir hizmetin fiyatını nasıl değiştirebilirim?', 'tr'],
       ['Merhaba, randevumu iptal etmek istiyorum', 'tr'],
@@ -420,6 +420,9 @@ describe('the visitor\'s language', () => {
       ['Jak mogę zmienić cenę usługi?', 'pl'],
       ['Hoe kan ik de prijs van een dienst wijzigen?', 'nl'],
       ['Como posso mudar o preço de um serviço?', 'pt'],
+      ['ฉันจะเปลี่ยนราคาบริการได้อย่างไร', 'th'],
+      // A Thai question that names a screen as the app writes it.
+      ['ฉันจะเปิด Services ได้ที่ไหน', 'th'],
     ];
     for (const [line, language] of cases) {
       assert.equal(writtenLanguage([line]), language, line);
@@ -435,6 +438,12 @@ describe('the visitor\'s language', () => {
     reply = () => '{"answer":"Fiyatı Services sayfasında değiştirirsin.","sources":[],"handover":false}';
     await visitorSays('Bir hizmetin fiyatını nasıl değiştirebilirim?');
     assert.match(asked.at(-1)!.user, /The visitor writes in Turkish\. Write "answer" in Turkish/);
+  });
+
+  it('tells the model a Thai visitor writes Thai', async () => {
+    reply = () => '{"answer":"เปิดหน้า Services","sources":[],"handover":false}';
+    await visitorSays('ฉันจะเปลี่ยนราคาบริการได้อย่างไร');
+    assert.match(asked.at(-1)!.user, /The visitor writes in Thai\. Write "answer" in Thai/);
   });
 
   it('falls back to the instance\'s language where the visitor\'s words do not decide', async () => {

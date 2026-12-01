@@ -317,7 +317,8 @@ a person" either: the window answers that itself.
 **The visitor's language is decided, not guessed.** `modules/support/language.ts` reads the
 visitor's own lines — the newest first, the two before it only when the newest is a "ok?" — for
 words that belong to one language alone (English, German, French — and Turkish, Spanish, Italian,
-Polish, Dutch and Portuguese, which the app has no screens in), and the prompt then says, after the
+Polish, Dutch and Portuguese, which the app has no screens in; Thai by its script, which has no spaces
+between words), and the prompt then says, after the
 fenced conversation where no visitor can write it: *The visitor writes in German. Write "answer" in
 German, whatever language the pages, the customer data or earlier lines are in — unless the visitor
 has asked in this conversation to be answered in another language: then in that one.* The team's lines
@@ -329,8 +330,8 @@ with `anthropic/claude-haiku-5.5`, a question asked in Turkish, with nothing sai
 answered in German — and formally, against the widget's own rules; Sonnet had kept to the rule
 alone. Named, the language is a fact outside the fence for every model. The app's own words — the
 hand-over line, an email — stay in its three; a line in another language gets the instance's.
-Latin script only: a line in Cyrillic or Arabic is plainly not German, and its script alone does not
-say which language it is.
+Thai is found by its script, which only Thai is written in. Not Cyrillic or Arabic: a line in either
+is plainly not German, and its script alone does not say which language it is.
 
 The *unless* is newer. On the live instance a visitor asked, in German, whether it could answer in
 Turkish, and the model said no: Kolibri's own line said German and nothing else, and it is the line
