@@ -26,12 +26,33 @@ export function cacheCuts(request: AiRequest): number[] {
   return [...new Set([...(request.cacheBreaks ?? []), request.cachePrefix ?? 0])]
     .filter((cut) => cut > 0 && cut < length)
     .sort((a, b) => a - b)
-    // Anthropic takes four marks a request, and a part this short would not be cached anyway.
-    .slice(-4);
+    // Anthropic takes four marks a request, one of them the preface's where
+    // there is one; the earliest go, as a part that short would hardly be
+    // cached anyway.
+    .slice(request.preface ? -3 : -4);
 }
 
+type Part = { type: 'text'; text: string; cache_control?: { type: 'ephemeral' } };
+
+/**
+ * The system prompt with the caller's preface ahead of it, as a part of its
+ * own marked for caching. The plain string where there is no preface, so a
+ * call without one is sent exactly as it was.
+ */
+export function systemParts(request: AiRequest): string | Part[] {
+  if (!request.preface) return request.system;
+  return [
+    { type: 'text', text: request.preface, cache_control: { type: 'ephemeral' } },
+    { type: 'text', text: request.system },
+  ];
+}
+
+/** Preface and instructions as one text, for a provider that caches a prefix without being told where. */
+export const systemText = (request: AiRequest): string =>
+  request.preface ? `${request.preface}\n\n${request.system}` : request.system;
+
 /** The user's turn as parts cut at `cacheCuts`, each but the last marked for caching. */
-export function cachedParts(request: AiRequest, cuts: number[]): { type: 'text'; text: string; cache_control?: { type: 'ephemeral' } }[] {
+export function cachedParts(request: AiRequest, cuts: number[]): Part[] {
   const edges = [0, ...cuts, request.user.length];
   return edges.slice(1).map((end, at) => ({
     type: 'text' as const,

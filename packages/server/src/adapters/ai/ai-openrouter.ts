@@ -10,7 +10,7 @@
  * hundreds of models and picking one for somebody is picking their bill.
  */
 import { env } from '../../kernel/platform/env.ts';
-import { AiError, askProvider, cacheCuts, cachedParts, detailOf, permanentStatus, tokens, type AiRequest } from './ai.ts';
+import { AiError, askProvider, cacheCuts, cachedParts, detailOf, permanentStatus, systemParts, systemText, tokens, type AiRequest } from './ai.ts';
 
 const DEFAULT_URL = 'https://openrouter.ai/api';
 export const DEFAULT_MODEL = 'anthropic/claude-opus-4.5';
@@ -108,8 +108,13 @@ export async function reviewWithOpenRouter(request: AiRequest): Promise<string> 
       model,
       max_tokens: request.maxTokens,
       ...formatOf(request, model),
+      // The operator's order, others as fallbacks: a cache is a backend's own,
+      // so calls spread over several each write their own (env.ts).
+      ...(env.ai.openrouterProviders.length ? { provider: { order: env.ai.openrouterProviders, allow_fallbacks: true } } : {}),
       messages: [
-        { role: 'system', content: request.system },
+        // A preface is marked where the model's backends take marks, and is
+        // plain text ahead of the rules where they cache a prefix by themselves.
+        { role: 'system', content: MARKS_CACHE.some((prefix) => model.startsWith(prefix)) ? systemParts(request) : systemText(request) },
         { role: 'user', content: contentOf(request, model) },
       ],
     }),

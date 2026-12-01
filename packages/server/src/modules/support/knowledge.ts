@@ -231,15 +231,37 @@ export const listed = (knowledge: Knowledge): KnowledgePage[] => knowledge.pages
  * The list of pages: one line each — its number, its title, what it is about,
  * what visitors call it, its sections. The same for every visitor of the
  * widget, so it is the part of a prompt a provider caches.
+ *
+ * A section most pages have is left out. A knowledge base written to a
+ * template gives every page the same headings — the live one's were `Layout ·
+ * Actions · Rules · States · Mobile · Gastro · Related` on page after page —
+ * and a heading every page has says nothing about which page to read, while
+ * it is paid for on every line, and written to the cache again after every
+ * quiet spell. A heading on more than a quarter of the pages, and on at least
+ * four, is the template's.
  */
 export function indexText(knowledge: Knowledge): string {
-  const lines = listed(knowledge).map((page, at) => [
-    `[${at + 1}] ${page.title}`,
-    ...(page.summary ? [` — ${page.summary}`] : []),
-    ...(page.keywords ? [` | Keywords: ${page.keywords}`] : []),
-    ...(page.sections.length ? [` | Sections: ${page.sections.join(' · ')}`] : []),
-  ].join(''));
+  const pages = listed(knowledge);
+  const shared = sharedSections(pages);
+  const lines = pages.map((page, at) => {
+    const sections = page.sections.filter((section) => !shared.has(section.toLowerCase()));
+    return [
+      `[${at + 1}] ${page.title}`,
+      ...(page.summary ? [` — ${page.summary}`] : []),
+      ...(page.keywords ? [` | Keywords: ${page.keywords}`] : []),
+      ...(sections.length ? [` | Sections: ${sections.join(' · ')}`] : []),
+    ].join('');
+  });
   return `PAGES — every page of the knowledge, one a line:\n${lines.join('\n')}`;
+}
+
+/** The headings so many of these pages have that they are the template's, not a page's subject. */
+function sharedSections(pages: KnowledgePage[]): Set<string> {
+  const counts = new Map<string, number>();
+  for (const page of pages) {
+    for (const section of new Set(page.sections.map((one) => one.toLowerCase()))) counts.set(section, (counts.get(section) ?? 0) + 1);
+  }
+  return new Set([...counts].filter(([, count]) => count >= 4 && count * 4 > pages.length).map(([section]) => section));
 }
 
 /**

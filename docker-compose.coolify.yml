@@ -179,6 +179,8 @@ services:
       # The support chat's own model, same provider; empty is the one above.
       KOLIBRI_AI_SUPPORT_MODEL: "${KOLIBRI_AI_SUPPORT_MODEL:-}"
       KOLIBRI_AI_BASE_URL: "${KOLIBRI_AI_BASE_URL:-}"
+      # OpenRouter only: the backends to try first, e.g. anthropic — a cache is per backend.
+      KOLIBRI_AI_OPENROUTER_PROVIDERS: "${KOLIBRI_AI_OPENROUTER_PROVIDERS:-}"
       KOLIBRI_AI_TIMEOUT_MS: "${KOLIBRI_AI_TIMEOUT_MS:-20000}"
       KOLIBRI_AI_BURST: "${KOLIBRI_AI_BURST:-10}"
       KOLIBRI_AI_EVERY_SECONDS: "${KOLIBRI_AI_EVERY_SECONDS:-20}"

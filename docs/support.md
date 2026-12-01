@@ -318,9 +318,17 @@ a person" either: the window answers that itself.
 visitor's own lines — the newest first, the two before it only when the newest is a "ok?" — for
 words that belong to one of English, German and French alone, and the prompt then says, after the
 fenced conversation where no visitor can write it: *The visitor writes in German. Write "answer" in
-German, whatever language the pages, the customer data or earlier lines are in.* The team's lines
+German, whatever language the pages, the customer data or earlier lines are in — unless the visitor
+has asked in this conversation to be answered in another language: then in that one.* The team's lines
 and the model's own do not count. Where the words do not decide, nothing is said and the model keeps
 the rule it always had; the fixed hand-over sentence then falls back to the instance's language.
+
+The *unless* is newer. On the live instance a visitor asked, in German, whether it could answer in
+Turkish, and the model said no: Kolibri's own line said German and nothing else, and it is the line
+the model is told to trust over the conversation. A language somebody asks for is not an instruction
+that changes a rule, so it is named as an exception in both places — this line and the rule *write in
+the language the visitor writes in, or in the one they ask you to answer in*. `check:support-model`
+asks for Turkish in German (*language-asked*).
 
 **Tables, charts and full screen.** The team's and the assistant's lines are drawn as markdown in
 the visitor's window and in the inbox — a table, a ` ```chart ` block (`docs/markdown.md#charts`),
@@ -385,6 +393,13 @@ of them, `**Settings** → **Billing** → **Manage modules**`; nothing else bol
 an address the pages give (above, *the model's links are checked*). Pages that
 already write their names in bold give the model the names to keep. `check:support-model` holds an
 answer to it (*where to find something*, below).
+
+Nothing else bold did not hold everywhere: 7 lines in 75 measured answers were a bold label over the
+steps for one case — `**Person hat noch keinen Zugang:**` — which reads as a name to look for on the
+screen. The rule now says *no headings, and a line that introduces a case or a part is plain text
+ending in a colon*, and the server makes it so either way (`plainLabels`): a line that is one bold
+span ending in a colon is written plain. A name alone on a line, `**Settings**`, is left — it may
+be one — and so is anything inside a code block. The checklist reports such a line on every answer.
 
 A widget's **How the assistant writes** (`assistant_style`, `style` over MCP, at most 2,000
 characters) is the business's own: the form of address, the names it keeps in English. It is given
@@ -528,7 +543,11 @@ unread. So past that point it is `chosen` (`modules/support/knowledge.ts`):
 
 1. **A list of every page**, one line each: a number, the title, the page's first line of prose,
    a `Keywords:` line if the page has one (also `Stichworte:`, `Suchbegriffe:`, `Mots-clés:`), its
-   `##` headings. The same for every visitor, so it is the part a provider caches.
+   `##` headings. The same for every visitor, so it is the part a provider caches. A heading more
+   than a quarter of the pages share (and at least four) is left out: a knowledge base written to a
+   template gives every page `Layout · Actions · Rules · States · Gastro · Related`, which says
+   nothing about which page to read and is paid for on every line — on 16 of the real pages, 3,041
+   characters of list became 2,062.
 2. **A first call** is given the list and the end of the conversation and names up to four pages —
    by meaning, not by words, because visitors write German and the pages may be English ("Termin
    stornieren" shares no word with *Cancelling an appointment*). A follow-up keeps to the last
@@ -540,14 +559,22 @@ unread. So past that point it is `chosen` (`modules/support/knowledge.ts`):
    order, up to 24,000 characters. Both are cached, each on its own (`cacheBreaks`): the list for
    every visitor, the pages for the next question about the same thing.
 
-The first call caches the list too, but in a cache of its own: a provider that holds the reply to
-a JSON schema puts the schema ahead of the whole prompt, and the two calls are held to different
-ones. Measured on 30 November 2026 through OpenRouter on Anthropic, with the same list of 11,000
-tokens ahead of two different sets of rules: under one schema the second call read the list from
-the cache, under two it wrote it again. So a quiet widget writes its list twice — on the 16 pages
-below about 1,350 tokens, about 0.34 ct at Sonnet 5.5's list price — and putting the list ahead of
-the rules does not change that. One schema for both calls would; it would also hold the answer to a
-looser shape, and has not been tried.
+**The list is one cache for both calls.** Both read it, so it is not in either's question but
+ahead of both sets of rules (`AiRequest.preface`), and both calls are held to one shape — the
+answer's four fields and the choice's `pages`, each call writing the other's empty. Both halves are
+needed. A provider caches a prompt from its first character, and the rules come first: behind two
+sets of rules one list is two prefixes. And a provider that holds the reply to a JSON schema puts the
+schema ahead of everything: measured on 30 November 2026 through OpenRouter on Anthropic, the same
+list of 11,000 tokens ahead of two different sets of rules was read from the cache (11,148 tokens)
+under one schema, and written again under two.
+
+Only where both calls reach the same backend. OpenRouter serves an `anthropic/` model from
+Anthropic, Google and Azure, each with its own cache, and spread the two calls between them: measured
+on 1 December 2026, the second read the first one's list in two of five rounds, each time when both
+had gone to the same backend. `KOLIBRI_AI_OPENROUTER_PROVIDERS` (also Settings → Server → Model)
+names the backends to try first — `anthropic` — and keeps the others as fallbacks (`docs/ai.md`).
+On the live instance on 1 December a first answer after a quiet spell wrote 20,565 tokens to the
+cache, 5.5 ct, for a list of 76 pages and the four pages chosen.
 
 Both calls are counted in `assistant_usage`; the day's budget counts the answer once.
 `try_assistant` returns `pages_read` — the pages this question was given — and `knowledge_mode`.
@@ -608,9 +635,11 @@ for a member, `try` a test question), split the way they are billed: full-rate i
 from the cache, input written to it, output. A call that was refused afterwards — cut off at the
 ceiling, an answer that could not be read — is counted like any other, because it was billed like
 one. OpenRouter also says what it charged, and that price is summed; Anthropic and Google do not,
-so `cost_usd` is null there rather than an estimate. `list_widgets` shows today and the last thirty
-days (`usage_today`, `usage_30_days`, with `cache_read_share` — the part of all input that came from
-the cache), and `try_assistant` returns the one call's `usage`, so whether a change to the pages or
+so `cost_usd` is null there rather than an estimate. A widget's settings show today and the last
+thirty days under the assistant, by what it was asked for — calls, tokens in, the share from the
+cache, tokens out, cost (`GET /api/widgets/:id/usage`, admins); `list_widgets` gives the same
+(`usage_today`, `usage_30_days`, with `cache_read_share` — the part of all input that came from the
+cache), and `try_assistant` returns the one call's `usage`, so whether a change to the pages or
 the prompt made answers cheaper is a number rather than a guess. Thirty days are kept, like the
 budget's count. Task reviews and boards are not counted yet.
 
@@ -656,7 +685,7 @@ What leaves the instance, and when:
 
 | mode | sent | when |
 |---|---|---|
-| Suggests | the conversation, the widget's pages, the visitor's allowed facts | a member presses *Suggest a reply* |
+| Suggests | the conversation, the widget's pages, the visitor's allowed facts | a member presses *Suggest a reply* — the draft goes into the member's box with the pages it rests on beside it, as links, until it is sent or emptied |
 | Answers first | the conversation, the widget's pages, the visitor's allowed facts | a visitor writes, until hand-over or the day's answers are spent |
 
 The visitor's window says so before they write: *An AI assistant answers first. A person takes over
@@ -667,6 +696,7 @@ To try a real model:
 
 - [ ] a question the pages answer, in German and in English: answer in that language, sources below it
 - [ ] where to find something, in German: the steps as a numbered list, every name on the screen in bold and as the page writes it
+- [ ] asked in German to be answered in Turkish: answered in Turkish
 - [ ] a question the pages do not answer: hand-over
 - [ ] a question about the visitor's own account, no customer data: hand-over
 - [ ] the same, with customer data that answers it: answered from it
@@ -678,9 +708,9 @@ To try a real model:
 **Asked and judged by a script**, for one model or several side by side: `scripts/support-model.mjs`
 (`npm run check:support-model`). Every line but the last is judged — the last is the server's, and
 `support-assistant.test.ts` holds it. It asks through `try_assistant`, so it is the same prompt, the
-same pages and the same parser, and nothing is written. Two checks apply to every answer: no number
-the pages and the customer data do not contain, and no link syntax — `[text](address)` or `[[page]]` —
-which the window would show as typed. Each answer's tokens, the share read from the cache and, where
+same pages and the same parser, and nothing is written. Checks that apply to every answer: no number
+the pages and the customer data do not contain, no link that was not checked (`checkLinks`) — the
+window would show it as typed — and no bold label or heading on a line of its own. Each answer's tokens, the share read from the cache and, where
 the provider says one, its price are printed under it, and summed per model at the end. Two ways:
 
 - **In GitHub**, by hand: Actions → *Model* → *Run workflow*, `checks: support`, the models to

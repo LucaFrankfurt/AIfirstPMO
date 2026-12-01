@@ -228,6 +228,9 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
   const [attached, setAttached] = useState<ConversationFile[]>([]);
   // Held here rather than in the box, so a suggested reply can be put in it.
   const [draft, setDraft] = useState('');
+  // The pages a suggested draft rests on, shown until it is sent or emptied:
+  // the member sends it under their own name, so they can read the page first.
+  const [drafted, setDrafted] = useState<{ title: string; id: string }[]>([]);
   const modelOn = useModelConfigured();
   const aiSwitch = useFeature('ai');
   // Read defensively: rows synced before these columns existed have neither.
@@ -309,10 +312,19 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
   });
 
   const suggest = () => action.run(async () => {
-    const drafted = await api.post<{ answer: string; handover: boolean }>(`/api/conversations/${conversation.id}/suggest`, {});
-    if (drafted.answer) setDraft(drafted.answer);
-    else toast(t('support.suggestNothing'));
+    const reply = await api.post<{ answer: string; handover: boolean; sources?: string[]; source_ids?: string[] }>(
+      `/api/conversations/${conversation.id}/suggest`, {},
+    );
+    if (reply.answer) {
+      setDraft(reply.answer);
+      setDrafted((reply.sources ?? []).map((title, at) => ({ title, id: reply.source_ids?.[at] ?? '' })));
+    } else toast(t('support.suggestNothing'));
   });
+
+  const write = (value: string) => {
+    setDraft(value);
+    if (!value.trim()) setDrafted([]);
+  };
 
   const send = (body: string) => {
     create('conversationMessage', {
@@ -325,6 +337,7 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
       author_id: me,
     });
     setAttached([]);
+    setDrafted([]);
   };
 
   const attach = (file: File) => action.run(async () => {
@@ -434,14 +447,25 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
         <Composer
           words={words}
           value={draft}
-          onValueChange={setDraft}
+          onValueChange={write}
           onSend={send}
           onAttach={attach}
           status={canSuggest ? (
-            <div className="mb-1.5 flex">
+            <div className="mb-1.5 flex flex-wrap items-center gap-x-2">
               <Button size="sm" variant="ghost" disabled={action.busy} onClick={suggest}>
                 <Icon name="sparkle" size={13} /> {t('support.suggest')}
               </Button>
+              {drafted.length > 0 && (
+                <span className="text-caption text-muted">
+                  {t('support.draftSources')}{' '}
+                  {drafted.map((page, at) => (
+                    <span key={`${page.title}-${at}`}>
+                      {at > 0 && ', '}
+                      {page.id ? <Link className="underline" to={`/pages/${page.id}`}>{page.title}</Link> : page.title}
+                    </span>
+                  ))}
+                </span>
+              )}
             </div>
           ) : undefined}
           attached={attached.length ? (
