@@ -239,6 +239,15 @@ export const SETTINGS: SettingSpec[] = [
     read: () => env.ai.supportModel || env.ai.model,
     inherits: true,
   },
+  // Borrows the support chat's model while it is empty, as that one borrows the server's.
+  {
+    key: 'KOLIBRI_AI_SUPPORT_CHOOSER_MODEL',
+    group: 'ai',
+    set: 'ai',
+    kind: 'text',
+    read: () => env.ai.chooserModel || env.ai.supportModel || env.ai.model,
+    inherits: true,
+  },
   { key: 'KOLIBRI_AI_BASE_URL', group: 'ai', set: 'ai', kind: 'text', read: () => env.ai.baseUrl, check: httpUrl },
   {
     key: 'KOLIBRI_AI_OPENROUTER_PROVIDERS',

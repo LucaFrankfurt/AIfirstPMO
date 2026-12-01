@@ -205,6 +205,8 @@ services:
       KOLIBRI_AI_MODEL: "${KOLIBRI_AI_MODEL:-}"
       # The support chat's own model, same provider; empty is the one above.
       KOLIBRI_AI_SUPPORT_MODEL: "${KOLIBRI_AI_SUPPORT_MODEL:-}"
+      # The model that picks the knowledge pages for an answer; empty is the one above.
+      KOLIBRI_AI_SUPPORT_CHOOSER_MODEL: "${KOLIBRI_AI_SUPPORT_CHOOSER_MODEL:-}"
       # For a gateway, a proxy, or a model on this docker network.
       KOLIBRI_AI_BASE_URL: "${KOLIBRI_AI_BASE_URL:-}"
       # OpenRouter only: the backends to try first, e.g. anthropic — a cache is per backend.

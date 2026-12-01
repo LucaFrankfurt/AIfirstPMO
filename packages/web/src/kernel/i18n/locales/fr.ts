@@ -2690,6 +2690,7 @@ export const fr: Catalogue = {
   'instance.aiKey': 'Clé API',
   'instance.aiModel': 'Nom du modèle',
   'instance.aiSupportModel': 'Modèle du chat d’assistance',
+  'instance.aiChooserModel': 'Modèle qui choisit les pages pour le chat d’assistance',
   'instance.aiSupportChip': 'chat d’assistance',
   'instance.aiBaseUrl': 'Adresse de base',
   'instance.aiOpenrouterProviders': 'OpenRouter : fournisseurs à essayer d’abord',

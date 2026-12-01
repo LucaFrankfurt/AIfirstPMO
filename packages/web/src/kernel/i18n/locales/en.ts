@@ -2696,6 +2696,7 @@ export const en = {
   'instance.aiKey': 'API key',
   'instance.aiModel': 'Model name',
   'instance.aiSupportModel': 'Model for the support chat',
+  'instance.aiChooserModel': 'Model that picks the pages for the support chat',
   'instance.aiSupportChip': 'support chat',
   'instance.aiBaseUrl': 'Base address',
   'instance.aiOpenrouterProviders': 'OpenRouter: backends to try first',

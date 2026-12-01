@@ -265,6 +265,13 @@ const computeAi = () => ({
    * the name differs, so it has to be a model that provider has.
    */
   supportModel: setting('KOLIBRI_AI_SUPPORT_MODEL') ?? '',
+  /**
+   * The model that chooses which knowledge pages a support answer is given,
+   * where they are too many to give all — empty is the support model above.
+   * It reads a list of every page and names a few numbers: far less work than
+   * the answer, and the list is most of what it reads. Same provider and key.
+   */
+  chooserModel: setting('KOLIBRI_AI_SUPPORT_CHOOSER_MODEL') ?? '',
   /** For a gateway, a proxy, or a model running on the same docker network. */
   baseUrl: setting('KOLIBRI_AI_BASE_URL')?.replace(/\/$/, '') ?? '',
   /**
