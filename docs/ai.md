@@ -177,6 +177,13 @@ design work a large model earns its price on, and a support answer is a few sent
 pages it was handed. The prompt for a support answer is mostly those pages, so the model's input
 price is most of its cost — see [`support.md`](support.md#what-it-costs).
 
+**Settings → Server → Model, *Send a test*** asks every model the server is set to ask — its own,
+the support chat's and the one that picks the support chat's pages, where they are set — each by its
+name, and says which one failed and what the provider said. It asked the server's model alone, and a
+support model saved with a full stop at the end (`anthropic/claude-haiku-5.5.`) passed the test while
+the provider refused every answer of the chat. A model name is now refused when it has a space or
+ends in a full stop.
+
 **Models that think.** Every current model does, and every adapter here asks it to stop: `effort:
 low` on Anthropic, `thinkingLevel: LOW` on Gemini 3 and later. Reviewing a task is not what deep
 reasoning is for, and it is billed by the token. A board asks Anthropic for `effort: medium`; the

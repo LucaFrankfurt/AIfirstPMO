@@ -110,22 +110,34 @@ export function registerSettingsRoutes(router: Router): void {
       return { ok: true, detail: `@${bot.username ?? ''}`, delivered: !!chat };
     }
 
+    /*
+     * Every model the server is set to ask, each by its name: the server's,
+     * and the support chat's and the one that picks its pages where they are
+     * set. It asked the server's alone, and a support model saved with a
+     * stray full stop passed the test while the provider refused every
+     * answer the chat was asked for.
+     */
     if (ctx.params.group === 'ai') {
       const chosen = reviewer();
       if (!chosen) throw badRequest('No model is configured');
-      try {
-        await chosen.ask({
-          system: 'You are a connection test. Answer with the single word OK.',
-          user: 'Answer with the single word OK.',
-          // Room for a word, and for the thinking a current model does before
-          // it says one. A budget that only fits the answer fails the test on
-          // a working key and sends an operator hunting for the wrong problem.
-          maxTokens: 256,
-        });
-      } catch (error) {
-        throw badRequest(error instanceof AiError ? error.message : (error as Error).message);
+      const names = [...new Set([chosen.model, env.ai.supportModel, env.ai.chooserModel].filter(Boolean))];
+      for (const name of names) {
+        try {
+          await chosen.ask({
+            system: 'You are a connection test. Answer with the single word OK.',
+            user: 'Answer with the single word OK.',
+            model: name,
+            // Room for a word, and for the thinking a current model does before
+            // it says one. A budget that only fits the answer fails the test on
+            // a working key and sends an operator hunting for the wrong problem:
+            // 256 did, for google/gemini-3.6-flash through OpenRouter.
+            maxTokens: 2000,
+          });
+        } catch (error) {
+          throw badRequest(`${name}: ${error instanceof AiError ? error.message : (error as Error).message}`);
+        }
       }
-      return { ok: true, detail: chosen.model };
+      return { ok: true, detail: names.join(', ') };
     }
 
     /*

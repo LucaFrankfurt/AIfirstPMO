@@ -237,6 +237,20 @@ describe('what it refuses', () => {
     assert.equal((await save(adminCookie, { KOLIBRI_TELEGRAM_BOT_TOKEN: 'bot123:abc' })).status, 400);
   });
 
+  it('refuses a model name with a full stop or a space around it', async () => {
+    // Saved on the live instance on 1 December 2026, copied with the end of a
+    // sentence: the provider refused every answer of the support chat.
+    for (const key of ['KOLIBRI_AI_MODEL', 'KOLIBRI_AI_SUPPORT_MODEL', 'KOLIBRI_AI_SUPPORT_CHOOSER_MODEL']) {
+      const result = await save(adminCookie, { [key]: 'anthropic/claude-haiku-5.5.' });
+      assert.equal(result.status, 400, key);
+      assert.match(result.body.message, /no full stop at the end/);
+      assert.equal((await save(adminCookie, { [key]: 'anthropic/claude haiku' })).status, 400, `${key} with a space`);
+    }
+    assert.equal((await save(adminCookie, { KOLIBRI_AI_SUPPORT_MODEL: 'anthropic/claude-haiku-5.5' })).status, 200);
+    assert.equal((await save(adminCookie, { KOLIBRI_AI_SUPPORT_MODEL: 'google/gemini-3.6-flash:free' })).status, 200);
+    assert.equal((await save(adminCookie, { KOLIBRI_AI_SUPPORT_MODEL: null })).status, 200);
+  });
+
   it('refuses a newline, which is how a header or an SMTP line is forged', async () => {
     assert.equal((await save(adminCookie, { KOLIBRI_SMTP_USER: 'someone\r\nDATA' })).status, 400);
   });
@@ -362,6 +376,48 @@ describe('the test button', () => {
     } finally {
       api.close();
       run(`DELETE FROM email_suppressions`);
+    }
+  });
+
+  it('asks every model it is set to ask, and says which one failed', async () => {
+    const asked: string[] = [];
+    const fake = createServer((req, res) => {
+      let raw = '';
+      req.on('data', (chunk) => { raw += chunk; });
+      req.on('end', () => {
+        const model = JSON.parse(raw).model as string;
+        asked.push(model);
+        if (model === 'a-broken-model') {
+          res.writeHead(400, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ error: { message: 'not a valid model ID' } }));
+          return;
+        }
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ content: [{ type: 'text', text: 'OK' }] }));
+      });
+    });
+    await new Promise<void>((done) => fake.listen(0, '127.0.0.1', done));
+    try {
+      await save(adminCookie, {
+        KOLIBRI_AI_PROVIDER: 'anthropic',
+        KOLIBRI_AI_API_KEY: 'sk-not-a-real-key',
+        KOLIBRI_AI_MODEL: 'a-model',
+        KOLIBRI_AI_SUPPORT_MODEL: 'a-support-model',
+        KOLIBRI_AI_SUPPORT_CHOOSER_MODEL: 'a-support-model',
+        KOLIBRI_AI_BASE_URL: `http://127.0.0.1:${(fake.address() as AddressInfo).port}`,
+      });
+      const result = await call(adminCookie, '/api/instance/test/ai', {});
+      assert.equal(result.status, 200);
+      assert.equal(result.body.detail, 'a-model, a-support-model', 'each once');
+      assert.deepEqual(asked, ['a-model', 'a-support-model']);
+
+      await save(adminCookie, { KOLIBRI_AI_SUPPORT_CHOOSER_MODEL: 'a-broken-model' });
+      const broken = await call(adminCookie, '/api/instance/test/ai', {});
+      assert.equal(broken.status, 400);
+      assert.match(broken.body.message, /^a-broken-model: .*not a valid model ID/, 'the model by name, and what the provider said');
+    } finally {
+      await save(adminCookie, { KOLIBRI_AI_SUPPORT_MODEL: null, KOLIBRI_AI_SUPPORT_CHOOSER_MODEL: null });
+      fake.close();
     }
   });
 

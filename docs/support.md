@@ -567,7 +567,8 @@ calls held to one JSON schema (a provider puts the schema ahead of the whole pro
 ahead of two sets of rules was read from the cache under one schema, 11,148 tokens, and written
 again under two) *and* both calls sent to the same backend, which OpenRouter did in two rounds of
 five. The answer rests on the pages it is given and hands over where they do not answer; the list
-only gave it titles it had not read.
+only gave it titles it had not read. Without it, the same question cost 4.9 ct (17,671 tokens
+written, the same four pages read, the same answer), and another 4.1 ct (two pages).
 
 **The choice can have a model of its own** (`KOLIBRI_AI_SUPPORT_CHOOSER_MODEL`, also Settings →
 Server → Model; empty is the support chat's model): it reads the list and names a few numbers, far
