@@ -114,6 +114,18 @@ const httpUrl = (value: string): string | null => {
  * a space or a stray "bot" prefix pasted from a chat window fails with 404 from
  * an API nobody wants to read the documentation of at that moment.
  */
+/**
+ * A model's name as a provider writes it: letters, digits and `. : / @ + _ -`,
+ * nothing around it. On the live instance on 1 December 2026 a name was saved
+ * with the full stop that ended the sentence it was copied from —
+ * `anthropic/claude-haiku-5.5.` — and every answer of the support chat was
+ * refused by the provider until somebody looked. No provider's name ends in a
+ * full stop.
+ */
+const modelName = (value: string): string | null =>
+  (/^[A-Za-z0-9][A-Za-z0-9.:/@+_-]*$/.test(value) && !value.endsWith('.')
+    ? null : 'A model name as the provider writes it, e.g. anthropic/claude-haiku-5.5 — no space, and no full stop at the end');
+
 /** OpenRouter's names for the backends behind a model: `anthropic`, `google-vertex`, `amazon-bedrock`. */
 const providerSlugs = (value: string): string | null =>
   (value.split(',').map((one) => one.trim()).filter(Boolean).every((one) => /^[a-z0-9][a-z0-9./-]{0,63}$/i.test(one))
@@ -229,7 +241,7 @@ export const SETTINGS: SettingSpec[] = [
     aliases: ['ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'OPENROUTER_API_KEY'],
     read: () => env.ai.key,
   },
-  { key: 'KOLIBRI_AI_MODEL', group: 'ai', set: 'ai', kind: 'text', read: () => env.ai.model },
+  { key: 'KOLIBRI_AI_MODEL', group: 'ai', set: 'ai', kind: 'text', read: () => env.ai.model, check: modelName },
   // Borrows the model above while it is empty, and the screen says which.
   {
     key: 'KOLIBRI_AI_SUPPORT_MODEL',
@@ -238,6 +250,7 @@ export const SETTINGS: SettingSpec[] = [
     kind: 'text',
     read: () => env.ai.supportModel || env.ai.model,
     inherits: true,
+    check: modelName,
   },
   // Borrows the support chat's model while it is empty, as that one borrows the server's.
   {
@@ -247,6 +260,7 @@ export const SETTINGS: SettingSpec[] = [
     kind: 'text',
     read: () => env.ai.chooserModel || env.ai.supportModel || env.ai.model,
     inherits: true,
+    check: modelName,
   },
   { key: 'KOLIBRI_AI_BASE_URL', group: 'ai', set: 'ai', kind: 'text', read: () => env.ai.baseUrl, check: httpUrl },
   {
