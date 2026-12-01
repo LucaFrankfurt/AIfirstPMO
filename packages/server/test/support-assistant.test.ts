@@ -25,7 +25,7 @@ const { resetRateLimits } = await import('../src/kernel/identity/ratelimit.ts');
 const { provideModel, AiError } = await import('../src/modules/ai-review/model.ts');
 const { parseAnswer, parseChoice, plainLabels, settled } = await import('../src/modules/support/assistant.ts');
 const { knowledgeOf } = await import('../src/modules/support/knowledge.ts');
-const { visitorLanguage } = await import('../src/modules/support/language.ts');
+const { visitorLanguage, writtenLanguage } = await import('../src/modules/support/language.ts');
 const { CONTEXT_LONG_VALUE_MAX, appScreensText, awaitsReply, contextFieldsText, isAppPath } = await import('@kolibri/shared');
 
 let base = '';
@@ -406,8 +406,35 @@ describe('the visitor\'s language', () => {
       ['', null],
     ];
     for (const [line, language] of cases) assert.equal(visitorLanguage([line]), language, line);
+    assert.equal(visitorLanguage(['Was passiert wenn man einen Termin storniert?']), 'de', 'asked on the live instance, and undecided before');
     assert.equal(visitorLanguage(['Wie geht es weiter?', 'How do I log in?']), 'de', 'the newest line decides');
     assert.equal(visitorLanguage(['ok?', 'Wie kann ich mich anmelden?']), 'de', 'and the ones before it when it cannot');
+  });
+
+  it('names six more languages to the model, and keeps the app\'s own text to its three', () => {
+    const cases: [string, string][] = [
+      ['Bir hizmetin fiyatını nasıl değiştirebilirim?', 'tr'],
+      ['Merhaba, randevumu iptal etmek istiyorum', 'tr'],
+      ['¿Cómo cambio el precio de un servicio?', 'es'],
+      ['Come posso cambiare il prezzo di un servizio?', 'it'],
+      ['Jak mogę zmienić cenę usługi?', 'pl'],
+      ['Hoe kan ik de prijs van een dienst wijzigen?', 'nl'],
+      ['Como posso mudar o preço de um serviço?', 'pt'],
+    ];
+    for (const [line, language] of cases) {
+      assert.equal(writtenLanguage([line]), language, line);
+      // The hand-over line and an email are the app's own words, in its three.
+      assert.equal(visitorLanguage([line]), null, `${line}: no screens in that language`);
+    }
+    assert.equal(writtenLanguage(['Kannst du mir bitte auf Türkisch antworten?']), 'de', 'asked in German: the request is the model\'s to follow');
+  });
+
+  it('tells the model a Turkish visitor writes Turkish', async () => {
+    // Measured on the live instance on 1 December 2026 with claude-haiku-5.5:
+    // a question in Turkish, with nothing said about it, was answered in German.
+    reply = () => '{"answer":"Fiyatı Services sayfasında değiştirirsin.","sources":[],"handover":false}';
+    await visitorSays('Bir hizmetin fiyatını nasıl değiştirebilirim?');
+    assert.match(asked.at(-1)!.user, /The visitor writes in Turkish\. Write "answer" in Turkish/);
   });
 
   it('falls back to the instance\'s language where the visitor\'s words do not decide', async () => {
@@ -526,6 +553,12 @@ describe('how it writes', () => {
 });
 
 describe('reading the model', () => {
+  it('names no source on a hand-over', () => {
+    const handed = parseAnswer('{"answer":"A person from the team will reply here.","sources":["Contact us"],"handover":true,"person":true}', ['Contact us']);
+    assert.deepEqual(handed.sources, [], 'a person answers; no page does');
+    assert.deepEqual(parseAnswer('{"answer":"Write to us.","sources":["Contact us"],"handover":false,"person":false}', ['Contact us']).sources, ['Contact us']);
+  });
+
   it('takes JSON in a fence, and treats anything else as a hand-over', () => {
     assert.deepEqual(parseAnswer('```json\n{"answer":"Yes.","sources":["A"],"handover":false}\n```', ['A']), { answer: 'Yes.', sources: ['A'], handover: false, person: false });
     assert.deepEqual(parseAnswer('Sure! The answer is yes.', ['A']), { answer: '', sources: [], handover: true, person: false });
