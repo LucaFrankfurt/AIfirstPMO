@@ -38,7 +38,7 @@
 import { all, get, nextSeq, run, type Row } from '../../../kernel/platform/db/index.ts';
 import { badRequest, forbidden } from '../../../kernel/platform/http.ts';
 import { uid } from '../../../kernel/platform/ids.ts';
-import { canSeePage, type EntityRule, writeEntity, type WriteOpts } from '../../../kernel/write-path/repo.ts';
+import { canSeePage, safeJson, type EntityRule, writeEntity, type WriteOpts } from '../../../kernel/write-path/repo.ts';
 import { settleCrdtText } from './pages.ts';
 
 const BOARD_TEXT = { state: 'body', text: 'content' } as const;
@@ -173,12 +173,22 @@ function tombstoneBoards(page: Row, opts: WriteOpts): void {
 /**
  * Restoring a canvas brings back the boards that went with it, and only those:
  * one somebody deleted the week before is not part of what is being restored.
+ *
+ * Told apart by the clock of the write that deleted them, not by the time.
+ * The boards that went with the canvas were deleted by its own write
+ * (`tombstoneBoards`), so they carry its clock exactly; a board deleted on its
+ * own carries a clock of its own. The time alone — "deleted at or after the
+ * canvas" — took back a board deleted in the same millisecond as its canvas,
+ * which a fast enough machine does: CI did, on 2 December 2026, twice.
+ * A canvas deleted before clocks were kept answers by the time, as it did.
  */
-function restoreBoards(page: Row, deletedAt: number, opts: WriteOpts): void {
+function restoreBoards(page: Row, before: Row, opts: WriteOpts): void {
+  const stamp = safeJson(String(before.clocks ?? '{}')).__deleted;
   for (const row of all<Row>(
-    `SELECT id FROM artboards WHERE page_id = ? AND deleted_at IS NOT NULL AND deleted_at >= ?`,
-    String(page.id), deletedAt,
+    `SELECT id, clocks FROM artboards WHERE page_id = ? AND deleted_at IS NOT NULL AND deleted_at >= ?`,
+    String(page.id), Number(before.deleted_at),
   )) {
+    if (stamp && safeJson(String(row.clocks ?? '{}')).__deleted !== stamp) continue;
     writeEntity('artboard', String(row.id), {}, system(opts));
   }
 }
@@ -218,7 +228,7 @@ export const artboardRules = {
     }
     if (entity !== 'page' || !before) return;
     if (row.deleted_at && !before.deleted_at) tombstoneBoards(row, opts);
-    if (!row.deleted_at && before.deleted_at) restoreBoards(row, Number(before.deleted_at), opts);
+    if (!row.deleted_at && before.deleted_at) restoreBoards(row, before, opts);
     if (changed.access !== undefined || changed.project_id !== undefined) restampBoards(row);
     if (row.format === 'board' && (changed.title !== undefined || changed.format !== undefined)) nameBoard(row, opts);
   },
