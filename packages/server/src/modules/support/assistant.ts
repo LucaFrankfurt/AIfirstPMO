@@ -36,6 +36,7 @@ import { uid } from '../../kernel/platform/ids.ts';
 import { serverClock } from '../../kernel/write-path/bootstrap.ts';
 import { writeEntity, type WriteOpts } from '../../kernel/write-path/repo.ts';
 import { AiError, modelFor, type AiRequest, type AiUsage } from '../ai-review/model.ts';
+import { USAGE_DAYS, dayOf, firstDayOf, totalsByKind, usageColumns, type UsageTotal } from '../ai-review/usage.ts';
 import { LOCALES, defaultLocale, translate, type Locale } from '../../kernel/i18n/i18n.ts';
 import { LANGUAGE_NAMES, visitorLanguage, writtenLanguage, type WrittenLanguage } from './language.ts';
 import { contextFieldsOf, contextOf, setTyping, tellTeam } from './support.ts';
@@ -573,8 +574,7 @@ function lastSources(conversationId: string): string[] {
  * the answer goes out.
  */
 export function recordUsage(widgetId: string, kind: UsageKind, usage: AiUsage, now = Date.now()): void {
-  const priced = usage.costUsd === null ? 0 : 1;
-  const micro = usage.costUsd === null ? 0 : Math.round(usage.costUsd * 1_000_000);
+  const { priced, micro } = usageColumns(usage);
   try {
     run(
       `INSERT INTO assistant_usage
@@ -595,54 +595,18 @@ export function recordUsage(widgetId: string, kind: UsageKind, usage: AiUsage, n
   }
 }
 
-/** What a widget's model used over some days, by what it was asked for. */
-export interface UsageTotal {
-  calls: number;
-  input_tokens: number;
-  cache_read_tokens: number;
-  cache_write_tokens: number;
-  output_tokens: number;
-  /**
-   * The input read from the cache, of all the input: what caching the pages
-   * actually bought. Null with no input to divide by.
-   */
-  cache_read_share: number | null;
-  /** The price the provider said, summed — only over `priced_calls`, and null where none said one. */
-  cost_usd: number | null;
-  priced_calls: number;
-}
-
 /**
  * A widget's usage from `days` days ago until today, both included, server
  * time — `1` is today alone. Only kinds that were asked for appear.
  */
 export function usageOf(widgetId: string, days: number, now = Date.now()): Partial<Record<UsageKind, UsageTotal>> {
-  const first = new Date(now);
-  first.setDate(first.getDate() - (Math.max(1, days) - 1));
-  const rows = all<Row>(
+  return totalsByKind<UsageKind>(all<Row>(
     `SELECT kind, SUM(calls) AS calls, SUM(input_tokens) AS input, SUM(cache_read_tokens) AS read,
             SUM(cache_write_tokens) AS written, SUM(output_tokens) AS output,
             SUM(priced) AS priced, SUM(cost_micro_usd) AS micro
        FROM assistant_usage WHERE widget_id = ? AND day >= ? GROUP BY kind ORDER BY kind`,
-    widgetId, dayOf(first.getTime()),
-  );
-  const out: Partial<Record<UsageKind, UsageTotal>> = {};
-  for (const row of rows) {
-    const input = Number(row.input), read = Number(row.read), written = Number(row.written);
-    const whole = input + read + written;
-    const priced = Number(row.priced);
-    out[String(row.kind) as UsageKind] = {
-      calls: Number(row.calls),
-      input_tokens: input,
-      cache_read_tokens: read,
-      cache_write_tokens: written,
-      output_tokens: Number(row.output),
-      cache_read_share: whole ? Math.round((read / whole) * 1000) / 1000 : null,
-      cost_usd: priced ? Number(row.micro) / 1_000_000 : null,
-      priced_calls: priced,
-    };
-  }
-  return out;
+    widgetId, firstDayOf(days, now),
+  ));
 }
 
 /**
@@ -689,12 +653,6 @@ export async function draftReply(conversation: Row): Promise<Omit<Answer, 'perso
   // they do. The ids are what the inbox links to; a title can be renamed.
   return answer.handover ? { ...answer, answer: '', source_ids: sourceIds } : { ...answer, source_ids: sourceIds };
 }
-
-/** The server's own date, which is the day a budget is counted in. */
-const dayOf = (now: number): string => {
-  const at = new Date(now);
-  return `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`;
-};
 
 /**
  * Times the model has been asked from this widget since midnight, server time.
@@ -744,7 +702,7 @@ export function reserveCall(widget: Row, now = Date.now()): boolean {
  * today, and the usage is read for thirty days at most (`list_widgets`).
  */
 export function forgetOldCalls(now = Date.now()): number {
-  const cutoff = dayOf(now - 30 * 86_400_000);
+  const cutoff = dayOf(now - USAGE_DAYS * 86_400_000);
   let forgotten = 0;
   for (const table of ['assistant_calls', 'assistant_usage']) {
     const stale = Number(get<Row>(`SELECT COUNT(*) AS n FROM ${table} WHERE day < ?`, cutoff)?.n ?? 0);

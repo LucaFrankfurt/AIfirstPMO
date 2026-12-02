@@ -1713,10 +1713,17 @@ describe('asking a model to review a task', () => {
             findings: [{ kind: 'title', problem: 'Not an outcome.', field: 'title', replacement: 'Ship the landing page copy' }],
             questions: ['Which page?'],
           }) }],
+          usage: { input_tokens: 900, output_tokens: 300 },
         },
       });
 
       const review = await api(`/api/tasks/${taskId}/review`, { body: {} });
+      // Counted on the workspace, as a widget's calls are on the widget.
+      const usage = await api(`/api/workspaces/${workspaceId}/ai-usage`);
+      assert.equal(usage.today.review.calls, 1);
+      assert.equal(usage.today.review.input_tokens, 900);
+      assert.equal(usage.today.review.output_tokens, 300);
+      assert.equal(usage.last_30_days.review.calls, 1);
       assert.equal(review.verdict, 'needs-work');
       assert.equal(review.model, 'test-model');
       assert.equal(review.findings[0].field, 'title');

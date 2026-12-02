@@ -29,6 +29,7 @@ import { byValue, enforce } from '../../../kernel/identity/ratelimit.ts';
 import { canSeePage, canSeeProject } from '../../../kernel/write-path/repo.ts';
 import { reviewTask } from '../review.ts';
 import { draftBoard } from '../board.ts';
+import { workspaceUsage } from '../usage.ts';
 
 /**
  * Small and slow: nobody reviews ten tasks a minute by hand, and a loop does.
@@ -44,6 +45,20 @@ import { draftBoard } from '../board.ts';
 const REVIEW_LIMIT = { burst: env.ai.burst, everySeconds: env.ai.everySeconds, deepens: false };
 
 export function registerAiRoutes(router: Router): void {
+  /**
+   * What the workspace's own asking used — tasks reviewed, boards drawn —
+   * today and over thirty days, as the provider counted it (`ai_usage`). A
+   * widget's calls are its own (`/api/widgets/:id/usage`). Admins: what the
+   * key costs is the business of whoever decides whether it stays switched on.
+   */
+  router.get('/api/workspaces/:id/ai-usage', (ctx: Ctx) => {
+    requireAuth(ctx);
+    const workspaceId = String(ctx.params.id);
+    const role = requireWorkspace(ctx, workspaceId);
+    if (!hasRole(role, 'admin')) throw forbidden('Admins only');
+    return { today: workspaceUsage(workspaceId, 1), last_30_days: workspaceUsage(workspaceId, 30) };
+  });
+
   router.post('/api/tasks/:id/review', async (ctx: Ctx) => {
     const auth = requireAuth(ctx);
     if (!auth.scopes.has('write')) throw forbidden('Token is read-only');
@@ -120,6 +135,7 @@ export function registerAiRoutes(router: Router): void {
 
     try {
       return await draftBoard({
+        workspaceId,
         instruction,
         canvas: String(page.title ?? ''),
         w: size(body.w, Number(current?.w ?? 1280), 240, 2400),

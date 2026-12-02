@@ -68,7 +68,7 @@ before(async () => {
     req.on('end', () => {
       sent.push(JSON.parse(raw || '{}'));
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ content: [{ type: 'text', text: answer() }], stop_reason: 'end_turn' }));
+      res.end(JSON.stringify({ content: [{ type: 'text', text: answer() }], stop_reason: 'end_turn', usage: { input_tokens: 2000, output_tokens: 6000 } }));
     });
   });
   await new Promise<void>((done) => provider.listen(0, '127.0.0.1', done));
@@ -178,6 +178,20 @@ describe('drawing a board', () => {
     const result = await draft(ada, canvas, { instruction: 'Anything' });
     assert.equal(result.status, 502);
     answer = () => PAGE;
+  });
+});
+
+describe('what it used', () => {
+  it('is counted on the workspace, a refused reply included, and shown to its admins only', async () => {
+    const before = (await ok(`/api/workspaces/${workspace}/ai-usage`, { cookie: ada.cookie })).today.board?.calls ?? 0;
+    answer = () => PAGE;
+    assert.equal((await draft(ada, canvas, { instruction: 'One more' })).status, 200);
+    answer = () => 'No page today.';
+    assert.notEqual((await draft(ada, canvas, { instruction: 'And one that fails' })).status, 200);
+    const usage = await ok(`/api/workspaces/${workspace}/ai-usage`, { cookie: ada.cookie });
+    assert.equal(usage.today.board.calls, before + 2, 'a reply that was no page was billed all the same');
+    assert.ok(usage.today.board.output_tokens >= 12000);
+    assert.equal((await call(`/api/workspaces/${workspace}/ai-usage`, { cookie: lin.cookie })).status, 403, 'a member does not see what the key costs');
   });
 });
 

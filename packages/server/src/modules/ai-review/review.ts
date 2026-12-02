@@ -19,6 +19,7 @@ import type { ReviewField, ReviewFinding, ReviewKind, TaskReview } from '@kolibr
 import { REVIEW_FIELDS } from '@kolibri/shared';
 import { all, get, type Row } from '../../kernel/platform/db/index.ts';
 import { AiError, modelFor, type AiRequest, type Model } from './model.ts';
+import { recordWorkspaceUsage } from './usage.ts';
 import { env } from '../../kernel/platform/env.ts';
 
 /** Long enough for a rewritten description, short enough to bound the bill. */
@@ -194,6 +195,9 @@ export const reviewer = (): Model | null => modelFor(env.aiProvider);
 export async function reviewTask(task: Row): Promise<TaskReview> {
   const chosen = reviewer();
   if (!chosen) throw new AiError('No model is configured', true);
-  const request: AiRequest = { system: SYSTEM, user: describeTask(task), maxTokens: MAX_TOKENS };
+  const request: AiRequest = {
+    system: SYSTEM, user: describeTask(task), maxTokens: MAX_TOKENS,
+    onUsage: (usage) => recordWorkspaceUsage(String(task.workspace_id), 'review', usage),
+  };
   return parseReview(await chosen.ask(request), chosen.model, task);
 }

@@ -170,6 +170,14 @@ Defaults per provider:
 **What it costs.** A review is roughly 1.5k tokens in and under 1k out — a few cents on a large
 model, a fraction of a cent on a small one. `KOLIBRI_AI_MODEL` is there so that is your decision.
 
+**What it used, counted.** Every review and every board adds the provider's own count — full-rate
+input, cache read and written, output, and the price where the provider says one (OpenRouter does)
+— to the workspace's day (`ai_usage`, kept thirty days). Admins see today and thirty days under
+Settings → Workspace, below the AI switch; `GET /api/workspaces/:id/ai-usage` is the same. A reply
+that was refused — no page in it, cut off — is counted, because it was billed. Until 2 December 2026
+only a support widget's calls were counted, on the widget (`support.md`), and a workspace's boards —
+the most expensive single thing the model is asked for — were on no screen.
+
 **One model, or two.** Reviews, boards and the support chat ask the same model unless
 `KOLIBRI_AI_SUPPORT_MODEL` names another for the support chat — also under Settings → Server →
 Model, where an empty field shows the model it borrows. They want different things: a board is
