@@ -398,7 +398,7 @@ POST /w/:widget/session                   { token } signed, or { name, email } a
 GET  /w/:widget/messages                  the thread, and assistant: { answers, sees } — whether an AI answers first, the labels of the facts it is given
 POST /w/:widget/messages                  { body, files }
 POST /w/:widget/read                      the visitor has seen it; withdraws a pending email
-POST /w/:widget/handover                  "talk to a person": the assistant goes quiet, the team is told
+POST /w/:widget/handover                  "talk to a person": the team is told, and of each later line; the assistant answers on until a member writes
 POST /w/:widget/resolve                   the visitor is done; writing again reopens it
 POST /w/:widget/conversations             a new chat: resolves this one → { session, expiresAt, conversation }
 GET  /w/:widget/conversations             the visitor's own chats with this widget, newest first, with unread

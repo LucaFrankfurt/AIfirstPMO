@@ -13,7 +13,7 @@
  * panel is open, how many answers are unread while it is not, and "close me".
  */
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { SUPPORT_TYPING_MS, type ConversationFile, type WidgetIdentity } from '@kolibri/shared';
+import { SUPPORT_TYPING_MS, modelMayAnswer, type ConversationFile, type WidgetIdentity } from '@kolibri/shared';
 import { Composer, Thread, type ThreadLine } from '../../kernel/design-system/conversation';
 import { Icon } from '../../kernel/design-system/ui/icon';
 import { Button } from '../../kernel/design-system/ui/button';
@@ -164,6 +164,11 @@ export function VisitorChat() {
   const [attempt, setAttempt] = useState(0);
   /** When the model handed over, or the visitor asked for a person. */
   const [handedOver, setHandedOver] = useState<number | null>(null);
+  /**
+   * Who asked: the model answers on after either the model or the visitor did,
+   * until a member writes, so the notice that it answers stays while it does.
+   */
+  const [handedBy, setHandedBy] = useState<string | null>(null);
   // Whether a model answers first, and which of the visitor's own facts it is
   // given: said before they write (AI Act Art. 50), not discovered afterwards.
   const [assistant, setAssistant] = useState<{ answers: boolean; sees: string[] }>({ answers: false, sees: [] });
@@ -245,7 +250,7 @@ export function VisitorChat() {
     let typingTimer = 0;
     call<{
       messages: Line[];
-      conversation: { agent_read_at: number | null; handover_at?: number | null; status: string };
+      conversation: { agent_read_at: number | null; handover_at?: number | null; handover_by?: string | null; status: string };
       assistant?: { answers: boolean; sees: string[] };
     }>('/messages', session)
       .then((history) => {
@@ -254,6 +259,7 @@ export function VisitorChat() {
         setAssistant(history.assistant ?? { answers: false, sees: [] });
         setAgentRead(history.conversation.agent_read_at);
         setHandedOver(history.conversation.handover_at ?? null);
+        setHandedBy(history.conversation.handover_by ?? null);
         setResolved(history.conversation.status === 'resolved');
         readUpTo.current = Math.max(readUpTo.current, ...history.messages.map((line) => line.created_at), 0);
         const after = Math.max(0, ...history.messages.map((line) => line.seq));
@@ -274,7 +280,11 @@ export function VisitorChat() {
           setLines((now) => now.filter((line) => line.id !== id));
         });
         source.addEventListener('read', (event) => setAgentRead(JSON.parse((event as MessageEvent).data).agent_read_at));
-        source.addEventListener('handover', (event) => setHandedOver(JSON.parse((event as MessageEvent).data).handover_at ?? null));
+        source.addEventListener('handover', (event) => {
+          const said = JSON.parse((event as MessageEvent).data) as { handover_at?: number | null; handover_by?: string | null };
+          setHandedOver(said.handover_at ?? null);
+          setHandedBy(said.handover_by ?? null);
+        });
         source.addEventListener('status', (event) => setResolved(JSON.parse((event as MessageEvent).data).status === 'resolved'));
         // The team answered in another of their chats: the list is asked again, and the dot shows.
         source.addEventListener('elsewhere', () => listChats());
@@ -577,7 +587,7 @@ export function VisitorChat() {
       )}
       {stage === 'ready' && !browsing && (
         <>
-          {assistant.answers && !handedOver && (
+          {assistant.answers && modelMayAnswer({ handover_at: handedOver, handover_by: handedBy }) && (
             <p className="m-0 px-4 pt-2 text-center text-label text-muted" role="note">
               {words.aiNotice}
               {assistant.sees.length > 0 && ` ${words.aiSees.replace('{fields}', assistant.sees.join(', '))}`}

@@ -16,7 +16,7 @@
  */
 import {
   APP_SCREENS_MAX, ASSISTANT_STYLE_MAX, CONTEXT_FIELDS_MAX, CONTEXT_LONG_FIELDS_MAX, CONTEXT_LONG_VALUE_MAX, CONTEXT_VALUE_MAX, SUPPORT_MESSAGE_MAX,
-  WIDGET_ASSISTANTS, WIDGET_IDENTITIES, awaitsReply, cleanAppScreens, cleanContextFields, cleanOrigins, isAppPath,
+  WIDGET_ASSISTANTS, WIDGET_IDENTITIES, awaitsReply, cleanAppScreens, cleanContextFields, cleanOrigins, isAppPath, modelMayAnswer,
   excerpt, unreadByTeam, visitorLabel, widgetSnippet, type Conversation, type WidgetIdentity,
 } from '@kolibri/shared';
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
@@ -25,7 +25,7 @@ import { hasFeature } from '../../../kernel/platform/features.ts';
 import { uid } from '../../../kernel/platform/ids.ts';
 import { isLocale, localeOf } from '../../../kernel/i18n/i18n.ts';
 import { canSeeProject, displayName, parseIds, serialize, writeEntity } from '../../../kernel/write-path/repo.ts';
-import { answersToday, modelMayAnswer, tryAssistant, usageOf } from '../../../modules/support/assistant.ts';
+import { answersToday, tryAssistant, usageOf } from '../../../modules/support/assistant.ts';
 import { knowledgeOf, type KnowledgePage } from '../../../modules/support/knowledge.ts';
 import { modelFor } from '../../../modules/ai-review/model.ts';
 import { contextFieldsOf, conversationAsTask, messagesOf, parseFiles } from '../../../modules/support/support.ts';
@@ -186,7 +186,7 @@ const WIDGET_SETTINGS = {
   app_screens: {
     type: 'array',
     description: 'The whole list of screens of the host\'s app the model may link a visitor to — {name, path}, path on the host\'s own '
-      + 'site starting with /, e.g. {"name": "Staff", "path": "/dashboard/staff"}; [] for none. The host page has to allow it too: '
+      + 'site starting with /, e.g. {"name": "Staff", "path": "/dashboard/staff"}; each name once, several names may share a path; [] for none. The host page has to allow it too: '
       + '`navigate` in the snippet\'s options',
     items: { type: 'object', properties: { name: { type: 'string' }, path: { type: 'string' } }, required: ['name', 'path'] },
   },
@@ -264,6 +264,11 @@ function widgetPatch(args: Record<string, any>, workspaceId: string, ctx: McpCtx
     if (odd.length) {
       throw new McpError(`Each screen has a name and a path on the host's own site starting with / — not ${odd.map((screen: any) => JSON.stringify(screen)).join(', ')}`);
     }
+    // A name twice is two answers to "where is it?"; the form keeps the first,
+    // a caller with a list is told which.
+    const names = args.app_screens.map((screen: any) => String(screen.name).trim().toLowerCase());
+    const twice = [...new Set(names.filter((name: string, at: number) => names.indexOf(name) !== at))];
+    if (twice.length) throw new McpError(`A screen's name is given once — not ${twice.map((name) => JSON.stringify(name)).join(', ')} again`);
     patch.app_screens = cleanAppScreens(args.app_screens);
   }
   if (args.style !== undefined) {
