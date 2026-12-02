@@ -166,6 +166,28 @@ describe('a canvas built over MCP', () => {
   });
 });
 
+describe('deleting a page over MCP', () => {
+  it('takes it to the trash, by id where two pages share a title, and never one with pages under it', async () => {
+    const real = (await tool(ada, 'create_page', { title: 'Languages', content: 'English, Deutsch, Italiano.' })).id;
+    const empty = (await tool(ada, 'create_page', { title: 'Languages' })).id;
+    await assert.rejects(() => tool(ada, 'delete_page', { page: 'Languages' }),
+      // The helper hands a refusal on as JSON, so its quotation marks come escaped.
+      (error: Error) => /2 pages are called \W*Languages\W*; name the one to delete by its id/.test(error.message) && error.message.includes(empty) && error.message.includes(real),
+      'a title two pages share picks neither');
+    // A member may delete a page they can see, as in the app; a token that may only read may not.
+    const reader = (await api('ada', '/api/tokens', { body: { name: 'reader', workspaceId, scopes: 'read' } })).token;
+    await assert.rejects(() => tool(reader, 'delete_page', { page: empty }), Error, 'not with a token that may only read');
+    assert.deepEqual(await tool(ada, 'delete_page', { page: empty }), { deleted: empty, title: 'Languages' });
+    await assert.rejects(() => tool(ada, 'get_page', { page: empty }), /not found/);
+    assert.equal((await tool(ada, 'get_page', { page: 'Languages' })).id, real, 'the title is the other page\'s now');
+
+    const parent = (await tool(ada, 'create_page', { title: 'Handbook' })).id;
+    await tool(ada, 'create_page', { title: 'Chapter one', parent });
+    await assert.rejects(() => tool(ada, 'delete_page', { page: parent }), /\W*Handbook\W* has 1 sub-page; move or delete it first/);
+    assert.equal((await tool(ada, 'get_page', { page: parent })).id, parent, 'refused, and still there');
+  });
+});
+
 describe('suggestions over MCP', () => {
   let page = '';
 
