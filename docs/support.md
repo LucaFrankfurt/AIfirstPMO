@@ -687,6 +687,33 @@ questions asked one after the other, before and after the OpenRouter adapter mar
 | `anthropic/claude-sonnet-5.5` | 2.06–2.22 ct, nothing cached | 2.50 ct, 9,311 tokens written | 0.33–0.41 ct, 9,311 tokens read from the cache |
 | `google/gemini-3.6-flash` | 0.48–0.78 ct, cached by Google itself once in four | 0.38 ct, 6,322 tokens written | 0.22–0.37 ct, 6,321 tokens read from the cache |
 
+Measured on 2 December 2026 on the live instance through OpenRouter (`KOLIBRI_AI_OPENROUTER_PROVIDERS=anthropic`),
+with `anthropic/claude-haiku-5.5` as both the support model and the one that picks the pages, on
+the instance's two widgets — the dashboard's (the first four questions) and the public site's (the
+rest), each with a knowledge base of about 95 pages read *chosen* — the counts `try_assistant`
+returned, both calls of each question together:
+
+| question | full-rate in | written to the cache | read from the cache | out | cost |
+|---|---|---|---|---|---|
+| Wo sehe ich meine Gäste? | 336 | 18,494 | 0 | 620 | 0.27 ct |
+| Where do I find the statistics for my restaurant? | 338 | 21,066 | 0 | 690 | 0.30 ct |
+| Wie komme ich zur Reservierungsübersicht? | 354 | 22,255 | 0 | 1,033 | 0.33 ct |
+| Meine Kunden sind oft Touristen. Sehen die meine Buchungsseite auf Englisch? | 396 | 22,646 | 0 | 966 | 0.34 ct |
+| Kann ich einstellen, dass alle meine Kunden den Shop auf Deutsch sehen? | 384 | 17,555 | 0 | 764 | 0.26 ct |
+| the same widget, minutes later: Wo bleibt denn der Mensch? Und kann ich meinen Shop auch auf Englisch anzeigen lassen? | 398 | 0 | 17,555 | 606 | 0.05 ct |
+| … Ich warte auf einen Mitarbeiter. Welche Zahlungsmethoden gibt es eigentlich? | 388 | 1,724 | 14,527 | 792 | 0.08 ct |
+
+So 0.26 to 0.34 ct for a first answer and 0.05 to 0.08 ct for one that finds the list in the cache,
+against 4.1 to 4.9 ct for a first answer with `anthropic/claude-sonnet-5.5` on 1 December — and
+about three times the estimate for Haiku in the table further up, which was worked out for 6,400
+tokens of pages; a widget that chooses sends the list of every page as well, 17,000 to 23,000 tokens
+in all. The first five answered from the right page and named it, in the language asked in, and
+the three that named a screen of the dashboard linked it. The last two were asked to see what a
+request for a person does: the first came back as the hand-over sentence alone, the second as a
+full answer marked `"person": true`, and so with no page under it — the measurement behind
+`parseAnswer`'s `asked` above. Seven questions, not the checklist: `npm run check:support-model`
+has not been run with Haiku.
+
 The first two Gemini calls that wrote the cache took 22 and 12 seconds against 3 to 4 for the rest,
 once; a second run found the cache still there and answered every question in 3 to 4 seconds.
 Through OpenRouter a widget's cache is the provider's, not Kolibri's: two calls routed to two
@@ -705,7 +732,8 @@ cache, tokens out, cost (`GET /api/widgets/:id/usage`, admins); `list_widgets` g
 (`usage_today`, `usage_30_days`, with `cache_read_share` — the part of all input that came from the
 cache), and `try_assistant` returns the one call's `usage`, so whether a change to the pages or
 the prompt made answers cheaper is a number rather than a guess. Thirty days are kept, like the
-budget's count. Task reviews and boards are not counted yet.
+budget's count. Task reviews and boards are counted the same way on the workspace (`ai_usage`,
+[`ai.md`](ai.md)), since 2 December 2026.
 
 That is why the support chat can have a model of its own: the answer is a few sentences read off
 pages it was handed, which rarely needs the model a board is drawn with. Whether a smaller model
