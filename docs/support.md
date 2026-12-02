@@ -118,6 +118,25 @@ asks one indexed question per change on the workspace's feed, rather than trusti
 conversation is an ordinary synced row. "Typing" is kept in memory only; the inbox asks for it every
 three seconds while a conversation is open.
 
+**A stream held back on the way is noticed.** Something between a visitor and the server — a proxy,
+a scanner that passes a response on only once it has ended — can hold the stream while everything
+else gets through, and a stream never ends. Reported on 2 December 2026: a question written, no
+"typing", no answer, both there after a reload. The window now takes the echo of the visitor's own
+line as the test — it always comes, in 0.1 s on the live instance — and without it after four
+seconds asks for the thread itself every three, until the stream speaks again: the answer arrives,
+"typing" does not. Measured locally behind a proxy that holds `text/event-stream` and nothing else:
+a team reply never reached the window before, and reached it in 3.5 s after, without a reload.
+
+**The app's service worker leaves the window alone.** The widget's window is on the instance's own
+origin, so a browser that has the app open has its service worker in front of the window too — the
+team's own browser, and any host page of the same site as the app. The worker stored every
+navigation as the app's offline shell, the window included: measured, the app opened offline after a
+chat window had been opened was "Chat · This chat is not available right now." It now leaves what
+the server draws for people outside the app — `/w/`, `/s/`, `/calendar/`, `/oauth/`,
+`/.well-known/`, `/openapi.json`, as it always left `/api/` and `/mcp` — to the browser, and answers
+no GET it does not store. Whether the worker also held the stream back was measured too, in Chromium:
+it did not, the reply reached the window in 0.5 s with it as without it.
+
 **The team is told once per burst.** A visitor's message notifies the assignee, otherwise the
 widget's agents, otherwise the owners and admins — never anybody who cannot see the project, and when
 that leaves a step with nobody, the next step is asked rather than nobody being told — and not again
@@ -562,6 +581,9 @@ no other page.
   pages are not reached. At most 200 pages a widget.
 - The first 8,000 characters of a page. An HTML page and a board are read as their words, not their
   tags; a canvas keeps its words on its boards and reads as nothing.
+- Not a page's list of other pages — a section headed *Related*, *See also* or *Siehe auch*, to the
+  next heading of its level: titles the model cannot open and may not write, paid for on every
+  question the page was given to. `chars` in `list_widgets` counts a page without it.
 - A private page is never read, marked or not.
 - A new page, and a page made from a template, starts unmarked.
 - The upgrade marks nothing: a widget whose pages are unmarked hands every question over until
@@ -665,6 +687,33 @@ questions asked one after the other, before and after the OpenRouter adapter mar
 | `anthropic/claude-sonnet-5.5` | 2.06–2.22 ct, nothing cached | 2.50 ct, 9,311 tokens written | 0.33–0.41 ct, 9,311 tokens read from the cache |
 | `google/gemini-3.6-flash` | 0.48–0.78 ct, cached by Google itself once in four | 0.38 ct, 6,322 tokens written | 0.22–0.37 ct, 6,321 tokens read from the cache |
 
+Measured on 2 December 2026 on the live instance through OpenRouter (`KOLIBRI_AI_OPENROUTER_PROVIDERS=anthropic`),
+with `anthropic/claude-haiku-5.5` as both the support model and the one that picks the pages, on
+the instance's two widgets — the dashboard's (the first four questions) and the public site's (the
+rest), each with a knowledge base of about 95 pages read *chosen* — the counts `try_assistant`
+returned, both calls of each question together:
+
+| question | full-rate in | written to the cache | read from the cache | out | cost |
+|---|---|---|---|---|---|
+| Wo sehe ich meine Gäste? | 336 | 18,494 | 0 | 620 | 0.27 ct |
+| Where do I find the statistics for my restaurant? | 338 | 21,066 | 0 | 690 | 0.30 ct |
+| Wie komme ich zur Reservierungsübersicht? | 354 | 22,255 | 0 | 1,033 | 0.33 ct |
+| Meine Kunden sind oft Touristen. Sehen die meine Buchungsseite auf Englisch? | 396 | 22,646 | 0 | 966 | 0.34 ct |
+| Kann ich einstellen, dass alle meine Kunden den Shop auf Deutsch sehen? | 384 | 17,555 | 0 | 764 | 0.26 ct |
+| the same widget, minutes later: Wo bleibt denn der Mensch? Und kann ich meinen Shop auch auf Englisch anzeigen lassen? | 398 | 0 | 17,555 | 606 | 0.05 ct |
+| … Ich warte auf einen Mitarbeiter. Welche Zahlungsmethoden gibt es eigentlich? | 388 | 1,724 | 14,527 | 792 | 0.08 ct |
+
+So 0.26 to 0.34 ct for a first answer and 0.05 to 0.08 ct for one that finds the list in the cache,
+against 4.1 to 4.9 ct for a first answer with `anthropic/claude-sonnet-5.5` on 1 December — and
+about three times the estimate for Haiku in the table further up, which was worked out for 6,400
+tokens of pages; a widget that chooses sends the list of every page as well, 17,000 to 23,000 tokens
+in all. The first five answered from the right page and named it, in the language asked in, and
+the three that named a screen of the dashboard linked it. The last two were asked to see what a
+request for a person does: the first came back as the hand-over sentence alone, the second as a
+full answer marked `"person": true`, and so with no page under it — the measurement behind
+`parseAnswer`'s `asked` above. Seven questions, not the checklist: `npm run check:support-model`
+has not been run with Haiku.
+
 The first two Gemini calls that wrote the cache took 22 and 12 seconds against 3 to 4 for the rest,
 once; a second run found the cache still there and answered every question in 3 to 4 seconds.
 Through OpenRouter a widget's cache is the provider's, not Kolibri's: two calls routed to two
@@ -683,7 +732,8 @@ cache, tokens out, cost (`GET /api/widgets/:id/usage`, admins); `list_widgets` g
 (`usage_today`, `usage_30_days`, with `cache_read_share` — the part of all input that came from the
 cache), and `try_assistant` returns the one call's `usage`, so whether a change to the pages or
 the prompt made answers cheaper is a number rather than a guess. Thirty days are kept, like the
-budget's count. Task reviews and boards are not counted yet.
+budget's count. Task reviews and boards are counted the same way on the workspace (`ai_usage`,
+[`ai.md`](ai.md)), since 2 December 2026.
 
 That is why the support chat can have a model of its own: the answer is a few sentences read off
 pages it was handed, which rarely needs the model a board is drawn with. Whether a smaller model

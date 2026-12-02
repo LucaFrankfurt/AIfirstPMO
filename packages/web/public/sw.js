@@ -16,6 +16,22 @@ const PRECACHE = [
   '/icon.svg', '/icon-192.png', '/badge-96.png',
 ];
 
+/* What the server answers itself, outside the app, and the worker never touches.
+
+   It used to be `/api/` and `/mcp` alone, and everything else went through the
+   worker. A navigation was answered network-first and stored as the app shell —
+   whatever page it was. A support widget's window lives on this origin, so in a
+   browser that had the app, opening a chat window replaced the shell with it:
+   measured on 2 December 2026, the app opened offline afterwards was "Chat ·
+   This chat is not available right now." Any other GET went through the
+   cache-first branch below, which stores only the shell and `/assets/` — for the
+   rest, a widget's live stream included, a detour that bought nothing.
+
+   `/w/` is the widget's window, its calls and its stream; `/s/` a shared link;
+   `/calendar/` a feed; `/oauth/` and `/.well-known/` an MCP client signing in;
+   `/openapi.json` the API described. */
+const SERVER_PATHS = ['/api/', '/mcp', '/w/', '/s/', '/calendar/', '/oauth/', '/.well-known/', '/openapi.json'];
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(SHELL)
@@ -102,8 +118,9 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // API traffic is always live; the client handles offline itself.
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/mcp')) return;
+  // Live, and not the app's: the API (the client handles offline itself), and
+  // the pages the server draws for people who are not in the app.
+  if (SERVER_PATHS.some((path) => url.pathname.startsWith(path))) return;
 
   if (url.pathname.startsWith('/files/')) {
     event.respondWith(
@@ -140,15 +157,16 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Fingerprinted assets: cache first.
+  // Fingerprinted assets and the shell: cache first. Nothing else is stored, so
+  // nothing else is the worker's to answer — the browser fetches it as if there
+  // were no worker, a stream included.
+  if (!url.pathname.startsWith('/assets/') && !PRECACHE.includes(url.pathname)) return;
   event.respondWith(
     caches.open(SHELL).then(async (cache) => {
       const hit = await cache.match(request);
       if (hit) return hit;
       const response = await fetch(request);
-      if (response.ok && (url.pathname.startsWith('/assets/') || PRECACHE.includes(url.pathname))) {
-        cache.put(request, response.clone());
-      }
+      if (response.ok) cache.put(request, response.clone());
       return response;
     }),
   );

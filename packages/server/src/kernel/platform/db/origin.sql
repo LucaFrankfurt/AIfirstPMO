@@ -1773,3 +1773,17 @@ CREATE TABLE assistant_usage (
   cost_micro_usd     INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (widget_id, day, kind)
 );
+
+CREATE TABLE ai_usage (
+  workspace_id       TEXT NOT NULL,
+  day                TEXT NOT NULL,
+  kind               TEXT NOT NULL,
+  calls              INTEGER NOT NULL DEFAULT 0,
+  input_tokens       INTEGER NOT NULL DEFAULT 0,
+  cache_read_tokens  INTEGER NOT NULL DEFAULT 0,
+  cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+  output_tokens      INTEGER NOT NULL DEFAULT 0,
+  priced             INTEGER NOT NULL DEFAULT 0,
+  cost_micro_usd     INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (workspace_id, day, kind)
+);

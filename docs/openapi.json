@@ -22305,6 +22305,41 @@
         }
       }
     },
+    "/api/workspaces/{id}/ai-usage": {
+      "get": {
+        "operationId": "getWorkspacesAiUsage",
+        "summary": "GET /api/workspaces/:id/ai-usage",
+        "description": "Defined in `packages/server/src/modules/ai-review/routes/ai.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/workspaces/{id}/invites": {
       "get": {
         "operationId": "getWorkspacesInvites",

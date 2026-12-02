@@ -76,6 +76,37 @@ describe('a file through the service worker', () => {
   });
 });
 
+/** Whether the worker answers a GET at all, or leaves it to the browser. */
+function answers(path: string, mode: 'navigate' | 'cors' = 'cors'): boolean {
+  let answered = false;
+  handlers.get('fetch')!({
+    request: { method: 'GET', url: `${ORIGIN}${path}`, mode },
+    respondWith: (promise: Promise<Response>) => { answered = true; promise.catch(() => undefined); },
+  });
+  return answered;
+}
+
+describe('what the worker leaves to the browser', () => {
+  it('never touches a page the server draws for somebody outside the app', () => {
+    // Opening a support widget's window stored it as the app's offline shell:
+    // the app opened offline afterwards was the chat window (2 December 2026).
+    for (const path of ['/w/abc', '/s/token', '/calendar/token', '/oauth/authorize', '/.well-known/oauth-authorization-server']) {
+      assert.equal(answers(path, 'navigate'), false, `${path} was answered as the app`);
+    }
+    assert.equal(answers('/projects/abc', 'navigate'), true, 'a page of the app is still the app');
+  });
+
+  it('answers only what it stores: the shell and the assets', () => {
+    assert.equal(answers('/w/abc/stream?session=x&after=0'), false, 'a widget\'s live stream');
+    assert.equal(answers('/w/abc/messages'), false);
+    assert.equal(answers('/api/sync'), false);
+    assert.equal(answers('/artboard.html?v=3'), false, 'not stored here, so not the worker\'s');
+    assert.equal(answers('/assets/index-abc.js'), true);
+    assert.equal(answers('/manifest.webmanifest'), true);
+    assert.equal(answers('/files/a/a.png'), true);
+  });
+});
+
 describe('signing out', () => {
   it('takes the offline copies of files with it, and leaves the app shell', async () => {
     const windowCaches = new FakeCaches();

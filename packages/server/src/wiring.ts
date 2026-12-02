@@ -27,6 +27,7 @@ import { installBackends } from './backends.ts';
 import { installPushDelivery } from './adapters/push/delivery.ts';
 import { installTelegramDelivery } from './adapters/telegram/delivery.ts';
 import { installAiProviders } from './adapters/ai/providers.ts';
+import { installAiChores } from './adapters/ai/chores.ts';
 import { installImapFetcher } from './adapters/imap/fetcher.ts';
 import { installMailCorpus } from './modules/mail/corpus.ts';
 import { installMailAuthProviders } from './adapters/oauth/mailbox.ts';
@@ -79,6 +80,7 @@ export function installEffects(): void {
   installPushDelivery();
   installTelegramDelivery();
   installAiProviders();
+  installAiChores();
   installImapFetcher();
   installMailCorpus();
   installMailAuthProviders();

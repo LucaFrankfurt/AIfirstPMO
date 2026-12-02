@@ -30,6 +30,7 @@ import { PageTypeSettings } from '../../pages/organise';
 import { WorkspaceLabelSettings } from '../../pages/labels';
 import { MailboxSettings } from '../../mail/settings';
 import { WidgetSettings } from '../../support/settings';
+import { WorkspaceAiUsage } from '../../ai-review/usage';
 import { Chip, chipVariants } from '../../../kernel/design-system/ui/chip';
 import { TelegramConnection } from '../../../adapters/telegram/telegram';
 import { InstanceSettings } from '../instance';
@@ -760,6 +761,8 @@ function WorkspaceSettings() {
           </span>
         </span>
       </label>
+      {/* What the switch spends, for whoever decides whether it stays on. */}
+      {canEdit && aiProvider && workspaceId && <WorkspaceAiUsage workspaceId={workspaceId} />}
 
       <SectionHeading>{t('workspace.yours')}</SectionHeading>
       {session?.workspaces.map((entry) => (

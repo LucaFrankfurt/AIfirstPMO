@@ -22,6 +22,7 @@
 import { htmlTitle } from '@kolibri/shared';
 import { env } from '../../kernel/platform/env.ts';
 import { AiError, modelFor } from './model.ts';
+import { recordWorkspaceUsage } from './usage.ts';
 
 /** Enough for a dense dashboard; a ceiling, and one a board rarely nears. */
 const MAX_TOKENS = 16_000;
@@ -77,6 +78,8 @@ export interface Reference {
 }
 
 export interface BoardRequest {
+  /** Whose board it is: what it used is counted on that workspace (`ai_usage`). */
+  workspaceId: string;
   instruction: string;
   /** The canvas page's title, which is usually what the boards are about. */
   canvas: string;
@@ -144,6 +147,7 @@ export async function draftBoard(request: BoardRequest): Promise<BoardDraft> {
     timeoutMs: Math.max(env.ai.timeoutMs, BOARD_TIMEOUT_MS),
     // A page is design work, which is worth more thought than a review's JSON.
     effort: 'medium',
+    onUsage: (usage) => recordWorkspaceUsage(request.workspaceId, 'board', usage),
   });
   const html = htmlFromReply(reply);
   if (!html) throw new AiError('The model answered without a page', false);

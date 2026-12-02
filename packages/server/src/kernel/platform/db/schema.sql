@@ -2475,3 +2475,22 @@ CREATE TABLE IF NOT EXISTS assistant_usage (
   cost_micro_usd     INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (widget_id, day, kind)
 );
+
+-- The same count for what a workspace asks the model itself, outside any
+-- widget: 'review' a task read back, 'board' a board drawn or redrawn. The
+-- widgets were counted first, and a workspace's boards — minutes of HTML, the
+-- most expensive single thing the model is asked for — spent the key where no
+-- screen showed it. Kept thirty days. Server-only; never synced.
+CREATE TABLE IF NOT EXISTS ai_usage (
+  workspace_id       TEXT NOT NULL,
+  day                TEXT NOT NULL,
+  kind               TEXT NOT NULL,
+  calls              INTEGER NOT NULL DEFAULT 0,
+  input_tokens       INTEGER NOT NULL DEFAULT 0,
+  cache_read_tokens  INTEGER NOT NULL DEFAULT 0,
+  cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+  output_tokens      INTEGER NOT NULL DEFAULT 0,
+  priced             INTEGER NOT NULL DEFAULT 0,
+  cost_micro_usd     INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (workspace_id, day, kind)
+);
