@@ -232,3 +232,25 @@ export function labelFacet(name: string): { group: string; value: string } {
   const at = name.indexOf(': ');
   return at > 0 ? { group: name.slice(0, at).trim(), value: name.slice(at + 2).trim() } : { group: '', value: name.trim() };
 }
+
+/** How much of a text file is read into its page: a handbook's worth, not a database export. */
+export const FILE_TEXT_BYTES = 60_000;
+
+/**
+ * The words of a short text file, as the page made for it shows them —
+ * markdown as it is, any other text as written — or nothing.
+ *
+ * So a file added as an entry of the wiki is found by what it says and read by
+ * a support model given its page. Not a PDF's words: reading one needs a
+ * library the server does not have, and adding one is a decision of its own.
+ */
+export async function readableText(file: { name: string; type: string; size: number; text(): Promise<string> }): Promise<string> {
+  if (file.size > FILE_TEXT_BYTES) return '';
+  const markdown = file.type === 'text/markdown' || /\.(md|markdown)$/i.test(file.name);
+  const plain = file.type.startsWith('text/') || /\.(txt|csv|tsv|json)$/i.test(file.name);
+  if (!markdown && !plain) return '';
+  const text = (await file.text()).trim();
+  if (!text) return '';
+  // A fence inside the text would end the block early; a zero-width space keeps it text.
+  return markdown ? text : '```\n' + text.replace(/```/g, '`\u200b``') + '\n```';
+}

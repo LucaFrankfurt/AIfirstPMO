@@ -10,7 +10,7 @@ import { currentSeq, get, run, type Row } from '../../../kernel/platform/db/inde
 import { publish } from '../../../kernel/platform/bus.ts';
 import { HttpError, forbidden, notFound, readJson, type Ctx, type Router } from '../../../kernel/platform/http.ts';
 import { token } from '../../../kernel/platform/ids.ts';
-import { requireAuth, requireWorkspace } from '../../../kernel/identity/auth.ts';
+import { hasRole, requireAuth, requireWorkspace } from '../../../kernel/identity/auth.ts';
 import { serverClock } from '../../../kernel/write-path/bootstrap.ts';
 import { isLocale, localeOf } from '../../../kernel/i18n/i18n.ts';
 import { canSeeProject, serialize } from '../../../kernel/write-path/repo.ts';
@@ -18,6 +18,7 @@ import { env } from '../../../kernel/platform/env.ts';
 import { byValue, enforce } from '../../../kernel/identity/ratelimit.ts';
 import { AiError } from '../../ai-review/model.ts';
 import { answersToday, draftReply, usageOf } from '../assistant.ts';
+import { knowledgeCoverage } from '../coverage.ts';
 import { conversationAsTask, sealWidgetSecret, setTyping, typingIn, widgetSecret } from '../support.ts';
 
 /** The same allowance a task review has: a person clicking, paced like one. */
@@ -58,6 +59,20 @@ function widgetForWriter(ctx: Ctx): Row {
 }
 
 export function registerSupportRoutes(router: Router): void {
+  /**
+   * How often each knowledge page was the source of a support answer over the
+   * last thirty days, and the questions the model handed over for want of a
+   * page (`coverage.ts`). Admins, as for a widget's usage: the questions are
+   * what visitors wrote.
+   */
+  router.get('/api/workspaces/:id/knowledge-coverage', (ctx: Ctx) => {
+    requireAuth(ctx);
+    const workspaceId = String(ctx.params.id);
+    const role = requireWorkspace(ctx, workspaceId);
+    if (!hasRole(role, 'admin')) throw forbidden('Admins only');
+    return knowledgeCoverage(workspaceId, 30);
+  });
+
   /**
    * What a widget's model used, today and over the last thirty days, by what
    * it was asked for — as the provider counted it (`assistant_usage`). The

@@ -22,6 +22,10 @@ import { Link } from 'react-router-dom';
 import { comparePages, isPageLayout, type Page, type PageLayout } from '@kolibri/shared';
 import { useT } from '../../kernel/i18n/i18n';
 import { update } from '../../kernel/sync/mutations';
+import { useCanWrite } from '../../kernel/identity/session';
+import { useConfirm } from '../../kernel/design-system/ui/sheet';
+import { Button } from '../../kernel/design-system/ui/button';
+import { isPublicKnowledge } from './public-knowledge';
 import { byId, list, useQuery } from '../../kernel/sync/store';
 import { Icon } from '../../kernel/design-system/ui/icon';
 import { SectionHeading } from '../../kernel/design-system/ui/section';
@@ -106,6 +110,8 @@ export function ChapterOfNotice({ page }: { page: Page }) {
 export function SpaceOverview({ page }: { page: Page }) {
   useMinute(); // re-reads the ages below once a minute — `design-system/minute.ts`
   const t = useT();
+  const canWrite = useCanWrite();
+  const { confirm, dialog } = useConfirm();
   const wiki = useQuery(
     () => list('page', (one) => one.workspace_id === page.workspace_id && !one.archived && !one.is_template) as Page[],
     [page.workspace_id],
@@ -120,6 +126,9 @@ export function SpaceOverview({ page }: { page: Page }) {
       recent,
       care: inside.filter((one) => (findings.byPage.get(one.id) ?? []).length > 0).length,
       total: inside.length,
+      // A private page is never read by a support model, so it is not offered to be marked.
+      unmarked: inside.filter((one) => one.access !== 'private' && !isPublicKnowledge(one)),
+      marked: inside.filter((one) => isPublicKnowledge(one)).length,
     };
   }, [wiki, page.id]);
 
@@ -131,6 +140,28 @@ export function SpaceOverview({ page }: { page: Page }) {
         <span className="flex-1 min-w-0" />
         {view.care > 0 && <Link to="/pages/tidy" className="text-label text-warn">{t('page.spaceCare', { count: view.care })}</Link>}
       </div>
+      {/* Marked page by page, as always — here at once, and only when asked:
+          a space does not make what is in it public by being one. A planning
+          page with proposed prices, read to a visitor as the prices, is why
+          the mark is on the page. */}
+      {(view.marked > 0 || view.unmarked.length > 0) && (
+        <p className="flex flex-wrap items-center gap-2 text-label text-muted" style={{ marginTop: 0 }}>
+          <span>{t('page.spaceKnowledge', { marked: view.marked, total: view.marked + view.unmarked.length })}</span>
+          {canWrite && view.unmarked.length > 0 && (
+            <Button
+              variant="ghost" size="sm"
+              onClick={async () => {
+                const names = view.unmarked.slice(0, 8).map((one) => `„${one.title || t('common.untitled')}“`).join(', ');
+                if (!(await confirm(t('page.spaceMarkConfirm', { count: view.unmarked.length, names }), t('page.spaceMark', { count: view.unmarked.length })))) return;
+                for (const one of view.unmarked) update('page', one.id, { public_knowledge: 1 });
+              }}
+            >
+              <Icon name="globe" size={13} /> {t('page.spaceMark', { count: view.unmarked.length })}
+            </Button>
+          )}
+        </p>
+      )}
+      {dialog}
       <div className="space-grid">
         {view.sections.map(({ section, count }) => (
           <Link key={section.id} to={`/pages/${section.id}`} className="space-card">

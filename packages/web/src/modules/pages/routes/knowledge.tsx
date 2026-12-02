@@ -32,6 +32,8 @@ import { trailsOf } from '../page-tree';
 import { isPublicKnowledge } from '../public-knowledge';
 import { PageStatusChip, usePageStatuses } from '../status';
 import { pageBody } from '../../../kernel/design-system/ui/page';
+import { SectionHeading } from '../../../kernel/design-system/ui/section';
+import { useKnowledgeCoverage } from '../coverage';
 
 export function PagesKnowledge() {
   useMinute(); // re-reads the ages below once a minute — `design-system/minute.ts`
@@ -42,6 +44,9 @@ export function PagesKnowledge() {
   const canWrite = useCanWrite();
   const statuses = usePageStatuses();
   const [query, setQuery] = useState('');
+  // How often each article carried a support answer, and what visitors asked
+  // that none of them answered — the two things this screen could not say.
+  const coverage = useKnowledgeCoverage(workspaceId);
 
   // The whole wiki, for the paths: an article's parent need not be an article.
   const wiki = useQuery(
@@ -86,6 +91,11 @@ export function PagesKnowledge() {
               placeholder={t('page.filterTree')} aria-label={t('page.filterTree')}
               value={query} onChange={(event) => setQuery(event.target.value)}
             />
+            {coverage && (
+              <p className="text-label text-muted" style={{ marginTop: 0 }}>
+                {t('page.knowledgeCoverage', { answers: coverage.answers, days: coverage.days, never: articles.filter((page) => !coverage.sources[page.id]).length })}
+              </p>
+            )}
             {!articles.length && <p className="text-muted text-label">{t('page.filterNone')}</p>}
             {articles.map((page) => {
               const replaced = isSuperseded(page, statuses);
@@ -101,6 +111,11 @@ export function PagesKnowledge() {
                     {trail.length > 0 && (
                       <span className="tidy-where hide-sm">{trail.map((parent) => parent.title || t('common.untitled')).join(' › ')}</span>
                     )}
+                    {coverage && (
+                      <span className={`text-caption ${coverage.sources[page.id] ? 'text-muted' : 'text-warn'}`} title={t('library.assistant', { days: coverage.days })}>
+                        {coverage.sources[page.id] ? `${coverage.sources[page.id]}×` : '0×'}
+                      </span>
+                    )}
                     <PageStatusChip page={page} dot />
                     <span className="text-caption text-muted hide-sm">{t('page.updated', { time: relativeTime(page.updated_at) })}</span>
                   </span>
@@ -108,6 +123,19 @@ export function PagesKnowledge() {
               );
             })}
           </>
+        )}
+        {coverage && coverage.unanswered.length > 0 && (
+          <section className="mt-7">
+            <SectionHeading tight>{t('page.knowledgeUnanswered')}</SectionHeading>
+            <p className="text-label text-muted" style={{ marginTop: 0 }}>{t('page.knowledgeUnansweredHint')}</p>
+            {coverage.unanswered.slice(0, 15).map((one) => (
+              <Link key={one.conversation_id} to={`/support/${one.conversation_id}`} className="task-row" style={{ width: '100%' }}>
+                <Icon name="chat" size={14} />
+                <span className="flex-1 min-w-0 truncate">{one.question}</span>
+                <span className="text-caption text-muted">{relativeTime(one.at)}</span>
+              </Link>
+            ))}
+          </section>
         )}
       </div>
     </>

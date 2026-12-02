@@ -14,14 +14,16 @@
  * Shown on `/pages` once a workspace has a space; until then the tree is the
  * wiki, as it always was. Either can be chosen on a device (`LIBRARY_KEY`).
  */
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { attachmentSubject, comparePages, labelFacet, matchesTerms, parseTerms, pathOf, type Attachment, type Page } from '@kolibri/shared';
 import { Header } from '../../kernel/design-system/chrome';
 import { useT } from '../../kernel/i18n/i18n';
 import { byId, list, useQuery } from '../../kernel/sync/store';
 import { fileSrc } from '../../kernel/sync/server';
-import { useSession } from '../../kernel/identity/session';
+import { useCanWrite, useMe, useSession } from '../../kernel/identity/session';
+import { useToast } from '../../kernel/design-system/ui/toast';
+import { addFileEntries } from './file-entry';
 import { Button } from '../../kernel/design-system/ui/button';
 import { Input } from '../../kernel/design-system/ui/field';
 import { Icon } from '../../kernel/design-system/ui/icon';
@@ -31,6 +33,8 @@ import { useBacklinks } from './page-links';
 import { descendantsOf } from './page-tree';
 import { layoutOf } from './layouts';
 import { PageStatusChip } from './status';
+import { useKnowledgeCoverage, type Coverage } from './coverage';
+import { isPublicKnowledge } from './public-knowledge';
 
 /** Which way this device shows the wiki: `library` or `tree`. A device's choice, like a fold. */
 export const LIBRARY_KEY = 'kolibri.pages-view';
@@ -85,6 +89,12 @@ export function Library({ onTree }: { onTree: () => void }) {
   const [params, setParams] = useSearchParams();
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  const coverage = useKnowledgeCoverage(workspaceId);
+  const canWrite = useCanWrite();
+  const me = useMe();
+  const toast = useToast();
+  const picker = useRef<HTMLInputElement>(null);
+  const [adding, setAdding] = useState(false);
 
   const wiki = useQuery(
     () => list('page', (page) => page.workspace_id === workspaceId && !page.archived && !page.is_template) as Page[],
@@ -131,7 +141,9 @@ export function Library({ onTree }: { onTree: () => void }) {
     const terms = parseTerms(query);
     return files.filter((file) => {
       const subject = attachmentSubject(file);
-      return subject?.kind === 'page' && ids.has(subject.id) && (!terms.length || matchesTerms(file.name, terms));
+      // A file that is an entry of its own is listed once, as its page.
+      return subject?.kind === 'page' && ids.has(subject.id) && byId('page', subject.id)?.title !== file.name
+        && (!terms.length || matchesTerms(file.name, terms));
     });
   }, [files, inside, query]);
 
@@ -164,6 +176,31 @@ export function Library({ onTree }: { onTree: () => void }) {
         <Button variant="secondary" size="sm" onClick={() => navigate('/pages/files')}>
           <Icon name="attach" size={14} /> <span className="hide-sm">{t('files.title')}</span>
         </Button>
+        {/* A file as an entry of the place that is open, beside its pages. */}
+        {canWrite && (
+          <>
+            <Button variant="primary" size="sm" disabled={adding} onClick={() => picker.current?.click()}>
+              <Icon name="plus" size={14} /> <span className="hide-sm">{adding ? t('attachment.uploading') : t('library.addFile')}</span>
+            </Button>
+            <input
+              ref={picker} type="file" hidden multiple
+              onChange={async (event) => {
+                const picked = [...(event.target.files ?? [])];
+                event.target.value = '';
+                if (!picked.length || !me) return;
+                setAdding(true);
+                try {
+                  const made = await addFileEntries(picked, at || null, me, workspaceId);
+                  toast(t('library.filesAdded', { count: made.length }));
+                } catch (error) {
+                  toast(error instanceof Error ? t('editor.uploadFailedReason', { reason: error.message }) : t('editor.uploadFailed'));
+                } finally {
+                  setAdding(false);
+                }
+              }}
+            />
+          </>
+        )}
       </Header>
       <div className="library">
         <nav className="library-nav" aria-label={t('library.spaces')}>
@@ -249,7 +286,7 @@ export function Library({ onTree }: { onTree: () => void }) {
         </section>
 
         <aside className="library-card" aria-label={t('library.details')}>
-          {selected && byId('page', selected) ? <PageCard page={byId('page', selected) as Page} wiki={wiki} files={files} /> : (
+          {selected && byId('page', selected) ? <PageCard page={byId('page', selected) as Page} wiki={wiki} files={files} coverage={coverage} /> : (
             <p className="text-label text-muted">{t('library.pick')}</p>
           )}
         </aside>
@@ -266,7 +303,7 @@ const fileWhere = (file: Attachment, lookup: (id: string) => Page | undefined, u
 };
 
 /** The right-hand card: what a page is, what it holds, and what it is tied to. */
-function PageCard({ page, wiki, files }: { page: Page; wiki: Page[]; files: Attachment[] }) {
+function PageCard({ page, wiki, files, coverage }: { page: Page; wiki: Page[]; files: Attachment[]; coverage: Coverage | null }) {
   const t = useT();
   const untitled = t('common.untitled');
   const backlinks = useBacklinks(page.id);
@@ -294,6 +331,16 @@ function PageCard({ page, wiki, files }: { page: Page; wiki: Page[]; files: Atta
             <div key={group || '-'}><dt>{group || t('library.labels')}</dt><dd>{values.join(', ')}</dd></div>
           ))}
         </dl>
+      )}
+      {coverage && isPublicKnowledge(page) && (
+        <div>
+          <div className="text-caption text-muted mb-1">{t('library.assistant', { days: coverage.days })}</div>
+          <div className={`text-label${coverage.sources[page.id] ? '' : ' text-warn'}`}>
+            {coverage.sources[page.id]
+              ? t('library.sourceOf', { count: coverage.sources[page.id] })
+              : t('library.neverSource')}
+          </div>
+        </div>
       )}
       {chapters.length > 0 && (
         <div>

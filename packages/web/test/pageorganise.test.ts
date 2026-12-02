@@ -11,7 +11,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  comparePages, entryDay, findSeries, labelApplies, labelFacet, labelsForPage, localDay, orderKey, pathOf, sameTitle, seriesAbove, seriesEntryTitle, untie, pageKey,
+  comparePages, entryDay, findSeries, labelApplies, labelFacet, labelsForPage, localDay, orderKey, pathOf, readableText, sameTitle, seriesAbove, seriesEntryTitle, untie, pageKey,
 } from '@kolibri/shared';
 import { childrenOf, groupBranches, pagesWhere, type PageNode } from '../src/modules/pages/page-tree.ts';
 import { tidyPages } from '../src/modules/pages/tidy.ts';
@@ -231,5 +231,16 @@ describe('a label as a property', () => {
     assert.deepEqual(labelFacet('Industry: Beauty: Spa'), { group: 'Industry', value: 'Beauty: Spa' }, 'the first colon is the group');
     assert.deepEqual(labelFacet('Urgent'), { group: '', value: 'Urgent' });
     assert.deepEqual(labelFacet(': odd'), { group: '', value: ': odd' }, 'no group without a name before the colon');
+  });
+});
+
+describe('a text file read into its page', () => {
+  const file = (name: string, type: string, text: string) => ({ name, type, size: text.length, text: async () => text });
+
+  it('takes markdown as it is, other text as written, and nothing else', async () => {
+    assert.equal(await readableText(file('notes.md', 'text/markdown', '# Opening hours\nMon–Fri')), '# Opening hours\nMon–Fri');
+    assert.equal(await readableText(file('prices.csv', 'text/csv', 'plan,price\nshop,29')), '```\nplan,price\nshop,29\n```');
+    assert.equal(await readableText(file('list.pdf', 'application/pdf', '%PDF-1.7')), '', 'a PDF needs a reader the server does not have');
+    assert.equal(await readableText(file('big.txt', 'text/plain', 'x'.repeat(60_001))), '', 'a database export is not read into a page');
   });
 });

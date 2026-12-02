@@ -741,6 +741,22 @@ keeps to the rules — hand over rather than guess, the visitor's language, noth
 worth trying on the real pages before visitors meet it — the checklist below, asked of each model
 you are considering and judged, is `npm run check:support-model`.
 
+### Which pages the answers rest on
+
+Every answer stores the pages it rested on (`source_ids`) and every hand-over the question before it,
+and since 2 December 2026 both are read back: `GET /api/workspaces/:id/knowledge-coverage` (admins)
+counts, over thirty days, how many answers named each page, and lists the newest questions the model
+handed over (`modules/support/coverage.ts`). The knowledge screen (*Pages → Public knowledge*)
+shows the count beside each article, how many carried no answer, and *Asked, and handed over* — what
+visitors asked that no page answered, which is the list of pages the knowledge base is missing. The
+library's card says it for the chosen page. A hand-over is counted once per conversation, at the
+first time the model asked for a person; the later ones in it leave no time of their own.
+
+A space's landing page says how many of its pages are public knowledge and offers to mark the rest
+— each page marked, after a confirmation that names them. A space does not make what is in it public
+by being one: the mark stays on the page, for the reason the mark exists (*the model's links are
+checked* and *What it may read*, above).
+
 ### Setup
 
 | step | who | where |
