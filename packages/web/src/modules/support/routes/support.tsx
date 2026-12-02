@@ -10,7 +10,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  awaitsReply, matchesTerms, parseTerms, unreadByTeam, visitorLabel,
+  awaitsReply, matchesTerms, modelMayAnswer, parseTerms, unreadByTeam, visitorLabel,
   type Conversation, type ConversationFile, type ConversationMessage, type Widget,
 } from '@kolibri/shared';
 import { Header } from '../../../kernel/design-system/chrome';
@@ -236,9 +236,8 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
   // Read defensively: rows synced before these columns existed have neither.
   const assistant = widget?.assistant ?? 'off';
   // Read defensively: a conversation synced before `handover_by` has none, and
-  // one handed over then is as quiet as it was.
-  const assistantAnswering = assistant === 'answer' && (!conversation.handover_at || conversation.handover_by === 'model')
-    && modelOn && aiSwitch;
+  // one handed over then is as quiet as it was (`modelMayAnswer`).
+  const assistantAnswering = assistant === 'answer' && modelMayAnswer(conversation) && modelOn && aiSwitch;
   const canSuggest = canWrite && assistant !== 'off' && modelOn && aiSwitch;
 
   const messages = useQuery(
@@ -366,9 +365,9 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
             {assistantAnswering && (
               <Chip className="h-5 px-2 leading-5" tone="on" title={t('support.assistantAnsweringHint')}>{t('support.assistantAnswering')}</Chip>
             )}
-            {/* The model asked for a person and answers on meanwhile: the
-                question it could not answer is still somebody's to answer. */}
-            {conversation.handover_by === 'model' && (
+            {/* A person was asked for — by the model or the visitor — and the
+                model answers on meanwhile: the question is still somebody's. */}
+            {(conversation.handover_by === 'model' || conversation.handover_by === 'visitor') && (
               <Chip className="h-5 px-2 leading-5" title={t('support.waitsForPersonHint')}>
                 <Icon name="alert" size={12} className="text-warn" />{t('support.waitsForPerson')}
               </Chip>

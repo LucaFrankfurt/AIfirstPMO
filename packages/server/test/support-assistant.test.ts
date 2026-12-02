@@ -149,16 +149,27 @@ describe('answering first', () => {
     assert.ok(supportNotifications() > before, 'the team is told at once');
   });
 
-  it('stays quiet once a conversation is handed over', async () => {
-    reply = () => '{"answer":"I should not be heard.","sources":[],"handover":false}';
+  it('answers on after the visitor asks for a person, until one writes', async () => {
+    // It used to go quiet here, and a visitor who wrote while they waited got
+    // nothing back at all until somebody came.
+    reply = () => '{"answer":"Hello! How can I help?","sources":[],"handover":false}';
     const { session, conversation } = await visitorSays('Hello?');
     assert.equal(linesOf(conversation.id).filter((line) => line.author === 'bot').length, 1);
     assert.equal((await visit(`/w/${widget.id}/handover`, {}, session)).status, 200, 'the visitor asks for a person');
+    reply = () => '{"answer":"The shop plan is 29 EUR a month.","sources":[],"handover":false}';
     const calls = asked.length;
-    await visit(`/w/${widget.id}/messages`, { body: 'Anybody there?' }, session);
+    const before = supportNotifications();
+    resetRateLimits();
+    await visit(`/w/${widget.id}/messages`, { body: 'What does the shop plan cost?' }, session);
     await settled();
-    assert.equal(asked.length, calls, 'the model is not asked again');
-    assert.ok(get<any>(`SELECT handover_at FROM conversations WHERE id = ?`, conversation.id).handover_at);
+    assert.equal(asked.length, calls + 1, 'the model is asked');
+    assert.match(asked.at(-1)!.user, /The visitor has asked for a person from the team, who has been told and will reply here\./,
+      'knowing a person is coming');
+    assert.equal(linesOf(conversation.id).at(-1).body, 'The shop plan is 29 EUR a month.');
+    assert.ok(supportNotifications() > before, 'and the person they asked for hears of the line, as before');
+    const now = get<any>(`SELECT * FROM conversations WHERE id = ?`, conversation.id);
+    assert.equal(now.handover_by, 'visitor', 'still waiting for a person');
+    assert.equal(awaitsReply(now), true);
   });
 
   it('goes quiet when a person answers', async () => {
@@ -180,6 +191,34 @@ describe('answering first', () => {
     assert.ok(conversation.handover_at);
     assert.deepEqual(linesOf(conversation.id).filter((line) => line.author === 'bot').map((line) => line.body),
       ['A person from the team will reply here.'], 'and the visitor is told, rather than left waiting');
+    await ok(`/api/widgets/${widget.id}`, { assistant_budget: 50 }, 'PATCH');
+  });
+
+  it('goes on telling the visitor while the budget stays spent, once a burst', async () => {
+    await ok(`/api/widgets/${widget.id}`, { assistant_budget: 0 }, 'PATCH');
+    const calls = asked.length;
+    const { session, conversation } = await visitorSays('One more question');
+    const says = async (words: string) => {
+      resetRateLimits();
+      await visit(`/w/${widget.id}/messages`, { body: words }, session);
+      await settled();
+    };
+    const bot = () => linesOf(conversation.id).filter((line) => line.author === 'bot').map((line) => line.body);
+    await says('It is about my invoice');
+    assert.deepEqual(bot(), ['A person from the team will reply here.'], 'a line typed right after is not answered twice');
+    // The visitor reads, and writes again a minute later.
+    run(`UPDATE conversation_messages SET created_at = created_at - 60000 WHERE conversation_id = ?`, conversation.id);
+    await says('Hello? Is anybody there?');
+    assert.deepEqual(bot(), ['A person from the team will reply here.', 'Thanks — the team has this too and will reply here.'],
+      'answered, not left in silence');
+    run(`UPDATE conversation_messages SET created_at = created_at - 60000 WHERE conversation_id = ?`, conversation.id);
+    await says('Bitte melden Sie sich bei mir.');
+    assert.equal(bot().at(-1), 'Danke – das Team hat auch das und antwortet dir hier.', 'in the language of the line');
+    assert.equal(asked.length, calls, 'and the key is never spent');
+    await ok(`/api/workspaces/${workspaceId}/conversation-messages`, { conversation_id: conversation.id, body: 'Ada here.' });
+    run(`UPDATE conversation_messages SET created_at = created_at - 60000 WHERE conversation_id = ?`, conversation.id);
+    await says('Thanks Ada');
+    assert.equal(linesOf(conversation.id).at(-1).body, 'Thanks Ada', 'once a person has written, they answer, not Kolibri');
     await ok(`/api/widgets/${widget.id}`, { assistant_budget: 50 }, 'PATCH');
   });
 
@@ -242,7 +281,7 @@ describe('after the model hands over', () => {
     assert.equal(thread.conversation.handover_by, 'model', 'the window is told who asked');
   });
 
-  it('hands a second question it cannot answer to the team as well, and tells the visitor once', async () => {
+  it('hands a second question it cannot answer to the team as well, and tells the visitor once a burst', async () => {
     const at = await opens();
     reply = () => '{"answer":"","sources":[],"handover":true,"person":false}';
     await says('Can you refund me?', at);
@@ -250,20 +289,35 @@ describe('after the model hands over', () => {
     await says('And send me a copy of the invoice?', at);
     assert.ok(supportNotifications() > afterFirst, 'the team hears of the second question');
     await says('With VAT on it?', at);
-    assert.deepEqual(botLines(at.id), ['A person from the team will reply here.'], 'said once, not after every line');
+    assert.deepEqual(botLines(at.id), ['A person from the team will reply here.'], 'said once, not after every line typed at once');
+    run(`UPDATE conversation_messages SET created_at = created_at - 60000 WHERE conversation_id = ?`, at.id);
+    await says('Are you still there?', at);
+    assert.deepEqual(botLines(at.id), ['A person from the team will reply here.', 'Thanks — the team has this too and will reply here.'],
+      'and again once the visitor writes after a while, rather than nothing');
   });
 
-  it('goes quiet when the visitor asks for a person in so many words', async () => {
+  it('answers on when the visitor asks for a person in so many words, and the team hears of every line', async () => {
     const at = await opens();
     reply = () => '{"answer":"Of course — a person from the team will reply here.","sources":[],"handover":true,"person":true}';
     await says('I want to talk to a human.', at);
     assert.equal(conversationOf(at.id).handover_by, 'visitor');
+    assert.match(asked.at(-1)!.system, /"person" is true when the visitor asked for a person or is upset: the team is told, and a person will reply here\./);
+    reply = answers('We open at 9.');
     const calls = asked.length;
-    await says('Hello?', at);
-    assert.equal(asked.length, calls, 'the model is not asked again');
+    const before = supportNotifications();
+    await says('When do you open, by the way?', at);
+    assert.equal(asked.length, calls + 1, 'the model is asked again');
+    assert.equal(linesOf(at.id).at(-1).body, 'We open at 9.');
+    assert.ok(supportNotifications() > before, 'the person asked for hears of it');
+    assert.equal(conversationOf(at.id).handover_by, 'visitor', 'and is still asked for');
+    reply = () => '{"answer":"The team has your message and will reply here.","sources":[],"handover":true,"person":true}';
+    const told = supportNotifications();
+    await says('Where is the human??', at);
+    assert.equal(linesOf(at.id).at(-1).body, 'The team has your message and will reply here.');
+    assert.equal(supportNotifications() - told, 1, 'told once about the line, not again for the hand-over');
   });
 
-  it('goes quiet when the visitor presses for a person after the model handed over, and the team hears', async () => {
+  it('answers on when the visitor presses for a person after the model handed over, and the team hears', async () => {
     const at = await opens();
     reply = handsOver;
     await says('Can I get a discount?', at);
@@ -273,9 +327,12 @@ describe('after the model hands over', () => {
     assert.equal((await visit(`/w/${soft.id}/handover`, {}, at.session)).status, 200);
     assert.equal(conversationOf(at.id).handover_by, 'visitor');
     assert.ok(supportNotifications() > before, 'the visitor wants a person now: said, not assumed');
+    reply = () => '{"answer":"A person from the team will reply here.","sources":[],"handover":true,"person":false}';
     const calls = asked.length;
     await says('Anyone?', at);
-    assert.equal(asked.length, calls);
+    assert.equal(asked.length, calls + 1);
+    assert.equal(linesOf(at.id).at(-1).body, 'A person from the team will reply here.', 'the visitor is answered');
+    assert.equal(conversationOf(at.id).handover_by, 'visitor', 'a model unsure of a line does not undo the visitor\'s asking');
   });
 
   it('goes quiet when a person answers after the model handed over, and stops waiting', async () => {
@@ -883,15 +940,16 @@ describe('screens of the visitor\'s app', () => {
   before(async () => {
     app = await ok(`/api/workspaces/${workspaceId}/widgets`, {
       project_id: projectId, name: 'In the app', identity: 'anonymous', origins: ['example.com'], assistant: 'answer', knowledge: [],
-      app_screens: 'Staff: /dashboard/staff\nSettings → Billing: /dashboard/settings#billing\nNot a path: dashboard\nTwice: /dashboard/staff\nOff site: //evil.example/x',
+      app_screens: 'Staff: /dashboard/staff\nSettings → Billing: /dashboard/settings#billing\nNot a path: dashboard\nTeam: /dashboard/staff\nstaff: /dashboard/other\nOff site: //evil.example/x',
     });
   });
 
   it('keeps the screens an admin typed, as paths on the host\'s own site', () => {
     assert.deepEqual(app.app_screens, [
       { name: 'Staff', path: '/dashboard/staff' }, { name: 'Settings → Billing', path: '/dashboard/settings#billing' },
-    ], 'no path, a path named twice and another host are dropped');
-    assert.equal(appScreensText(app.app_screens), 'Staff: /dashboard/staff\nSettings → Billing: /dashboard/settings#billing');
+      { name: 'Team', path: '/dashboard/staff' },
+    ], 'no path, a name given twice in any case and another host are dropped; two names may share a screen');
+    assert.equal(appScreensText(app.app_screens), 'Staff: /dashboard/staff\nSettings → Billing: /dashboard/settings#billing\nTeam: /dashboard/staff');
     assert.equal(isAppPath('/a\\b'), false, 'a backslash a browser reads as a slash');
   });
 
@@ -904,7 +962,7 @@ describe('screens of the visitor\'s app', () => {
     const opened = (await visit(`/w/${app.id}/session`, { name: 'Ola' })).json;
     await visit(`/w/${app.id}/messages`, { body: 'Where do I add staff?' }, opened.session);
     await settled();
-    assert.match(asked.at(-1)!.system, /SCREENS of the visitor's app, each a name and where it is:\n- Staff: \/dashboard\/staff\n- Settings → Billing: \/dashboard\/settings#billing\n/);
+    assert.match(asked.at(-1)!.system, /SCREENS of the visitor's app, each a name and where it is:\n- Staff: \/dashboard\/staff\n- Settings → Billing: \/dashboard\/settings#billing\n- Team: \/dashboard\/staff\n/);
     assert.match(asked.at(-1)!.system, /\[\*\*Staff\*\*\]\(app:\/dashboard\/staff\)/, 'shown how, with one of its own screens');
     const line = linesOf(opened.conversation.id).at(-1);
     assert.equal(line.body, 'Open [**Staff**](app:/dashboard/staff), not **Admin** nor this.');
@@ -965,6 +1023,13 @@ describe('the assistant over MCP', () => {
     assert.deepEqual(set.app_screens, [{ name: 'Staff', path: '/dashboard/staff' }]);
     await assert.rejects(tool('update_widget', { widget: 'Prospects', app_screens: [{ name: 'Elsewhere', path: 'https://evil.example/' }] }),
       /Each screen has a name and a path on the host's own site starting with \//);
+    await assert.rejects(tool('update_widget', { widget: 'Prospects', app_screens: [
+      { name: 'Staff', path: '/dashboard/staff' }, { name: 'Team', path: '/dashboard/staff' }, { name: 'staff ', path: '/dashboard/other' },
+    ] }), /A screen's name is given once — not "staff" again/, 'a name twice is refused; a path twice is not');
+    const shared = await tool('update_widget', { widget: 'Prospects', app_screens: [
+      { name: 'Staff', path: '/dashboard/staff' }, { name: 'Team', path: '/dashboard/staff' },
+    ] });
+    assert.deepEqual(shared.app_screens.map((screen: any) => screen.name), ['Staff', 'Team'], 'two names, one screen');
     assert.deepEqual((await tool('update_widget', { widget: 'Prospects', app_screens: [] })).app_screens, []);
   });
 

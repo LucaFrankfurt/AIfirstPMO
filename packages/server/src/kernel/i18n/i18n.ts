@@ -34,6 +34,7 @@ const en = {
   'support.assistant': 'AI assistant',
   // What a visitor reads when the model hands over without a word of its own.
   'support.handoverLine': 'A person from the team will reply here.',
+  'support.handoverAgain': 'Thanks — the team has this too and will reply here.',
   'notify.sharedNote': 'A note on the shared “{title}”',
   'notify.message': '{name} in {channel}',
   'notify.directMessage': '{name} sent you a message',
@@ -198,6 +199,7 @@ const de: Catalogue = {
   'support.taskFrom': 'Aus dem Support-Chat mit {name} über {widget}',
   'support.assistant': 'KI-Assistent',
   'support.handoverLine': 'Eine Person aus dem Team antwortet dir hier.',
+  'support.handoverAgain': 'Danke – das Team hat auch das und antwortet dir hier.',
   'notify.sharedNote': 'Eine Notiz zur geteilten Seite „{title}“',
   'notify.message': '{name} in {channel}',
   'notify.directMessage': '{name} hat dir geschrieben',
@@ -354,6 +356,7 @@ const fr: Catalogue = {
   'support.taskFrom': 'Depuis le chat d’assistance avec {name} via {widget}',
   'support.assistant': 'Assistant IA',
   'support.handoverLine': 'Une personne de l’équipe vous répondra ici.',
+  'support.handoverAgain': 'Merci — l’équipe l’a aussi et vous répondra ici.',
   'notify.sharedNote': 'Une note sur la page partagée « {title} »',
   'notify.message': '{name} dans {channel}',
   'notify.directMessage': '{name} vous a envoyé un message',

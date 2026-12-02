@@ -177,7 +177,10 @@ opens costs the host's server nothing. Also accepted: `color`, `position: 'left'
 
 A widget can name the screens of the host's own app (*Screens of your app*, `app_screens` over MCP):
 one per line as `Name: /path` — `Staff: /dashboard/staff`, `Settings → Billing:
-/dashboard/settings#billing`, paths on the host's own site, at most 60. The model is given them with
+/dashboard/settings#billing`, paths on the host's own site, at most 60. Each name counts once,
+whatever its case; one screen may stand under several names, for an app that calls it differently
+for different kinds of user (`Customers: /dashboard/customers` and `Guests: /dashboard/customers`).
+Over MCP a name given twice is refused by name. The model is given them with
 its rules, and where an answer sends the visitor to one of them it links the name:
 `[**Staff**](app:/dashboard/staff)`. The server keeps only those paths, as it keeps only the
 addresses the pages hold (*the model's links are checked*, above); any other `app:` link is its
@@ -281,18 +284,25 @@ at once, and only once however often — in two ways, recorded as who asked (`ha
   all fit under what is left), or the model does not answer, answers something that cannot be read,
   or leaves its answer empty. That question goes to the team — and the model **goes on answering**
   the next ones its pages cover. Another question it cannot answer goes to the team too (the
-  ordinary notification, once per burst), and the visitor is told that once in a row, not after
-  every line.
-- **A person, from here on** (`visitor`, `member`): the visitor presses "Talk to a person", asks for
-  one in words or is upset (the answer's `"person": true`), or a member writes in the conversation
-  (answering is taking over). The model is quiet after any of these — including after it had handed
-  over itself.
+  ordinary notification, once per burst).
+- **The visitor asked** (`visitor`): they press "Talk to a person", ask for one in words or are upset
+  (the answer's `"person": true`). The team is told now, and of **every** later line of theirs (once
+  per burst) — they are waiting for somebody, and what they add is that somebody's to read. The
+  model **goes on answering** too, told outside the fence that a person has been asked for and will
+  reply here: it answers what the pages answer, and to anything else — "where is the human?"
+  included — says in one sentence that the team has the message.
 
-Before, every hand-over made the model quiet. Measured on the live instance: a question handed over
-on 27 November ("can I get a discount") was followed by "how do I add a member of staff" — which the
-model had answered correctly four minutes earlier — and nobody answered it, nor the first; the
-conversation was resolved without a reply. A conversation handed over before `handover_by` existed
+**Only a person ends it** (`member`): a member writing in the conversation (answering is taking over)
+makes the model quiet, whoever asked before. A conversation handed over before `handover_by` existed
 reads as the quiet it was.
+
+Before, every hand-over made the model quiet. Measured on the live instance: a
+question handed over on 27 November ("can I get a discount") was followed by "how do I add a member
+of staff" — which the model had answered correctly four minutes earlier — and nobody answered it, nor
+the first; the conversation was resolved without a reply. That was fixed for the model's own
+hand-over first; the visitor's asking still made the model quiet, and a visitor who wrote again while
+they waited — however plainly the pages answered it — got nothing back until a person came. Now
+nothing but a person does.
 
 **Waiting for a person stays visible.** The inbox counts a conversation as waiting for a reply
 (`awaitsReply`) while the visitor wrote last — and now also while a person was asked for and none
@@ -304,15 +314,25 @@ studio's pages do not answer was handed over without `"person"` 2 of 2 times, an
 "Kann ich bitte mit einem Menschen sprechen?" with it, 2 of 2 each; and in one conversation through
 the window — a question the pages do not answer, then the price of a membership, then a person asked
 for, then the opening hours — the model handed the first over, answered the second, handed the third
-over for good and was quiet at the fourth.
+over for good and was quiet at the fourth, as the rule then was. Under this one it answers the fourth
+too, and the team hears of it.
 
 **Nobody is left looking at their own question.** Where the model hands over with a sentence of its
 own, that sentence is the visitor's; where it hands over without one — an empty answer, an answer
 that cannot be read, a call that failed, the day's answers spent — Kolibri writes a fixed one, "A
-person from the team will reply here.", in the visitor's language (`support.handoverLine`). Not when
-a member took the conversation while the model was thinking, or the visitor asked for a person
-meanwhile: a person answers, and a sentence saying that somebody will would be wrong. Not on "Talk to
-a person" either: the window answers that itself.
+person from the team will reply here.", in the visitor's language (`support.handoverLine`). And
+again at the visitor's next line while that lasts: "Thanks — the team has this too and will reply
+here." (`support.handoverAgain`) — once a burst, not after every line: a line within 15 seconds of
+the last fixed one is not told again (`QUIET_MS`), so "hi", "quick question" and the question typed
+one after the other get one. It used to be said once in a row and never again, so a visitor whose
+conversation went on while the budget stayed spent, or the provider stayed down, got nothing back
+for any line after the first. Not when a member took the conversation while the model was thinking:
+a person answers, and a sentence saying that somebody will would be wrong. Not on "Talk to a person"
+either: the window answers that itself.
+
+A widget set to answer first on an instance where the model is switched off — no model configured,
+or `ai` off for the workspace — writes no line of its own: the window then says nothing about a
+model (`assistant.answers` is false), and the chat is the team's, as for a widget that never had one.
 
 **The visitor's language is decided, not guessed.** `modules/support/language.ts` reads the
 visitor's own lines — the newest first, the two before it only when the newest is a "ok?" — for

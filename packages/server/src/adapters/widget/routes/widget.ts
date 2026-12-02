@@ -91,7 +91,7 @@ const conversationView = (conversation: Row) => ({
   agent_read_at: conversation.agent_read_at ?? null,
   visitor_name: conversation.visitor_name ?? null,
   handover_at: conversation.handover_at ?? null,
-  // Who asked for a person: after `model` the assistant still answers what its pages cover.
+  // Who asked for a person: until a `member` writes, the assistant still answers what its pages cover.
   handover_by: conversation.handover_by ?? null,
 });
 
@@ -376,7 +376,11 @@ export function registerWidgetRoutes(router: Router): void {
     return { ok: true };
   });
 
-  /** "I would like a person": the model goes quiet and the team is told now. */
+  /**
+   * "I would like a person": the team is told now, and of every line the
+   * visitor writes until one of them answers. The model answers on meanwhile
+   * (`modelMayAnswer`) — knowing a person is coming.
+   */
   router.post('/w/:widget/handover', (ctx: Ctx) => {
     enforce(ctx, byAddress(ctx, LIMITS.widgetSignal, 'widget-signal'));
     const { widget, conversation } = visitorOf(ctx);

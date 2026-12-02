@@ -80,8 +80,15 @@ export function cleanContextFields(value: unknown): WidgetContextField[] {
  * clicks it, on the host's own origin, and only where the host said the chat
  * may move it (`navigate` in the loader's options). So it starts with one `/`,
  * holds no space or backslash, and is at most 200 characters; a line that is
- * no such path is dropped, and so is a path named twice. Sixty at most — a map
- * of an app, not of every state it has.
+ * no such path is dropped. Sixty at most — a map of an app, not of every state
+ * it has.
+ *
+ * A name is kept once, the first time it is given, whatever its case; a path
+ * may stand under several names. It once went the other way — a path named
+ * twice was dropped — and an app that calls one screen by different names for
+ * different kinds of user lost every name after the first: the model was told
+ * one of them, wrote the other as plain bold words, and the visitor who knew
+ * the screen by the second name got no link to it.
  */
 export const APP_SCREENS_MAX = 60;
 export const isAppPath = (value: unknown): value is string =>
@@ -102,8 +109,10 @@ export function cleanAppScreens(value: unknown): WidgetAppScreen[] {
       name = String((entry as Record<string, unknown>).name ?? '').trim();
       path = String((entry as Record<string, unknown>).path ?? '').trim();
     }
-    if (!name || !isAppPath(path) || out.some((screen) => screen.path === path)) continue;
-    out.push({ name: name.slice(0, 80), path });
+    name = name.slice(0, 80);
+    const key = name.toLowerCase();
+    if (!name || !isAppPath(path) || out.some((screen) => screen.name.toLowerCase() === key)) continue;
+    out.push({ name, path });
     if (out.length === APP_SCREENS_MAX) break;
   }
   return out;
@@ -221,6 +230,24 @@ export function visitorLabel(conversation: Pick<Conversation, 'visitor_name' | '
 export const awaitsReply = (conversation: Pick<Conversation, 'status' | 'last_author'> & { handover_by?: string | null }): boolean =>
   conversation.status === 'open'
   && (conversation.last_author === 'visitor' || conversation.handover_by === 'model' || conversation.handover_by === 'visitor');
+
+/**
+ * Whether the model may still answer in a conversation: until somebody from
+ * the team has written in it.
+ *
+ * A person asked for — by the model, unsure of one question, or by the visitor
+ * — has been told, and comes when they come; until then the visitor's next
+ * line is answered where the pages answer it, and told that the team has it
+ * where they do not. It used to end at the visitor's asking: the model went
+ * quiet, and a visitor who asked a second question while they waited, however
+ * plainly the pages answered it, looked at it unanswered until a person came —
+ * the window doing nothing at all, which is the one thing a chat must not do.
+ *
+ * A conversation handed over before `handover_by` existed reads as the quiet
+ * it was: nobody can say any more whether a person wrote in it.
+ */
+export const modelMayAnswer = (conversation: { handover_at?: unknown; handover_by?: unknown }): boolean =>
+  !conversation.handover_at || conversation.handover_by === 'model' || conversation.handover_by === 'visitor';
 
 /** Whether the team has not yet seen the newest message. */
 export const unreadByTeam = (conversation: Pick<Conversation, 'last_message_at' | 'last_author' | 'agent_read_at'>): boolean =>

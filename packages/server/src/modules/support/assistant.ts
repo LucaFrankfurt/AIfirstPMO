@@ -4,9 +4,10 @@
  * Two modes, set per widget. **suggest**: a member asks for a draft, reads it,
  * and sends it or not — nothing the model writes reaches a visitor unread, so
  * it can be wrong without harm. **answer**: the model answers a visitor's line
- * itself, and hands the conversation to a person the moment it is unsure, the
- * visitor asks for one, or the day's budget is spent. A member writing in the
- * conversation takes it over too (see the rules); after that the model is quiet.
+ * itself, and asks for a person the moment it is unsure, the visitor asks for
+ * one, or the day's budget is spent — and goes on answering, or saying that
+ * the team has the line, until a member writes in the conversation (see the
+ * rules). After that the model is quiet.
  *
  * The fences, which are the point:
  * - It reads only the pages the widget names as its knowledge, and of those
@@ -26,7 +27,7 @@
  */
 import { createHmac, randomBytes } from 'node:crypto';
 import {
-  SUPPORT_MESSAGE_MAX, cleanAppScreens, pickContext, visitorLabel, type Conversation, type WidgetAppScreen,
+  SUPPORT_MESSAGE_MAX, cleanAppScreens, modelMayAnswer, pickContext, visitorLabel, type Conversation, type WidgetAppScreen,
 } from '@kolibri/shared';
 import { all, get, run, type Row } from '../../kernel/platform/db/index.ts';
 import { env } from '../../kernel/platform/env.ts';
@@ -35,7 +36,7 @@ import { uid } from '../../kernel/platform/ids.ts';
 import { serverClock } from '../../kernel/write-path/bootstrap.ts';
 import { writeEntity, type WriteOpts } from '../../kernel/write-path/repo.ts';
 import { AiError, modelFor, type AiRequest, type AiUsage } from '../ai-review/model.ts';
-import { defaultLocale, translate } from '../../kernel/i18n/i18n.ts';
+import { LOCALES, defaultLocale, translate, type Locale } from '../../kernel/i18n/i18n.ts';
 import { LANGUAGE_NAMES, visitorLanguage, writtenLanguage, type WrittenLanguage } from './language.ts';
 import { contextFieldsOf, contextOf, setTyping, tellTeam } from './support.ts';
 import {
@@ -121,7 +122,7 @@ Answer with one JSON object and nothing before or after it. The whole reply — 
 {"answer":"the reply","sources":["the exact title of each page you used"],"handover":true|false,"person":true|false}
 ${forTeam
     ? 'When the knowledge does not cover it, set "handover" to true and "answer" to an empty string. "person" is false.'
-    : 'When "handover" is true, "answer" is one short sentence telling the visitor that a person from the team will reply here. "person" is true when the visitor asked for a person or is upset: from then on a person answers, not you. Otherwise it is false — a question the knowledge does not answer is no reason for it.'}`;
+    : 'When "handover" is true, "answer" is one short sentence telling the visitor that a person from the team will reply here. "person" is true when the visitor asked for a person or is upset: the team is told, and a person will reply here. Otherwise it is false — a question the knowledge does not answer is no reason for it.'}`;
 
 /** A stored JSON list, or what is there when it is not one. */
 const parseJson = (value: unknown): unknown => {
@@ -209,7 +210,13 @@ function languageOf(lines: { from: string; text: string }[]): WrittenLanguage | 
   return writtenLanguage(lines.filter((line) => line.from === 'visitor').map((line) => line.text).reverse());
 }
 
-function transcriptText(conversation: Row): string {
+/**
+ * `asked`: the visitor has asked for a person, who has not written yet. Said
+ * to the model so that it neither offers one again nor answers "I want a
+ * human" with a question it could answer — and outside the fence, because it
+ * is Kolibri saying it.
+ */
+function transcriptText(conversation: Row, asked = false): string {
   const lines = all<Row>(
     `SELECT author, body FROM (
        SELECT author, body, created_at, rowid AS written FROM conversation_messages
@@ -218,10 +225,13 @@ function transcriptText(conversation: Row): string {
     conversation.id, HISTORY,
   );
   const from = { visitor: 'visitor', agent: 'team', bot: 'assistant' } as Record<string, string>;
-  return conversationText(
+  const text = conversationText(
     visitorLabel(conversation as Conversation),
     lines.map((line) => ({ from: from[String(line.author)] ?? 'visitor', text: String(line.body ?? '').slice(0, 1500) })),
   );
+  return asked
+    ? `${text}\nThe visitor has asked for a person from the team, who has been told and will reply here. Until then, answer what the knowledge answers. Where it does not, or they ask for the person again, say in one sentence that the team has their message and will reply here, with "handover" true.`
+    : text;
 }
 
 export interface Answer {
@@ -229,9 +239,11 @@ export interface Answer {
   sources: string[];
   handover: boolean;
   /**
-   * The visitor asked for a person or is upset: the model is quiet from here
-   * on. Without it — a question the pages do not answer — it hands that one
-   * question over and goes on answering the ones they do.
+   * The visitor asked for a person or is upset: the team hears of every line
+   * of theirs from here on, and the model answers on until a person writes.
+   * Without it — a question the pages do not answer — it hands that one
+   * question over and the team hears of a later line only when that one is
+   * handed over too.
    */
   person: boolean;
 }
@@ -723,19 +735,21 @@ export function forgetOldCalls(now = Date.now()): number {
   return forgotten;
 }
 
-/**
- * Whether the model may still answer in a conversation: nobody has asked for
- * a person, or only the model has — it was unsure of one question and the
- * visitor may well ask another its pages answer. A visitor who asked for a
- * person, and a person who wrote, end it. So does a conversation handed over
- * before `handover_by` existed, which reads as the quiet it always was.
- */
-export const modelMayAnswer = (conversation: { handover_at?: unknown; handover_by?: unknown }): boolean =>
-  !conversation.handover_at || conversation.handover_by === 'model';
-
 /** The model answers first in this conversation, right now. */
 const answering = (widget: Row | undefined, conversation: Row): boolean =>
   !!widget && widget.assistant === 'answer' && modelMayAnswer(conversation) && assistantReady(widget);
+
+/**
+ * How long after "a person will reply here" another line of the visitor's
+ * goes by without being told again: long enough for a few lines typed one
+ * after the other, short enough that a new question, read and written, is
+ * answered.
+ */
+const QUIET_MS = 15_000;
+
+/** The sentences Kolibri writes for a model that has nothing to say, in every language it has. */
+const FIXED_LINES = new Set((Object.keys(LOCALES) as Locale[]).flatMap((locale) =>
+  [translate(locale, 'support.handoverLine'), translate(locale, 'support.handoverAgain')]));
 
 /** Who asks for a person through `handOver`: the model, unsure, or the visitor — by the button, or in so many words. */
 export type HandingOver = 'model' | 'visitor';
@@ -750,13 +764,17 @@ export type HandingOver = 'model' | 'visitor';
  * by the model, by the visitor, or by a member answering — has somebody on it,
  * and the visitor's next line reaches them the ordinary way, once per burst.
  *
- * `by` decides what the model does next. The model, unsure of one question,
- * hands that question over and goes on answering the ones its pages cover;
- * the visitor asking for a person ends its part. Measured on the live
- * instance, before: a question handed over on 27 November was followed by
- * "how do I add a member of staff", which the model had answered correctly
- * four minutes earlier — and nobody answered it, nor the first. A visitor who
- * asks after the model already has makes it quiet; the team was told already.
+ * `by` decides who hears of the visitor's next lines. Either way the model
+ * goes on answering what its pages cover until a member writes
+ * (`modelMayAnswer`). Measured on the live instance, before: a question handed
+ * over on 27 November was followed by "how do I add a member of staff", which
+ * the model had answered correctly four minutes earlier — and nobody answered
+ * it, nor the first. The model, unsure of one question, hands that one over,
+ * and the team hears of a later line only when it hands that over too; a
+ * visitor who asked for a person has every line of theirs told to the team as
+ * it comes (`respondTo`), as before — they are waiting for somebody, and what
+ * they add is that somebody's to read. A visitor who asks after the model
+ * already has is the second kind from then on, and the team is told now.
  */
 export function handOver(conversation: Row, widget?: Row, by: HandingOver = 'model'): boolean {
   const owner = widget ?? get<Row>(`SELECT * FROM widgets WHERE id = ?`, conversation.widget_id);
@@ -793,13 +811,22 @@ export function handOver(conversation: Row, widget?: Row, by: HandingOver = 'mod
  * "answer" empty, on a call that fails, and on a widget whose budget for the
  * day is spent — the four ways the model can fall silent.
  *
- * Only when this call is what handed over. A member who took the
- * conversation meanwhile is the one who answers, and a second hand-over is
- * no news; the visitor's own "I would like a person" is answered by the
- * window itself and does not come through here. Written after the hand-over,
- * like any line in a conversation already handed over, so no email carries it.
+ * And again at the visitor's next line, while the model still cannot answer
+ * and no person has: "the team has this too" (`support.handoverAgain`). It
+ * used to be said once in a row and never again, so a visitor whose budget-
+ * spent or provider-down conversation went on got nothing back for any line
+ * after the first — the window, to them, had stopped working. Not twice
+ * within `QUIET_MS`, though: a visitor who writes "hi", "quick question" and
+ * the question in a few seconds is told once, not three times — the model's
+ * own answers are one a burst too (`respondTo`).
+ *
+ * Not where a member took the conversation meanwhile: they are the one who
+ * answers, and a sentence saying that somebody will would be wrong. The
+ * visitor's own "I would like a person" is answered by the window itself and
+ * does not come through here. Written after the hand-over, like any line in a
+ * conversation already handed over, so no email carries it.
  */
-function handOverAloud(conversation: Row, widget: Row | null | undefined, by: HandingOver = 'model'): void {
+function handOverAloud(conversation: Row, widget: Row | null | undefined, by: HandingOver = 'model', now = Date.now()): void {
   if (!widget) return;
   if (!handOver(conversation, widget, by) && !handedOnAgain(widget, conversation)) return;
   const texts = all<Row>(
@@ -807,15 +834,20 @@ function handOverAloud(conversation: Row, widget: Row | null | undefined, by: Ha
       ORDER BY created_at DESC, rowid DESC LIMIT 3`,
     conversation.id,
   ).map((line) => String(line.body ?? ''));
-  const said = translate(visitorLanguage(texts) ?? defaultLocale(), 'support.handoverLine');
-  // Said once in a row: a visitor whose next three lines go to the team too
-  // is told so once, not three times.
-  const lastBot = get<Row>(
-    `SELECT body FROM conversation_messages WHERE conversation_id = ? AND author = 'bot' AND deleted_at IS NULL
-      ORDER BY created_at DESC, rowid DESC LIMIT 1`,
-    conversation.id,
+  const language = visitorLanguage(texts) ?? defaultLocale();
+  // The fixed lines said since a person last wrote, in any language: a visitor
+  // who changed language is still a visitor who was told.
+  const since = all<Row>(
+    `SELECT author, body, created_at FROM conversation_messages WHERE conversation_id = ? AND deleted_at IS NULL
+      AND created_at >= COALESCE((SELECT MAX(created_at) FROM conversation_messages
+                                   WHERE conversation_id = ? AND author = 'agent' AND deleted_at IS NULL), 0)
+      ORDER BY created_at DESC, rowid DESC`,
+    conversation.id, conversation.id,
   );
-  if (lastBot?.body === said) return;
+  if (since[0]?.author === 'bot') return;
+  const told = since.find((line) => line.author === 'bot' && FIXED_LINES.has(String(line.body ?? '')));
+  if (told && now - Number(told.created_at) < QUIET_MS) return;
+  const said = translate(language, told ? 'support.handoverAgain' : 'support.handoverLine');
   writeEntity('conversationMessage', uid(), {
     workspace_id: conversation.workspace_id,
     conversation_id: String(conversation.id),
@@ -827,15 +859,16 @@ function handOverAloud(conversation: Row, widget: Row | null | undefined, by: Ha
 }
 
 /**
- * One more question handed over in a conversation the model handed over
- * before, and is still answering in: the team hears of the new line the
- * ordinary way, once per burst. False — nothing to say — where a person has
- * the conversation now.
+ * One more question handed over in a conversation that was handed over
+ * before, and that the model is still answering in. After the model asked,
+ * the team hears of the new line the ordinary way, once per burst; after the
+ * visitor asked, it heard of it already, as every line of theirs (`respondTo`).
+ * False — nothing to say — where a person has the conversation now.
  */
 function handedOnAgain(widget: Row, conversation: Row): boolean {
   const current = get<Row>(`SELECT * FROM conversations WHERE id = ?`, conversation.id);
-  if (!current || current.deleted_at || current.handover_by !== 'model') return false;
-  tellAboutNewest(widget, current);
+  if (!current || current.deleted_at || !current.handover_at || !modelMayAnswer(current)) return false;
+  if (current.handover_by === 'model') tellAboutNewest(widget, current);
   return true;
 }
 
@@ -888,10 +921,14 @@ export function respondTo(conversation: Row, message: Row): void {
   const widget = get<Row>(`SELECT * FROM widgets WHERE id = ?`, conversation.widget_id);
   const current = get<Row>(`SELECT * FROM conversations WHERE id = ?`, conversation.id) ?? conversation;
   try {
+    // A visitor waiting for a person: whatever the model makes of the line,
+    // the person they asked for hears of it, as they did when it was quiet.
+    const asked = current.handover_by === 'visitor';
     if (!answering(widget, current)) {
       if (widget) tellTeam(widget, current, message);
       return;
     }
+    if (asked && widget) tellTeam(widget, current, message);
     const id = String(current.id);
     const busy = answeringNow.get(id);
     if (busy) {
@@ -912,7 +949,7 @@ export function respondTo(conversation: Row, message: Row): void {
           // A line held back for this round, which the model will now not
           // answer, goes to the team the way it would have without the
           // model — or it reached nobody at all.
-          if (!first && latest && now && !now.deleted_at) tellAboutNewest(latest, now);
+          if (!first && latest && now && !now.deleted_at && now.handover_by !== 'visitor') tellAboutNewest(latest, now);
           break;
         }
         first = false;
@@ -949,14 +986,14 @@ async function answerFirst(widget: Row, conversation: Row): Promise<void> {
   let answer: Asked;
   try {
     answer = await ask(
-      widget, transcriptText(conversation), false, 'answer', contextOf(widget, conversation), undefined, lastSources(id),
+      widget, transcriptText(conversation, conversation.handover_by === 'visitor'), false, 'answer',
+      contextOf(widget, conversation), undefined, lastSources(id),
     );
   } finally {
     setTyping(id, 'agent', false);
   }
-  // A person may have taken it while the model was thinking, or the visitor
-  // asked for one: they win. A hand-over the model made itself, earlier, is no
-  // such thing — it goes on answering what its pages cover.
+  // A person may have taken it while the model was thinking: they win. A
+  // person asked for, by the model or the visitor, is no such thing — not yet.
   const now = get<Row>(`SELECT handover_at, handover_by, deleted_at FROM conversations WHERE id = ?`, id);
   if (!now || now.deleted_at || !modelMayAnswer(now)) return;
   // A visitor who asked for a person, or is upset, gets one, and only one.
