@@ -238,7 +238,7 @@ function transcriptText(conversation: Row, asked = false): string {
     lines.map((line) => ({ from: from[String(line.author)] ?? 'visitor', text: String(line.body ?? '').slice(0, 1500) })),
   );
   return asked
-    ? `${text}\nThe visitor has asked for a person from the team, who has been told and will reply here. Until then, answer every question the knowledge answers exactly as you otherwise would: "handover" false, and the pages you used in "sources". Only where the knowledge does not answer it, or the visitor asks for the person again, write one sentence saying that the team has their message and will reply here, with "handover" true.`
+    ? `${text}\nThe visitor has asked for a person from the team, who has been told and will reply here. "person" is false from here on: they have asked, and the team has it. Until then, answer every question the knowledge answers exactly as you otherwise would: "handover" false, and the pages you used in "sources", even where the conversation still asks for a person. Only where the knowledge does not answer their newest line, or that line asks for the person and nothing else, write one sentence saying that the team has their message and will reply here, with "handover" true.`
     : text;
 }
 
@@ -310,15 +310,26 @@ function answerObject(raw: string): Record<string, unknown> {
  * Prose with no JSON in it is never taken as the answer, however good it
  * reads: there is no telling whether it meant to hand over, nor what it rests on.
  */
-export function parseAnswer(text: string, titles: string[]): Answer {
+/**
+ * `asked`: the visitor has asked for a person already, and the team hears of
+ * every line of theirs (`respondTo`). "person" then says it again and nothing
+ * more, so it no longer makes an answer a hand-over. Measured on the live
+ * instance on 2 December 2026: the answer after "where is the human?" came
+ * with no page under it twice, the prompt saying the second time that a
+ * page-backed answer is no hand-over; asked with a request for a human in
+ * the same line, the model marked a full answer from its page — the payment
+ * methods, all six — `"person": true`, 2 of 2.
+ */
+export function parseAnswer(text: string, titles: string[], asked = false): Answer {
   const raw = String(text ?? '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
   try {
     const parsed = answerObject(raw) as { answer?: unknown; sources?: unknown; handover?: unknown; person?: unknown };
     const answer = typeof parsed.answer === 'string' ? parsed.answer.trim().slice(0, SUPPORT_MESSAGE_MAX) : '';
     const named: unknown[] = Array.isArray(parsed.sources) ? parsed.sources : [];
     const sources = [...new Set(named.filter((one): one is string => typeof one === 'string' && titles.includes(one)))];
-    // A visitor who wants a person is handed over, whatever the other flag says.
-    const person = parsed.person === true;
+    // A visitor who wants a person is handed over, whatever the other flag says
+    // — unless they have been already.
+    const person = parsed.person === true && !asked;
     const handover = parsed.handover === true || person || !answer;
     // A hand-over says a person will answer, and rests on no page: measured on
     // the live instance on 1 December 2026, "I'm connecting you with a person"
@@ -469,7 +480,7 @@ async function choose(
 
 async function ask(
   widget: Row, transcript: string, forTeam: boolean, kind: UsageKind, facts: Fact[] = [], only?: string,
-  previous: string[] = [],
+  previous: string[] = [], asked = false,
 ): Promise<Asked> {
   const model = modelFor(env.aiProvider);
   if (!model) throw new AiError('No model is configured', true);
@@ -524,7 +535,7 @@ async function ask(
     shape: ANSWER_SHAPE,
     ...settings,
   });
-  const parsed = parseAnswer(reply, pages.map((page) => page.title));
+  const parsed = parseAnswer(reply, pages.map((page) => page.title), asked);
   // Only the links the pages hold, and the screens the admin named: a model
   // that was handed a prompt-injected line, or simply guessed a help centre's
   // URL or an app's route, does not put it in front of a visitor as something
@@ -993,9 +1004,9 @@ async function answerFirst(widget: Row, conversation: Row): Promise<void> {
   setTyping(id, 'agent', true);
   let answer: Asked;
   try {
+    const asked = conversation.handover_by === 'visitor';
     answer = await ask(
-      widget, transcriptText(conversation, conversation.handover_by === 'visitor'), false, 'answer',
-      contextOf(widget, conversation), undefined, lastSources(id),
+      widget, transcriptText(conversation, asked), false, 'answer', contextOf(widget, conversation), undefined, lastSources(id), asked,
     );
   } finally {
     setTyping(id, 'agent', false);

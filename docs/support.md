@@ -291,10 +291,14 @@ at once, and only once however often — in two ways, recorded as who asked (`ha
   model **goes on answering** too, told outside the fence that a person has been asked for and will
   reply here: it answers what the pages answer — as always, `"handover": false` and its pages named
   — and to anything else, "where is the human?" included, says in one sentence that the team has the
-  message. That a page-backed answer is no hand-over is said in so many words because the first
-  wording only said when to hand over: measured on the live instance on 2 December 2026, a question
-  about the shop's language, answered from its page with the page named when asked on its own, came
-  back after "talk to a person" marked as a hand-over, and so with no page under it.
+  message. Once they have asked, the answer's `"person"` makes nothing a hand-over any more (it would
+  say again what the team already knows). Measured on the live instance on 2 December 2026: in a
+  conversation, the answer after "where is the human?" — from its page, the page named when asked on
+  its own — came with no page under it, twice, the second time with the prompt already saying that a
+  page-backed answer is no hand-over. Which flag did it is not in the reply a visitor sees; asked in
+  one line with a request for a human, through `try_assistant`, the model marked a full answer from
+  its page `"person": true`, 2 of 2. `parseAnswer` now ignores `"person"` for a visitor who asked,
+  and the prompt says so too.
 
 **Only a person ends it** (`member`): a member writing in the conversation (answering is taking over)
 makes the model quiet, whoever asked before. A conversation handed over before `handover_by` existed
