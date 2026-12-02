@@ -134,6 +134,23 @@ function inkFor(hex: string): string {
   return light / 0.05 > 1.05 / light ? '#000000' : '#ffffff';
 }
 
+/**
+ * How long the stream may take to echo the visitor's own line before the
+ * window stops trusting it, and how often it then asks for the thread itself.
+ *
+ * The stream is the only way an answer reaches an open window, and something
+ * between the visitor and the server can hold it back while letting everything
+ * else through — a proxy or a scanner that waits for a response to end before
+ * passing it on, and a stream never ends. Reported on 2 December 2026: a
+ * question written, no "typing", no answer, and both there after a reload. The
+ * echo of the visitor's own line is the test, because it always comes: on the
+ * live instance it came in 0.1 s. Without it after the grace, the window asks
+ * every few seconds until the stream speaks again — no "typing" that way, but
+ * the answer, which is the part that matters.
+ */
+const STREAM_GRACE_MS = 4000;
+const POLL_MS = 3000;
+
 const merge = (lines: Line[], line: Line): Line[] =>
   [...lines.filter((one) => one.id !== line.id), line].sort((a, b) => a.created_at - b.created_at || a.seq - b.seq);
 
@@ -180,6 +197,9 @@ export function VisitorChat() {
   const retried = useRef(0);
   const readUpTo = useRef(0);
   const unread = useRef(0);
+  /** When the stream last said anything; a line it did not echo makes it `stalled`. */
+  const heardAt = useRef(0);
+  const [stalled, setStalled] = useState(false);
 
   /** Keep an anonymous visitor's session in this frame's storage, so the next page finds the chat. */
   const keep = (opened: { session: string; expiresAt: number }) => {
@@ -264,6 +284,12 @@ export function VisitorChat() {
         readUpTo.current = Math.max(readUpTo.current, ...history.messages.map((line) => line.created_at), 0);
         const after = Math.max(0, ...history.messages.map((line) => line.seq));
         source = new EventSource(`${base}/stream?session=${encodeURIComponent(session)}&after=${after}`);
+        // Anything the stream says is a sign it is getting through.
+        const heard = () => {
+          heardAt.current = Date.now();
+          setStalled(false);
+        };
+        for (const type of ['message', 'gone', 'read', 'handover', 'status', 'elsewhere', 'typing']) source.addEventListener(type, heard);
         source.addEventListener('message', (event) => {
           const line = JSON.parse((event as MessageEvent).data) as Line;
           // The visitor's own line can come back on the stream before the post
@@ -319,6 +345,33 @@ export function VisitorChat() {
       source?.close();
     };
   }, [stage, session, attempt]);
+
+  // A stream that did not echo the visitor's line: ask for the thread until it speaks again.
+  useEffect(() => {
+    if (!stalled || stage !== 'ready' || !session) return undefined;
+    let alive = true;
+    const poll = () => {
+      call<{
+        messages: Line[];
+        conversation: { agent_read_at: number | null; handover_at?: number | null; handover_by?: string | null; status: string };
+      }>('/messages', session)
+        .then((history) => {
+          if (!alive) return;
+          setLines((now) => history.messages.reduce(merge, now));
+          setAgentRead(history.conversation.agent_read_at);
+          setHandedOver(history.conversation.handover_at ?? null);
+          setHandedBy(history.conversation.handover_by ?? null);
+          setResolved(history.conversation.status === 'resolved');
+        })
+        .catch((error) => { if (error instanceof Ended && alive) ended(); });
+    };
+    poll();
+    const timer = window.setInterval(poll, POLL_MS);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [stalled, stage, session]);
 
   // Which chats this visitor has had here, so the header can offer the earlier ones.
   const listChats = () => {
@@ -387,9 +440,12 @@ export function VisitorChat() {
     setResolved(false);
     const temp = replacing ?? `local-${Date.now()}`;
     setLines((now) => merge(now, { id: temp, author: 'visitor', agent: null, body, files, created_at: Date.now(), seq: 0, pending: true }));
+    // Taken before the post: the echo can arrive before the post has answered.
+    const sentAt = Date.now();
     try {
       const { message } = await call<{ message: Line }>('/messages', session, { method: 'POST', body: JSON.stringify({ body, files }) });
       setLines((now) => merge(now.filter((line) => line.id !== temp), message));
+      window.setTimeout(() => { if (heardAt.current < sentAt) setStalled(true); }, STREAM_GRACE_MS);
     } catch (error) {
       if (error instanceof Ended) return ended();
       setLines((now) => now.map((line) => (line.id === temp ? { ...line, pending: false, failed: true } : line)));

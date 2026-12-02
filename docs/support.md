@@ -118,6 +118,25 @@ asks one indexed question per change on the workspace's feed, rather than trusti
 conversation is an ordinary synced row. "Typing" is kept in memory only; the inbox asks for it every
 three seconds while a conversation is open.
 
+**A stream held back on the way is noticed.** Something between a visitor and the server — a proxy,
+a scanner that passes a response on only once it has ended — can hold the stream while everything
+else gets through, and a stream never ends. Reported on 2 December 2026: a question written, no
+"typing", no answer, both there after a reload. The window now takes the echo of the visitor's own
+line as the test — it always comes, in 0.1 s on the live instance — and without it after four
+seconds asks for the thread itself every three, until the stream speaks again: the answer arrives,
+"typing" does not. Measured locally behind a proxy that holds `text/event-stream` and nothing else:
+a team reply never reached the window before, and reached it in 3.5 s after, without a reload.
+
+**The app's service worker leaves the window alone.** The widget's window is on the instance's own
+origin, so a browser that has the app open has its service worker in front of the window too — the
+team's own browser, and any host page of the same site as the app. The worker stored every
+navigation as the app's offline shell, the window included: measured, the app opened offline after a
+chat window had been opened was "Chat · This chat is not available right now." It now leaves what
+the server draws for people outside the app — `/w/`, `/s/`, `/calendar/`, `/oauth/`,
+`/.well-known/`, `/openapi.json`, as it always left `/api/` and `/mcp` — to the browser, and answers
+no GET it does not store. Whether the worker also held the stream back was measured too, in Chromium:
+it did not, the reply reached the window in 0.5 s with it as without it.
+
 **The team is told once per burst.** A visitor's message notifies the assignee, otherwise the
 widget's agents, otherwise the owners and admins — never anybody who cannot see the project, and when
 that leaves a step with nobody, the next step is asked rather than nobody being told — and not again
