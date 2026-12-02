@@ -289,8 +289,12 @@ at once, and only once however often — in two ways, recorded as who asked (`ha
   (the answer's `"person": true`). The team is told now, and of **every** later line of theirs (once
   per burst) — they are waiting for somebody, and what they add is that somebody's to read. The
   model **goes on answering** too, told outside the fence that a person has been asked for and will
-  reply here: it answers what the pages answer, and to anything else — "where is the human?"
-  included — says in one sentence that the team has the message.
+  reply here: it answers what the pages answer — as always, `"handover": false` and its pages named
+  — and to anything else, "where is the human?" included, says in one sentence that the team has the
+  message. That a page-backed answer is no hand-over is said in so many words because the first
+  wording only said when to hand over: measured on the live instance on 2 December 2026, a question
+  about the shop's language, answered from its page with the page named when asked on its own, came
+  back after "talk to a person" marked as a hand-over, and so with no page under it.
 
 **Only a person ends it** (`member`): a member writing in the conversation (answering is taking over)
 makes the model quiet, whoever asked before. A conversation handed over before `handover_by` existed

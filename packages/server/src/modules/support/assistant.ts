@@ -215,6 +215,14 @@ function languageOf(lines: { from: string; text: string }[]): WrittenLanguage | 
  * to the model so that it neither offers one again nor answers "I want a
  * human" with a question it could answer — and outside the fence, because it
  * is Kolibri saying it.
+ *
+ * It says in so many words that a question the pages answer is answered as
+ * always, `"handover": false` and its pages named. Its first wording only
+ * said when to hand over, and the model read "a person is coming" as reason
+ * enough: measured on the live instance on 2 December 2026, a question about
+ * the shop's language, answered from its page with the page named when asked
+ * on its own, came back after "talk to a person" as the same answer marked as
+ * a hand-over — and a hand-over names no page, so the visitor saw none.
  */
 function transcriptText(conversation: Row, asked = false): string {
   const lines = all<Row>(
@@ -230,7 +238,7 @@ function transcriptText(conversation: Row, asked = false): string {
     lines.map((line) => ({ from: from[String(line.author)] ?? 'visitor', text: String(line.body ?? '').slice(0, 1500) })),
   );
   return asked
-    ? `${text}\nThe visitor has asked for a person from the team, who has been told and will reply here. Until then, answer what the knowledge answers. Where it does not, or they ask for the person again, say in one sentence that the team has their message and will reply here, with "handover" true.`
+    ? `${text}\nThe visitor has asked for a person from the team, who has been told and will reply here. Until then, answer every question the knowledge answers exactly as you otherwise would: "handover" false, and the pages you used in "sources". Only where the knowledge does not answer it, or the visitor asks for the person again, write one sentence saying that the team has their message and will reply here, with "handover" true.`
     : text;
 }
 
