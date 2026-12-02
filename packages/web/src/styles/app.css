@@ -3451,6 +3451,33 @@ mark.anchor.active { background: color-mix(in srgb, var(--accent) 18%, transpare
   color: var(--fg-muted);
 }
 
+/* One file a row on the workspace's file list: a thumbnail or the kind in
+   letters, the name and where it hangs, then size and age — which go first on
+   a phone, where the name and the place are what is looked for. */
+.files-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 4px;
+  border-top: 1px solid var(--line);
+}
+.files-thumb {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-sm);
+  object-fit: cover;
+  background: var(--bg-sunken);
+}
+.files-icon {
+  display: grid;
+  place-items: center;
+  font-size: var(--text-caption);
+  font-weight: 600;
+  color: var(--fg-muted);
+  border: 1px solid var(--line);
+}
+
 /* The cover. Decorative — the title is directly underneath — so it is sized
    like a band rather than an illustration, and it never pushes the writing off
    a short screen. */

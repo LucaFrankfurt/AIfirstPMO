@@ -24,12 +24,12 @@
  * and the pages are English: "Termin stornieren" shares no word with "Cancel
  * an appointment", and a word count would have chosen nothing.
  */
-import { compareOrder, excerpt, htmlText } from '@kolibri/shared';
+import { KNOWLEDGE_PAGE_CHARS, compareOrder, excerpt, htmlText } from '@kolibri/shared';
 import { all, type Row } from '../../kernel/platform/db/index.ts';
 import { parseIds } from '../../kernel/write-path/repo.ts';
 
 /** How much of one page the model reads, and of all of them. A handbook, not a library. */
-export const PAGE_CHARS = 8_000;
+export const PAGE_CHARS = KNOWLEDGE_PAGE_CHARS;
 export const KNOWLEDGE_CHARS = 24_000;
 /** How many pages one question is given, once they do not all fit. */
 export const CHOSEN_PAGES = 4;

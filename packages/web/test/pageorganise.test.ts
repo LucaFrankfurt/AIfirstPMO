@@ -11,7 +11,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  comparePages, entryDay, findSeries, labelApplies, labelsForPage, localDay, orderKey, seriesAbove, seriesEntryTitle, untie, pageKey,
+  comparePages, entryDay, findSeries, labelApplies, labelsForPage, localDay, orderKey, pathOf, sameTitle, seriesAbove, seriesEntryTitle, untie, pageKey,
 } from '@kolibri/shared';
 import { childrenOf, groupBranches, pagesWhere, type PageNode } from '../src/modules/pages/page-tree.ts';
 import { tidyPages } from '../src/modules/pages/tidy.ts';
@@ -193,5 +193,34 @@ describe('tidying a wiki with replaced pages in it', () => {
     assert.deepEqual(found.byPage.get('v4'), undefined);
     assert.deepEqual(found.byPage.get('v3'), undefined);
     assert.deepEqual(found.byPage.get('live'), ['isolated', 'stale']);
+  });
+});
+
+describe('where a page hangs, in words', () => {
+  const pages = new Map([
+    ['kb', { id: 'kb', title: 'Knowledge Base', parent_id: null }],
+    ['features', { id: 'features', title: 'Features', parent_id: 'kb' }],
+    ['languages', { id: 'languages', title: 'Languages', parent_id: 'features' }],
+    ['stray', { id: 'stray', title: 'Languages', parent_id: null }],
+    ['loop-a', { id: 'loop-a', title: 'A', parent_id: 'loop-b' }],
+    ['loop-b', { id: 'loop-b', title: '', parent_id: 'loop-a' }],
+  ]);
+  const lookup = (id: string) => pages.get(id);
+
+  it('names the ancestors outermost first, and nothing at the top', () => {
+    assert.equal(pathOf('languages', lookup), 'Knowledge Base › Features');
+    assert.equal(pathOf('stray', lookup), '');
+  });
+
+  it('stops at a loop two devices made, and names an untitled page', () => {
+    // loop-a hangs under loop-b, which hangs under loop-a again: one step, then the repeat.
+    assert.equal(pathOf('loop-a', lookup, 'Untitled'), 'Untitled');
+  });
+
+  it('finds the other pages a title already names, however it is cased', () => {
+    const all = [...pages.values()];
+    assert.deepEqual(sameTitle(all, 'languages', 'languages').map((page) => page.id), ['stray']);
+    assert.deepEqual(sameTitle(all, 'Features').map((page) => page.id), ['features']);
+    assert.deepEqual(sameTitle(all, '  '), [], 'an empty title is nobody\'s');
   });
 });

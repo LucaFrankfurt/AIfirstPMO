@@ -56,6 +56,7 @@ const ProductDetail = lazy(() => import('./modules/products/routes/products').th
 // not otherwise — the one page in the wiki that is lazy by the rule above.
 const PagesTidy = lazy(() => import('./modules/pages/routes/tidy').then((m) => ({ default: m.PagesTidy })));
 const PagesKnowledge = lazy(() => import('./modules/pages/routes/knowledge').then((m) => ({ default: m.PagesKnowledge })));
+const PagesFiles = lazy(() => import('./modules/pages/routes/files').then((m) => ({ default: m.PagesFiles })));
 const Help = lazy(() => import('./modules/guide/routes/help').then((m) => ({ default: m.Help })));
 const Settings = lazy(() => import('./modules/operations/routes/settings').then((m) => ({ default: m.Settings })));
 import { backgroundOf, stackDepth, useOpenTask, useTaskRef } from './kernel/design-system/navigation';
@@ -334,6 +335,7 @@ export default function App() {
           <Route path="/pages/new" element={<PageFromLink />} />
           <Route path="/pages/tidy" element={<PagesTidy />} />
           <Route path="/pages/knowledge" element={<PagesKnowledge />} />
+          <Route path="/pages/files" element={<PagesFiles />} />
           <Route path="/pages/:id" element={<PageDetail />} />
           <Route path="/teams" element={<Teams />} />
           <Route path="/guide" element={<Help />} />

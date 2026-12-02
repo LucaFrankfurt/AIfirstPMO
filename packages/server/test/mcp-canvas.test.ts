@@ -180,6 +180,12 @@ describe('deleting a page over MCP', () => {
     assert.deepEqual(await tool(ada, 'delete_page', { page: empty }), { deleted: empty, title: 'Languages' });
     await assert.rejects(() => tool(ada, 'get_page', { page: empty }), /not found/);
     assert.equal((await tool(ada, 'get_page', { page: 'Languages' })).id, real, 'the title is the other page\'s now');
+    // Made again, the second one is told so — and that links do not reach it.
+    const again = await tool(ada, 'create_page', { title: 'Languages', parent: real });
+    assert.deepEqual(again.same_title, [{ id: real, path: '', links_lead_here: false }]);
+    const renamed = await tool(ada, 'update_page', { page: again.id, title: 'Languages (old notes)' });
+    assert.equal(renamed.same_title, undefined, 'a title of its own says nothing');
+    await tool(ada, 'delete_page', { page: again.id });
 
     const parent = (await tool(ada, 'create_page', { title: 'Handbook' })).id;
     await tool(ada, 'create_page', { title: 'Chapter one', parent });

@@ -171,3 +171,49 @@ export function findSeries<T extends SeriesCandidate>(pages: readonly T[], title
  */
 export const entryDay = (page: { title?: string | null; created_at: number }): string =>
   (page.title ?? '').match(/(\d{4}-\d{2}-\d{2})(?!.*\d{4}-\d{2}-\d{2})/)?.[1] ?? localDay(page.created_at);
+
+/** The least a page has to say for its place in the tree to be put into words. */
+export interface PlacedPage {
+  title?: string | null;
+  parent_id?: string | null;
+}
+
+/**
+ * Where a page hangs, as words: its ancestors' titles, outermost first,
+ * joined by ` › ` — empty for a page at the top level.
+ *
+ * Shown wherever a page is found by its title. A wiki split into small pages
+ * for a support model has many that read alike — fifteen "(customer view)",
+ * twenty-nine "Topic: sub-topic" on the first real instance — and the palette,
+ * the search, the `[[` menu and a widget's page picker named them by title
+ * alone, so two of one name were the same line twice. Where it hangs is the
+ * difference. Walked through `lookup` rather than a list, so a caller holding
+ * a store or a map pays for the depth and not for the whole wiki; a tree that
+ * loops — two devices each making a legal move apart — stops at the repeat.
+ */
+export function pathOf(pageId: string, lookup: (id: string) => PlacedPage | undefined, untitled = 'Untitled'): string {
+  const trail: string[] = [];
+  const seen = new Set<string>([pageId]);
+  let at = lookup(pageId)?.parent_id ?? null;
+  while (at && !seen.has(at)) {
+    seen.add(at);
+    const parent = lookup(at);
+    if (!parent) break;
+    trail.unshift(String(parent.title ?? '').trim() || untitled);
+    at = parent.parent_id ?? null;
+  }
+  return trail.join(' › ');
+}
+
+/**
+ * The other pages a title already names — folded the way a link folds it, so
+ * a second "Languages" is found whatever its case. What a link to that title
+ * reaches is the oldest of all of them (`pageResolver`), which is why a second
+ * one is worth saying out loud: on the first real instance three empty pages,
+ * made from links before the real ones existed, drew 43 links away unseen.
+ */
+export function sameTitle<T extends { id: string; title?: string | null }>(pages: readonly T[], title: string, except?: string): T[] {
+  const key = pageKey(title);
+  if (!key) return [];
+  return pages.filter((page) => page.id !== except && pageKey(String(page.title ?? '')) === key);
+}

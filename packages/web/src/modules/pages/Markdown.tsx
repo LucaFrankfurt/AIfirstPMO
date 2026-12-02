@@ -1,14 +1,14 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
-  enterInList, htmlToMarkdown, indentList, looksLikeHtml, matchesTerms, parseTerms,
+  enterInList, htmlToMarkdown, indentList, looksLikeHtml, matchesTerms, parseTerms, pathOf,
   renderMarkdown, toggleTask,
   type Edit, type MarkdownOptions,
 } from '@kolibri/shared';
 
 import { useUploads, type AttachTo } from '../../kernel/files/uploads';
 import { filePath, withFileSources } from '../../kernel/sync/server';
-import { list, useQuery } from '../../kernel/sync/store';
+import { byId, list, useQuery } from '../../kernel/sync/store';
 import { useMermaid } from './mermaid';
 import { DiagramViewer } from './diagram';
 import { HEADING_PREFIX, usePageBody, usePageHref } from './page-links';
@@ -414,7 +414,10 @@ export function MarkdownEditor({ value, onChange, placeholder, minHeight = 150, 
         token: page.title ?? '',
         icon: page.icon || '📄',
         label: page.title ?? '',
-        hint: page.is_template ? t('page.template') : '',
+        // The template mark where it is one, else where the page hangs: the
+        // link resolves by title alone, so which of two the author means is
+        // worth seeing before they pick it.
+        hint: page.is_template ? t('page.template') : pathOf(page.id, (id) => byId('page', id), t('common.untitled')),
       }));
   }, [wiki?.query, workspaceId]);
 

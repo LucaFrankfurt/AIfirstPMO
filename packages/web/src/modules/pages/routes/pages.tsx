@@ -16,6 +16,7 @@ import {
   typeItems, typeOf, usePageTypes,
 } from '../organise';
 import { PageStatusChip, statusItems, usePageStatuses } from '../status';
+import { SameTitleNotice } from '../same-title';
 import { PublicKnowledgeChip, PublicKnowledgeNotice, isPublicKnowledge } from '../public-knowledge';
 import { PageTree, foldableIds, usePageFolds } from '../PageTree';
 import { PageBulkBar } from '../page-bulk';
@@ -549,6 +550,14 @@ export function PagesIndex() {
           >
             <Icon name="globe" size={14} />
             <span className="hide-sm">{t('page.publicKnowledge')}</span>
+          </Button>
+          {/* Every file in the workspace, wherever it hangs. */}
+          <Button
+            variant="secondary" size="sm" title={t('files.title')} aria-label={t('files.title')}
+            onClick={() => navigate('/pages/files')}
+          >
+            <Icon name="attach" size={14} />
+            <span className="hide-sm">{t('files.title')}</span>
           </Button>
         </div>
         {!pages.length ? (
@@ -1253,6 +1262,7 @@ export function PageDetail() {
                 onBlur={commitTitle}
               />
             </div>
+            <SameTitleNotice pageId={id} workspaceId={String(page.workspace_id)} title={title} />
             <PublicKnowledgeNotice page={page} />
             {page.format === 'html'
               ? <HtmlEditor value={content} onChange={setContent} minHeight={420} attachTo={{ kind: 'page', id }} />
@@ -1265,6 +1275,7 @@ export function PageDetail() {
         ) : (
           <>
             <h1 className="text-display" style={{ marginBottom: 6 }}>{page.title || t('common.untitled')}</h1>
+            <SameTitleNotice pageId={id} workspaceId={String(page.workspace_id)} title={page.title ?? ''} />
             <div className="flex items-center gap-2 text-muted text-label mb-[18px]">
               <span>{author ? t('page.byAuthor', { name: author.name }) : ''}</span>
               <span>· {t('page.updatedAgo', { time: relativeTime(page.updated_at) })}</span>
