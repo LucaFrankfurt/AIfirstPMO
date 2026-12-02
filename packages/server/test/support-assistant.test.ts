@@ -165,6 +165,8 @@ describe('answering first', () => {
     assert.equal(asked.length, calls + 1, 'the model is asked');
     assert.match(asked.at(-1)!.user, /The visitor has asked for a person from the team, who has been told and will reply here\./,
       'knowing a person is coming');
+    assert.match(asked.at(-1)!.user, /answer every question the knowledge answers exactly as you otherwise would: "handover" false, and the pages you used in "sources"\. Only where/,
+      'and that a question its pages answer is no hand-over for it');
     assert.equal(linesOf(conversation.id).at(-1).body, 'The shop plan is 29 EUR a month.');
     assert.ok(supportNotifications() > before, 'and the person they asked for hears of the line, as before');
     const now = get<any>(`SELECT * FROM conversations WHERE id = ?`, conversation.id);
