@@ -156,7 +156,8 @@ describe('answering first', () => {
     const { session, conversation } = await visitorSays('Hello?');
     assert.equal(linesOf(conversation.id).filter((line) => line.author === 'bot').length, 1);
     assert.equal((await visit(`/w/${widget.id}/handover`, {}, session)).status, 200, 'the visitor asks for a person');
-    reply = () => '{"answer":"The shop plan is 29 EUR a month.","sources":[],"handover":false}';
+    // Marked "person" as the model does with a request for a human above it.
+    reply = () => '{"answer":"The shop plan is 29 EUR a month.","sources":["Prices"],"handover":false,"person":true}';
     const calls = asked.length;
     const before = supportNotifications();
     resetRateLimits();
@@ -165,9 +166,10 @@ describe('answering first', () => {
     assert.equal(asked.length, calls + 1, 'the model is asked');
     assert.match(asked.at(-1)!.user, /The visitor has asked for a person from the team, who has been told and will reply here\./,
       'knowing a person is coming');
-    assert.match(asked.at(-1)!.user, /answer every question the knowledge answers exactly as you otherwise would: "handover" false, and the pages you used in "sources"\. Only where/,
+    assert.match(asked.at(-1)!.user, /"person" is false from here on: they have asked, and the team has it\. Until then, answer every question the knowledge answers exactly as you otherwise would: "handover" false, and the pages you used in "sources"/,
       'and that a question its pages answer is no hand-over for it');
     assert.equal(linesOf(conversation.id).at(-1).body, 'The shop plan is 29 EUR a month.');
+    assert.deepEqual(JSON.parse(linesOf(conversation.id).at(-1).sources), ['Prices'], 'an answer, with its page — no second hand-over');
     assert.ok(supportNotifications() > before, 'and the person they asked for hears of the line, as before');
     const now = get<any>(`SELECT * FROM conversations WHERE id = ?`, conversation.id);
     assert.equal(now.handover_by, 'visitor', 'still waiting for a person');
@@ -633,6 +635,17 @@ describe('reading the model', () => {
     assert.deepEqual(parseAnswer('{"answer":"A person will reply.","sources":[],"handover":false,"person":true}', []),
       { answer: 'A person will reply.', sources: [], handover: true, person: true }, 'a visitor who wants a person is handed over, whatever the other flag says');
     assert.equal(parseAnswer('{"answer":"","handover":false}', []).handover, true, 'an empty answer is not an answer');
+  });
+
+  it('takes "person" for no hand-over once the visitor has asked for one', () => {
+    // The payment methods from their page, marked "person" because the
+    // conversation above still asked for a human: an answer, with its page.
+    const reply = '{"answer":"Card, Apple Pay or SEPA.","sources":["Payment methods"],"handover":false,"person":true}';
+    assert.deepEqual(parseAnswer(reply, ['Payment methods'], true),
+      { answer: 'Card, Apple Pay or SEPA.', sources: ['Payment methods'], handover: false, person: false });
+    assert.equal(parseAnswer(reply, ['Payment methods']).handover, true, 'before they asked, it is one');
+    assert.deepEqual(parseAnswer('{"answer":"The team has your message.","sources":[],"handover":true,"person":true}', [], true).handover, true,
+      'the model\'s own hand-over still counts');
   });
 
   it('takes the last answer where the model wrote it twice, and never prose for an answer', () => {
