@@ -11,7 +11,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  comparePages, entryDay, findSeries, labelApplies, labelsForPage, localDay, orderKey, pathOf, sameTitle, seriesAbove, seriesEntryTitle, untie, pageKey,
+  comparePages, entryDay, findSeries, labelApplies, labelFacet, labelsForPage, localDay, orderKey, pathOf, sameTitle, seriesAbove, seriesEntryTitle, untie, pageKey,
 } from '@kolibri/shared';
 import { childrenOf, groupBranches, pagesWhere, type PageNode } from '../src/modules/pages/page-tree.ts';
 import { tidyPages } from '../src/modules/pages/tidy.ts';
@@ -222,5 +222,14 @@ describe('where a page hangs, in words', () => {
     assert.deepEqual(sameTitle(all, 'languages', 'languages').map((page) => page.id), ['stray']);
     assert.deepEqual(sameTitle(all, 'Features').map((page) => page.id), ['features']);
     assert.deepEqual(sameTitle(all, '  '), [], 'an empty title is nobody\'s');
+  });
+});
+
+describe('a label as a property', () => {
+  it('reads `Group: Value` as both, and a plain name as a value in no group', () => {
+    assert.deepEqual(labelFacet('Audience: Owner'), { group: 'Audience', value: 'Owner' });
+    assert.deepEqual(labelFacet('Industry: Beauty: Spa'), { group: 'Industry', value: 'Beauty: Spa' }, 'the first colon is the group');
+    assert.deepEqual(labelFacet('Urgent'), { group: '', value: 'Urgent' });
+    assert.deepEqual(labelFacet(': odd'), { group: '', value: ': odd' }, 'no group without a name before the colon');
   });
 });

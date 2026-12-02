@@ -3885,6 +3885,18 @@
               "type": "string"
             }
           },
+          "layout": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "chapters",
+              "space",
+              null
+            ],
+            "description": "How the page shows what is under it. `chapters`: its sub-pages are read as chapters of it, one after another, and the tree shows them as a count; `space`: a top of the wiki, with a landing page of its sections. Absent — and absent on rows a device synced before the field existed — is the page and its list of sub-pages."
+          },
           "parent_id": {
             "type": [
               "string",

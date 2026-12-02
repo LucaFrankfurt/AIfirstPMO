@@ -217,3 +217,18 @@ export function sameTitle<T extends { id: string; title?: string | null }>(pages
   if (!key) return [];
   return pages.filter((page) => page.id !== except && pageKey(String(page.title ?? '')) === key);
 }
+
+/**
+ * A label's group and value: `Audience: Owner` is both, at the first `: `; a
+ * label without one is a value in no group.
+ *
+ * How a property is spelled without a field for it. The knowledge base wrote
+ * its properties as a table in every page's text — *Who: Owner · Staff*,
+ * *Industry: Beauty · Gastro* — where nothing could filter by them. As labels
+ * named this way they are set where labels are set, sync and work offline as
+ * labels do, and the library filters by each group (`library.tsx`).
+ */
+export function labelFacet(name: string): { group: string; value: string } {
+  const at = name.indexOf(': ');
+  return at > 0 ? { group: name.slice(0, at).trim(), value: name.slice(at + 2).trim() } : { group: '', value: name.trim() };
+}

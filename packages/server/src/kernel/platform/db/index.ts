@@ -218,6 +218,10 @@ for (const [table, column, definition] of [
   ['pages', 'pinned', 'INTEGER NOT NULL DEFAULT 0'],
   ['pages', 'superseded_by', 'TEXT'],
   ['pages', 'series', 'INTEGER NOT NULL DEFAULT 0'],
+  // How a page shows what is under it — chapters, or a space's landing page.
+  // NULL on every page before it, which is the list of sub-pages they had; read
+  // defensively on the device, where rows synced before it have no such field.
+  ['pages', 'layout', 'TEXT'],
   ['pages', 'settled_version_id', 'TEXT'],
   ['pages', 'settled_drift', 'INTEGER NOT NULL DEFAULT 0'],
   ['labels', 'applies_to', `TEXT NOT NULL DEFAULT 'all'`],

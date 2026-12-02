@@ -13,7 +13,7 @@ import { lastPageOrder, listVersions, nameVersion, renameFollowers } from '../..
 import { addSeriesEntry, dayFor } from '../../../modules/pages/series.ts';
 import { uid } from '../../../kernel/platform/ids.ts';
 import {
-  findPage, findProject, McpError, requireWrite, str, type McpCtx, type ToolDef, visiblePagesSql, workspaceOf, writeOpts,
+  findLabel, findPage, findProject, McpError, requireWrite, str, type McpCtx, type ToolDef, visiblePagesSql, workspaceOf, writeOpts,
 } from '../kit.ts';
 
 /**
@@ -166,7 +166,7 @@ function findSuccessor(page: Row | null, ref: string, workspaceId: string, ctx: 
   return String(successor.id);
 }
 
-/** The four organising fields `create_page` and `update_page` both take. */
+/** The organising fields `create_page` and `update_page` both take. */
 const ORGANISE = {
   type: { type: 'string', description: 'What kind of document it is — a name or id from `list_page_types`. `""` clears it.' },
   pinned: { type: 'boolean', description: 'Pin it to the top of the wiki as the reference page on its subject.' },
@@ -175,6 +175,14 @@ const ORGANISE = {
     description: 'The page that replaced this one (id or exact title). It is moved to the workspace\'s superseded rung and shows a "replaced by" notice. `""` clears it.',
   },
   series: { type: 'boolean', description: 'Make its sub-pages dated entries of one recurring document (minutes, a weekly scorecard). `new_series_entry` adds the next one.' },
+  labels: {
+    type: 'array', items: { type: 'string' },
+    description: 'The whole list of its labels, by name or id — each one that may go on a page. A label named `Group: Value` (`Audience: Owner`, `Industry: Gastro`) is a property the library filters by. `[]` takes them all off.',
+  },
+  layout: {
+    type: 'string', enum: ['chapters', 'space', ''],
+    description: 'How it shows what is under it: `chapters` reads its sub-pages as chapters of it, one after another (the tree shows them as a count); `space` makes it a top of the wiki with a landing page of its sections; `""` is a page with a list of sub-pages.',
+  },
 } as const;
 
 /** The organising fields a call asked for, as a patch. */
@@ -184,6 +192,17 @@ function organise(args: Record<string, unknown>, page: Row | null, workspaceId: 
   if (args.pinned !== undefined) patch.pinned = marked(args.pinned);
   if (args.replaced_by !== undefined) patch.superseded_by = findSuccessor(page, String(args.replaced_by ?? ''), workspaceId, ctx);
   if (args.series !== undefined) patch.series = marked(args.series);
+  if (args.layout !== undefined) patch.layout = args.layout === 'chapters' || args.layout === 'space' ? args.layout : null;
+  if (args.labels !== undefined) {
+    if (!Array.isArray(args.labels)) throw new McpError('labels is a list of label names or ids');
+    // Refused by name rather than dropped: a label quietly missing is a page
+    // the library's filter never finds, and nobody would know why.
+    patch.labels = [...new Set(args.labels.map((ref: unknown) => {
+      const label = findLabel(String(ref), workspaceId);
+      if (label.applies_to === 'tasks') throw new McpError(`The label "${label.name}" is for tasks, not pages`);
+      return String(label.id);
+    }))];
+  }
   return patch;
 }
 

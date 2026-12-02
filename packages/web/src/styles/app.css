@@ -3478,6 +3478,126 @@ mark.anchor.active { background: color-mix(in srgb, var(--accent) 18%, transpare
   border: 1px solid var(--line);
 }
 
+/* A page read in chapters: the list of them first, then each one under its
+   own heading, with the way to edit it beside the heading — a chapter is still
+   a page of its own. */
+.chapter-nav {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 10px 14px;
+  margin-bottom: 18px;
+}
+.chapter-nav ol { margin: 4px 0 0; padding-left: 0; list-style: none; }
+.chapter-nav li { padding: 2px 0; }
+.chapter { padding-top: 14px; border-top: 1px solid var(--line); margin-top: 18px; scroll-margin-top: 64px; }
+.chapter-title { display: flex; align-items: baseline; gap: 8px; font-size: var(--text-headline); margin: 0 0 8px; }
+.chapter-open { margin-left: auto; color: var(--fg-muted); }
+
+/* A space's sections, as cards that wrap: two on a phone, more on a desk. */
+.space-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 8px;
+  margin-bottom: 18px;
+}
+.space-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  min-width: 0;
+}
+.space-card:hover { background: var(--bg-hover); }
+.space-card-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The library: spaces, what is in the chosen one, the chosen page's card.
+   Three columns on a desk; the card goes first as the window narrows (a row
+   then opens the page itself); on a phone the spaces are a row of chips over
+   the list. */
+.library {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr) 300px;
+  gap: 0;
+  min-height: calc(100dvh - 120px);
+  border-top: 1px solid var(--line);
+}
+.library-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 10px 8px;
+  background: var(--bg-sunken);
+  border-right: 1px solid var(--line);
+  min-width: 0;
+}
+.library-head { font-size: var(--text-caption); color: var(--fg-muted); padding: 10px 8px 4px; }
+.library-place {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-body);
+  color: var(--fg);
+  text-align: left;
+  min-width: 0;
+}
+.library-place:hover { background: var(--bg-hover); }
+.library-place.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.library-place.sub { padding-left: 18px; }
+.library-list { padding: 12px 16px; min-width: 0; border-right: 1px solid var(--line); }
+.library-facets { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.library-chip {
+  font-size: var(--text-label);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 2px 10px;
+  color: var(--fg-soft);
+}
+.library-chip.on { background: var(--accent-soft); border-color: transparent; color: var(--accent); font-weight: 600; }
+.library-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 6px;
+  border-top: 1px solid var(--line);
+  text-align: left;
+  color: var(--fg);
+  min-width: 0;
+}
+.library-row:hover { background: var(--bg-hover); }
+.library-row.on { background: var(--bg-active); border-radius: var(--radius-sm); }
+.library-icon { width: 20px; flex: none; text-align: center; }
+.library-chapters { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.library-chapters span {
+  font-size: var(--text-caption);
+  background: var(--bg-sunken);
+  border-radius: var(--radius-xs);
+  padding: 1px 6px;
+  color: var(--fg-muted);
+}
+.library-card { padding: 14px 16px; min-width: 0; }
+.library-props { display: grid; gap: 4px; margin: 0; font-size: var(--text-label); }
+.library-props div { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px; }
+.library-props dt { color: var(--fg-muted); }
+.library-props dd { margin: 0; }
+@media (max-width: 1099px) {
+  .library { grid-template-columns: 200px minmax(0, 1fr); }
+  .library-card { display: none; }
+  .library-list { border-right: 0; }
+}
+@media (max-width: 699px) {
+  .library { grid-template-columns: minmax(0, 1fr); min-height: 0; align-content: start; }
+  .library-nav { flex-direction: row; align-items: center; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+  .library-head, .library-place.sub { display: none; }
+  .library-place { flex: none; white-space: nowrap; }
+}
+
 /* The cover. Decorative — the title is directly underneath — so it is sized
    like a band rather than an illustration, and it never pushes the writing off
    a short screen. */

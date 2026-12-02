@@ -6,7 +6,7 @@
  */
 
 import {
-  crdt, defaultStatus, LABEL_SCOPES, linkableTitle, orderKey, PAGE_STATUS_KINDS, pageKey, renameLinks, supersededStatus,
+  crdt, defaultStatus, isPageLayout, LABEL_SCOPES, linkableTitle, orderKey, PAGE_STATUS_KINDS, pageKey, renameLinks, supersededStatus,
   type CrdtState, type EntityName, type LabelScope, type PageFormat, type PageStatus, type PageStatusKind,
 } from '@kolibri/shared';
 import { all, get, type Row, run } from '../../../kernel/platform/db/index.ts';
@@ -382,6 +382,16 @@ function settlePageStatus(entity: EntityName, values: Record<string, unknown>, f
 }
 
 /** A yes or a no, however it arrived — see `public_knowledge` above. */
+/** A layout this build knows, or none: an unknown word would be a page every device draws differently. */
+function settleLayout(values: Record<string, unknown>, forced: Record<string, unknown>): void {
+  if (values.layout === undefined) return;
+  const layout = isPageLayout(values.layout) ? values.layout : null;
+  if (layout !== values.layout) {
+    values.layout = layout;
+    forced.layout = layout;
+  }
+}
+
 function settleFlag(field: string, values: Record<string, unknown>, forced: Record<string, unknown>): void {
   if (values[field] === undefined) return;
   const flag = values[field] === true || Number(values[field]) === 1 ? 1 : 0;
@@ -558,6 +568,7 @@ export const pageRules = {
     applyPageInvariants(values, existing, forced);
     settleFlag('pinned', values, forced);
     settleFlag('series', values, forced);
+    settleLayout(values, forced);
     settlePageLinks(id, values, forced, opts);
     followSuccessor(values, existing, forced, opts);
     // Last: it reads the rung `followSuccessor` may have chosen and the text

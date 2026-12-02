@@ -17,6 +17,8 @@ import {
 } from '../organise';
 import { PageStatusChip, statusItems, usePageStatuses } from '../status';
 import { SameTitleNotice } from '../same-title';
+import { ChapterFlow, ChapterOfNotice, SpaceOverview, chaptersItem, layoutOf, spaceItem } from '../layouts';
+import { Library, keepPagesView, readPagesView } from '../library';
 import { PublicKnowledgeChip, PublicKnowledgeNotice, isPublicKnowledge } from '../public-knowledge';
 import { PageTree, foldableIds, usePageFolds } from '../PageTree';
 import { PageBulkBar } from '../page-bulk';
@@ -181,7 +183,24 @@ const readSorting = (): Sorting => {
   }
 };
 
+/**
+ * The wiki: a library once the workspace has a space, the tree until then —
+ * and either, on a device that chose it. The choice is the device's, like a
+ * fold; the default follows the wiki, so a workspace that never made a space
+ * sees what it always saw.
+ */
 export function PagesIndex() {
+  const { workspaceId } = useSession();
+  const hasSpace = useQuery(
+    () => list('page', (page) => page.workspace_id === workspaceId && !page.parent_id && !page.archived && layoutOf(page) === 'space').length > 0,
+    [workspaceId],
+  );
+  const [view, setView] = useState(readPagesView);
+  if ((view ?? (hasSpace ? 'library' : 'tree')) === 'library') return <Library onTree={() => setView('tree')} />;
+  return <PagesTree onLibrary={hasSpace ? () => { keepPagesView('library'); setView('library'); } : undefined} />;
+}
+
+function PagesTree({ onLibrary }: { onLibrary?: () => void }) {
   useMinute(); // re-reads the ages below once a minute — `design-system/minute.ts`
   const t = useT();
   const { workspaceId } = useSession();
@@ -551,6 +570,12 @@ export function PagesIndex() {
             <Icon name="globe" size={14} />
             <span className="hide-sm">{t('page.publicKnowledge')}</span>
           </Button>
+          {onLibrary && (
+            <Button variant="secondary" size="sm" title={t('library.title')} aria-label={t('library.title')} onClick={onLibrary}>
+              <Icon name="folder" size={14} />
+              <span className="hide-sm">{t('library.title')}</span>
+            </Button>
+          )}
           {/* Every file in the workspace, wherever it hangs. */}
           <Button
             variant="secondary" size="sm" title={t('files.title')} aria-label={t('files.title')}
@@ -1095,10 +1120,13 @@ export function PageDetail() {
               label: t('page.markAs'),
               icon: <Icon name="star" size={14} />,
               hint: [isPinned(page) && t('page.pinnedChip'), isSeries(page) && t('page.series'),
+                layoutOf(page) === 'chapters' && t('page.layoutChapters'), layoutOf(page) === 'space' && t('page.layoutSpace'),
                 page.is_template && t('page.template')].filter(Boolean).join(', ') || undefined,
               items: [
                 { ...pinItem(page, t), keepOpen: true },
                 { ...seriesItem(page, t), keepOpen: true },
+                { ...chaptersItem(page, t), keepOpen: true },
+                { ...spaceItem(page, t), keepOpen: true },
                 { id: 'template', label: page.is_template ? t('page.unmarkTemplate') : t('page.markTemplate'),
                   icon: <Icon name="copy" size={14} />, hint: page.is_template ? '✓' : undefined, keepOpen: true,
                   onSelect: () => update('page', id, { is_template: page.is_template ? 0 : 1 }) },
@@ -1274,6 +1302,7 @@ export function PageDetail() {
           </>
         ) : (
           <>
+            <ChapterOfNotice page={page as Page} />
             <h1 className="text-display" style={{ marginBottom: 6 }}>{page.title || t('common.untitled')}</h1>
             <SameTitleNotice pageId={id} workspaceId={String(page.workspace_id)} title={page.title ?? ''} />
             <div className="flex items-center gap-2 text-muted text-label mb-[18px]">
@@ -1327,10 +1356,14 @@ export function PageDetail() {
           </>
         )}
 
-        {/* A series draws its entries newest first and offers the next one;
-            every other page lists its sub-pages in the tree's order. */}
+        {/* A series draws its entries newest first and offers the next one; a
+            page read in chapters reads its sub-pages after itself; a space
+            draws a landing page of its sections; every other page lists its
+            sub-pages in the tree's order. */}
         {isSeries(page) && <SeriesEntries page={page} entries={children as Page[]} />}
-        {!isSeries(page) && children.length > 0 && (
+        {!isSeries(page) && layoutOf(page) === 'chapters' && <ChapterFlow chapters={children as Page[]} />}
+        {!isSeries(page) && layoutOf(page) === 'space' && <SpaceOverview page={page as Page} />}
+        {!isSeries(page) && !layoutOf(page) && children.length > 0 && (
           <section className="mt-7">
             <SectionHeading tight>{t('page.subpages')}</SectionHeading>
             {children.map((child) => (

@@ -43,6 +43,7 @@ import { movePage } from './page-parts';
 import { PageStatusChip } from './status';
 import { PublicKnowledgeMark } from './public-knowledge';
 import { isPinned, PageTypeChip, useIsSuperseded } from './organise';
+import { layoutOf } from './layouts';
 
 /** Which branches this device has folded. Never synced — see the note above. */
 const FOLDED_KEY = 'kolibri.folded-pages';
@@ -140,7 +141,10 @@ function TreeRow({ page, depth, shared }: { page: Page; depth: number; shared: S
   const { workspaceId, kin, activeId, canWrite, folds, selection, keep, matched, order, marks } = shared;
 
   const children = kin.get(page.id) ?? [];
-  const drawn = keep ? children.filter((child) => keep.has(child.id)) : children;
+  // A page read in chapters keeps them inside it: the tree says how many, and a
+  // filter still reaches one, so a chapter is found by its title as any page is.
+  const chaptered = layoutOf(page) === 'chapters';
+  const drawn = keep ? children.filter((child) => keep.has(child.id)) : chaptered ? [] : children;
   // A filter that hid its own matches behind a fold would be useless, so while
   // one is running the folds are ignored rather than cleared — they are still
   // there when the box is emptied.
@@ -187,7 +191,7 @@ function TreeRow({ page, depth, shared }: { page: Page; depth: number; shared: S
             read rather than measured. Drawn by the row itself: adjacent rows
             make the segments meet, which is what turns them into lines. */}
         {Array.from({ length: depth }, (_, at) => <span key={at} className="page-guide" aria-hidden="true" />)}
-        {children.length > 0 ? (
+        {drawn.length > 0 || (!chaptered && children.length > 0) ? (
           <Button
             variant="ghost" size="iconSm"
             onClick={() => folds.toggle(page.id)}
@@ -222,7 +226,12 @@ function TreeRow({ page, depth, shared }: { page: Page; depth: number; shared: S
           ))}
           {/* How much is behind the chevron, said while it is shut. Open, the
               rows themselves answer it and a number beside them is furniture. */}
-          {!open && children.length > 0 && <span className={navCount}>{children.length}</span>}
+          {chaptered && children.length > 0 && !keep && (
+            <span className={navCount} style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }} title={t('page.chapterCount', { count: children.length })}>
+              <Icon name="list" size={11} /> {children.length}
+            </span>
+          )}
+          {!chaptered && !open && children.length > 0 && <span className={navCount}>{children.length}</span>}
         </button>
       </div>
       {open && drawn.map((child) => (

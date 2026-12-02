@@ -194,6 +194,23 @@ describe('deleting a page over MCP', () => {
   });
 });
 
+describe('a page\'s place and properties over MCP', () => {
+  it('reads sub-pages as chapters, makes a space, and sets labels by name', async () => {
+    const audience = await tool(ada, 'create_label', { name: 'Audience: Owner', applies_to: 'pages' });
+    await tool(ada, 'create_label', { name: 'Kind of work', applies_to: 'tasks' });
+    const space = await tool(ada, 'create_page', { title: 'Help centre', layout: 'space' });
+    assert.equal(space.layout, 'space');
+    const page = await tool(ada, 'create_page', { title: 'Customers', parent: space.id, layout: 'chapters', labels: ['Audience: Owner'] });
+    assert.equal(page.layout, 'chapters');
+    assert.deepEqual(page.labels, [audience.id]);
+    await assert.rejects(() => tool(ada, 'update_page', { page: page.id, labels: ['Kind of work'] }), /is for tasks, not pages/);
+    await assert.rejects(() => tool(ada, 'update_page', { page: page.id, labels: ['No such label'] }), /not found/);
+    const plain = await tool(ada, 'update_page', { page: page.id, layout: '', labels: [] });
+    assert.equal(plain.layout, null);
+    assert.deepEqual(plain.labels, []);
+  });
+});
+
 describe('suggestions over MCP', () => {
   let page = '';
 

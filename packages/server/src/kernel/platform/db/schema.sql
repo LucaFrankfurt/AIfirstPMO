@@ -1235,6 +1235,10 @@ CREATE TABLE IF NOT EXISTS pages (
   superseded_by TEXT,
   -- Whether the sub-pages are dated entries of one recurring document.
   series       INTEGER NOT NULL DEFAULT 0,
+  -- How the page shows what is under it: 'chapters' reads its sub-pages as
+  -- chapters of itself, 'space' gives a top of the wiki a landing page of its
+  -- sections. NULL is a page and a list of sub-pages, as it always was.
+  layout       TEXT,
   -- The version cut when the page last reached a `final` rung, and whether the
   -- text has moved since. Server-written: the version is in `page_versions`.
   settled_version_id TEXT,
