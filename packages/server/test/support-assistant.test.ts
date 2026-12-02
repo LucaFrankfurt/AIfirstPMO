@@ -24,7 +24,7 @@ const { all, get, run } = await import('../src/kernel/platform/db/index.ts');
 const { resetRateLimits } = await import('../src/kernel/identity/ratelimit.ts');
 const { provideModel, AiError } = await import('../src/modules/ai-review/model.ts');
 const { parseAnswer, parseChoice, plainLabels, settled } = await import('../src/modules/support/assistant.ts');
-const { knowledgeOf } = await import('../src/modules/support/knowledge.ts');
+const { knowledgeOf, withoutRelated } = await import('../src/modules/support/knowledge.ts');
 const { visitorLanguage, writtenLanguage } = await import('../src/modules/support/language.ts');
 const { CONTEXT_LONG_VALUE_MAX, appScreensText, awaitsReply, contextFieldsText, isAppPath } = await import('@kolibri/shared');
 
@@ -699,6 +699,15 @@ describe('the knowledge', () => {
     assert.equal(get<any>(`SELECT public_knowledge FROM pages WHERE id = ?`, page.id).public_knowledge, 1);
     const trail = all<any>(`SELECT field, new_value FROM activities WHERE page_id = ? AND field = 'public_knowledge'`, page.id);
     assert.equal(trail.length, 1, 'the history says who put it in the public knowledge base');
+  });
+});
+
+describe('a page\'s list of other pages', () => {
+  it('is not read: the model cannot open what it names', () => {
+    const page = '> Staff.\n\n## Rules\n- One rule.\n\n## Related\n- [[Calendar]]\n- [[Billing]]\n\n### Under it\n- still the list\n\n## FAQ\n- **Q?** — A.\n\n## See also\n- [[Settings]]\n';
+    assert.equal(withoutRelated(page), '> Staff.\n\n## Rules\n- One rule.\n\n## FAQ\n- **Q?** — A.');
+    assert.equal(withoutRelated('# Related\nAll of it.'), '', 'a list of pages is not read, at any level');
+    assert.equal(withoutRelated('## Relatedness\nKept.'), '## Relatedness\nKept.', 'a heading that only starts with the word is the page\'s own');
   });
 });
 

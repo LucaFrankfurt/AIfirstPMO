@@ -84,7 +84,39 @@ export interface Knowledge {
  */
 function textOf(row: Row): string {
   const content = String(row.content ?? '');
-  return row.format === 'html' || row.format === 'board' ? htmlText(content) : row.format === 'canvas' ? '' : content;
+  return withoutRelated(row.format === 'html' || row.format === 'board' ? htmlText(content) : row.format === 'canvas' ? '' : content);
+}
+
+/** The headings under which a page lists other pages. */
+const RELATED = /^(?:related|related pages|see also|siehe auch|verwandte seiten|voir aussi)$/i;
+
+/**
+ * A page without its list of other pages — `## Related`, `See also` — down to
+ * the next heading of the same level or above.
+ *
+ * Such a list is titles in `[[brackets]]`: the model cannot open them, may not
+ * write them (its rules say so), and an answer rests on what a page says, not
+ * on what it points at. It was read all the same, on every question a page was
+ * given to — on the live knowledge base, every page of its template ends with
+ * one. Left out here, it is left out of `chars` too, so a page is measured as
+ * it is read.
+ */
+export function withoutRelated(text: string): string {
+  const out: string[] = [];
+  let skipping = 0;
+  for (const line of text.split('\n')) {
+    const heading = /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line);
+    if (heading) {
+      const level = heading[1].length;
+      if (skipping && level <= skipping) skipping = 0;
+      if (!skipping && RELATED.test(heading[2])) {
+        skipping = level;
+        continue;
+      }
+    }
+    if (!skipping) out.push(line);
+  }
+  return out.join('\n').trimEnd();
 }
 
 /** The line a page says its subject is called by, in the words a visitor uses. */

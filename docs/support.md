@@ -581,6 +581,9 @@ no other page.
   pages are not reached. At most 200 pages a widget.
 - The first 8,000 characters of a page. An HTML page and a board are read as their words, not their
   tags; a canvas keeps its words on its boards and reads as nothing.
+- Not a page's list of other pages — a section headed *Related*, *See also* or *Siehe auch*, to the
+  next heading of its level: titles the model cannot open and may not write, paid for on every
+  question the page was given to. `chars` in `list_widgets` counts a page without it.
 - A private page is never read, marked or not.
 - A new page, and a page made from a template, starts unmarked.
 - The upgrade marks nothing: a widget whose pages are unmarked hands every question over until
