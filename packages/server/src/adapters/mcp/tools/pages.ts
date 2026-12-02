@@ -789,6 +789,39 @@ export const pageTools: ToolDef[] = [
     },
   },
   {
+    name: 'delete_page',
+    title: 'Delete page',
+    description: 'Move a page to the trash, where it can be restored from. By id — or by its exact title while no other page has '
+      + 'that title: two pages of one title are told apart by id, and the refusal names them. A page with sub-pages is refused '
+      + 'until they are moved or deleted. Links to it stay as written, and lead to whichever page has the title next.',
+    destructive: true,
+    schema: { type: 'object', required: ['page'], properties: { page: { type: 'string', description: 'Its id, or its exact title' }, workspace_id: { type: 'string' } } },
+    run: (args, ctx) => {
+      const workspaceId = workspaceOf(args, ctx);
+      requireWrite(ctx, workspaceId);
+      const ref = String(args.page).trim();
+      /* `findPage` takes a title as readily as an id and picks one of two
+         pages that share it — fine for reading, wrong for a delete: the reason
+         this tool exists is three empty pages that share their titles with the
+         real ones, each of which a title would as likely have found. */
+      const named = all<Row>(
+        `SELECT id, parent_id FROM pages WHERE workspace_id = ? AND deleted_at IS NULL AND lower(title) = lower(?) AND id <> ?`,
+        workspaceId, ref, ref,
+      );
+      if (named.length > 1) {
+        throw new McpError(`${named.length} pages are called "${ref}"; name the one to delete by its id: `
+          + named.map((row) => `${row.id}${row.parent_id ? ` (under ${row.parent_id})` : ' (top level)'}`).join(', '));
+      }
+      const page = findPage(ref, workspaceId, ctx);
+      // Refused rather than taken along: the pages under one are rarely what
+      // somebody deleting it by name had in mind, and a tool has no dialog to say how many.
+      const below = Number(get<Row>(`SELECT COUNT(*) AS n FROM pages WHERE parent_id = ? AND deleted_at IS NULL`, page.id)?.n ?? 0);
+      if (below) throw new McpError(`"${page.title}" has ${below} sub-page${below === 1 ? '' : 's'}; move or delete ${below === 1 ? 'it' : 'them'} first`);
+      deleteEntity('page', String(page.id), writeOpts(workspaceId, ctx));
+      return { deleted: page.id, title: page.title };
+    },
+  },
+  {
     name: 'comment_page',
     title: 'Comment on a page',
     description: 'Add a markdown comment to a page\'s discussion. On a canvas, name an `artboard` to pin it there — at `x`, `y` in the board\'s own pixels, its top-left corner if left out.',
