@@ -21,7 +21,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  excerpt, identifiersIn, matchesTerms, pageExcerpt, parseTerms, passesFilters, printQuery,
+  excerpt, identifiersIn, matchesTerms, pageExcerpt, parseTerms, passesFilters, pathOf, printQuery,
   termsKey, type StateGroup, type Task,
 } from '@kolibri/shared';
 import { Header } from '../../design-system/chrome';
@@ -422,12 +422,16 @@ export function Search() {
 
 /** A task is drawn the way a task is drawn everywhere else in the app. */
 function Result({ hit, onOpen }: { hit: Hit; onOpen: (hit: Hit) => void }) {
+  const t = useT();
   const task = hit.kind === 'task' ? byId('task', hit.id) : undefined;
   if (task) return <TaskRow task={task} onOpen={() => onOpen(hit)} showProject />;
   // The heading above already says what kind of thing this is, so the space at
   // the end of the row says where it is instead — which is the question
   // somebody looking at two pages of the same name actually has.
   const project = hit.kind === 'project' ? undefined : byId('project', projectOf(hit));
+  // A page says where it hangs as well: two "Preise" in one project are two
+  // places, and the project alone named them both the same.
+  const where = hit.kind === 'page' ? pathOf(hit.id, (id) => byId('page', id), t('common.untitled')) : '';
   return (
     <button type="button" className="task-row w-full text-left" onClick={() => onOpen(hit)}>
       <Icon name={KIND_ICON[hit.kind] ?? 'page'} size={15} />
@@ -435,7 +439,11 @@ function Result({ hit, onOpen }: { hit: Hit; onOpen: (hit: Hit) => void }) {
         <span className="block truncate">{hit.title || hit.snippet}</span>
         {hit.snippet && hit.title && <span className="block truncate text-label text-muted">{hit.snippet}</span>}
       </span>
-      {project && <span className="truncate text-caption text-muted">{project.name}</span>}
+      {(project || where) && (
+        <span className="truncate text-caption text-muted" style={{ maxWidth: '45%' }}>
+          {[project?.name, where].filter(Boolean).join(' · ')}
+        </span>
+      )}
     </button>
   );
 }

@@ -215,6 +215,29 @@ describe('a canvas and its boards, together', () => {
       'a board deleted before the canvas came back with it');
   });
 
+  it('leaves a board deleted on its own in the trash, even in the same millisecond as its canvas', async () => {
+    const page = (await ok(`/api/workspaces/${workspace}/pages`, {
+      cookie: author.cookie, body: { title: 'Same instant', format: 'canvas' },
+    })).id;
+    const kept = (await board(author.cookie, page, 'Kept')).id;
+    const gone = (await board(author.cookie, page, 'Removed first')).id;
+    // One millisecond for both deletes: what a fast machine does by itself,
+    // and what made "deleted at or after the canvas" take this board back.
+    const realNow = Date.now;
+    const instant = realNow();
+    Date.now = () => instant;
+    try {
+      await ok(`/api/artboards/${gone}`, { cookie: author.cookie, method: 'DELETE' });
+      await ok(`/api/pages/${page}`, { cookie: author.cookie, method: 'DELETE' });
+    } finally {
+      Date.now = realNow;
+    }
+    await ok(`/api/pages/${page}`, { cookie: author.cookie, method: 'PATCH', body: { deleted_at: null } });
+    assert.equal((await call(`/api/artboards/${kept}`, { cookie: author.cookie })).body.deleted_at, null, 'the board that went with the canvas came back');
+    const stillGone = await call(`/api/artboards/${gone}`, { cookie: author.cookie });
+    assert.ok(stillGone.status === 404 || stillGone.body.deleted_at !== null, 'a board deleted on its own came back with the canvas');
+  });
+
   it('sends its boards to the people it is opened up to', async () => {
     // The colleague's device is up to date and has never been sent the board.
     const cursor = (await ok(`/api/sync/pull?workspace=${workspace}&since=0`, { cookie: colleague.cookie })).cursor;

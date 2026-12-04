@@ -91,6 +91,13 @@ export function cleanContextFields(value: unknown): WidgetContextField[] {
  * the screen by the second name got no link to it.
  */
 export const APP_SCREENS_MAX = 60;
+
+/**
+ * How much of one knowledge page a widget's model reads. Here rather than in
+ * the server's `knowledge.ts` because a widget's page picker says it beside
+ * each page, and one number in two places is one that drifts.
+ */
+export const KNOWLEDGE_PAGE_CHARS = 8_000;
 export const isAppPath = (value: unknown): value is string =>
   typeof value === 'string' && /^\/(?!\/)[^\s\\]{0,199}$/.test(value);
 

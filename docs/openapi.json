@@ -3885,6 +3885,18 @@
               "type": "string"
             }
           },
+          "layout": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "chapters",
+              "space",
+              null
+            ],
+            "description": "How the page shows what is under it. `chapters`: its sub-pages are read as chapters of it, one after another, and the tree shows them as a count; `space`: a top of the wiki, with a landing page of its sections. Absent — and absent on rows a device synced before the field existed — is the page and its list of sub-pages."
+          },
           "parent_id": {
             "type": [
               "string",
@@ -22378,6 +22390,41 @@
         "operationId": "postWorkspacesInvites",
         "summary": "POST /api/workspaces/:id/invites",
         "description": "Defined in `packages/server/src/kernel/identity/routes/workspaces.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workspaces/{id}/knowledge-coverage": {
+      "get": {
+        "operationId": "getWorkspacesKnowledgeCoverage",
+        "summary": "GET /api/workspaces/:id/knowledge-coverage",
+        "description": "Defined in `packages/server/src/modules/support/routes/support.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
         "tags": [
           "hand-written"
         ],

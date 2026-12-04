@@ -53,6 +53,11 @@ const KINDS: { entity: EntityName; label: TranslationKey; icon: string }[] = [
   // by number, and the number is never handed out again — so the deleted one
   // is the only `INC-7` there will ever be, and putting it back is the undo.
   { entity: 'incident', label: 'trash.kindIncident', icon: 'alert' },
+  // A removed file goes to the trash like everything else — the server keeps
+  // it there, and `delete_attachment` said so — but this list never showed one,
+  // so the only way back for a file somebody removed by mistake was an
+  // assistant that knew its id.
+  { entity: 'attachment', label: 'trash.kindFile', icon: 'attach' },
 ];
 
 interface Entry {

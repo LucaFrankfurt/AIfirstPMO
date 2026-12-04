@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { asIdentifier, matchesTerms, pageExcerpt, parseTerms } from '@kolibri/shared';
+import { asIdentifier, matchesTerms, pageExcerpt, parseTerms, pathOf } from '@kolibri/shared';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { useNavigate } from 'react-router-dom';
-import { list, useQuery } from './kernel/sync/store';
+import { byId, list, useQuery } from './kernel/sync/store';
 import { createPage } from './kernel/sync/mutations';
 import { useOpenTask } from './kernel/design-system/navigation';
 import { DESTINATIONS, enabled } from './kernel/design-system/nav';
@@ -132,7 +132,9 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
         id: page.id,
         icon: 'page',
         title: page.title,
-        hint: t('page.title'),
+        // Where it hangs rather than that it is a page: the icon says that, and
+        // two pages of one name are told apart by their place.
+        hint: pathOf(page.id, (id) => byId('page', id), t('common.untitled')) || t('page.title'),
         run: go(`/pages/${page.id}`),
       }));
 

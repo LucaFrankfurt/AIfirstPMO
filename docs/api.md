@@ -376,6 +376,7 @@ GET  /api/widgets/:id/secret              admin, write scope; the secret a host 
 POST /api/widgets/:id/secret              admin, write scope; a new one — every token signed with the old one stops
 GET  /api/widgets/:id/usage               admin; what its model used today and over 30 days, by kind (answer, draft, try)
 GET  /api/workspaces/:id/ai-usage         admin; what the workspace's own asking used today and over 30 days, by kind (review, board)
+GET  /api/workspaces/:id/knowledge-coverage admin; how many support answers named each page over 30 days, and the questions the model handed over
 POST /api/conversations/:id/task          a task in the widget's project, the transcript as its description
 POST /api/conversations/:id/suggest       a draft from the widget's assistant: { answer, sources, source_ids, handover }
 GET  /api/conversations/:id/typing        { visitor: boolean }

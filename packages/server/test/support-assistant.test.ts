@@ -1702,3 +1702,18 @@ describe('the support chat\'s own model', () => {
   });
 });
 
+
+describe('what the knowledge is used for', () => {
+  it('counts the pages answers rested on, and keeps the questions handed over for want of one', async () => {
+    reply = () => '{"answer":"The shop plan is 29 EUR a month.","sources":["Prices"],"handover":false,"person":false}';
+    await visitorSays('What does the shop plan cost, again?');
+    reply = () => '{"answer":"","sources":[],"handover":true,"person":false}';
+    await visitorSays('Can I pay in Bitcoin?');
+    const prices = get<any>(`SELECT id FROM pages WHERE workspace_id = ? AND title = 'Prices'`, workspaceId).id;
+    const coverage = await ok(`/api/workspaces/${workspaceId}/knowledge-coverage`);
+    assert.equal(coverage.days, 30);
+    assert.ok(coverage.sources[prices] >= 1, 'the page the answer named is counted');
+    assert.ok(coverage.answers >= coverage.sources[prices]);
+    assert.ok(coverage.unanswered.some((one: any) => one.question === 'Can I pay in Bitcoin?'), 'the question nobody answered is kept');
+  });
+});

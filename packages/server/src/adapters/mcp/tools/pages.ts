@@ -2,7 +2,7 @@
  * The wiki: reading it, writing it, and starting from a template.
  */
 import {
-  artboard, findAnchor, isBoardFormat, isPin, isSuperseded, linkGraph, makeAnchor, orderKey, pageResolver, passageOf, statusOf,
+  artboard, findAnchor, isBoardFormat, isPin, isSuperseded, linkGraph, makeAnchor, orderKey, pageResolver, passageOf, pathOf, sameTitle, statusOf,
   textAnchor, wikiLinks,
   type LinkablePage, type PageFormat, type PageStatus,
 } from '@kolibri/shared';
@@ -13,7 +13,7 @@ import { lastPageOrder, listVersions, nameVersion, renameFollowers } from '../..
 import { addSeriesEntry, dayFor } from '../../../modules/pages/series.ts';
 import { uid } from '../../../kernel/platform/ids.ts';
 import {
-  findPage, findProject, McpError, requireWrite, str, type McpCtx, type ToolDef, visiblePagesSql, workspaceOf, writeOpts,
+  findLabel, findPage, findProject, McpError, requireWrite, str, type McpCtx, type ToolDef, visiblePagesSql, workspaceOf, writeOpts,
 } from '../kit.ts';
 
 /**
@@ -37,6 +37,26 @@ const linkablePages = (workspaceId: string, userId: string): LinkablePage[] =>
     content: String(row.content ?? ''),
     created_at: Number(row.created_at ?? 0),
   }));
+
+/**
+ * The other pages a page's title already names, with where each hangs — said
+ * in the answer to a create or a rename, because a `[[link]]` reaches only the
+ * oldest page of a title, and an assistant that makes the second one should
+ * know it made a page links cannot reach (or one that takes them away). Empty,
+ * and left out of the answer, where the title is the page's own.
+ */
+function titleShared(row: Row): { same_title?: { id: string; path: string; links_lead_here: boolean }[] } {
+  const workspaceId = String(row.workspace_id);
+  const others = sameTitle(all<Row>(
+    `SELECT id, title, parent_id, created_at FROM pages WHERE workspace_id = ? AND deleted_at IS NULL AND is_template = 0`, workspaceId,
+  ).map((one) => ({ id: String(one.id), title: String(one.title ?? ''), parent_id: one.parent_id ? String(one.parent_id) : null, created_at: Number(one.created_at ?? 0) })),
+  String(row.title ?? ''), String(row.id));
+  if (!others.length) return {};
+  const lookup = (id: string) => get<Row>(`SELECT title, parent_id FROM pages WHERE id = ?`, id) as { title?: string; parent_id?: string | null } | undefined;
+  // Asked of the resolver the links use, so an exact-case match beats an older folded one here as there.
+  const reached = pageResolver([...others, { id: String(row.id), title: String(row.title ?? ''), created_at: Number(row.created_at ?? 0) }])(String(row.title ?? ''));
+  return { same_title: others.map((other) => ({ id: other.id, path: pathOf(other.id, lookup), links_lead_here: reached?.id === String(row.id) })) };
+}
 
 /**
  * A page as an assistant reads it: everything but `body`.
@@ -146,7 +166,7 @@ function findSuccessor(page: Row | null, ref: string, workspaceId: string, ctx: 
   return String(successor.id);
 }
 
-/** The four organising fields `create_page` and `update_page` both take. */
+/** The organising fields `create_page` and `update_page` both take. */
 const ORGANISE = {
   type: { type: 'string', description: 'What kind of document it is — a name or id from `list_page_types`. `""` clears it.' },
   pinned: { type: 'boolean', description: 'Pin it to the top of the wiki as the reference page on its subject.' },
@@ -155,6 +175,14 @@ const ORGANISE = {
     description: 'The page that replaced this one (id or exact title). It is moved to the workspace\'s superseded rung and shows a "replaced by" notice. `""` clears it.',
   },
   series: { type: 'boolean', description: 'Make its sub-pages dated entries of one recurring document (minutes, a weekly scorecard). `new_series_entry` adds the next one.' },
+  labels: {
+    type: 'array', items: { type: 'string' },
+    description: 'The whole list of its labels, by name or id — each one that may go on a page. A label named `Group: Value` (`Audience: Owner`, `Industry: Gastro`) is a property the library filters by. `[]` takes them all off.',
+  },
+  layout: {
+    type: 'string', enum: ['chapters', 'space', ''],
+    description: 'How it shows what is under it: `chapters` reads its sub-pages as chapters of it, one after another (the tree shows them as a count); `space` makes it a top of the wiki with a landing page of its sections; `""` is a page with a list of sub-pages.',
+  },
 } as const;
 
 /** The organising fields a call asked for, as a patch. */
@@ -164,6 +192,17 @@ function organise(args: Record<string, unknown>, page: Row | null, workspaceId: 
   if (args.pinned !== undefined) patch.pinned = marked(args.pinned);
   if (args.replaced_by !== undefined) patch.superseded_by = findSuccessor(page, String(args.replaced_by ?? ''), workspaceId, ctx);
   if (args.series !== undefined) patch.series = marked(args.series);
+  if (args.layout !== undefined) patch.layout = args.layout === 'chapters' || args.layout === 'space' ? args.layout : null;
+  if (args.labels !== undefined) {
+    if (!Array.isArray(args.labels)) throw new McpError('labels is a list of label names or ids');
+    // Refused by name rather than dropped: a label quietly missing is a page
+    // the library's filter never finds, and nobody would know why.
+    patch.labels = [...new Set(args.labels.map((ref: unknown) => {
+      const label = findLabel(String(ref), workspaceId);
+      if (label.applies_to === 'tasks') throw new McpError(`The label "${label.name}" is for tasks, not pages`);
+      return String(label.id);
+    }))];
+  }
   return patch;
 }
 
@@ -426,13 +465,13 @@ export const pageTools: ToolDef[] = [
         ...(args.public_knowledge === undefined ? {} : { public_knowledge: marked(args.public_knowledge) }),
         ...(args.public_url === undefined ? {} : { public_url: publicUrl(args.public_url) }),
       }, writeOpts(workspaceId, ctx));
-      if (!board) return pageView(row);
+      if (!board) return { ...pageView(row), ...titleShared(row) };
       const made = writeEntity('artboard', uid(), {
         workspace_id: workspaceId, page_id: row.id, title: String(args.title), kind: 'html',
         content: String(args.content ?? ''), x: 0, y: 0, w: finite(args.w) ?? 1280, h: finite(args.h) ?? 800,
         sort_order: orderKey(null, null),
       }, writeOpts(workspaceId, ctx));
-      return { ...pageView(row), artboard: boardSummary(made.row), url: `${env.publicUrl}/pages/${row.id}` };
+      return { ...pageView(row), ...titleShared(row), artboard: boardSummary(made.row), url: `${env.publicUrl}/pages/${row.id}` };
     },
   },
   {
@@ -493,7 +532,7 @@ export const pageTools: ToolDef[] = [
       const { row } = writeEntity('page', page.id, patch, writeOpts(workspaceId, ctx));
       // Said in the answer, because rewriting other people's pages is a real
       // thing to have done and the caller is the only one who can mention it.
-      return { ...pageView(row), ...(following ? { links_followed: following } : {}) };
+      return { ...pageView(row), ...(following ? { links_followed: following } : {}), ...(args.title !== undefined ? titleShared(row) : {}) };
     },
   },
   {

@@ -534,7 +534,7 @@ export const ENTITIES = {
     fields: [
       'workspace_id', 'project_id', 'parent_id', 'title', 'icon', 'content', 'format', 'body',
       'sort_order', 'archived', 'access', 'labels', 'watchers', 'is_template', 'public_knowledge', 'public_url',
-      'created_by', 'cover_url', 'status_id', 'type_id', 'pinned', 'superseded_by', 'series',
+      'created_by', 'cover_url', 'status_id', 'type_id', 'pinned', 'superseded_by', 'series', 'layout',
     ],
     /*
      * What "Final" was said about, and whether the text has moved since. The

@@ -180,11 +180,34 @@ describe('deleting a page over MCP', () => {
     assert.deepEqual(await tool(ada, 'delete_page', { page: empty }), { deleted: empty, title: 'Languages' });
     await assert.rejects(() => tool(ada, 'get_page', { page: empty }), /not found/);
     assert.equal((await tool(ada, 'get_page', { page: 'Languages' })).id, real, 'the title is the other page\'s now');
+    // Made again, the second one is told so — and that links do not reach it.
+    const again = await tool(ada, 'create_page', { title: 'Languages', parent: real });
+    assert.deepEqual(again.same_title, [{ id: real, path: '', links_lead_here: false }]);
+    const renamed = await tool(ada, 'update_page', { page: again.id, title: 'Languages (old notes)' });
+    assert.equal(renamed.same_title, undefined, 'a title of its own says nothing');
+    await tool(ada, 'delete_page', { page: again.id });
 
     const parent = (await tool(ada, 'create_page', { title: 'Handbook' })).id;
     await tool(ada, 'create_page', { title: 'Chapter one', parent });
     await assert.rejects(() => tool(ada, 'delete_page', { page: parent }), /\W*Handbook\W* has 1 sub-page; move or delete it first/);
     assert.equal((await tool(ada, 'get_page', { page: parent })).id, parent, 'refused, and still there');
+  });
+});
+
+describe('a page\'s place and properties over MCP', () => {
+  it('reads sub-pages as chapters, makes a space, and sets labels by name', async () => {
+    const audience = await tool(ada, 'create_label', { name: 'Audience: Owner', applies_to: 'pages' });
+    await tool(ada, 'create_label', { name: 'Kind of work', applies_to: 'tasks' });
+    const space = await tool(ada, 'create_page', { title: 'Help centre', layout: 'space' });
+    assert.equal(space.layout, 'space');
+    const page = await tool(ada, 'create_page', { title: 'Customers', parent: space.id, layout: 'chapters', labels: ['Audience: Owner'] });
+    assert.equal(page.layout, 'chapters');
+    assert.deepEqual(page.labels, [audience.id]);
+    await assert.rejects(() => tool(ada, 'update_page', { page: page.id, labels: ['Kind of work'] }), /is for tasks, not pages/);
+    await assert.rejects(() => tool(ada, 'update_page', { page: page.id, labels: ['No such label'] }), /not found/);
+    const plain = await tool(ada, 'update_page', { page: page.id, layout: '', labels: [] });
+    assert.equal(plain.layout, null);
+    assert.deepEqual(plain.labels, []);
   });
 });
 

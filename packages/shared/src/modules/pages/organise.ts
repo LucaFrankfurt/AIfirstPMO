@@ -171,3 +171,86 @@ export function findSeries<T extends SeriesCandidate>(pages: readonly T[], title
  */
 export const entryDay = (page: { title?: string | null; created_at: number }): string =>
   (page.title ?? '').match(/(\d{4}-\d{2}-\d{2})(?!.*\d{4}-\d{2}-\d{2})/)?.[1] ?? localDay(page.created_at);
+
+/** The least a page has to say for its place in the tree to be put into words. */
+export interface PlacedPage {
+  title?: string | null;
+  parent_id?: string | null;
+}
+
+/**
+ * Where a page hangs, as words: its ancestors' titles, outermost first,
+ * joined by ` › ` — empty for a page at the top level.
+ *
+ * Shown wherever a page is found by its title. A wiki split into small pages
+ * for a support model has many that read alike — fifteen "(customer view)",
+ * twenty-nine "Topic: sub-topic" on the first real instance — and the palette,
+ * the search, the `[[` menu and a widget's page picker named them by title
+ * alone, so two of one name were the same line twice. Where it hangs is the
+ * difference. Walked through `lookup` rather than a list, so a caller holding
+ * a store or a map pays for the depth and not for the whole wiki; a tree that
+ * loops — two devices each making a legal move apart — stops at the repeat.
+ */
+export function pathOf(pageId: string, lookup: (id: string) => PlacedPage | undefined, untitled = 'Untitled'): string {
+  const trail: string[] = [];
+  const seen = new Set<string>([pageId]);
+  let at = lookup(pageId)?.parent_id ?? null;
+  while (at && !seen.has(at)) {
+    seen.add(at);
+    const parent = lookup(at);
+    if (!parent) break;
+    trail.unshift(String(parent.title ?? '').trim() || untitled);
+    at = parent.parent_id ?? null;
+  }
+  return trail.join(' › ');
+}
+
+/**
+ * The other pages a title already names — folded the way a link folds it, so
+ * a second "Languages" is found whatever its case. What a link to that title
+ * reaches is the oldest of all of them (`pageResolver`), which is why a second
+ * one is worth saying out loud: on the first real instance three empty pages,
+ * made from links before the real ones existed, drew 43 links away unseen.
+ */
+export function sameTitle<T extends { id: string; title?: string | null }>(pages: readonly T[], title: string, except?: string): T[] {
+  const key = pageKey(title);
+  if (!key) return [];
+  return pages.filter((page) => page.id !== except && pageKey(String(page.title ?? '')) === key);
+}
+
+/**
+ * A label's group and value: `Audience: Owner` is both, at the first `: `; a
+ * label without one is a value in no group.
+ *
+ * How a property is spelled without a field for it. The knowledge base wrote
+ * its properties as a table in every page's text — *Who: Owner · Staff*,
+ * *Industry: Beauty · Gastro* — where nothing could filter by them. As labels
+ * named this way they are set where labels are set, sync and work offline as
+ * labels do, and the library filters by each group (`library.tsx`).
+ */
+export function labelFacet(name: string): { group: string; value: string } {
+  const at = name.indexOf(': ');
+  return at > 0 ? { group: name.slice(0, at).trim(), value: name.slice(at + 2).trim() } : { group: '', value: name.trim() };
+}
+
+/** How much of a text file is read into its page: a handbook's worth, not a database export. */
+export const FILE_TEXT_BYTES = 60_000;
+
+/**
+ * The words of a short text file, as the page made for it shows them —
+ * markdown as it is, any other text as written — or nothing.
+ *
+ * So a file added as an entry of the wiki is found by what it says and read by
+ * a support model given its page. Not a PDF's words: reading one needs a
+ * library the server does not have, and adding one is a decision of its own.
+ */
+export async function readableText(file: { name: string; type: string; size: number; text(): Promise<string> }): Promise<string> {
+  if (file.size > FILE_TEXT_BYTES) return '';
+  const markdown = file.type === 'text/markdown' || /\.(md|markdown)$/i.test(file.name);
+  const plain = file.type.startsWith('text/') || /\.(txt|csv|tsv|json)$/i.test(file.name);
+  if (!markdown && !plain) return '';
+  const text = (await file.text()).trim();
+  if (!text) return '';
+  // A fence inside the text would end the block early; a zero-width space keeps it text.
+  return markdown ? text : '```\n' + text.replace(/```/g, '`\u200b``') + '\n```';
+}

@@ -8,7 +8,7 @@
 import { useEffect, useState } from 'react';
 import {
   ASSISTANT_STYLE_MAX, WIDGET_ASSISTANTS, WIDGET_IDENTITIES, appScreensText, cleanAppScreens, cleanContextFields, cleanOrigins,
-  contextFieldsText, isWidgetColor, widgetSnippet,
+  KNOWLEDGE_PAGE_CHARS, contextFieldsText, isWidgetColor, pathOf, widgetSnippet,
   type Widget, type WidgetAssistant, type WidgetIdentity,
 } from '@kolibri/shared';
 import { Empty } from '../../kernel/design-system/ui/empty';
@@ -16,6 +16,7 @@ import { Icon } from '../../kernel/design-system/ui/icon';
 import { Sheet, useConfirm } from '../../kernel/design-system/ui/sheet';
 import { useAction, useToast } from '../../kernel/design-system/ui/toast';
 import { Button } from '../../kernel/design-system/ui/button';
+import { MenuButton } from '../../kernel/design-system/ui/menu-button';
 import { Chip } from '../../kernel/design-system/ui/chip';
 import { Input, Label, Select, Textarea, checkRow } from '../../kernel/design-system/ui/field';
 import { SectionHeading } from '../../kernel/design-system/ui/section';
@@ -25,7 +26,7 @@ import { useFeature, useMembers, useRunsWorkspace } from '../../kernel/identity/
 import { api } from '../../kernel/sync/api';
 import { create, remove, update } from '../../kernel/sync/mutations';
 import { serverOrigin } from '../../kernel/sync/server';
-import { list, useQuery } from '../../kernel/sync/store';
+import { byId, list, useQuery } from '../../kernel/sync/store';
 
 const ASSISTANT_LABEL = { off: 'widgets.assistantOff', suggest: 'widgets.assistantSuggest', answer: 'widgets.assistantAnswer' } as const;
 const ASSISTANT_HINT = { off: 'widgets.assistantOffHint', suggest: 'widgets.assistantSuggestHint', answer: 'widgets.assistantAnswerHint' } as const;
@@ -154,6 +155,7 @@ function WidgetSheet({ widget, onClose }: { widget: Widget | null; onClose: () =
     [],
   );
   const offered = pages.filter((page) => Number(page.public_knowledge) === 1);
+  const whereOf = (id: string) => pathOf(id, (one) => byId('page', one), t('widgets.untitledPage'));
   const titleOf = new Map(pages.map((page) => [page.id, page.title || t('widgets.untitledPage')]));
   // Chosen before the mark existed, or unmarked since: kept in the list, and
   // said to be unread, so removing the mark never silently empties a widget.
@@ -263,12 +265,26 @@ function WidgetSheet({ widget, onClose }: { widget: Widget | null; onClose: () =
         {assistant !== 'off' && (
           <>
             <Label label={t('widgets.knowledge')} hint={t('widgets.knowledgeHint')}>
-              <Select value="" disabled={!offered.length} onChange={(event) => event.target.value && setKnowledge((now) => [...now, event.target.value])}>
-                <option value="">{t('widgets.knowledgeAdd')}</option>
-                {offered.filter((page) => !knowledge.includes(page.id)).map((page) => (
-                  <option key={page.id} value={page.id}>{page.title || t('widgets.untitledPage')}</option>
-                ))}
-              </Select>
+              {/* Searchable, with where each page hangs and how much of it the
+                  model reads: a native list of a hundred titles A–Z, many of
+                  them "(customer view)", was the picker for a knowledge base. */}
+              <MenuButton
+                variant="secondary"
+                disabled={!offered.length}
+                search
+                label={t('widgets.knowledgeAdd')}
+                items={offered.filter((page) => !knowledge.includes(page.id)).map((page) => ({
+                  id: page.id,
+                  label: page.title || t('widgets.untitledPage'),
+                  hint: [
+                    whereOf(page.id),
+                    t('widgets.pageChars', { count: Math.min(String(page.content ?? '').length, KNOWLEDGE_PAGE_CHARS).toLocaleString(currentLocale()) }),
+                  ].filter(Boolean).join(' · '),
+                  onSelect: () => setKnowledge((now) => [...now, page.id]),
+                }))}
+              >
+                {t('widgets.knowledgeAdd')}
+              </MenuButton>
             </Label>
             {!offered.length && <p className="m-0 text-label text-muted">{t('widgets.knowledgeNone')}</p>}
             {knowledge.length > 0 && (
@@ -276,7 +292,7 @@ function WidgetSheet({ widget, onClose }: { widget: Widget | null; onClose: () =
                 {knowledge.map((id) => (
                   <Chip key={id} className="h-7 leading-7" title={unread.has(id) ? t('widgets.notPublic') : undefined}>
                     {unread.has(id) && <Icon name="alert" size={12} className="text-warn" />}
-                    <span className={`max-w-[200px] truncate${unread.has(id) ? ' line-through text-muted' : ''}`}>{titleOf.get(id) ?? t('widgets.untitledPage')}</span>
+                    <span className={`max-w-[200px] truncate${unread.has(id) ? ' line-through text-muted' : ''}`} title={whereOf(id) || undefined}>{titleOf.get(id) ?? t('widgets.untitledPage')}</span>
                     <button type="button" aria-label={t('action.remove')} onClick={() => setKnowledge((now) => now.filter((one) => one !== id))}>×</button>
                   </Chip>
                 ))}

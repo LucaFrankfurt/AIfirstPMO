@@ -1424,6 +1424,11 @@ export interface PageType extends Base {
   sort_order: string;
 }
 
+/** How a page shows what is under it; see `Page.layout`. */
+export const PAGE_LAYOUTS = ['chapters', 'space'] as const;
+export type PageLayout = typeof PAGE_LAYOUTS[number];
+export const isPageLayout = (value: unknown): value is PageLayout => (PAGE_LAYOUTS as readonly unknown[]).includes(value);
+
 export interface Page extends Base {
   workspace_id: ID;
   project_id: ID | null;
@@ -1514,6 +1519,14 @@ export interface Page extends Base {
    * first and makes the next one with a title in one date format.
    */
   series?: number;
+  /**
+   * How the page shows what is under it. `chapters`: its sub-pages are read
+   * as chapters of it, one after another, and the tree shows them as a count;
+   * `space`: a top of the wiki, with a landing page of its sections. Absent —
+   * and absent on rows a device synced before the field existed — is the
+   * page and its list of sub-pages.
+   */
+  layout?: PageLayout | null;
   /**
    * The version cut when this page last reached a `final` rung — what "Final"
    * was said *about*. Server-written: the version table is the server's.
