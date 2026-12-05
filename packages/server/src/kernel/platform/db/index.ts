@@ -32,6 +32,10 @@ for (const [table, column, definition] of [
   // to a table that is about to be replaced by one without it.
   ['cycles', 'projects', `TEXT NOT NULL DEFAULT '[]'`],
   ['modules', 'projects', `TEXT NOT NULL DEFAULT '[]'`],
+  // Which projects ask a field, when it is not one project's own (KOL-15).
+  // Before the rebuild for the same reason as the two above. Read defensively
+  // on the screens, since the table has synced.
+  ['custom_fields', 'projects', `TEXT NOT NULL DEFAULT '[]'`],
   ['users', 'email_prefs', `TEXT NOT NULL DEFAULT 'important'`],
   ['users', 'email_verified_at', 'INTEGER'],
   ['users', 'locale', 'TEXT'],
@@ -393,6 +397,12 @@ db.exec(`CREATE INDEX IF NOT EXISTS attachments_checksum ON attachments (checksu
  * that spans projects — one launch the API, the app and the website are all
  * working towards — was as unsayable as a shared fortnight was, and answering
  * "how far along is the launch" meant adding up three progress bars by hand.
+ *
+ * The fourth is a custom field, by the same rule again. "Impact", "Urgency" and
+ * "T-shirt size" were typed into every project that wanted them, as separate
+ * fields with separately drifting choices, and a task moved between two of
+ * them arrived without its answers (KOL-15). Existing fields keep their
+ * project; nothing is rewritten here either.
  */
 let rebuilt = false;
 for (const [table, column] of [
@@ -402,6 +412,7 @@ for (const [table, column] of [
   ['notifications', 'workspace_id'],
   ['cycles', 'project_id'],
   ['modules', 'project_id'],
+  ['custom_fields', 'project_id'],
 ] as const) {
   const info = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string; notnull: number }[];
   if (!info.some((c) => c.name === column && c.notnull)) continue;

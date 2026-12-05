@@ -1,7 +1,7 @@
 import { Fragment, useMemo, useState } from 'react';
 import type { Field, Filters, Layout, StateGroup, Task } from '@kolibri/shared';
 import {
-  FIELD_ANSWERED, FIELD_EMPTY, emptyValue, fieldChoices, fieldMatches, fieldValueId, labelApplies,
+  FIELD_ANSWERED, FIELD_EMPTY, coversProject, emptyValue, fieldChoices, fieldMatches, fieldValueId, labelApplies,
   countFilters, formatFieldValue, isDoneGroup, isGroupable, matchesTerms, orderKey,
   parseTerms, passesFilters, PRIORITIES, readFieldValue,
 } from '@kolibri/shared';
@@ -33,6 +33,7 @@ import { cn } from '../../kernel/design-system/cn';
 import { navCount } from '../../kernel/design-system/ui/nav';
 import { Popover, PopoverContent, PopoverTrigger } from '../../kernel/design-system/ui/popover';
 import { GanttView } from '../planning/gantt';
+import { useDeleteState } from '../planning/delete-state';
 import { Segmented, SegmentedItem } from '../../kernel/design-system/ui/segmented';
 import { DataTable, Td, Th, Tr, rowOpen, tableCell } from '../../kernel/design-system/ui/data-table';
 
@@ -574,6 +575,9 @@ export function BoardView({
   const removal = useDeleteTask();
   /** `null` while the button is a button; a string while it is a field. */
   const [draftColumn, setDraftColumn] = useState<string | null>(null);
+  /** The column whose name is being typed over, and what has been typed. */
+  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
+  const deleteState = useDeleteState();
 
   const groups = useMemo(
     () => groupTasks(tasks, view.groupBy === 'none' ? 'state' : view.groupBy, { states, members, labels, t }),
@@ -633,6 +637,15 @@ export function BoardView({
           : field.kind === 'checkbox' ? true : groupId;
       setFieldValue(task, field, next);
     }
+  };
+
+  /** An empty name is a slip, not a rename: the column keeps the one it had. */
+  const commitRename = () => {
+    if (!renaming) return;
+    const name = renaming.name.trim();
+    const state = byId('state', renaming.id);
+    setRenaming(null);
+    if (state && name && name !== state.name) update('state', state.id, { name });
   };
 
   /**
@@ -702,12 +715,33 @@ export function BoardView({
           {/* The header is the column's handle. Dragging a card and dragging a
               column are told apart by the drag's type — see `lib/drag.ts`. */}
           <header
-            draggable={ownColumns}
+            // Not while its name is a field: dragging across the text to select
+            // it would pick the whole column up instead.
+            draggable={ownColumns && renaming?.id !== group.id}
             onDragStart={ownColumns ? (event) => startDrag(event, STATE_DRAG, group.id) : undefined}
             onDragEnd={() => setColumnDrop(null)}
           >
             {group.color && <StateDot group={group.group} color={group.color} size={10} />}
-            <span className="flex-1 min-w-0 truncate">{group.title}</span>
+            {renaming?.id === group.id ? (
+              // In place, like adding a column: the name is where it is read,
+              // so that is where it is changed. Enter or leaving the field
+              // keeps it; Escape puts the old name back.
+              <Input
+                autoFocus
+                inputSize="sm"
+                className="flex-1 min-w-0"
+                aria-label={t('board.columnName')}
+                value={renaming.name}
+                onChange={(event) => setRenaming({ id: group.id, name: event.target.value })}
+                onBlur={commitRename}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') { event.preventDefault(); commitRename(); }
+                  if (event.key === 'Escape') setRenaming(null);
+                }}
+              />
+            ) : (
+              <span className="flex-1 min-w-0 truncate">{group.title}</span>
+            )}
             {(() => {
               // A limit is a number the team agreed, so it is shown as a
               // fraction and marked when it is broken — never enforced by
@@ -721,13 +755,22 @@ export function BoardView({
                 </span>
               );
             })()}
-            {/* The same move the drag makes, for every device that cannot
-                drag — the reason the card's menu exists, one level up. */}
-            {ownColumns && groups.length > 1 && (
+            {/* The column's own commands. Moving is the same move the drag
+                makes, for every device that cannot drag. Renaming and deleting
+                were only in Project → Settings, a page nobody looking at a
+                column thinks to open — the menu offered "left" and "right" and
+                nothing else, which read as "a column cannot be changed" (KOL-14). */}
+            {ownColumns && (
               <MenuButton
                 variant="ghost" size="iconSm"
-                title={t('board.moveColumn')}
+                title={t('board.columnMenu')}
                 items={[
+                  {
+                    id: 'rename',
+                    label: t('board.renameColumn'),
+                    icon: <Icon name="pencil" size={13} />,
+                    onSelect: () => setRenaming({ id: group.id, name: group.title }),
+                  },
                   ...(columnAt > 0 ? [{
                     id: 'left',
                     label: t('board.moveColumnLeft'),
@@ -739,6 +782,17 @@ export function BoardView({
                     label: t('board.moveColumnRight'),
                     icon: <Icon name="chevronRight" size={13} />,
                     onSelect: () => moveColumn(group.id, groups[columnAt + 1].id, false),
+                  }] : []),
+                  // A project keeps one column, so the last one has no delete.
+                  ...(groups.length > 1 ? [{
+                    id: 'delete',
+                    label: t('board.deleteColumn'),
+                    icon: <Icon name="trash" size={13} />,
+                    danger: true,
+                    onSelect: () => {
+                      const state = byId('state', group.id);
+                      if (state) void deleteState.ask(state);
+                    },
                   }] : []),
                 ]}
               >
@@ -848,6 +902,7 @@ export function BoardView({
         </div>
       )}
       {removal.dialog}
+      {deleteState.dialog}
     </div>
   );
 }
@@ -992,23 +1047,30 @@ export function TableView({
   const members = useMembers();
   const memberMap = useMemberMap();
   const nameMap = useMemo(() => new Map([...memberMap].map(([id, user]) => [id, user.name])), [memberMap]);
-  // Custom columns are per project, so they only appear when the rows on screen
-  // come from one — a mixed list has no shared set of fields to line up.
-  const project = tasks.length && tasks.every((task) => task.project_id === tasks[0].project_id) ? tasks[0].project_id : undefined;
+  // A custom column is offered when every project on screen asks the field —
+  // one project's list, or a mixed one whose projects share it (KOL-15). A
+  // field only some of the rows are asked would be a column of blanks that
+  // reads as "nobody answered" when the truth is "nobody was asked".
+  const projectKey = [...new Set(tasks.map((task) => task.project_id))].sort().join(' ');
   const extra = useQuery(
-    () => (project
-      ? list('field', (f) => f.project_id === project && !f.archived && !!f.show_in_table)
-        .sort((a, b) => (a.sort_order < b.sort_order ? -1 : 1))
-      : []),
-    [project],
+    () => {
+      const projects = projectKey ? projectKey.split(' ') : [];
+      return projects.length
+        ? list('field', (f) => !f.archived && !!f.show_in_table && projects.every((one) => coversProject(f, one)))
+          .sort((a, b) => (a.sort_order < b.sort_order ? -1 : 1))
+        : [];
+    },
+    [projectKey],
   );
+  const extraKey = extra.map((field) => field.id).join(' ');
   const values = useQuery(() => {
     const map = new Map<string, string | null>();
-    for (const row of list('fieldValue', (v) => !!extra.length && v.project_id === project)) {
+    const wanted = new Set(extraKey ? extraKey.split(' ') : []);
+    for (const row of list('fieldValue', (v) => wanted.has(v.field_id))) {
       map.set(`${row.task_id}.${row.field_id}`, row.value);
     }
     return map;
-  }, [project, extra.length]);
+  }, [extraKey]);
 
   const groups = useMemo(
     () => groupTasks(tasks, view.groupBy, { states, members, labels, t }).filter((group) => group.tasks.length),

@@ -1201,7 +1201,15 @@ export interface Baseline extends Base {
 
 export interface Field extends Base {
   workspace_id: ID;
-  project_id: ID;
+  /** Null when the field is not one project's own — see `projects`. */
+  project_id: ID | null;
+  /**
+   * The projects that ask it, when it is not one project's own. Empty with no
+   * owner means every project. Optional because a device that synced the row
+   * before the column existed holds it without one; read it through
+   * `coversProject`, which treats the two alike.
+   */
+  projects?: ID[];
   name: string;
   kind: FieldKind;
   /** Choices, for the two select kinds. Ignored by every other kind. */

@@ -4,7 +4,7 @@
  * round trip, online or off.
  */
 import {
-  compareOrder, comparePages, descendants, orderKey, relocate,
+  carryAnswers, compareOrder, comparePages, descendants, fieldValueId, orderKey, relocate,
   type EntityName, type Page, type PageFormat, type Priority, type ProjectVocabulary, type Task,
 } from '@kolibri/shared';
 import { now } from './clock';
@@ -159,6 +159,7 @@ export function moveTaskToProject(task: Task, projectId: string): number {
 
   for (const row of moving) {
     previous = orderKey(previous, top);
+    carryFields(row, projectId);
     update('task', row.id, {
       ...relocate(row, from(row.project_id), to),
       project_id: projectId,
@@ -166,6 +167,32 @@ export function moveTaskToProject(task: Task, projectId: string): number {
     });
   }
   return moving.length;
+}
+
+/**
+ * The custom-field half of a move: the answers go with the task (KOL-15).
+ *
+ * `carryAnswers` decides; this writes. Every answer row is re-filed under the
+ * destination whatever else happens, because the row's `project_id` is what
+ * decides which devices are sent it — left on the old project, an answer the
+ * destination shows would never reach the people who only see the destination.
+ * Written before the task itself, so a device that pulls between the two sees
+ * a field asked in a project before it sees a task there that answers it.
+ */
+function carryFields(task: Task, projectId: string): void {
+  const rows = list('fieldValue', (row) => row.task_id === task.id);
+  if (!rows.length) return;
+  const move = carryAnswers(rows, list('field'), projectId);
+  for (const { field, scope } of move.widened) update('field', field, scope);
+  for (const { field, options } of move.options) update('field', field, { options });
+  for (const row of rows) {
+    if (row.project_id !== projectId) update('fieldValue', row.id, { project_id: projectId });
+  }
+  for (const copy of move.copies) {
+    const id = fieldValueId(task.id, copy.to);
+    if (byId('fieldValue', id)) update('fieldValue', id, { project_id: projectId, value: copy.value });
+    else create('fieldValue', { project_id: projectId, task_id: task.id, field_id: copy.to, value: copy.value }, id);
+  }
 }
 
 export function toggleAssignee(task: Task, userId: string): void {

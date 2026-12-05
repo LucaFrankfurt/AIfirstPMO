@@ -61,6 +61,8 @@ export interface WorkspaceDoc {
   /** Cycles and modules several projects run. Carried once, here. */
   cycles: Record<string, unknown>[];
   modules: Record<string, unknown>[];
+  /** Optional: custom fields several projects ask, carried once. An archive made before fields could be shared has none. */
+  fields?: Record<string, unknown>[];
   /** Pages outside every project, the boards on the canvases among them, and what was said on them. */
   pages: Record<string, unknown>[];
   /** Optional: the kinds of document the pages are filed as. An archive made before there were any has none. */
@@ -207,6 +209,7 @@ export function exportWorkspace(workspaceId: string, options: WorkspaceExportOpt
     labels: live('labels', 'workspace_id = ? AND project_id IS NULL', workspaceId).map(clean),
     cycles: live('cycles', 'workspace_id = ? AND project_id IS NULL', workspaceId).map(clean),
     modules: live('modules', 'workspace_id = ? AND project_id IS NULL', workspaceId).map(clean),
+    fields: live('custom_fields', 'workspace_id = ? AND project_id IS NULL', workspaceId).map(clean),
     pages: pages.map(clean),
     page_types: live('page_types', 'workspace_id = ?', workspaceId).map(clean),
     page_artboards: pageArtboards.map(clean),
@@ -222,9 +225,9 @@ export function exportWorkspace(workspaceId: string, options: WorkspaceExportOpt
       const { notes_body: _state, ...rest } = clean(row);
       return rest;
     }),
-    // `shared: false` — the cycles and modules several projects run are above,
-    // carried once. Left true, every project that runs the same fortnight
-    // would bring its own copy of it.
+    // `shared: false` — the cycles, modules and fields several projects share
+    // are above, carried once. Left true, every project that runs the same
+    // fortnight would bring its own copy of it.
     projects: projectRows.map((project) => exportProject(workspaceId, String(project.id), { shared: false })),
     links,
     attachments: attachments.map(clean),
@@ -390,6 +393,9 @@ function writeWorkspace(actorId: string, doc: WorkspaceDoc, options: WorkspaceIm
     write('module', row, { project_id: null, projects: [], lead_id: who(row.lead_id) });
     bump('modules');
   }
+  // And the fields several projects ask, so each project's answers to them
+  // find the one field rather than a copy per project.
+  for (const row of doc.fields ?? []) { write('field', row, { project_id: null, projects: [] }); bump('fields'); }
 
   /*
    * The page types, before the projects: a page can name its own, and most
@@ -464,6 +470,11 @@ function writeWorkspace(actorId: string, doc: WorkspaceDoc, options: WorkspaceIm
     const id = to(row.id);
     const named = jsonList(row.projects).map(to).filter(Boolean);
     if (id && named.length) writeEntity('module', id, { projects: named }, opts());
+  }
+  for (const row of doc.fields ?? []) {
+    const id = to(row.id);
+    const named = jsonList(row.projects).map(to).filter(Boolean);
+    if (id && named.length) writeEntity('field', id, { projects: named }, opts());
   }
 
   /* ---------------------------------------------- the rest of the workspace */

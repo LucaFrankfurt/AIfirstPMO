@@ -144,7 +144,6 @@ function filterFor(entity: EntityName, table: string = ENTITIES[entity].table): 
       // Support follows its project for the same reason intake does.
     case 'task':
     case 'state':
-    case 'field':
     case 'fieldValue':
     case 'baseline':
     case 'projectMember':
@@ -168,6 +167,10 @@ function filterFor(entity: EntityName, table: string = ENTITIES[entity].table): 
      */
     case 'cycle':
     case 'module':
+    // A custom field too, since one field can be asked in several projects
+    // (KOL-15). Left in the `project_id` branch it would have reached no
+    // device the moment it stopped being one project's own.
+    case 'field':
       return `AND ((json_array_length(${table}.projects) = 0
                     AND (${table}.project_id IS NULL OR ${table}.project_id IN (${VISIBLE_PROJECTS})))
                    OR EXISTS (SELECT 1 FROM json_each(${table}.projects)

@@ -13,7 +13,7 @@
  */
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
-import { relocate, type ProjectVocabulary, type Scoped } from '@kolibri/shared';
+import { carryAnswers, fieldValueId, relocate, type CarriedField, type ProjectVocabulary, type Scoped } from '@kolibri/shared';
 import { installBrowser } from './browser.ts';
 
 installBrowser();
@@ -201,5 +201,152 @@ describe('what the client moves when a task is refiled', () => {
 
     assert.equal(moveTaskToProject(byId('task', 'a')!, 'api'), 2);
     assert.equal(byId('task', 'b')!.project_id, 'api');
+  });
+});
+
+/**
+ * Custom-field answers on a move (KOL-15).
+ *
+ * They used to stay on the row, unread by a screen that shows only the current
+ * project's fields — which looked exactly like losing them. The first half is
+ * the rule that decides how each answer arrives; the second is what the client
+ * writes over its own mirror, before any round trip, so the task shows its
+ * answers in the new project the moment it is dropped there.
+ */
+describe('how a task’s answers arrive in another project', () => {
+  const field = (id: string, over: Partial<CarriedField> = {}): CarriedField =>
+    ({ id, name: id, kind: 'text', options: [], archived: 0, project_id: 'web', projects: [], ...over });
+
+  it('needs nothing for a field the destination already asks', () => {
+    const shared = field('impact', { project_id: null, projects: ['web', 'api'] });
+    const everywhere = field('owner', { project_id: null });
+    assert.deepEqual(
+      carryAnswers([{ field_id: 'impact', value: 'high' }, { field_id: 'owner', value: 'ops' }], [shared, everywhere], 'api'),
+      { copies: [], widened: [], options: [] },
+    );
+  });
+
+  it('copies into the destination’s own field of the same name and kind, adding a choice it lacks', () => {
+    const mine = field('w-impact', { name: 'Impact', kind: 'select', options: ['low', 'high'] });
+    const theirs = field('a-impact', { name: ' impact ', kind: 'select', options: ['low'], project_id: 'api' });
+    assert.deepEqual(carryAnswers([{ field_id: 'w-impact', value: 'high' }], [mine, theirs], 'api'), {
+      copies: [{ from: 'w-impact', to: 'a-impact', value: 'high' }],
+      widened: [],
+      options: [{ field: 'a-impact', options: ['low', 'high'] }],
+    });
+  });
+
+  it('adds each missing choice of a several-of answer once', () => {
+    const mine = field('w-tags', { name: 'Tags', kind: 'multi_select', options: ['a', 'b', 'c'] });
+    const theirs = field('a-tags', { name: 'Tags', kind: 'multi_select', options: ['a'], project_id: 'api' });
+    const move = carryAnswers([{ field_id: 'w-tags', value: '["a","b","c"]' }], [mine, theirs], 'api');
+    assert.deepEqual(move.options, [{ field: 'a-tags', options: ['a', 'b', 'c'] }]);
+  });
+
+  it('does not treat a same-named field of another kind as the same question', () => {
+    const mine = field('w-due', { name: 'Due', kind: 'date' });
+    const theirs = field('a-due', { name: 'Due', kind: 'text', project_id: 'api' });
+    const move = carryAnswers([{ field_id: 'w-due', value: '2026-12-24' }], [mine, theirs], 'api');
+    assert.deepEqual(move.copies, []);
+    assert.deepEqual(move.widened, [{ field: 'w-due', scope: { project_id: null, projects: ['web', 'api'] } }]);
+  });
+
+  it('otherwise brings the field along, widened to cover the destination', () => {
+    const listed = field('risk', { project_id: null, projects: ['web', 'ops'] });
+    assert.deepEqual(carryAnswers([{ field_id: 'risk', value: '3' }], [listed], 'api').widened,
+      [{ field: 'risk', scope: { project_id: null, projects: ['web', 'ops', 'api'] } }]);
+  });
+
+  it('leaves alone a cleared answer, an archived field and one it cannot find', () => {
+    const move = carryAnswers(
+      [{ field_id: 'empty', value: '' }, { field_id: 'unset', value: null }, { field_id: 'old', value: 'x' }, { field_id: 'gone', value: 'x' }],
+      [field('empty'), field('unset'), field('old', { archived: 1 })],
+      'api',
+    );
+    assert.deepEqual(move, { copies: [], widened: [], options: [] });
+  });
+
+  it('does not widen a field to a twin it would be copied into instead', () => {
+    // A twin that exists but is archived is not one: the answer would land in
+    // a question nobody is shown.
+    const mine = field('w-impact', { name: 'Impact' });
+    const archived = field('a-impact', { name: 'Impact', project_id: 'api', archived: 1 });
+    const move = carryAnswers([{ field_id: 'w-impact', value: 'high' }], [mine, archived], 'api');
+    assert.deepEqual(move.copies, []);
+    assert.equal(move.widened[0]?.field, 'w-impact');
+  });
+});
+
+describe('what the client writes for the answers when a task is refiled', () => {
+  const project = (id: string) => ({ id, name: id, workspace_id: 'w', archived: 0, is_container: 0 });
+  const task = (id: string, extra: Record<string, unknown> = {}) =>
+    ({ id, title: id, workspace_id: 'w', project_id: 'web', parent_id: null, labels: [], sort_order: 'V', ...extra });
+  const field = (id: string, extra: Record<string, unknown> = {}) =>
+    ({ id, workspace_id: 'w', name: id, kind: 'text', options: [], archived: 0, show_in_table: 0, sort_order: 'V', project_id: 'web', projects: [], ...extra });
+  const answer = (taskId: string, fieldId: string, value: string) =>
+    ({ id: fieldValueId(taskId, fieldId), workspace_id: 'w', project_id: 'web', task_id: taskId, field_id: fieldId, value });
+
+  beforeEach(() => {
+    reset();
+    applyChanges({ project: [project('web'), project('api')] } as any);
+  });
+
+  it('re-files an answer to a field both projects ask under the destination', () => {
+    applyChanges({
+      field: [field('impact', { project_id: null, projects: ['web', 'api'] })],
+      task: [task('t')],
+      fieldValue: [answer('t', 'impact', 'high')],
+    } as any);
+
+    moveTaskToProject(byId('task', 't')!, 'api');
+
+    const row = byId('fieldValue', fieldValueId('t', 'impact'))!;
+    assert.equal(row.project_id, 'api', 'filed where the devices that show it will be sent it');
+    assert.equal(row.value, 'high');
+  });
+
+  it('widens a field the destination does not ask', () => {
+    applyChanges({ field: [field('risk')], task: [task('t')], fieldValue: [answer('t', 'risk', '3')] } as any);
+
+    moveTaskToProject(byId('task', 't')!, 'api');
+
+    const risk = byId('field', 'risk')!;
+    assert.equal(risk.project_id, null);
+    assert.deepEqual(risk.projects, ['web', 'api']);
+    assert.equal(byId('fieldValue', fieldValueId('t', 'risk'))!.project_id, 'api');
+  });
+
+  it('copies into the destination’s twin at the id the server derives too, and keeps the original', () => {
+    applyChanges({
+      field: [
+        field('w-impact', { name: 'Impact', kind: 'select', options: ['low', 'high'] }),
+        field('a-impact', { name: 'Impact', kind: 'select', options: ['low'], project_id: 'api' }),
+      ],
+      task: [task('t')],
+      fieldValue: [answer('t', 'w-impact', 'high')],
+    } as any);
+
+    moveTaskToProject(byId('task', 't')!, 'api');
+
+    const copy = byId('fieldValue', fieldValueId('t', 'a-impact'))!;
+    assert.equal(copy.value, 'high');
+    assert.equal(copy.project_id, 'api');
+    assert.deepEqual(byId('field', 'a-impact')!.options, ['low', 'high'], 'the choice it lacked');
+    assert.equal(byId('fieldValue', fieldValueId('t', 'w-impact'))!.value, 'high',
+      'copied, not moved: still there if the task is filed back');
+    assert.equal(byId('field', 'w-impact')!.project_id, 'web', 'and the original field is not widened');
+  });
+
+  it('carries the answers of the sub-tasks that follow it', () => {
+    applyChanges({
+      field: [field('risk')],
+      task: [task('parent'), task('child', { parent_id: 'parent' })],
+      fieldValue: [answer('child', 'risk', '5')],
+    } as any);
+
+    moveTaskToProject(byId('task', 'parent')!, 'api');
+
+    assert.equal(byId('fieldValue', fieldValueId('child', 'risk'))!.project_id, 'api');
+    assert.deepEqual(byId('field', 'risk')!.projects, ['web', 'api']);
   });
 });

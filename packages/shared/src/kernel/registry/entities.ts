@@ -175,13 +175,19 @@ export const ENTITIES = {
     json: ['allowed_roles'],
   },
   /** A field a project adds to its tasks. Every task in the project is asked. */
+  /**
+   * A question tasks are asked. Scoped exactly as a cycle is — one project's
+   * own, every project's, or a list — so one field can be asked in several
+   * projects and a task moving between them keeps its answers. See
+   * `coversProject` in `scope.ts`.
+   */
   field: {
     table: 'custom_fields',
     fields: [
-      'workspace_id', 'project_id', 'name', 'kind', 'options',
+      'workspace_id', 'project_id', 'projects', 'name', 'kind', 'options',
       'help', 'required', 'show_in_table', 'archived', 'sort_order',
     ],
-    json: ['options'],
+    json: ['options', 'projects'],
   },
   /**
    * One task's answer to one field. Its own row rather than a map on the task,

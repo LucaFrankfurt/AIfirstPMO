@@ -1,15 +1,19 @@
 /**
- * Custom fields — the ones a project invents for itself.
+ * Custom fields — the questions a project asks of its tasks.
  *
  * Two screens: the editor in project settings, and the answers on a task. A
- * field can be limited to particular work item types, which is what makes a Bug
- * ask for steps to reproduce while a Feature does not.
+ * field is one project's own, or shared with several projects, or asked in all
+ * of them — the same three answers a cycle gives (KOL-15). A shared field is
+ * one row: renaming it in one project renames it everywhere it is asked, and a
+ * task moving between two projects that ask it keeps its answer as it is.
  */
 import { useState } from 'react';
 import {
-  FIELD_KINDS, emptyValue, fieldValueId, fieldsForTask, orderKey, readFieldValue, writeFieldValue,
-  type Field, type FieldKind, type Task,
+  FIELD_KINDS, coversProject, emptyValue, fieldValueId, fieldsForTask, orderKey, projectScope, readFieldValue,
+  writeFieldValue, type Field, type FieldKind, type Task,
 } from '@kolibri/shared';
+import { ProjectScopeField, useScopeChoice, type ScopeChoice } from '../planning/scope-field';
+import { useScopeTargets } from '../planning/parts';
 import { useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { byId, list, useQuery } from '../../kernel/sync/store';
 import { create, remove, update } from '../../kernel/sync/mutations';
@@ -24,10 +28,15 @@ import { DateField } from './task-parts';
 
 export const kindKey = (kind: string): TranslationKey => `field.kind.${kind}` as TranslationKey;
 
-/** The fields of one project, in order, ignoring the archived ones. */
+/**
+ * The fields a project asks, in order, ignoring the archived ones.
+ *
+ * Its own and the ones it shares — `coversProject`, not `project_id`, since a
+ * field may be asked in several projects or in all of them (KOL-15).
+ */
 export const useFields = (projectId: string | undefined) =>
   useQuery(
-    () => list('field', (f) => f.project_id === projectId && !f.archived)
+    () => list('field', (f) => coversProject(f, projectId) && !f.archived)
       .sort((a, b) => (a.sort_order < b.sort_order ? -1 : 1)),
     [projectId],
   );
@@ -174,6 +183,61 @@ export function TaskFields({ task }: { task: Task }) {
 
 /* -------------------------------------------------------------- the editor */
 
+/**
+ * Which projects ask a field.
+ *
+ * Written as it is chosen, like everything else in this editor, rather than
+ * behind a Save — except "chosen projects" with none ticked, which is the one
+ * choice that is not an answer and is left unsaved until it is one.
+ *
+ * What a narrower choice leaves behind is said before it is made: tasks in
+ * the projects dropped keep their answers, but no screen there asks the field
+ * any more, so nobody would see them.
+ */
+function FieldScope({ field, projectId }: { field: Field; projectId: string }) {
+  const t = useT();
+  const projects = useScopeTargets();
+  const choice = useScopeChoice(field, projectId);
+  const listed = (choice.settled.projects ?? []).join(',');
+  const stranded = useQuery(
+    () => list('fieldValue', (row) => row.field_id === field.id && !!row.value && !coversProject(choice.settled, row.project_id))
+      .map((row) => byId('task', row.task_id))
+      .filter((task): task is Task => !!task),
+    [field.id, choice.settled.project_id, listed],
+  );
+
+  const save = (scope: ScopeChoice, picked: string[]) => {
+    choice.setScope(scope);
+    choice.setPicked(picked);
+    if (scope === 'some' && !picked.length) return;
+    update('field', field.id, projectScope(
+      scope === 'this' ? { project: projectId } : scope === 'all' ? {} : { projects: picked },
+    ));
+  };
+
+  return (
+    <ProjectScopeField
+      id={`scope-${field.id}`}
+      scope={choice.scope} onScope={(next) => save(next, choice.picked)}
+      picked={choice.picked} onPicked={(next) => save(choice.scope, next)}
+      projects={projects}
+      stranded={stranded}
+      labels={{
+        legend: t('field.scope'),
+        this: t('field.scopeThis'), some: t('field.scopeSome'), all: t('field.scopeAll'),
+        thisHint: t('field.scopeThisHint'), someHint: t('field.scopeSomeHint'), allHint: t('field.scopeAllHint'),
+        pickOne: t('field.scopePickOne'),
+        strandTitle: t('field.scopeStrandTitle', { count: stranded.length }),
+        strandMore: t('field.scopeStrandMore', { count: stranded.length - 12 }),
+        strandHint: t('field.scopeStrandHint'),
+      }}
+    />
+  );
+}
+
+/** How many projects a field is asked in — none means every one. */
+const sharedWith = (field: Field): number => (field.projects ?? []).length || (field.project_id ? 1 : 0);
+
 export function ProjectFields({ projectId }: { projectId: string }) {
   const t = useT();
   const fields = useFields(projectId);
@@ -203,15 +267,34 @@ export function ProjectFields({ projectId }: { projectId: string }) {
             </Button>
             <Button variant="ghost" size="iconSm" aria-label={t('field.remove')} title={t('field.remove')}
               onClick={async () => {
-                if (await confirm(t('field.removeConfirm', { name: field.name }), t('action.remove'))) remove('field', field.id);
+                // A shared field is one row, so removing it removes it from
+                // every project that asks it — said before, not discovered
+                // after. Taking it out of this project alone is the scope's job.
+                const shared = sharedWith(field);
+                const message = shared === 1
+                  ? t('field.removeConfirm', { name: field.name })
+                  : shared === 0
+                    ? t('field.removeConfirmAll', { name: field.name })
+                    : t('field.removeConfirmShared', { name: field.name, count: shared });
+                if (await confirm(message, t('action.remove'))) remove('field', field.id);
               }}
             >
               <Icon name="trash" size={13} />
             </Button>
           </div>
 
+          {/* Said on the row, closed or open, because a rename here renames
+              it in every project that asks it. */}
+          {sharedWith(field) !== 1 && open !== field.id && (
+            <span className="text-label text-muted mt-1.5" style={{ display: 'block' }}>
+              {sharedWith(field) === 0 ? t('field.sharedAll') : t('field.sharedSome', { count: sharedWith(field) })}
+            </span>
+          )}
+
           {open === field.id && (
             <div className="mt-2.5">
+              <FieldScope field={field} projectId={projectId} />
+
               {(field.kind === 'select' || field.kind === 'multi_select') && (
                 <div className={formField}>
                   <label htmlFor={`opt-${field.id}`}>{t('field.choices')}</label>

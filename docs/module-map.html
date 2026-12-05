@@ -354,9 +354,9 @@ footer {
 
   <div class="tally">
 <!-- generated: tally -->
-    <div><span class="v num">469</span><span class="k">source files</span></div>
+    <div><span class="v num">471</span><span class="k">source files</span></div>
     <div><span class="v num">53</span><span class="k">modules</span></div>
-    <div><span class="v num">141 195</span><span class="k">lines</span></div>
+    <div><span class="v num">141 917</span><span class="k">lines</span></div>
 <!-- end -->
     <div><span class="v num">68</span><span class="k">entities</span></div>
     <div><span class="v num">172</span><span class="k">endpoints</span></div>
@@ -428,7 +428,7 @@ footer {
 <!-- ══════════════════════════════════════════════ 02 inventory ══ -->
 <section id="inventory">
 <!-- generated: files -->
-  <span class="eyebrow">02 — All 469 files, sorted</span>
+  <span class="eyebrow">02 — All 471 files, sorted</span>
 <!-- end -->
   <h2>The inventory</h2>
   <div class="stack">
@@ -441,9 +441,9 @@ footer {
 
     <div class="legend" role="list">
 <!-- generated: legend -->
-      <span role="listitem"><i style="background: var(--kernel)"></i> Kernel — 37 715 lines, 27%</span>
-      <span role="listitem"><i style="background: var(--capability)"></i> Capability — 69 735 lines, 49%</span>
-      <span role="listitem"><i style="background: var(--adapter)"></i> Adapter — 30 919 lines, 22%</span>
+      <span role="listitem"><i style="background: var(--kernel)"></i> Kernel — 37 886 lines, 27%</span>
+      <span role="listitem"><i style="background: var(--capability)"></i> Capability — 70 252 lines, 50%</span>
+      <span role="listitem"><i style="background: var(--adapter)"></i> Adapter — 30 953 lines, 22%</span>
       <span role="listitem"><i style="background: var(--shell)"></i> Shell — 2 826 lines, 2%</span>
 <!-- end -->
     </div>
@@ -457,7 +457,7 @@ footer {
       into five adapters. It is <strong>562 lines</strong> now, and the growth is the fix: the
       meaning came home when <code>repo</code> started offering <code>onCommitted</code>, and the
       delivery stayed in the adapters but through a port they register with. And
-      <code>adapter/mcp</code> is <strong>12 811</strong>: the assistant's view of the product is
+      <code>adapter/mcp</code> is <strong>12 819</strong>: the assistant's view of the product is
       larger than the largest thing the product actually does. Fifteen files rather than three, now,
       which makes it readable — not smaller. Finding 7 is why.
     </p>
@@ -1015,7 +1015,7 @@ footer {
   <h2>What this won't fix</h2>
   <ul class="plain">
     <li>
-      <strong><code>repo.ts</code> got smaller than this said it would.</strong> It is 1391 lines,
+      <strong><code>repo.ts</code> got smaller than this said it would.</strong> It is 1414 lines,
       from 2 370. This entry used to promise a floor around 1 300 — the merge, the transaction, the
       tombstones, the search index and the generic effects, said to belong together. Two of them did
       not: the notification copy and the webhook payloads were a capability and an adapter sitting in
@@ -1028,8 +1028,8 @@ footer {
       <code>architecture.md</code> accepts is still accepted.
     </li>
     <li>
-      <strong><code>i18n</code> stays the largest kernel module.</strong> 12 756 lines is three
-      catalogues of 3 843 keys. Step 2 stops shipping the two nobody asked for; it does not make the
+      <strong><code>i18n</code> stays the largest kernel module.</strong> 12 840 lines is three
+      catalogues of 3 871 keys. Step 2 stops shipping the two nobody asked for; it does not make the
       catalogues smaller, and it should not — a compile error on a missing key is worth more than the
       file size.
     </li>
@@ -1145,7 +1145,7 @@ footer {
           <tr><td>kernel → a capability</td><td class="n">5</td><td class="n"><b>0</b></td></tr>
           <tr><td>kernel → an adapter</td><td class="n">3</td><td class="n"><b>0</b></td></tr>
           <tr><td>capability → an adapter</td><td class="n">12</td><td class="n"><b>0</b></td></tr>
-          <tr><td>capability → another capability</td><td class="n">14</td><td class="n">28</td></tr>
+          <tr><td>capability → another capability</td><td class="n">14</td><td class="n">31</td></tr>
           <tr><td>adapter → a capability <span class="dim">(inward — allowed)</span></td><td class="n">1</td><td class="n">36</td></tr>
 <!-- end -->
         </tbody>
@@ -1281,7 +1281,7 @@ footer {
       <code>work</code> imports <code>planning</code> because the timeline view of a task list is a
       Gantt chart; no inversion changes that, and a registry invented per one-off relationship would
       be the counted budget this document argues against, in a costume. What they can be is
-      <em>ordered</em>, and they already are — 28 imports across 22 module pairs, generated
+      <em>ordered</em>, and they already are — 31 imports across 22 module pairs, generated
       from the import graph rather than remembered:
     </p>
     <div class="scroller">
@@ -1420,21 +1420,21 @@ footer {
 <script>
 /* generated: inventory */
 const MODULES = [
-{"ring":"kernel","name":"i18n","flag":"","files":5,"lines":12756,"biggest":"kernel/i18n/locales/en.ts","biggestLines":4016},
-{"ring":"kernel","name":"registry","flag":"","files":9,"lines":4714,"biggest":"kernel/registry/types.ts","biggestLines":3104},
+{"ring":"kernel","name":"i18n","flag":"","files":5,"lines":12840,"biggest":"kernel/i18n/locales/en.ts","biggestLines":4044},
+{"ring":"kernel","name":"registry","flag":"","files":9,"lines":4728,"biggest":"kernel/registry/types.ts","biggestLines":3112},
 {"ring":"kernel","name":"design-system","flag":"","files":49,"lines":4184,"biggest":"kernel/design-system/conversation.tsx","biggestLines":487},
-{"ring":"kernel","name":"write-path","flag":"","files":3,"lines":2940,"biggest":"kernel/write-path/repo.ts","biggestLines":1391},
-{"ring":"kernel","name":"sync","flag":"","files":8,"lines":2842,"biggest":"kernel/sync/routes/sync.ts","biggestLines":713},
-{"ring":"kernel","name":"platform","flag":"","files":11,"lines":2621,"biggest":"kernel/platform/env.ts","biggestLines":689},
+{"ring":"kernel","name":"write-path","flag":"","files":3,"lines":2972,"biggest":"kernel/write-path/repo.ts","biggestLines":1414},
+{"ring":"kernel","name":"sync","flag":"","files":8,"lines":2872,"biggest":"kernel/sync/routes/sync.ts","biggestLines":716},
+{"ring":"kernel","name":"platform","flag":"","files":11,"lines":2632,"biggest":"kernel/platform/env.ts","biggestLines":689},
 {"ring":"kernel","name":"identity","flag":"","files":10,"lines":2448,"biggest":"kernel/identity/routes/auth.ts","biggestLines":586},
 {"ring":"kernel","name":"search","flag":"","files":9,"lines":2412,"biggest":"kernel/search/routes/search.tsx","biggestLines":509},
 {"ring":"kernel","name":"files","flag":"","files":10,"lines":1303,"biggest":"kernel/files/zip.ts","biggestLines":327},
 {"ring":"kernel","name":"feedback","flag":"","files":8,"lines":1171,"biggest":"feedback/src/kernel/feedback/input.ts","biggestLines":251},
 {"ring":"kernel","name":"mail","flag":"","files":3,"lines":324,"biggest":"kernel/mail/mailbox.ts","biggestLines":154},
 {"ring":"capability","name":"pages","flag":"","files":55,"lines":18469,"biggest":"modules/pages/routes/pages.tsx","biggestLines":1454},
-{"ring":"capability","name":"work","flag":"","files":24,"lines":6985,"biggest":"modules/work/views.tsx","biggestLines":1148},
+{"ring":"capability","name":"work","flag":"","files":24,"lines":7325,"biggest":"modules/work/views.tsx","biggestLines":1210},
 {"ring":"capability","name":"products","flag":"products","files":14,"lines":5548,"biggest":"modules/products/product.ts","biggestLines":1809},
-{"ring":"capability","name":"planning","flag":"","files":18,"lines":4810,"biggest":"modules/planning/routes/projects.tsx","biggestLines":589},
+{"ring":"capability","name":"planning","flag":"","files":20,"lines":4987,"biggest":"modules/planning/routes/projects.tsx","biggestLines":589},
 {"ring":"capability","name":"operations","flag":"","files":11,"lines":4063,"biggest":"modules/operations/routes/settings.tsx","biggestLines":1210},
 {"ring":"capability","name":"support","flag":"support","files":11,"lines":3690,"biggest":"modules/support/assistant.ts","biggestLines":1012},
 {"ring":"capability","name":"budgets","flag":"budget","files":9,"lines":3351,"biggest":"modules/budgets/budget.ts","biggestLines":862},
@@ -1454,8 +1454,8 @@ const MODULES = [
 {"ring":"capability","name":"trash","flag":"","files":2,"lines":515,"biggest":"modules/trash/trash.ts","biggestLines":281},
 {"ring":"capability","name":"intake","flag":"","files":1,"lines":226,"biggest":"modules/intake/intake.tsx","biggestLines":226},
 {"ring":"capability","name":"share","flag":"","files":1,"lines":160,"biggest":"modules/share/share.tsx","biggestLines":160},
-{"ring":"adapter","name":"mcp","flag":"","files":21,"lines":12811,"biggest":"adapters/mcp/tools/products.ts","biggestLines":2160},
-{"ring":"adapter","name":"transfer","flag":"","files":9,"lines":4015,"biggest":"adapters/transfer/transfer.ts","biggestLines":890},
+{"ring":"adapter","name":"mcp","flag":"","files":21,"lines":12819,"biggest":"adapters/mcp/tools/products.ts","biggestLines":2160},
+{"ring":"adapter","name":"transfer","flag":"","files":9,"lines":4041,"biggest":"adapters/transfer/transfer.ts","biggestLines":905},
 {"ring":"adapter","name":"webhooks","flag":"","files":7,"lines":2007,"biggest":"adapters/webhooks/foreign.ts","biggestLines":747},
 {"ring":"adapter","name":"widget","flag":"","files":7,"lines":1998,"biggest":"adapters/widget/visitor.tsx","biggestLines":838},
 {"ring":"adapter","name":"mail","flag":"","files":8,"lines":1589,"biggest":"adapters/mail/mail.ts","biggestLines":473},
