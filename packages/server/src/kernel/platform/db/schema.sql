@@ -254,10 +254,17 @@ CREATE INDEX IF NOT EXISTS states_seq ON states (workspace_id, seq);
 
 -- A field a project adds to its tasks. Every task in the project is asked; the
 -- questions belong to the project, not to a kind of task.
+--
+-- Scoped the way a cycle is: an owner and an empty list is one project's own,
+-- no owner and an empty list is every project, a list is exactly those. One
+-- "Impact" asked in five projects is one field, not five that drift apart and
+-- lose their answers whenever a task changes projects (KOL-15). See
+-- `coversProject` in `@kolibri/shared`.
 CREATE TABLE IF NOT EXISTS custom_fields (
   id            TEXT PRIMARY KEY,
   workspace_id  TEXT NOT NULL,
-  project_id    TEXT NOT NULL,
+  project_id    TEXT,
+  projects      TEXT NOT NULL DEFAULT '[]',
   name          TEXT NOT NULL DEFAULT '',
   kind          TEXT NOT NULL DEFAULT 'text',
   options       TEXT NOT NULL DEFAULT '[]',

@@ -15,7 +15,8 @@ import { canSeeSecret } from '../../../modules/secrets/rules/secrets.ts';
 import { openEnvironmentSql } from '../../../modules/secrets/rules/environments.ts';
 import { exportProject, importProject, type ProjectDoc } from '../../../adapters/transfer/transfer.ts';
 import {
-  canSeeBudget, canSeeChannel, canSeeKpi, canSeePage, canSeeProject, canSeeSubject, canSeeTask, deleteEntity,
+  canSeeBudget, canSeeChannel, canSeeField, canSeeKpi, canSeePage, canSeeProject, canSeeSubject, canSeeTask,
+  coversProjectSql, deleteEntity,
   inWriteScope, pageIsVisible, parseIds, serialize, serializeFor, visiblePageSql, visibleProjectsSql, visibleTaskSql,
   writeEntity,
 } from '../repo.ts';
@@ -114,6 +115,8 @@ function visibleRow(userId: string, entity: EntityName, row: Row): boolean {
   if (TASK_BOUND.has(entity)) return row.task_id == null || canSeeTask(userId, String(row.task_id));
   // A link to a page is the page's, as the pull filter reads it.
   if (entity === 'share' && row.page_id != null && !canSeePage(userId, String(row.page_id))) return false;
+  // A field may be asked in several projects and owned by none (KOL-15).
+  if (entity === 'field') return canSeeField(userId, String(row.id));
   return canSeeProject(userId, projectOf(entity, row));
 }
 
@@ -692,7 +695,13 @@ export function registerEntityRoutes(router: Router): void {
       const value = ctx.query.get(field);
       if (value === null) continue;
       if (value === 'null') filters.push(`${field} IS NULL`);
-      else {
+      else if (entity === 'field' && field === 'project_id') {
+        // "The fields of project X" means the fields X asks, its own and the
+        // ones shared with it (KOL-15) — an exact match on the owner would
+        // answer a shared field's projects with nothing at all.
+        filters.push(coversProjectSql(def.table));
+        params.push(value, value);
+      } else {
         filters.push(`${field} = ?`);
         params.push(value);
       }

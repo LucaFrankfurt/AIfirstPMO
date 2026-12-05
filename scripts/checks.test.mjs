@@ -432,6 +432,20 @@ const BREAKS = [
   },
   {
     /*
+     * The one change to an existing column there *is* a migration for: a
+     * `NOT NULL` dropped by rebuilding the table, in the list `db/index.ts`
+     * keeps for it. The check replays that list, so a relaxation declared in
+     * `schema.sql` and missing from it is still a column that means one thing
+     * on a new instance and another on every upgraded one (KOL-15).
+     */
+    what: 'a NOT NULL dropped in the schema but not in the list of rebuilt tables',
+    script: 'schema.mjs',
+    break: (t) => t.edit('packages/server/src/kernel/platform/db/index.ts',
+      "  ['custom_fields', 'project_id'],\n", ''),
+    says: /custom_fields\.project_id[\s\S]*relaxes by rebuilding the table/,
+  },
+  {
+    /*
      * The cheap half of the same fault, and the one with a real remedy: the
      * list is what an upgrade applies, so a definition there that is weaker
      * than the declaration in `schema.sql` is a column that exists on both

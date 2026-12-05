@@ -90,7 +90,7 @@ function clausesIn(create) {
  * indexes `CREATE INDEX` made (`origin === 'c'`) left out, because those are
  * `IF NOT EXISTS` in `schema.sql` and do reach an existing database.
  */
-function tablesIn(sql, apply = []) {
+function tablesIn(sql, apply = [], relax = []) {
   const db = new DatabaseSync(':memory:');
   db.exec(sql);
   for (const { table, column, definition } of apply) {
@@ -99,6 +99,18 @@ function tablesIn(sql, apply = []) {
     // `CREATE TABLE` will have made it whole, column and all.
     if (!held.length || held.includes(column)) continue;
     db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+  // After the list, as `db/index.ts` runs them: the rebuild copies whatever
+  // the table holds by then. The same textual edit the server makes, on a
+  // table with no rows in it, so a rebuild that would not match the column
+  // relaxes nothing here either.
+  for (const { table, column } of relax) {
+    const create = db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?`).get(table)?.sql;
+    if (!create) continue;
+    const relaxed = String(create).replace(new RegExp(`^(\\s*${column}\\s+\\w+)\\s+NOT NULL`, 'im'), '$1');
+    if (relaxed === create) continue;
+    db.exec(`DROP TABLE ${table}`);
+    db.exec(relaxed);
   }
   const rows = db.prepare(
     `SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`,
@@ -153,6 +165,27 @@ function upgrades() {
   }
   return [...text.slice(start, end).matchAll(/^\s*\['([a-z_]+)', '([a-z_]+)', (`[^`]*`|'[^']*')\],/gm)]
     .map((m) => ({ table: m[1], column: m[2], definition: m[3].slice(1, -1) }));
+}
+
+/**
+ * The columns `db/index.ts` relaxes from `NOT NULL` by rebuilding their table.
+ *
+ * The one change to an existing column this repository does have a migration
+ * for — copy, drop, rename — and so the one divergence between `origin.sql`
+ * and `schema.sql` that an upgrade does close. Read by shape, like the list.
+ * It went unread for as long as every column on it predated `origin.sql`; a
+ * custom field's owner becoming optional (KOL-15) was the first that did not.
+ */
+function relaxations() {
+  const text = readFileSync(SOURCE, 'utf8');
+  const start = text.indexOf('for (const [table, column] of [');
+  const end = text.indexOf('] as const) {', start);
+  if (start < 0 || end < 0) {
+    console.error('the list of relaxed columns has moved — scripts/schema.mjs reads it by shape');
+    process.exit(1);
+  }
+  return [...text.slice(start, end).matchAll(/^\s*\['([a-z_]+)', '([a-z_]+)'\],/gm)]
+    .map((m) => ({ table: m[1], column: m[2] }));
 }
 
 /**
@@ -241,7 +274,8 @@ if (unseen.length && fix) {
  * the two halves of the estate drift apart with nothing anywhere saying so.
  * Comparing names alone let that through, which is why this compares shape.
  */
-const upgraded = existsSync(ORIGIN) ? tablesIn(readFileSync(ORIGIN, 'utf8'), list) : new Map();
+const relax = relaxations();
+const upgraded = existsSync(ORIGIN) ? tablesIn(readFileSync(ORIGIN, 'utf8'), list, relax) : new Map();
 const missing = [];
 const unrecorded = [];
 /** A column that is on both but not the same on both, with what would fix it. */
@@ -265,7 +299,9 @@ for (const [name, table] of schema) {
       // string, the other is a migration mechanism this repository does not have.
       remedy: listed(name, column)
         ? 'the list entry adds this column — make its definition match `schema.sql`'
-        : 'this column predates the list, so no entry can reach it — it needs a table rewrite',
+        : applied === `${declared} NOT NULL`.replace(/ (DEFAULT .*) NOT NULL$/, ' NOT NULL $1')
+          ? 'this column predates the list — a NOT NULL it no longer has goes in the list of columns `db/index.ts` relaxes by rebuilding the table'
+          : 'this column predates the list, so no entry can reach it — it needs a table rewrite',
     });
   }
 

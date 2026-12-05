@@ -3,7 +3,9 @@
  */
 import { PRIORITIES, readFieldValue, RELATION_KINDS, type RelationKind } from '@kolibri/shared';
 import { all, get, limitOf, type Row, tx } from '../../../kernel/platform/db/index.ts';
-import { deleteEntity, visibleProjectIds, visibleProjectsSql, withEffectsHeld, writeEntity } from '../../../kernel/write-path/repo.ts';
+import {
+  coversProjectSql, deleteEntity, visibleProjectIds, visibleProjectsSql, withEffectsHeld, writeEntity,
+} from '../../../kernel/write-path/repo.ts';
 import { searchWorkspace } from '../../../kernel/search/search.ts';
 import { uid } from '../../../kernel/platform/ids.ts';
 import { todayFor } from '../../../kernel/i18n/i18n.ts';
@@ -141,13 +143,14 @@ export const taskTools: ToolDef[] = [
         created_at: task.created_at,
         completed_at: task.completed_at,
         project: get<Row>(`SELECT id, key, name FROM projects WHERE id = ?`, task.project_id),
+        // The fields the project asks — its own and the ones shared with it.
         fields: all<Row>(
           `SELECT f.id, f.name, f.kind, v.value
              FROM custom_fields f
              LEFT JOIN field_values v ON v.field_id = f.id AND v.task_id = ? AND v.deleted_at IS NULL
-            WHERE f.project_id = ? AND f.deleted_at IS NULL AND f.archived = 0
+            WHERE f.workspace_id = ? AND ${coversProjectSql('f')} AND f.deleted_at IS NULL AND f.archived = 0
             ORDER BY f.sort_order`,
-          task.id, task.project_id,
+          task.id, workspaceId, task.project_id, task.project_id,
         )
           .map((field) => ({ name: field.name, kind: field.kind, value: readFieldValue(field.kind, field.value) })),
         subtasks: all<Row>(`SELECT * FROM tasks WHERE parent_id = ? AND deleted_at IS NULL`, task.id).map(taskView),
@@ -333,7 +336,7 @@ export const taskTools: ToolDef[] = [
         task: { type: 'string' },
         project: {
           type: 'string',
-          description: 'File the task under another project — id, key or name. Its state and labels are re-resolved there by meaning rather than by name, a cycle or module the destination is outside of is cleared, its sub-tasks follow it, and its identifier does not change.',
+          description: 'File the task under another project — id, key or name. Its state and labels are re-resolved there by meaning rather than by name, a cycle or module the destination is outside of is cleared, its sub-tasks follow it, and its identifier does not change. Its custom-field answers come along: kept when the destination asks the same field, copied into the destination\'s field of the same name and kind, and otherwise the field is extended to the destination.',
         },
         title: { type: 'string' },
         description: { type: 'string' },

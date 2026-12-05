@@ -10,6 +10,7 @@ import { byId, list, useQuery, useRow } from '../../kernel/sync/store';
 import { useCanWrite, useMembers } from '../../kernel/identity/session';
 import { groupKey, roleKey, useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { CopyProjectSheet } from './copy-project';
+import { useDeleteState } from './delete-state';
 import { Button, buttonVariants } from '../../kernel/design-system/ui/button';
 import { cn } from '../../kernel/design-system/cn';
 import { Input, Select, checkRow, formField, formRow } from '../../kernel/design-system/ui/field';
@@ -58,6 +59,7 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
   const navigate = useNavigate();
   const members = useMembers();
   const { confirm, dialog } = useConfirm();
+  const deleteState = useDeleteState();
   const canWrite = useCanWrite();
   const states = useQuery(
     () => list('state', (s) => s.project_id === projectId).sort(byOrder),
@@ -266,10 +268,8 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
                 })}>
                 <Icon name="chevronDown" size={14} />
               </Button>
-              <Button variant="ghost" size="icon" aria-label={t('project.deleteState')} onClick={async () => {
-                if (states.length <= 1) return;
-                if (await confirm(t('project.deleteStateConfirm', { name: state.name }))) remove('state', state.id);
-              }}>
+              <Button variant="ghost" size="icon" aria-label={t('project.deleteState')} disabled={states.length <= 1}
+                onClick={() => void deleteState.ask(state)}>
                 <Icon name="trash" size={14} />
               </Button>
             </div>
@@ -397,6 +397,7 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
         </>
       )}
       {dialog}
+      {deleteState.dialog}
     </div>
   );
 }

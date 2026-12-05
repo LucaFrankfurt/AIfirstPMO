@@ -54,7 +54,9 @@ const LABELS = {
     modulesTab: 'Modules', newModule: 'New module',
     plannerWeeks: 'Weeks', plannerLimit: 'Comfortable at once',
     assignees: 'Assignees', filterBox: 'Filter…',
-    moveColumn: 'Move column', moveLeft: 'Move left', moveRight: 'Move right',
+    columnMenu: 'Column', moveLeft: 'Move left', moveRight: 'Move right',
+    renameColumn: 'Rename', columnName: 'Column name', deleteColumn: 'Delete column',
+    deleteAndMove: 'Move and delete', undo: 'Undo',
     addSubtask: 'Add a sub-task',
     moveToProject: 'Move to project', selectRow: 'Select this task', list: 'List',
     mailFeature: 'Connected mailboxes', mailboxesTab: 'Mailboxes',
@@ -80,7 +82,9 @@ const LABELS = {
     modulesTab: 'Module', newModule: 'Neues Modul',
     plannerWeeks: 'Wochen', plannerLimit: 'Gleichzeitig machbar',
     assignees: 'Zuständig', filterBox: 'Filtern…',
-    moveColumn: 'Spalte verschieben', moveLeft: 'Nach links', moveRight: 'Nach rechts',
+    columnMenu: 'Spalte', moveLeft: 'Nach links', moveRight: 'Nach rechts',
+    renameColumn: 'Umbenennen', columnName: 'Name der Spalte', deleteColumn: 'Spalte löschen',
+    deleteAndMove: 'Verschieben und löschen', undo: 'Rückgängig',
     addSubtask: 'Teilaufgabe hinzufügen',
     moveToProject: 'In Projekt verschieben', selectRow: 'Diese Aufgabe auswählen', list: 'Liste',
     mailFeature: 'Verbundene Postfächer', mailboxesTab: 'Postfächer',
@@ -106,7 +110,9 @@ const LABELS = {
     modulesTab: 'Modules', newModule: 'Nouveau module',
     plannerWeeks: 'Semaines', plannerLimit: 'Confortable à la fois',
     assignees: 'Assignés', filterBox: 'Filtrer…',
-    moveColumn: 'Déplacer la colonne', moveLeft: 'Vers la gauche', moveRight: 'Vers la droite',
+    columnMenu: 'Colonne', moveLeft: 'Vers la gauche', moveRight: 'Vers la droite',
+    renameColumn: 'Renommer', columnName: 'Nom de la colonne', deleteColumn: 'Supprimer la colonne',
+    deleteAndMove: 'Déplacer et supprimer', undo: 'Annuler',
     addSubtask: 'Ajouter une sous-tâche',
     moveToProject: 'Déplacer vers un projet', selectRow: 'Sélectionner cette tâche', list: 'Liste',
     mailFeature: 'Boîtes mail connectées', mailboxesTab: 'Boîtes mail',
@@ -643,7 +649,7 @@ await step('reorder board columns and put them back', async () => {
   const before = await names();
   if (before.length < 2) throw new Error('one column proves nothing');
 
-  await page.locator(`.board-column header button[title="${LABELS.moveColumn}"]`).first().click();
+  await page.locator(`.board-column header button[title="${LABELS.columnMenu}"]`).first().click();
   await page.getByRole('menuitem', { name: LABELS.moveRight }).click();
   await page.waitForTimeout(700);
   const after = await names();
@@ -651,12 +657,96 @@ await step('reorder board columns and put them back', async () => {
     throw new Error(`moving right: expected ${before[1]} first, saw ${after.slice(0, 2).join(', ')}`);
   }
 
-  await page.locator(`.board-column header button[title="${LABELS.moveColumn}"]`).nth(1).click();
+  await page.locator(`.board-column header button[title="${LABELS.columnMenu}"]`).nth(1).click();
   await page.getByRole('menuitem', { name: LABELS.moveLeft }).click();
   await page.waitForTimeout(700);
   const restored = await names();
   if (restored.join('|') !== before.join('|')) throw new Error('moving back did not restore the order');
   console.log(`     ${before[0]} ⇄ ${before[1]} and back`);
+});
+
+/**
+ * A column is renamed and deleted from the board itself (KOL-14).
+ *
+ * The menu used to offer left and right and nothing else. Renaming is checked
+ * both ways out of the field: Escape keeps the old name, Enter keeps the new
+ * one. Deleting is checked on a column that has cards in it, because that is
+ * where it was broken — the state was tombstoned, and every card in it fell
+ * off the board, there and on the server, with no column left to draw it in.
+ * So the cards are counted before and after, the server is asked where they
+ * went, and the toast puts it all back so the board ends as it began.
+ */
+await step('rename a column from its menu, delete one with cards, undo from the toast', async () => {
+  const headers = () => page.locator('.board-column header span.truncate').allInnerTexts();
+  const menu = (index) => page.locator(`.board-column header button[title="${LABELS.columnMenu}"]`).nth(index);
+  const field = page.getByLabel(LABELS.columnName, { exact: true });
+  const original = (await headers())[0];
+
+  const rename = async (name, key) => {
+    await menu(0).click();
+    await page.getByRole('menuitem', { name: LABELS.renameColumn }).click();
+    await field.fill(name);
+    await field.press(key);
+    await page.waitForTimeout(500);
+  };
+  await rename('Smoke: not kept', 'Escape');
+  if ((await headers())[0] !== original) throw new Error(`Escape renamed ${original} to ${(await headers())[0]}`);
+  await rename('Smoke: renamed', 'Enter');
+  if ((await headers())[0] !== 'Smoke: renamed') throw new Error(`Enter left the name at ${(await headers())[0]}`);
+  await rename(original, 'Enter');
+  if ((await headers())[0] !== original) throw new Error(`could not rename it back to ${original}`);
+
+  // The column with the most cards, so the move is measurable.
+  const columns = page.locator('.board-column:has(header button)');
+  const sizes = [];
+  for (let i = 0; i < await columns.count(); i += 1) sizes.push(await columns.nth(i).locator('.task-card').count());
+  const at = sizes.indexOf(Math.max(...sizes));
+  if (!sizes[at]) throw new Error('no column has a card to move');
+  const name = (await headers())[at];
+  const cards = await page.locator('.board .task-card').count();
+  // Every project has a "Backlog", so the column is found by name inside the
+  // project one of its own cards is filed in.
+  const witness = (await columns.nth(at).locator('.task-card .mono').first().innerText()).trim();
+  const server = () => page.evaluate(async ({ title, identifier }) => {
+    const ws = localStorage.getItem('kolibri.workspace');
+    const get = async (path) => (await fetch(`/api/workspaces/${ws}/${path}`, { credentials: 'include' })).json();
+    const tasks = await get('tasks?limit=400');
+    const rows = tasks.tasks ?? tasks;
+    const project = rows.find((one) => one.identifier === identifier)?.project_id;
+    const states = await get(`states?project_id=${project}`);
+    const gone = (states.states ?? states).filter((one) => one.name === title).map((one) => one.id);
+    return { states: gone.length, tasks: rows.filter((one) => gone.includes(one.state_id)).length };
+  }, { title: name, identifier: witness });
+  const serverSays = async (want) => {
+    for (let tries = 0; tries < 25; tries += 1) {
+      const seen = await server();
+      if (want(seen)) return seen;
+      await page.waitForTimeout(300);
+    }
+    return null;
+  };
+
+  await menu(at).click();
+  await page.getByRole('menuitem', { name: LABELS.deleteColumn }).click();
+  const sheet = page.locator('.sheet').last();
+  await sheet.waitFor({ timeout: 5000 });
+  await sheet.getByRole('button', { name: LABELS.deleteAndMove }).click();
+  await page.waitForTimeout(600);
+  if ((await headers()).includes(name)) throw new Error(`${name} is still on the board`);
+  const left = await page.locator('.board .task-card').count();
+  if (left !== cards) throw new Error(`${cards} cards before the delete, ${left} after — the column took ${cards - left} with it`);
+  if (!(await serverSays((seen) => seen.states === 0))) throw new Error(`the server still lists ${name}`);
+
+  await page.locator(`.toast:has-text("${name}") button:has-text("${LABELS.undo}")`).click();
+  await page.waitForTimeout(600);
+  const back = (await headers()).indexOf(name);
+  if (back === -1) throw new Error(`undo did not bring ${name} back`);
+  const returned = await columns.nth(back).locator('.task-card').count();
+  if (returned !== sizes[at]) throw new Error(`${name} came back with ${returned} cards, not ${sizes[at]}`);
+  if (!(await serverSays((seen) => seen.states === 1 && seen.tasks >= sizes[at]))) {
+    throw new Error(`undo put ${name} back on the board but not on the server`);
+  }
+  console.log(`     renamed and back; ${name} deleted with ${sizes[at]} cards kept, and undone`);
 });
 
 /**

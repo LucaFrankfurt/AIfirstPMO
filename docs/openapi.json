@@ -2389,7 +2389,21 @@
             "description": "Choices, for the two select kinds. Ignored by every other kind."
           },
           "project_id": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null when the field is not one project's own — see `projects`."
+          },
+          "projects": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The projects that ask it, when it is not one project's own. Empty with no owner means every project. Optional because a device that synced the row before the column existed holds it without one; read it through `coversProject`, which treats the two alike."
           },
           "required": {
             "type": "number",
