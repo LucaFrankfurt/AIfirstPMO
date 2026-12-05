@@ -3,7 +3,7 @@ import { list, useQuery } from '../../kernel/sync/store';
 import { create, remove, update } from '../../kernel/sync/mutations';
 import { relationKey, useT } from '../../kernel/i18n/i18n';
 import { Icon } from '../../kernel/design-system/ui/icon';
-import { MenuButton, type MenuItem } from '../../kernel/design-system/ui/menu-button';
+import { MenuButton, type MenuGroup } from '../../kernel/design-system/ui/menu-button';
 import { StateDot } from '../../kernel/design-system/ui/marks';
 import { Button } from '../../kernel/design-system/ui/button';
 import { Input } from '../../kernel/design-system/ui/field';
@@ -48,21 +48,37 @@ export function Relations({ task, onOpen }: { task: Task; onOpen: (task: Task) =
     })),
   ].filter((row) => row.other);
 
-  const addItems: MenuItem[] = RELATION_KINDS.flatMap((kind) =>
-    candidates.slice(0, 60).map((candidate) => ({
+  /*
+   * Two steps: the kind of link first, then the task (#225).
+   *
+   * It was one flat menu with every kind as a heading and the same sixty tasks
+   * under each — five copies of one list, and "blocked by" was below three
+   * hundred rows of "blocks". A drawer per kind asks the question that has five
+   * answers before the one that has hundreds, and only one copy of the list is
+   * ever on screen, so the drawer can hold every candidate instead of sixty and
+   * its own search box reaches the tasks the cap used to hide.
+   *
+   * No search at the top on purpose: there, a query flattens the drawers, and
+   * the first thing this menu should show is the five kinds, not a box.
+   */
+  const addItems: MenuGroup[] = RELATION_KINDS.map((kind) => ({
+    id: `relation-${kind}`,
+    label: t(relationKey(kind)),
+    search: true,
+    empty: t('relation.noCandidates'),
+    items: candidates.map((candidate) => ({
       id: `${kind}-${candidate.id}`,
-      section: t(relationKey(kind)),
       label: `${candidate.identifier} ${candidate.title}`,
       onSelect: () => create('relation', { task_id: task.id, related_task_id: candidate.id, kind }),
     })),
-  );
+  }));
 
   return (
     <section className="mb-[18px]">
       <div className="flex items-center gap-2 mb-1.5">
         <strong className="text-body">{t('relation.title')}</strong>
         <span className="flex-1 min-w-0" />
-        <MenuButton variant="ghost" size="sm" items={addItems} search empty={t('relation.noCandidates')}>
+        <MenuButton variant="ghost" size="sm" items={addItems}>
           <Icon name="link" size={14} /> {t('relation.link')}
         </MenuButton>
       </div>
