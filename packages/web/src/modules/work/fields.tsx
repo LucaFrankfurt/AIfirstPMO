@@ -24,6 +24,7 @@ import { Button } from '../../kernel/design-system/ui/button';
 import { buttonVariants } from '../../kernel/design-system/ui/button';
 import { chipVariants } from '../../kernel/design-system/ui/chip';
 import { Input, Select, Textarea, formField } from '../../kernel/design-system/ui/field';
+import { InfoTip } from '../../kernel/design-system/ui/info-tip';
 import { DateField } from './task-parts';
 
 export const kindKey = (kind: string): TranslationKey => `field.kind.${kind}` as TranslationKey;
@@ -164,15 +165,22 @@ export function TaskFields({ task }: { task: Task }) {
             : value === '' || value === null || value === false;
           return (
             <div className={formField} key={field.id} style={{ marginBottom: 0 }}>
-              <label htmlFor={`cf-${field.id}`}>
-                {field.name}
-                {/* A prompt, not a gate: the task saves either way. */}
-                {!!field.required && empty && <span className="text-muted ms-[5px]">{t('field.wanted')}</span>}
-              </label>
+              {/* The help sits behind an "i" beside the name, not under the
+                  control: written once per field and long enough to define a
+                  whole scale, it was pushing the rest of the task off screen.
+                  Beside the label rather than inside it — a button inside a
+                  <label> would be read as part of the control's name. */}
+              <div className="flex min-w-0 items-center gap-1">
+                <label htmlFor={`cf-${field.id}`}>
+                  {field.name}
+                  {/* A prompt, not a gate: the task saves either way. */}
+                  {!!field.required && empty && <span className="text-muted ms-[5px]">{t('field.wanted')}</span>}
+                </label>
+                {field.help && <InfoTip label={t('field.helpFor', { name: field.name })}>{field.help}</InfoTip>}
+              </div>
               {canWrite
                 ? <FieldInput field={field} value={value} onChange={(next) => setFieldValue(task, field, next)} />
                 : <span>{field.kind === 'checkbox' ? (value ? '✓' : '—') : String(value || '—')}</span>}
-              {field.help && <span className="text-label text-muted">{field.help}</span>}
             </div>
           );
         })}

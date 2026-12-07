@@ -2683,6 +2683,7 @@ export const de: Catalogue = {
   'field.choices': 'Auswahl',
   'field.choicesPlaceholder': 'Niedrig, Mittel, Hoch',
   'field.help': 'Erklärung',
+  'field.helpFor': 'Erklärung zu {name}',
   'field.appliesTo': 'Gefragt bei',
   'field.appliesToAll': 'Allen Typen',
   'field.appliesToHint': 'Typen auswählen, um nur dort zu fragen — ein Bug will Schritte zum Nachstellen, ein Feature nicht.',

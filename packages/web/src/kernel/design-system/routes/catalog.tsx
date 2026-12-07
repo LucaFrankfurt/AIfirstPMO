@@ -29,6 +29,7 @@ import { Chip, chipDot } from '../ui/chip';
 import { Empty } from '../ui/empty';
 import { Input, Label, Select, Textarea } from '../ui/field';
 import { Icon } from '../ui/icon';
+import { InfoTip } from '../ui/info-tip';
 import { PriorityBars, StateDot } from '../ui/marks';
 import { MenuButton } from '../ui/menu-button';
 import { Progress } from '../ui/progress';
@@ -144,7 +145,7 @@ export function DesignCatalog() {
         </div>
 
         <SectionHeading>{t('design.floating')}</SectionHeading>
-        <Row components="MenuButton · Tooltip">
+        <Row components="MenuButton · Tooltip · InfoTip">
           <MenuButton
             items={[
               { id: 'filter', label: t('view.filter'), icon: <Icon name="filter" size={14} /> },
@@ -158,6 +159,10 @@ export function DesignCatalog() {
           <Tooltip label={t('action.archive')}>
             <Button size="icon" variant="ghost" title={t('action.archive')}><Icon name="archive" /></Button>
           </Tooltip>
+          <span className="inline-flex items-center gap-1 text-label font-medium text-soft">
+            {t('design.fieldLabel')}
+            <InfoTip label={t('field.helpFor', { name: t('design.fieldLabel') })}>{t('design.fieldHint')}</InfoTip>
+          </span>
         </Row>
         {/* The menu's surface at rest, over a line of text, so the checks can
             measure the glass without having to open anything. */}

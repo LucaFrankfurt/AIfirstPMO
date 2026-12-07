@@ -2689,6 +2689,7 @@ export const en = {
   'field.choices': 'Choices',
   'field.choicesPlaceholder': 'Low, Medium, High',
   'field.help': 'Explanation',
+  'field.helpFor': 'About {name}',
   'field.appliesTo': 'Asked on',
   'field.appliesToAll': 'Every type',
   'field.appliesToHint': 'Pick types to ask only there — a bug can want steps to reproduce while a feature does not.',

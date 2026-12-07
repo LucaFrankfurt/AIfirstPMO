@@ -2684,6 +2684,7 @@ export const fr: Catalogue = {
   'field.choices': 'Choix',
   'field.choicesPlaceholder': 'Basse, Moyenne, Haute',
   'field.help': 'Explication',
+  'field.helpFor': 'À propos de {name}',
   'field.appliesTo': 'Demandé sur',
   'field.appliesToAll': 'Tous les types',
   'field.appliesToHint': 'Choisissez des types pour ne demander que là — un bogue peut vouloir les étapes pour le reproduire, une fonctionnalité non.',
