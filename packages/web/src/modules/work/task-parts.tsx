@@ -155,6 +155,7 @@ export function StatePicker({ task, compact }: { task: Task; compact?: boolean }
     label: state.name,
     section: t(groupKey(state.group_key)),
     icon: <StateDot group={state.group_key} color={state.color} />,
+    selected: state.id === task.state_id,
     onSelect: () => update('task', task.id, { state_id: state.id }),
   }));
   return (
@@ -171,6 +172,7 @@ export function PriorityPicker({ task, compact }: { task: Task; compact?: boolea
     id: priority,
     label: t(priorityKey(priority)),
     icon: <PriorityBars priority={priority} />,
+    selected: priority === task.priority,
     onSelect: () => update('task', task.id, { priority }),
   }));
   return (
@@ -188,7 +190,7 @@ export function AssigneePicker({ task, compact }: { task: Task; compact?: boolea
   const items: MenuItem[] = members.map((user) => ({
     id: user.id,
     label: user.name,
-    hint: assigned.has(user.id) ? '✓' : undefined,
+    selected: assigned.has(user.id),
     icon: <Avatar user={user} size={20} />,
     onSelect: () => toggleAssignee(task, user.id),
   }));
@@ -220,7 +222,7 @@ export function LabelPicker({ task }: { task: Task }) {
   const items: MenuItem[] = labels.map((label) => ({
     id: label.id,
     label: label.name,
-    hint: applied.has(label.id) ? '✓' : undefined,
+    selected: applied.has(label.id),
     icon: <span className={chipDot} style={{ background: label.color, width: 8, height: 8 }} />,
     onSelect: () => toggleLabel(task, label.id),
   }));
@@ -271,7 +273,7 @@ export function ParentPicker({ task }: { task: Task }) {
     ...candidates.map((candidate) => ({
       id: candidate.id,
       label: `${candidate.identifier} ${candidate.title}`,
-      hint: task.parent_id === candidate.id ? '✓' : undefined,
+      selected: task.parent_id === candidate.id,
       onSelect: () => update('task', task.id, { parent_id: candidate.id }),
     })),
   ];
@@ -364,11 +366,12 @@ export function CyclePicker({ task }: { task: Task }) {
   const cycles = useQuery(() => list('cycle', (c) => coversProject(c, task.project_id)), [task.project_id]);
   const current = byId('cycle', task.cycle_id);
   const items: MenuItem[] = [
-    { id: 'none', label: t('task.noCycle'), onSelect: () => update('task', task.id, { cycle_id: null }) },
+    { id: 'none', label: t('task.noCycle'), selected: !task.cycle_id, onSelect: () => update('task', task.id, { cycle_id: null }) },
     ...cycles.map((cycle) => ({
       id: cycle.id,
       label: cycle.name,
       hint: cycle.end_date ? shortDate(cycle.end_date) : undefined,
+      selected: cycle.id === task.cycle_id,
       onSelect: () => update('task', task.id, { cycle_id: cycle.id }),
     })),
   ];
@@ -387,8 +390,11 @@ export function ModulePicker({ task }: { task: Task }) {
   const modules = useQuery(() => list('module', (m) => coversProject(m, task.project_id)), [task.project_id]);
   const current = byId('module', task.module_id);
   const items: MenuItem[] = [
-    { id: 'none', label: t('task.noModule'), onSelect: () => update('task', task.id, { module_id: null }) },
-    ...modules.map((module) => ({ id: module.id, label: module.name, onSelect: () => update('task', task.id, { module_id: module.id }) })),
+    { id: 'none', label: t('task.noModule'), selected: !task.module_id, onSelect: () => update('task', task.id, { module_id: null }) },
+    ...modules.map((module) => ({
+      id: module.id, label: module.name, selected: module.id === task.module_id,
+      onSelect: () => update('task', task.id, { module_id: module.id }),
+    })),
   ];
   return (
     <MenuButton items={items} variant="ghost" size="sm" title={t('task.module')}>

@@ -23,6 +23,17 @@ export interface MenuItem {
   /** A heading above the row. For a handful of commands that belong together. */
   section?: string;
   /**
+   * What is chosen now: the task's priority, a ticked label, the active view.
+   *
+   * It was a `hint: '✓'` — a glyph at caption size in the muted ink, at the
+   * far end of the row from the word it was about. On a phone, where the menu
+   * is a sheet across the whole width, that put most of the screen between the
+   * mark and the word, and the pickers that never set it (priority, state)
+   * looked no different from the ones that did. A field the row draws for
+   * itself is drawn the same way at every call site.
+   */
+  selected?: boolean;
+  /**
    * Leave the menu open after this row is chosen.
    *
    * For a row that ticks something in a list rather than doing something: a
@@ -152,20 +163,44 @@ const MenuDrillRow = ({ group, open }: { group: MenuGroup; open: () => void }) =
   </MenuItem>
 );
 
-/** One row, wherever it is standing. */
-const MenuItemRow = ({ item }: { item: MenuItem }) => (
-  <MenuItem
-    danger={item.danger}
-    onSelect={(event) => {
-      if (item.keepOpen) event.preventDefault();
-      item.onSelect?.();
-    }}
-  >
-    {item.icon}
-    <span className="flex-1 min-w-0 truncate">{item.label}</span>
-    {item.hint && <span className="text-caption text-muted">{item.hint}</span>}
-  </MenuItem>
-);
+/**
+ * One row, wherever it is standing.
+ *
+ * A chosen row says so three ways at once — a tint across the whole row, the
+ * word in a heavier weight, and a check in the accent — because each alone is
+ * easy to miss: a tint is close to the hover colour, a weight is subtle on a
+ * short word, and a check at the end of a phone-wide sheet is far from what
+ * it marks. Together they are the row you look at first.
+ *
+ * The check is named rather than written. It used to be a `✓` in the row's
+ * text, which a screen reader reads as "check mark"; now the name is said
+ * through `aria-label`, which joins the row's accessible name and stays out of
+ * its `textContent` — the walkthrough matches rows by their text, anchored,
+ * and a word added there would have quietly stopped it finding a chosen row.
+ */
+const MenuItemRow = ({ item }: { item: MenuItem }) => {
+  const t = useT();
+  return (
+    <MenuItem
+      danger={item.danger}
+      data-selected={item.selected || undefined}
+      className={item.selected ? 'bg-accent-soft font-semibold' : undefined}
+      onSelect={(event) => {
+        if (item.keepOpen) event.preventDefault();
+        item.onSelect?.();
+      }}
+    >
+      {item.icon}
+      <span className="flex-1 min-w-0 truncate">{item.label}</span>
+      {item.hint && <span className="text-caption font-normal text-muted">{item.hint}</span>}
+      {item.selected && (
+        <span role="img" aria-label={t('common.selected')} className="inline-flex text-accent">
+          <Icon name="check" size={16} />
+        </span>
+      )}
+    </MenuItem>
+  );
+};
 
 /**
  * A menu, anchored to the button that opens it.

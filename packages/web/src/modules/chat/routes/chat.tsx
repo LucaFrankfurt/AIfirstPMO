@@ -957,7 +957,7 @@ function NotifyMenu({ channel, me }: { channel: Channel; me: string }) {
       items={(['all', 'mentions', 'none'] as const).map((option) => ({
         id: option,
         label: t(`chat.notify.${option}` as 'chat.notify.all'),
-        hint: current === option ? '✓' : undefined,
+        selected: current === option,
         onSelect: () => choose(option),
       }))}
     >

@@ -131,7 +131,7 @@ export function statusItems(page: Page, statuses: PageStatus[], section: string)
       id: `status-${status.id}`,
       label: status.name,
       icon: <span className={chipDot} style={{ background: status.color }} />,
-      hint: current?.id === status.id ? '✓' : undefined,
+      selected: current?.id === status.id,
       onSelect: () => {
         if (page.status_id === status.id) return;
         update('page', page.id, { status_id: status.id });

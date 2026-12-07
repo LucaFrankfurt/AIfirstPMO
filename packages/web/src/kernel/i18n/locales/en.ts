@@ -34,6 +34,7 @@ export const en = {
   'common.nobody': 'Nobody',
   'common.someone': 'Someone',
   'common.none': 'None',
+  'common.selected': 'selected',
   'common.name': 'Name',
   'common.empty': 'Empty',
   'common.today': 'Today',

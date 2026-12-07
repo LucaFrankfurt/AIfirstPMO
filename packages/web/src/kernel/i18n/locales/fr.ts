@@ -42,6 +42,7 @@ export const fr: Catalogue = {
   'common.nobody': 'Personne',
   'common.someone': 'Quelqu’un',
   'common.none': 'Aucun',
+  'common.selected': 'sélectionné',
   'common.name': 'Nom',
   'common.empty': 'Vide',
   'common.today': 'Aujourd’hui',

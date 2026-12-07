@@ -152,13 +152,14 @@ export function QuickAdd({ onClose, projectId: initialProject, cycleId }: { onCl
     id: p.id,
     label: `${p.icon ?? ''} ${p.name}`.trim(),
     hint: p.key,
+    selected: p.id === project?.id,
     onSelect: () => setProjectId(p.id),
   }));
 
   const memberItems: MenuItem[] = members.map((member) => ({
     id: member.id,
     label: member.name,
-    hint: assignees.includes(member.id) ? '✓' : undefined,
+    selected: assignees.includes(member.id),
     icon: <Avatar user={member} size={20} />,
     onSelect: () => setAssignees((current) => (current.includes(member.id) ? current.filter((id) => id !== member.id) : [...current, member.id])),
   }));
@@ -227,6 +228,7 @@ export function QuickAdd({ onClose, projectId: initialProject, cycleId }: { onCl
                 id: state.id,
                 label: state.name,
                 icon: <StateDot group={state.group_key} color={state.color} />,
+                selected: state.id === stateId,
                 onSelect: () => setStateId(state.id),
               }))}
             >
@@ -240,6 +242,7 @@ export function QuickAdd({ onClose, projectId: initialProject, cycleId }: { onCl
                 id: value,
                 label: t(priorityKey(value)),
                 icon: <PriorityBars priority={value} />,
+                selected: value === effective.priority,
                 onSelect: () => setPriority(value),
               }))}
             >

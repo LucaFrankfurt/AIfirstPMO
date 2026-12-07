@@ -178,9 +178,9 @@ export function SavedViews({
       section: t('view.saved'),
       label: row.name,
       icon: <Icon name={row.icon ?? 'bookmark'} size={14} />,
-      hint: row.id === activeId ? '✓'
-        : row.id === pinned?.id ? t('view.isDefault')
-          : row.shared === 0 ? t('view.private') : undefined,
+      selected: row.id === activeId,
+      hint: row.id === pinned?.id ? t('view.isDefault')
+        : row.shared === 0 ? t('view.private') : undefined,
       onSelect: () => apply(row),
     })),
     ...(active

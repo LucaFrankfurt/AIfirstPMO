@@ -83,10 +83,10 @@ export function typeItems(page: Page, types: PageType[], section: string, none: 
         id: `type-${type.id}`,
         label: type.name,
         icon: <span aria-hidden="true">{type.icon ?? '•'}</span>,
-        hint: current?.id === type.id ? '✓' : undefined,
+        selected: current?.id === type.id,
         onSelect: () => { if (page.type_id !== type.id) update('page', page.id, { type_id: type.id }); },
       })),
-      { id: 'type-none', label: none, hint: current ? undefined : '✓', onSelect: () => update('page', page.id, { type_id: null }) },
+      { id: 'type-none', label: none, selected: !current, onSelect: () => update('page', page.id, { type_id: null }) },
     ],
   };
 }
@@ -188,7 +188,7 @@ export function pinItem(page: Page, t: ReturnType<typeof useT>): MenuItem {
     id: 'pin',
     label: pinned ? t('page.unpin') : t('page.pin'),
     icon: <Icon name="star" size={14} />,
-    hint: pinned ? '✓' : undefined,
+    selected: pinned,
     onSelect: () => update('page', page.id, { pinned: pinned ? 0 : 1 }),
   };
 }
@@ -234,7 +234,7 @@ export function successorItems(
       ...offered.map((other) => ({
         id: `replaced-${other.id}`,
         label: `${other.icon ?? '📄'} ${other.title || t('common.untitled')}`,
-        hint: page.superseded_by === other.id ? '✓' : undefined,
+        selected: page.superseded_by === other.id,
         onSelect: () => update('page', page.id, { superseded_by: other.id, ...(rung ? { status_id: rung.id } : {}) }),
       })),
       ...(page.superseded_by ? [{
@@ -338,7 +338,7 @@ export function seriesItem(page: Page, t: ReturnType<typeof useT>): MenuItem {
     id: 'series',
     label: t('page.series'),
     icon: <Icon name="calendar" size={14} />,
-    hint: on ? '✓' : undefined,
+    selected: on,
     onSelect: () => update('page', page.id, { series: on ? 0 : 1 }),
   };
 }

@@ -51,7 +51,7 @@ function layoutItem(page: Page, layout: PageLayout, label: string, icon: string)
     id: `layout-${layout}`,
     label,
     icon: <Icon name={icon} size={14} />,
-    hint: on ? '✓' : undefined,
+    selected: on,
     onSelect: () => update('page', page.id, { layout: on ? null : layout }),
   };
 }

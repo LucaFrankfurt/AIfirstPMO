@@ -35,6 +35,7 @@ export const de: Catalogue = {
   'common.nobody': 'Niemand',
   'common.someone': 'Jemand',
   'common.none': 'Keine',
+  'common.selected': 'ausgewählt',
   'common.name': 'Name',
   'common.empty': 'Leer',
   'common.today': 'Heute',

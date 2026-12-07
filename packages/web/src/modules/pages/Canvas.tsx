@@ -660,7 +660,7 @@ export function CanvasView({ page, canWrite, thread, ai = null, printRequest = 0
               <MenuButton
                 variant="ghost" size="sm" label={t('canvas.noteColor')}
                 items={NOTE_COLORS.map((color) => ({
-                  id: color, label: t(NOTE_LABEL[color]), hint: (chosen.color ?? 'yellow') === color ? '✓' : undefined,
+                  id: color, label: t(NOTE_LABEL[color]), selected: (chosen.color ?? 'yellow') === color,
                   onSelect: () => update('artboard', chosen.id, { color }),
                 }))}
               >

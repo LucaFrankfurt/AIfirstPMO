@@ -192,7 +192,7 @@ function fieldFilterGroup(
     items: rows.map(({ value, label }) => ({
       id: `field-${field.id}-${value || 'empty'}`,
       label,
-      hint: chosen.includes(value) ? '✓' : undefined,
+      selected: chosen.includes(value),
       onSelect: () => toggle(field.id, value),
       keepOpen: true,
     })),
@@ -296,7 +296,7 @@ export function ViewControls({
       items: states.map((state) => ({
         id: `state-${state.id}`,
         label: state.name,
-        hint: view.filters.state?.includes(state.id) ? '✓' : undefined,
+        selected: view.filters.state?.includes(state.id),
         icon: <StateDot group={state.group_key} color={state.color} />,
         onSelect: () => toggle('state', state.id),
         keepOpen: true,
@@ -309,7 +309,7 @@ export function ViewControls({
       items: PRIORITIES.map((priority) => ({
         id: `priority-${priority}`,
         label: t(priorityKey(priority)),
-        hint: view.filters.priority?.includes(priority) ? '✓' : undefined,
+        selected: view.filters.priority?.includes(priority),
         onSelect: () => toggle('priority', priority),
         keepOpen: true,
       })),
@@ -323,7 +323,7 @@ export function ViewControls({
         ...members.map((member) => ({
           id: `assignee-${member.id}`,
           label: member.name,
-          hint: view.filters.assignee?.includes(member.id) ? '✓' : undefined,
+          selected: view.filters.assignee?.includes(member.id),
           onSelect: () => toggle('assignee', member.id),
           keepOpen: true,
         })),
@@ -333,7 +333,7 @@ export function ViewControls({
         {
           id: 'assignee-none',
           label: t('task.unassigned'),
-          hint: view.filters.assignee?.includes('') ? '✓' : undefined,
+          selected: view.filters.assignee?.includes(''),
           onSelect: () => toggle('assignee', ''),
           keepOpen: true,
         },
@@ -347,7 +347,7 @@ export function ViewControls({
       items: labels.map((label) => ({
         id: `label-${label.id}`,
         label: label.name,
-        hint: view.filters.label?.includes(label.id) ? '✓' : undefined,
+        selected: view.filters.label?.includes(label.id),
         onSelect: () => toggle('label', label.id),
         keepOpen: true,
       })),
@@ -360,7 +360,7 @@ export function ViewControls({
       items: cycles.map((cycle) => ({
         id: `cycle-${cycle.id}`,
         label: cycle.name,
-        hint: view.filters.cycle?.includes(cycle.id) ? '✓' : undefined,
+        selected: view.filters.cycle?.includes(cycle.id),
         onSelect: () => toggle('cycle', cycle.id),
         keepOpen: true,
       })),
@@ -373,7 +373,7 @@ export function ViewControls({
       items: modules.map((module) => ({
         id: `module-${module.id}`,
         label: module.name,
-        hint: view.filters.module?.includes(module.id) ? '✓' : undefined,
+        selected: view.filters.module?.includes(module.id),
         onSelect: () => toggle('module', module.id),
         keepOpen: true,
       })),
@@ -423,7 +423,7 @@ export function ViewControls({
           id: layout,
           label: t(LAYOUT_KEY[layout]),
           icon: <Icon name={layout} size={14} />,
-          hint: view.layout === layout ? '✓' : undefined,
+          selected: view.layout === layout,
           onSelect: () => onChange({ ...view, layout }),
         }))}
       >
@@ -450,7 +450,7 @@ export function ViewControls({
             id: groupBy,
             section: t('view.groupBy'),
             label: t(GROUP_BY_KEY[groupBy]),
-            hint: view.groupBy === groupBy ? '✓' : undefined,
+            selected: view.groupBy === groupBy,
             onSelect: () => onChange({ ...view, groupBy }),
           })),
           // Only the fields whose answers come from a short list: grouping by a
@@ -459,14 +459,14 @@ export function ViewControls({
             id: fieldGroupId(field.id),
             section: t('view.groupBy'),
             label: field.name,
-            hint: view.groupBy === fieldGroupId(field.id) ? '✓' : undefined,
+            selected: view.groupBy === fieldGroupId(field.id),
             onSelect: () => onChange({ ...view, groupBy: fieldGroupId(field.id) }),
           })),
           ...(['manual', 'priority', 'due_date', 'updated_at', 'title'] as ViewConfig['orderBy'][]).map((orderBy) => ({
             id: `order-${orderBy}`,
             section: t('view.orderBy'),
             label: t(ORDER_BY_KEY[orderBy]),
-            hint: view.orderBy === orderBy ? '✓' : undefined,
+            selected: view.orderBy === orderBy,
             onSelect: () => onChange({ ...view, orderBy }),
           })),
           {

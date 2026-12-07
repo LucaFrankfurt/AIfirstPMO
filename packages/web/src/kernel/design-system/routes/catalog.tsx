@@ -169,10 +169,13 @@ export function DesignCatalog() {
         <div className="relative py-3">
           <p className="m-0 text-headline text-fg" aria-hidden="true">{t('design.sample')}</p>
           <div className={cn(floatingSurface, 'absolute inset-x-0 top-5 mx-auto w-[min(18rem,100%)] p-1')}>
+            {/* The middle row as a chosen one (`MenuItem.selected`), so the
+                muted hint is measured on the accent tint as well as on glass. */}
             {([['filter', t('view.filter')], ['sliders', t('view.display')], ['archive', t('action.archive')]] as const).map(([icon, words]) => (
-              <div key={icon} className="flex items-center gap-2.5 rounded-sm px-2 py-1.5 text-body">
+              <div key={icon} className={cn('flex items-center gap-2.5 rounded-sm px-2 py-1.5 text-body', icon === 'sliders' && 'bg-accent-soft font-semibold')}>
                 <Icon name={icon} size={14} />{words}
-                <span className="ms-auto text-label text-muted">{t('design.fieldHint')}</span>
+                <span className="ms-auto text-label font-normal text-muted">{t('design.fieldHint')}</span>
+                {icon === 'sliders' && <span className="inline-flex text-accent"><Icon name="check" size={16} /></span>}
               </div>
             ))}
           </div>
