@@ -160,3 +160,19 @@ export function fieldChoices(field: Pick<Field, 'kind' | 'options'>): string[] {
   if (field.kind === 'select' || field.kind === 'multi_select') return field.options ?? [];
   return [];
 }
+
+/**
+ * A field's help, as the lines it was written in.
+ *
+ * Help that defines a scale is a list — `XS: < 15m | S: 15m – 1h | …` — and
+ * the editor's box for it was one line, so the first people to write some put
+ * the list on one line with ` | ` between its steps. Shown as written, under an
+ * "i", that was a paragraph to pick the steps out of. A line break splits it
+ * too, now the box takes them.
+ *
+ * Only a bar with space on both sides: `a|b` and `1 |2` are left alone, since
+ * a bar inside a word is more likely to be the text than a separator.
+ */
+export function helpLines(help: string | null | undefined): string[] {
+  return (help ?? '').split(/\n|\s+\|\s+/).map((line) => line.trim()).filter(Boolean);
+}

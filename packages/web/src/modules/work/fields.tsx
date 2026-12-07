@@ -9,7 +9,7 @@
  */
 import { useState } from 'react';
 import {
-  FIELD_KINDS, coversProject, emptyValue, fieldValueId, fieldsForTask, orderKey, projectScope, readFieldValue,
+  FIELD_KINDS, coversProject, emptyValue, fieldValueId, fieldsForTask, helpLines, orderKey, projectScope, readFieldValue,
   writeFieldValue, type Field, type FieldKind, type Task,
 } from '@kolibri/shared';
 import { ProjectScopeField, useScopeChoice, type ScopeChoice } from '../planning/scope-field';
@@ -145,6 +145,22 @@ function FieldInput({ field, value, onChange }: { field: Field; value: unknown; 
   }
 }
 
+/**
+ * A field's help, inside its "i": one line per step when it is a list.
+ *
+ * A list rather than lines of text, so a screen reader says how many steps
+ * there are before reading them.
+ */
+function HelpText({ help }: { help: string }) {
+  const lines = helpLines(help);
+  if (lines.length < 2) return <>{help}</>;
+  return (
+    <ul className="m-0 flex list-none flex-col gap-1 p-0">
+      {lines.map((line, at) => <li key={at}>{line}</li>)}
+    </ul>
+  );
+}
+
 /** The custom fields on a task — only the ones its type asks for. */
 export function TaskFields({ task }: { task: Task }) {
   const t = useT();
@@ -176,7 +192,7 @@ export function TaskFields({ task }: { task: Task }) {
                   {/* A prompt, not a gate: the task saves either way. */}
                   {!!field.required && empty && <span className="text-muted ms-[5px]">{t('field.wanted')}</span>}
                 </label>
-                {field.help && <InfoTip label={t('field.helpFor', { name: field.name })}>{field.help}</InfoTip>}
+                {field.help && <InfoTip label={t('field.helpFor', { name: field.name })}><HelpText help={field.help} /></InfoTip>}
               </div>
               {canWrite
                 ? <FieldInput field={field} value={value} onChange={(next) => setFieldValue(task, field, next)} />
@@ -258,37 +274,44 @@ export function ProjectFields({ projectId }: { projectId: string }) {
 
       {fields.map((field) => (
         <div key={field.id} className="stack-card">
-          <div className="flex items-center gap-2">
+          {/* The name first, on a line of its own once the row is too narrow
+              for all of it: at 340px the kind, the chevron and the bin took
+              everything and left the name 14px to be typed into
+              (`check:responsive`). The three wrap as one group, so a field's
+              controls never end up split across two lines. */}
+          <div className="flex flex-wrap items-center gap-2">
             <Input
-              className="flex-1 min-w-0" value={field.name} aria-label={t('field.name')}
+              className="min-w-[10rem] flex-1" value={field.name} aria-label={t('field.name')}
               onChange={(event) => update('field', field.id, { name: event.target.value })}
             />
-            <Select style={{ width: 150 }} value={field.kind} aria-label={t('field.kind')}
-              onChange={(event) => update('field', field.id, { kind: event.target.value as FieldKind })}
-            >
-              {FIELD_KINDS.map((kind) => <option key={kind} value={kind}>{t(kindKey(kind))}</option>)}
-            </Select>
-            <Button variant="ghost" size="iconSm" aria-expanded={open === field.id} aria-label={t('field.options')}
-              onClick={() => setOpen(open === field.id ? null : field.id)}
-            >
-              <Icon name={open === field.id ? 'chevronDown' : 'chevronRight'} size={14} />
-            </Button>
-            <Button variant="ghost" size="iconSm" aria-label={t('field.remove')} title={t('field.remove')}
-              onClick={async () => {
-                // A shared field is one row, so removing it removes it from
-                // every project that asks it — said before, not discovered
-                // after. Taking it out of this project alone is the scope's job.
-                const shared = sharedWith(field);
-                const message = shared === 1
-                  ? t('field.removeConfirm', { name: field.name })
-                  : shared === 0
-                    ? t('field.removeConfirmAll', { name: field.name })
-                    : t('field.removeConfirmShared', { name: field.name, count: shared });
-                if (await confirm(message, t('action.remove'))) remove('field', field.id);
-              }}
-            >
-              <Icon name="trash" size={13} />
-            </Button>
+            <div className="flex items-center gap-2">
+              <Select style={{ width: 150 }} value={field.kind} aria-label={t('field.kind')}
+                onChange={(event) => update('field', field.id, { kind: event.target.value as FieldKind })}
+              >
+                {FIELD_KINDS.map((kind) => <option key={kind} value={kind}>{t(kindKey(kind))}</option>)}
+              </Select>
+              <Button variant="ghost" size="iconSm" aria-expanded={open === field.id} aria-label={t('field.options')}
+                onClick={() => setOpen(open === field.id ? null : field.id)}
+              >
+                <Icon name={open === field.id ? 'chevronDown' : 'chevronRight'} size={14} />
+              </Button>
+              <Button variant="ghost" size="iconSm" aria-label={t('field.remove')} title={t('field.remove')}
+                onClick={async () => {
+                  // A shared field is one row, so removing it removes it from
+                  // every project that asks it — said before, not discovered
+                  // after. Taking it out of this project alone is the scope's job.
+                  const shared = sharedWith(field);
+                  const message = shared === 1
+                    ? t('field.removeConfirm', { name: field.name })
+                    : shared === 0
+                      ? t('field.removeConfirmAll', { name: field.name })
+                      : t('field.removeConfirmShared', { name: field.name, count: shared });
+                  if (await confirm(message, t('action.remove'))) remove('field', field.id);
+                }}
+              >
+                <Icon name="trash" size={13} />
+              </Button>
+            </div>
           </div>
 
           {/* Said on the row, closed or open, because a rename here renames
@@ -316,10 +339,13 @@ export function ProjectFields({ projectId }: { projectId: string }) {
                 </div>
               )}
 
+              {/* A box that takes line breaks: help is often a scale, one
+                  step per line, and a one-line input made people write it
+                  with ` | ` between the steps instead (`helpLines`). */}
               <div className={formField}>
                 <label htmlFor={`help-${field.id}`}>{t('field.help')}</label>
-                <Input
-                  id={`help-${field.id}`} value={field.help ?? ''}
+                <Textarea
+                  id={`help-${field.id}`} rows={3} value={field.help ?? ''}
                   onChange={(event) => update('field', field.id, { help: event.target.value || null })}
                 />
               </div>

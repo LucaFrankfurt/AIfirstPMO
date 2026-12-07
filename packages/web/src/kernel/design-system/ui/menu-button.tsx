@@ -184,7 +184,14 @@ const MenuItemRow = ({ item }: { item: MenuItem }) => {
     <MenuItem
       danger={item.danger}
       data-selected={item.selected || undefined}
-      className={item.selected ? 'bg-accent-soft font-semibold' : undefined}
+      // Under the pointer or the keyboard a chosen row keeps its tint and gains
+      // a line around it, rather than trading the tint for the grey every other
+      // row turns: the grey made the current value look unchosen for exactly as
+      // long as somebody looked at it. The same tint, not a deeper one, because
+      // the muted hint has been measured on this one (`/design`).
+      className={item.selected
+        ? 'bg-accent-soft font-semibold data-[highlighted]:bg-accent-soft data-[highlighted]:ring-1 data-[highlighted]:ring-inset data-[highlighted]:ring-accent/60'
+        : undefined}
       onSelect={(event) => {
         if (item.keepOpen) event.preventDefault();
         item.onSelect?.();

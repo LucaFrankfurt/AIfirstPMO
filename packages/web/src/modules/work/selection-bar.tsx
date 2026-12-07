@@ -97,10 +97,19 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
   const count = selected.length;
   const done = t('select.applied', { count });
 
+  /*
+   * What the whole selection already holds, marked the way a single task's
+   * picker marks it — and only when *every* row holds it, the same rule the
+   * page bulk bar keeps: a mark that meant "some of them" would be one
+   * nobody could act on, and five tasks in three states have no current state.
+   */
+  const all = (holds: (task: Task) => boolean): boolean => selected.every(holds);
+
   const stateItems: MenuItem[] = states.map((state) => ({
     id: state.id,
     label: state.name,
     icon: <StateDot group={state.group_key} color={state.color} />,
+    selected: all((task) => task.state_id === state.id),
     onSelect: () => applyToAll({ state_id: state.id }, done),
   }));
 
@@ -108,6 +117,7 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
     id: priority,
     label: t(priorityKey(priority)),
     icon: <PriorityBars priority={priority} />,
+    selected: all((task) => task.priority === priority),
     onSelect: () => applyToAll({ priority }, done),
   }));
 
@@ -118,9 +128,16 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
       id: member.id,
       label: member.name,
       icon: <Avatar user={member} size={18} />,
+      // Assigning replaces, so the row is what each task has only when it is
+      // the one person on all of them.
+      selected: all((task) => (task.assignees ?? []).length === 1 && task.assignees[0] === member.id),
       onSelect: () => applyToAll({ assignees: [member.id] }, done),
     })),
-    { id: 'none', section: t('select.clearSection'), label: t('select.unassign'), onSelect: () => applyToAll({ assignees: [] }, done) },
+    {
+      id: 'none', section: t('select.clearSection'), label: t('select.unassign'),
+      selected: all((task) => !(task.assignees ?? []).length),
+      onSelect: () => applyToAll({ assignees: [] }, done),
+    },
   ];
 
   /*
@@ -161,9 +178,14 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
     ...cycles.map((cycle) => ({
       id: cycle.id,
       label: cycle.name,
+      selected: all((task) => task.cycle_id === cycle.id),
       onSelect: () => applyToAll({ cycle_id: cycle.id }, done),
     })),
-    { id: 'none', section: t('select.clearSection'), label: t('select.noCycle'), onSelect: () => applyToAll({ cycle_id: null }, done) },
+    {
+      id: 'none', section: t('select.clearSection'), label: t('select.noCycle'),
+      selected: all((task) => !task.cycle_id),
+      onSelect: () => applyToAll({ cycle_id: null }, done),
+    },
   ];
 
   return (

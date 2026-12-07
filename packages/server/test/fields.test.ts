@@ -15,7 +15,7 @@ import { after, before, describe, it } from 'node:test';
 import type { AddressInfo } from 'node:net';
 import {
   FIELD_ANSWERED, FIELD_EMPTY, fieldChoices, fieldKeys, fieldMatches, fieldValueId,
-  fieldsForTask, isGroupable, readFieldValue, writeFieldValue,
+  fieldsForTask, helpLines, isGroupable, readFieldValue, writeFieldValue,
 } from '@kolibri/shared';
 
 const { server } = await import('../src/index.ts');
@@ -239,5 +239,21 @@ describe('filtering and grouping by a field', () => {
     assert.deepEqual(fieldChoices({ kind: 'select', options: ['Low', 'High'] } as never), ['Low', 'High']);
     assert.deepEqual(fieldChoices({ kind: 'checkbox', options: null } as never), ['true']);
     assert.deepEqual(fieldChoices({ kind: 'long_text', options: null } as never), []);
+  });
+});
+
+describe('a field’s help', () => {
+  it('splits a scale written on one line at its bars, and at line breaks', () => {
+    assert.deepEqual(
+      helpLines('XS: > 15m | S: 15m – 1h | M: 1h – 3h'),
+      ['XS: > 15m', 'S: 15m – 1h', 'M: 1h – 3h'],
+    );
+    assert.deepEqual(helpLines('Low - one customer\nHigh - many'), ['Low - one customer', 'High - many']);
+  });
+
+  it('leaves a bar inside a word alone, and has no lines for no help', () => {
+    assert.deepEqual(helpLines('either a|b or 1 |2'), ['either a|b or 1 |2']);
+    assert.deepEqual(helpLines(null), []);
+    assert.deepEqual(helpLines('  |  '), []);
   });
 });
