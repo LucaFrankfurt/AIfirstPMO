@@ -2,8 +2,8 @@
  * Demo data.
  *
  * Creates a workspace with two teams, three projects, a running cycle, a
- * backlog with realistic spread, wiki pages and comments — enough to see every
- * view populated on first launch. Run from the CLI with `npm run seed`, or
+ * backlog with realistic spread, a custom field, wiki pages and comments —
+ * enough to see every view populated on first launch. Run from the CLI with `npm run seed`, or
  * automatically on an empty database with KOLIBRI_SEED_DEMO=true.
  */
 import { makeAnchor, orderKey, orderKeys } from '@kolibri/shared';
@@ -202,6 +202,27 @@ export function seedDemoData(): boolean {
       }
     });
   }
+
+  /*
+   * One custom field, asked in every project, whose help is a scale.
+   *
+   * So a fresh demo shows what a field is, and so every check that walks the
+   * seeded instance walks one. Without it no task sheet had a field: the "i"
+   * the help sits behind, the list it opens into and the field editor were
+   * seen by no browser check, and the editor's row came apart at 340px with
+   * only a hand-made field to find it. Every project rather than one, because
+   * the checks open whichever task or project settings they come to first.
+   *
+   * The help is written the way a scale gets written into a box that used to
+   * be one line — ` | ` between the steps — so what is walked is the list the
+   * "i" makes of it (`helpLines`), not a paragraph.
+   */
+  writeEntity('field', uid(), {
+    workspace_id: ws, project_id: null, projects: [], name: 'Size', kind: 'select',
+    options: ['XS', 'S', 'M', 'L', 'XL'],
+    help: 'XS: under an hour | S: up to half a day | M: a day or two | L: most of a week | XL: more than a week, so split it',
+    required: 0, show_in_table: 0, archived: 0, sort_order: orderKey(null, null),
+  }, { workspaceId: ws, actorId: ada, hlc: hlc(), system: true });
 
   /*
    * The demo's pages are not all drafts, because a wiki where everything says
