@@ -30,7 +30,7 @@ import type { LucideIcon } from 'lucide-react';
 import {
   Archive, Bell, Bookmark, Calendar, ChartGantt, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp,
   CircleAlert, CircleHelp, ClipboardList, Clock, CloudOff, Copy, CornerLeftUp, EllipsisVertical, FileText,
-  Folder, Funnel, Globe, GripVertical, Hash, Headset, House, Image, Inbox, IterationCw, LayoutDashboard,
+  Folder, FlaskConical, Funnel, Globe, GripVertical, Hash, Headset, House, Image, Inbox, IterationCw, LayoutDashboard,
   Layers, Link, List, LogOut, Mail, MapPin, Maximize2, Menu, MessageSquare, Minimize2, Minus, Moon,
   PanelLeft, Paperclip, Pause, Pencil, Play, Plus, RefreshCw, Redo2, Reply, Scan, Search, SendHorizontal,
   Settings, ShieldCheck, SlidersHorizontal, SmilePlus, Sparkles, SquareKanban, StickyNote, Sun, Table, Tag,
@@ -113,6 +113,7 @@ const ICONS = {
   alert: CircleAlert,
   clock: Clock,
   offline: CloudOff,
+  flask: FlaskConical,
 } satisfies Record<string, LucideIcon>;
 
 /**

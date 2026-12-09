@@ -39,7 +39,10 @@ export interface WriteResult {
   created: boolean;
 }
 
-const JSON_DEFAULTS: Record<string, string> = { assignees: '[]', labels: '[]', subscribers: '[]', reactions: '{}', filters: '{}', projects: '[]' };
+const JSON_DEFAULTS: Record<string, string> = {
+  assignees: '[]', labels: '[]', subscribers: '[]', reactions: '{}', filters: '{}', projects: '[]',
+  preconditions: '[]', steps: '[]', risks: '[]', open_questions: '[]', step_results: '[]',
+};
 
 const isJsonField = (entity: EntityName, field: string): boolean =>
   ((ENTITIES[entity] as { json?: readonly string[] }).json ?? []).includes(field);
@@ -250,6 +253,7 @@ const SCOPED_REFERENCES: Record<string, string> = {
   minutes_page_id: 'pages',
   conversation_id: 'conversations',
   incident_id: 'incidents',
+  brief_id: 'test_briefs',
 };
 
 function guardReferences(entity: EntityName, values: Record<string, unknown>, opts: WriteOpts): void {

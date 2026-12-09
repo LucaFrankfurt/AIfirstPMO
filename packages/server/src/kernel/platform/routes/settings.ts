@@ -120,7 +120,7 @@ export function registerSettingsRoutes(router: Router): void {
     if (ctx.params.group === 'ai') {
       const chosen = reviewer();
       if (!chosen) throw badRequest('No model is configured');
-      const names = [...new Set([chosen.model, env.ai.supportModel, env.ai.chooserModel].filter(Boolean))];
+      const names = [...new Set([chosen.model, env.ai.supportModel, env.ai.chooserModel, env.ai.testingModel].filter(Boolean))];
       for (const name of names) {
         try {
           await chosen.ask({

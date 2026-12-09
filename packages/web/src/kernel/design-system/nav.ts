@@ -52,6 +52,7 @@ export const WORKSPACE_DESTINATIONS: readonly Destination[] = [
   // Beside support rather than under planning: an incident is something the
   // team works through together, live, and the screen is opened in a hurry.
   { to: '/incidents', icon: 'alert', label: 'nav.incidents', feature: 'incidents' },
+  { to: '/testing', icon: 'flask', label: 'nav.testing', feature: 'testing' },
   // With the everyday surfaces rather than under planning: a meeting is
   // somewhere people write together, every week, the way they do in chat and
   // in the pages — not a report somebody opens before a steering committee.

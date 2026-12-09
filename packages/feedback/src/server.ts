@@ -11,6 +11,7 @@ export {
   readFeedbackForm,
   parseFeedbackInput,
   sanitizeClientContext,
+  sanitizeTestingTarget,
   FeedbackInputError,
   DEFAULT_LIMITS,
   type FeedbackLimits,

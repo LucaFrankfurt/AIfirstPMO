@@ -33,8 +33,8 @@ Kolibri. MIT licensed, like Kolibri itself.
 
 | Entry point | Runs in | Contents |
 |---|---|---|
-| `@kolibri-day/feedback` | anywhere | `FeedbackReport` and `FeedbackTarget` types, `FeedbackTargetError`, the Markdown formatter, the privacy-notice helpers, `en`/`de` messages, `FakeFeedbackTarget` |
-| `@kolibri-day/feedback/browser` | browser | `captureViewport`, `collectClientContext`, `submitFeedback`, `FeedbackReporterController` (framework-agnostic state) |
+| `@kolibri-day/feedback` | anywhere | `FeedbackReport`, `FeedbackTestingTarget`, `FeedbackTarget` types, `FeedbackTargetError`, `sanitizeTestingTarget`, the Markdown formatter, the privacy-notice helpers, `en`/`de` messages, `FakeFeedbackTarget` |
+| `@kolibri-day/feedback/browser` | browser | `captureViewport`, `collectClientContext`, `readTestingContextFromUrl`, `submitFeedback`, `FeedbackReporterController` (framework-agnostic state) |
 | `@kolibri-day/feedback/react` | React 18+ | `FeedbackReporterProvider`, `useFeedback`, `useFeedbackReporter` — state only, no markup |
 | `@kolibri-day/feedback/server` | Node 20+ / any `fetch` runtime | `readFeedbackForm`, `parseFeedbackInput`, `dispatchFeedback` + `FeedbackStore`, `resolveFeedbackTarget`, `describeFeedbackTarget` |
 | `@kolibri-day/feedback/kolibri` | Node 20+ / any `fetch` runtime | `KolibriFeedbackTarget`, `kolibriConfigFromEnv` |
@@ -169,6 +169,22 @@ just more exposure.
 **Without a queue** you can call `target.submit(report)` right after storing. That is
 simpler, but a report is then delivered only if the tracker is reachable at that moment,
 and people tend to report bugs precisely when something is down.
+
+## Testing Management mode
+
+When a preview deployment URL is opened from Kolibri Testing (`?kolibri_task=<id>&kolibri_env=preview`),
+the reporter can attach findings directly to that task's test run instead of filing a separate bug
+ticket:
+
+1. In the browser, call `readTestingContextFromUrl()` (`@kolibri-day/feedback/browser`) to detect
+   `{ task, environment }` (and optionally persist it across client-side navigations in
+   `sessionStorage`). Pass `testing` to `submitFeedback(...)`.
+2. On your server, `parseFeedbackInput` preserves the validated `testing` target (`FeedbackTestingTarget`,
+   normalised via `sanitizeTestingTarget`) so it is stored with the `FeedbackReport`.
+3. `KolibriFeedbackTarget.submit` checks `report.testing?.task`: when present, it calls
+   `POST /api/tasks/:task/test-runs/:runId/complete` (using `report.id` as the idempotent `runId`)
+   and uploads any attached screenshot to that task, where it appears under **Screenshots & evidence**
+   inside the Kolibri runner.
 
 ## Configuration
 

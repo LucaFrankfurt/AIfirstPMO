@@ -262,6 +262,15 @@ export const SETTINGS: SettingSpec[] = [
     inherits: true,
     check: modelName,
   },
+  {
+    key: 'KOLIBRI_AI_TESTING_MODEL',
+    group: 'ai',
+    set: 'ai',
+    kind: 'text',
+    read: () => env.ai.testingModel || env.ai.model,
+    inherits: true,
+    check: modelName,
+  },
   { key: 'KOLIBRI_AI_BASE_URL', group: 'ai', set: 'ai', kind: 'text', read: () => env.ai.baseUrl, check: httpUrl },
   {
     key: 'KOLIBRI_AI_OPENROUTER_PROVIDERS',
@@ -514,7 +523,7 @@ export function instanceStatus() {
         : env.mail.host ? `${env.mail.host}:${env.mail.port}` : '',
     },
     telegram: { enabled: env.telegramEnabled },
-    ai: { provider: env.aiProvider, model: env.ai.model, supportModel: env.ai.supportModel },
+    ai: { provider: env.aiProvider, model: env.ai.model, supportModel: env.ai.supportModel, testingModel: env.ai.testingModel },
   };
 }
 

@@ -263,6 +263,10 @@ for (const [table, column, definition] of [
   // The screens of the host's app a widget's model may link to. None on every
   // widget before it: the model sent nobody anywhere until somebody said where.
   ['widgets', 'app_screens', `TEXT NOT NULL DEFAULT '[]'`],
+  // Testing Management: mark which project columns are Testing columns.
+  ['states', 'is_testing', 'INTEGER NOT NULL DEFAULT 0'],
+  // Record which template spawned a task so Testing can recognise feedback/review tickets.
+  ['tasks', 'template_id', 'TEXT'],
 ] as const) {
   const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
   if (!columns.some((c) => c.name === column)) {
@@ -298,6 +302,19 @@ db.exec(`CREATE INDEX IF NOT EXISTS attachments_subject ON attachments (subject_
 db.exec(`CREATE INDEX IF NOT EXISTS tasks_agenda_item ON tasks (agenda_item_id)`);
 // And again: the hourly sweep asks every finished repeating task for its next occurrence by this column.
 db.exec(`CREATE INDEX IF NOT EXISTS tasks_recurred_from ON tasks (recurred_from)`);
+// Look up tasks instantiated from a given template.
+db.exec(`CREATE INDEX IF NOT EXISTS tasks_template ON tasks (template_id)`);
+db.exec(`
+  UPDATE tasks
+     SET template_id = (
+       SELECT a.template_id FROM automation_runs r
+         JOIN automations a ON a.id = r.automation_id
+        WHERE r.created_task_id = tasks.id AND a.template_id IS NOT NULL
+        ORDER BY r.created_at DESC LIMIT 1
+     )
+   WHERE template_id IS NULL
+     AND EXISTS (SELECT 1 FROM automation_runs r WHERE r.created_task_id = tasks.id)
+`);
 // An index written before `search_refs` existed: map its rows once.
 db.exec(`
   INSERT OR IGNORE INTO search_refs (kind, ref_id, doc)

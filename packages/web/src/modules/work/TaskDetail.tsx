@@ -9,6 +9,7 @@ import { list, useQuery, useRow } from '../../kernel/sync/store';
 import { createTask, update } from '../../kernel/sync/mutations';
 import { useCanWrite, useFeature, useMe, useMemberMap } from '../../kernel/identity/session';
 import { TaskReviewPanel } from '../ai-review/task-review';
+import { TaskTestingCard } from '../testing/testing-parts';
 import { TaskDecisions } from '../decisions/decision-parts';
 import { TaskAgendaOrigin } from '../meetings/meeting-parts';
 import { Markdown, MarkdownEditor } from '../pages/Markdown';
@@ -248,6 +249,8 @@ export function TaskDetail({ taskId, onClose, onOpen }: { taskId: string; onClos
             it mostly has something to say about — and above the sub-tasks,
             because "this is three tasks" is a finding that ends up there. */}
         <TaskReviewPanel task={task} />
+
+        <TaskTestingCard task={task} />
 
         {/* sub-tasks */}
         <section className="mb-[18px]">

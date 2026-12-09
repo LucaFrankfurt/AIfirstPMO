@@ -18,6 +18,7 @@ export * from './modules/kpis/kpi.ts';
 export * from './modules/decisions/decision.ts';
 export * from './modules/meetings/meeting.ts';
 export * from './modules/incidents/incident.ts';
+export * from './modules/testing/testing.ts';
 export * from './modules/planning/schedule.ts';
 export * from './modules/work/risk.ts';
 export * from './modules/secrets/secret.ts';

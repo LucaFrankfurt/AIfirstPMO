@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import type { ReviewFinding, Task, TaskReview } from '@kolibri/shared';
+import { isDoneGroup, isTestingState, type ReviewFinding, type Task, type TaskReview } from '@kolibri/shared';
 import { api, ApiError } from '../../kernel/sync/api';
 import { comment, update } from '../../kernel/sync/mutations';
+import { list, useQuery } from '../../kernel/sync/store';
 import { useT } from '../../kernel/i18n/i18n';
 import { useCanWrite, useFeature, useMe } from '../../kernel/identity/session';
 import { Button } from '../../kernel/design-system/ui/button';
@@ -87,7 +88,15 @@ export function TaskReviewPanel({ task }: { task: Task }) {
   const toast = useToast();
   const provider = useAiProvider();
   const switchedOn = useFeature('ai');
+  const testingEnabled = useFeature('testing');
   const canWrite = useCanWrite();
+  const projectStates = useQuery(
+    () => list('state', (s) => s.project_id === task.project_id),
+    [task.project_id],
+  );
+  const currentState = projectStates.find((s) => s.id === task.state_id);
+  const pastSpecStage = isDoneGroup(currentState?.group_key)
+    || (testingEnabled && isTestingState(currentState, projectStates));
 
   const [review, setReview] = useState<TaskReview | null>(null);
   const [working, setWorking] = useState(false);
@@ -101,7 +110,9 @@ export function TaskReviewPanel({ task }: { task: Task }) {
   // Off leaves no trace. Not a disabled button with an explanation — an
   // instance with no key configured should look like an app without the
   // feature, and the place to learn about it is the workspace settings.
-  if (!provider || !switchedOn || !canWrite) return null;
+  // Once a ticket enters Testing or Done/Cancelled, Spec review steps aside
+  // in favour of the Testing section.
+  if (!provider || !switchedOn || !canWrite || pastSpecStage) return null;
 
   const run = async () => {
     setWorking(true);

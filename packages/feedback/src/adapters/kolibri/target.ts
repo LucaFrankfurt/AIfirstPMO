@@ -31,6 +31,7 @@ import type {
   FeedbackResume,
   FeedbackSubmission,
   FeedbackTargetDescriptor,
+  FeedbackTestingTarget,
   FetchLike,
 } from '../../kernel/feedback/types.ts';
 import { FeedbackTargetError } from '../../kernel/feedback/types.ts';
@@ -138,6 +139,11 @@ export class KolibriFeedbackTarget implements FeedbackTarget {
     return `${this.base}/t/${taskId}`;
   }
 
+  /** Link directly into Kolibri Testing for a task tested with `?kolibri_task=…`. */
+  testingUrl(taskId: string): string {
+    return `${this.base}/testing/${taskId}`;
+  }
+
   private async request(path: string, init: RequestInit): Promise<Response> {
     const url = `${this.base}${path}`;
     try {
@@ -186,6 +192,48 @@ export class KolibriFeedbackTarget implements FeedbackTarget {
     }
   }
 
+  private async completeTestRun(report: FeedbackReport, target: FeedbackTestingTarget): Promise<string> {
+    const runId = target.runId || report.id;
+    const verdict = target.verdict ?? 'failed';
+    const format: FormatOptions = { messages: this.messages, kindLabels: this.config.kindLabels, fullUrl: this.config.fullUrl };
+    const stepResults = target.stepId
+      ? [{
+        step_id: target.stepId,
+        status: verdict === 'passed' ? 'pass' : 'fail',
+        note: report.message.trim().slice(0, 500),
+      }]
+      : undefined;
+
+    const res = await this.request(
+      `/api/tasks/${encodeURIComponent(target.taskId)}/test-runs/${encodeURIComponent(runId)}/complete`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          verdict,
+          environment: target.environment ?? 'preview',
+          environment_url: typeof report.client?.url === 'string' ? report.client.url : null,
+          notes: buildDescriptionMarkdown(report, format),
+          ...(stepResults ? { step_results: stepResults } : {}),
+          move_task: target.moveTask ?? true,
+          post_comment: true,
+        }),
+      },
+    );
+
+    if (!res.ok) {
+      const body = await errorBody(res);
+      throw new FeedbackTargetError(
+        this.messages.kolibri.createRejected(res.status, body),
+        isPermanentStatus(res.status),
+        res.status,
+      );
+    }
+
+    const data = (await res.json().catch(() => null)) as { run?: { task_id?: unknown } } | null;
+    return typeof data?.run?.task_id === 'string' && data.run.task_id ? data.run.task_id : target.taskId;
+  }
+
   /**
    * POST /api/workspaces/{ws}/files?task_id={id} — the body IS the file.
    *
@@ -196,7 +244,7 @@ export class KolibriFeedbackTarget implements FeedbackTarget {
    * Repeating this call is safe — Kolibri matches identical bytes against what already
    * hangs on the task and hands back the existing row.
    */
-  private async uploadAttachments(taskId: string, report: FeedbackReport): Promise<number> {
+  private async uploadAttachments(taskId: string, report: FeedbackReport, backlinkUrl?: string): Promise<number> {
     if (report.attachments.length === 0) return 0;
 
     let uploaded = 0;
@@ -234,7 +282,7 @@ export class KolibriFeedbackTarget implements FeedbackTarget {
           // belt-and-braces here rather than load-bearing: the id is the report's own,
           // so a retry would find the task even without this.
           taskId,
-          this.taskUrl(taskId),
+          backlinkUrl ?? this.taskUrl(taskId),
         );
       }
       uploaded += 1;
@@ -244,15 +292,20 @@ export class KolibriFeedbackTarget implements FeedbackTarget {
   }
 
   /**
-   * Create the task, then upload attachments.
+   * Create the task (or complete a linked TestRun when `report.testing` is present),
+   * then upload attachments.
    *
    * `resume` is accepted for the interface's sake but carries no information this
-   * target needs: the task id is the report id, so it is known before the first call
-   * and identical on every attempt. Re-running the create on a resume is deliberate —
-   * it is an upsert, it costs one request, and it repairs a task whose description
-   * failed to write the first time.
+   * target needs: both task creation and `test-runs/{id}/complete` are idempotent
+   * on `report.id` / `runId`, and re-running repairs any missing notes/uploads.
    */
   async submit(report: FeedbackReport, _resume?: FeedbackResume): Promise<FeedbackSubmission> {
+    if (report.testing?.taskId) {
+      const taskId = await this.completeTestRun(report, report.testing);
+      const externalUrl = this.testingUrl(taskId);
+      const attachmentsUploaded = await this.uploadAttachments(taskId, report, externalUrl);
+      return { externalId: taskId, externalUrl, attachmentsUploaded };
+    }
     await this.createTask(report);
     const attachmentsUploaded = await this.uploadAttachments(report.id, report);
     return { externalId: report.id, externalUrl: this.taskUrl(report.id), attachmentsUploaded };

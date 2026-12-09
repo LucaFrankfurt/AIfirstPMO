@@ -22,7 +22,13 @@ export {
 } from './adapters/capture/reporter.ts';
 export {
   buildFeedbackForm,
+  clearTestingContext,
+  readTestingContextFromUrl,
   submitFeedback,
+  TESTING_ENV_PARAM,
+  TESTING_QUERY_PARAM,
+  TESTING_STEP_PARAM,
+  TESTING_STORAGE_KEY,
   type FeedbackSubmitInput,
   type FeedbackSubmitResult,
 } from './adapters/capture/submit.ts';

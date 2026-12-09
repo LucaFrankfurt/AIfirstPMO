@@ -617,6 +617,9 @@ is inclusive to the end of the day it names.
 | `set_rate` | what an hour is worth from a date. Adds a rate rather than editing one, so what last quarter cost stays what last quarter cost |
 | `record_component` | add a server, an instance, a subscription. `parent` puts it on a machine; `line` charges it to a budget |
 | `sync_mailbox` | fetch new mail for one mailbox now. Writes nothing; needs a write scope because it reaches out |
+| `list_testing_queue` | tasks waiting for testing (or assigned via feedback tickets), brief readiness, staleness, PR/CI refs and latest run (requires `features.testing`) |
+| `get_test_brief` | full `test_briefs` record, staleness flag, `code_refs`, run history and linked feedback tickets for a task |
+| `list_test_runs` | recent test runs filtered by task, project, verdict or environment |
 | `file_mail_as_task` | turn a connected mailbox's message into a task, carrying its sender, date and text |
 | `plan_move` | document a step from one landscape to the next: what it retires, what it brings in |
 | `create_incident` | open an incident; the server assigns `INC-n`. Priority is suggested from `impact` × `urgency` when left out, `detected_at` defaults to now, applications named that the list lacks are added to it. A P1 or a major incident tells every member once |
@@ -627,6 +630,8 @@ is inclusive to the end of the day it names.
 | `create_incident_follow_up` | file a task in a project that names the incident, and link it |
 | `write_incident_review` | the post-incident review as a page, linked from the incident: what the record knows filled in, what only a person can write left under its heading. Called again, the same page is rewritten |
 | `create_application` | add something that can break to the list incidents are filed against; matched without case |
+| `upsert_test_brief` | author or update a plain-language `mcp` test brief (`summary`, `where_to_test`, `preconditions`, `steps`, `risks`, `open_questions`) from codebase/diff context |
+| `record_test_run` | record a completed `passed`, `failed` or `blocked` run, close caller feedback tickets and move to `Done` / `In Progress` (refuses duplicate `passed` runs on already completed tasks) |
 
 Writes are attributed to the token owner and appear in the activity trail and everyone's live sync
 like any other change. A read-only token gets `This token is read-only` from every write tool.
@@ -661,6 +666,18 @@ resolve over the incidents that have both ends — never one guessed from when t
 
 Incidents are for members, like meetings: a guest's token is refused by every tool here. See
 [`incidents.md`](incidents.md).
+
+### Testing briefs and test runs
+
+When a coding agent finishes a task, calling `upsert_test_brief` publishes plain-language QA steps
+directly from codebase and git diff context with `source_kind: "mcp"`. Automatic AI drafting when
+entering a Testing column never overwrites an existing MCP brief, so testers always read the agent's
+first-hand knowledge unless a person explicitly asks to refresh it.
+
+`record_test_run` records a verdict from automated checks or an interactive verification session:
+passing closes any open feedback ticket assigned to the caller and moves the task to `Done` by
+default, failing moves it back to development (`In Progress`) with a summary comment, and passing an
+already-completed task is rejected. See [`testing.md`](testing.md).
 
 ### Support conversations
 
