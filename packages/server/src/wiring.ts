@@ -22,6 +22,7 @@ import { backfillEnvironments, backfillPageStatuses, backfillPageTypes } from '.
 import { untiePageOrder } from './modules/pages/order.ts';
 import { installAutomations } from './modules/automation/automation.ts';
 import { installNotifications } from './modules/notifications/effects.ts';
+import { installTestingEffects } from './modules/testing/effects.ts';
 import { installWebhookEvents } from './adapters/webhooks/effects.ts';
 import { installBackends } from './backends.ts';
 import { installPushDelivery } from './adapters/push/delivery.ts';
@@ -47,6 +48,7 @@ import { artboardRules } from './modules/pages/rules/artboards.ts';
 import { landscapeRules } from './modules/infrastructure/rules/infrastructure.ts';
 import { rateRules } from './modules/time/rules/rates.ts';
 import { workRules } from './modules/work/rules/work.ts';
+import { testingRules } from './modules/testing/rules/testing.ts';
 import { pageRules } from './modules/pages/rules/pages.ts';
 import { chatRules } from './modules/chat/rules/chat.ts';
 import { planningRules } from './modules/planning/rules/planning.ts';
@@ -74,6 +76,7 @@ export function installEffects(): void {
   installed = true;
   installAutomations();
   installNotifications();
+  installTestingEffects();
   installWebhookEvents();
   // The half every binary needs, including the ones that never write.
   installBackends();
@@ -95,7 +98,7 @@ export function installEffects(): void {
   // The order within an entity is the order they were branches in. Across
   // entities it cannot matter — one write is one entity. See `repo.onEntity`.
   for (const rule of [
-    workRules, pageRules, chatRules, planningRules,
+    workRules, testingRules, pageRules, chatRules, planningRules,
     budgetRules, productRules, rateRules, kpiRules, landscapeRules,
     mailRules, secretRules, environmentRules, decisionRules, meetingRules, incidentRules, artboardRules,
     shareRules, webhookRules, supportRules,

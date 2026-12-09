@@ -158,6 +158,7 @@ export function instantiateTemplate(template: Row, options: InstantiateOptions):
     estimate: template.estimate ?? null,
     due_date: dueDays == null ? null : addDays(todayFor(options.actorId), dueDays),
     parent_id: options.parentId ?? null,
+    template_id: template.id,
   }, opts());
 
   for (const line of parseJson<string[]>(template.subtasks, [])) {

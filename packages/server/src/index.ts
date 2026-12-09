@@ -16,6 +16,7 @@ import { buildCsp, buildFrameCsp, FRAME_FILE } from './kernel/platform/csp.ts';
 import { HttpError, Router, badRequest, decodeParam, send, type Ctx } from './kernel/platform/http.ts';
 import { overTls, publicOrigin } from './kernel/platform/origin.ts';
 import { registerAiRoutes } from './modules/ai-review/routes/ai.ts';
+import { registerTestingRoutes } from './modules/testing/routes/testing.ts';
 import { registerAuthRoutes } from './kernel/identity/routes/auth.ts';
 import { registerWorkspaceRoutes } from './kernel/identity/routes/workspaces.ts';
 import { registerMailRoutes } from './adapters/mail/routes/mail.ts';
@@ -70,6 +71,7 @@ registerSearchRoutes(router);
 // Also before the generic routes: `/api/tasks/:id/review` is a thing that
 // happens to a task, not a collection called `tasks` with a member `review`.
 registerAiRoutes(router);
+registerTestingRoutes(router);
 registerFileRoutes(router);
 // Before the generic routes as well: `/api/secrets/:id/reveal` is something
 // that happens to a secret, not a row in a collection called `reveal`. The

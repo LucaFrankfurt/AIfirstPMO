@@ -35,6 +35,7 @@ import { reportTools } from './tools/reports.ts';
 import { secretTools } from './tools/secrets.ts';
 import { mailTools } from './tools/mail.ts';
 import { supportTools } from './tools/support.ts';
+import { testingTools } from './tools/testing.ts';
 
 /** The route and the stdio bridge both hand one of these to `handleRpc`. */
 export type { McpCtx };
@@ -80,6 +81,7 @@ const TOOLS: ToolDef[] = [
   ...infrastructureTools,
   ...mailTools,
   ...supportTools,
+  ...testingTools,
   ...reportTools,
   ...secretTools,
 ];
@@ -167,6 +169,14 @@ const PROMPTS = [
     arguments: [{ name: 'project', description: 'Project key or name. Leave it out for the whole workspace.', required: false }],
     build: (args: Record<string, string>) =>
       `List tasks in ${inScope(args.project)} that are unassigned or have priority "none". For each, suggest a priority, an owner from list_members, and a label. Present a table first and only apply changes with update_task after I confirm.`,
+  },
+  {
+    name: 'prepare_test_brief',
+    title: 'Prepare a plain-language test brief',
+    description: 'Turn your current code changes and ticket details into a clear, jargon-free test plan for QA and business testers.',
+    arguments: [{ name: 'task', description: 'Task identifier (e.g. WEB-42) or id.', required: true }],
+    build: (args: Record<string, string>) =>
+      `Read task ${args.task} with get_task and its existing test status with get_test_brief. Combining what you know from the codebase and recent changes with the ticket, call upsert_test_brief with a plain-language summary (no internal file paths or refactor jargon), where_to_test, concrete preconditions, ordered user-facing test steps with expected outcomes, and any open_questions if details are still ambiguous.`,
   },
 ];
 

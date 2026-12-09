@@ -8,7 +8,7 @@ import { hasRole, requireAuth, requireWorkspace } from '../../identity/auth.ts';
 import { serverClock, createProject } from '../bootstrap.ts';
 import { badRequest, flag, forbidden, notFound, readJson, type Ctx, type Router } from '../../platform/http.ts';
 import { uid } from '../../platform/ids.ts';
-import { automationRuns, instantiateTemplate } from '../../../modules/automation/automation.ts';
+import { automationRuns, instantiateTemplate, templateVars } from '../../../modules/automation/automation.ts';
 import { importCsv } from '../../../adapters/transfer/import.ts';
 import { copyProject, type CopyOptions } from '../../../modules/planning/copy.ts';
 import { canSeeSecret } from '../../../modules/secrets/rules/secrets.ts';
@@ -917,22 +917,49 @@ export function registerEntityRoutes(router: Router): void {
     const role = requireWorkspace(ctx, String(template.workspace_id), 'member');
     if (!hasRole(role, 'member')) throw forbidden('Guests cannot create content');
 
-    const body = await readJson<{ project_id?: string; assignees?: string[] }>(ctx);
+    const body = await readJson<{ project_id?: string; assignees?: string[]; source_task_id?: string }>(ctx);
     const projectId = body.project_id ?? template.target_project_id ?? template.project_id;
     if (!projectId) throw badRequest('This template has no project — pass project_id');
     if (!canSeeProject(auth.userId, String(projectId))) throw forbidden('Project is private');
 
+    let sourceTask: Row | undefined;
+    let sourceState: Row | undefined;
+    if (body.source_task_id) {
+      sourceTask = get<Row>(
+        `SELECT * FROM tasks WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL`,
+        body.source_task_id,
+        template.workspace_id,
+      );
+      if (!sourceTask || !canSeeProject(auth.userId, String(sourceTask.project_id))) throw notFound('No such task');
+      sourceState = sourceTask.state_id ? get<Row>(`SELECT * FROM states WHERE id = ?`, sourceTask.state_id) : undefined;
+    }
+
     const project = get<Row>(`SELECT * FROM projects WHERE id = ?`, projectId);
     const actor = get<Row>(`SELECT name FROM users WHERE id = ?`, auth.userId);
+    const vars = sourceTask
+      ? templateVars(sourceTask, project, actor, sourceState)
+      : { project: String(project?.name ?? ''), actor: String(actor?.name ?? '') };
+
     const task = instantiateTemplate(template, {
       workspaceId: String(template.workspace_id),
       actorId: auth.userId,
       projectId: String(projectId),
       assignees: Array.isArray(body.assignees) ? body.assignees : undefined,
-      // A template used by hand has no source task, so only the names that can
-      // be known are filled; the rest stay as written rather than becoming holes.
-      vars: { project: String(project?.name ?? ''), actor: String(actor?.name ?? '') },
+      vars,
     });
+    if (sourceTask) {
+      writeEntity('relation', uid(), {
+        workspace_id: String(template.workspace_id),
+        task_id: task.id,
+        related_task_id: sourceTask.id,
+        kind: 'relates_to',
+      }, {
+        workspaceId: String(template.workspace_id),
+        actorId: auth.userId,
+        hlc: serverClock.now(),
+        system: true,
+      });
+    }
     return serialize('task', task);
   });
 

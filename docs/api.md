@@ -169,6 +169,12 @@ first Done column. A hook scoped to a project cannot touch tasks outside it, one
 comment per task however many commits mention it, and a payload with no commits in it is answered
 `200` and ignored.
 
+**GitHub Tier 1 testing events** share the same incoming hook URL (with optional
+`x-hub-signature-256` HMAC-SHA256 verification against the hook secret): `pull_request`,
+`pull_request_review`, `check_suite` / `check_run`, and `deployment_status` payloads link PRs to
+referenced task identifiers and update review state, CI status, commit SHA, and preview URLs in
+`code_refs`. See [`testing.md`](testing.md).
+
 **n8n, Make, and anything else with a webhook node.** Both directions work with no vendor-specific
 code, and the recipes — signature check, the report workflow, the MCP node — are in
 [`n8n.md`](n8n.md).
@@ -306,7 +312,17 @@ GET  /api/tasks/:id/activity                 field-level change history
 GET  /api/tasks/:id/children                 sub-tasks
 GET  /api/workspaces/:ws/by-identifier/WEB-42
 POST /api/workspaces/:ws/tasks/bulk          { ids, patch }  or  { ids, op: "delete" }
+POST /api/tasks/:id/test-brief/draft         generate or refresh AI testing brief
+POST /api/tasks/:id/test-runs/:runId/complete  record verdict (passed | failed | blocked)
+POST /api/templates/:id/apply                { project_id, assignees?, source_task_id? }
 ```
+
+`complete` accepts a task UUID or identifier (e.g. `WEB-42`), is idempotent per `runId`, optionally
+closes open linked feedback tickets (`close_feedback_tickets` for the caller's own, plus
+`close_all_feedback_tickets` for all linked feedback tickets, posting a reference comment on each
+closed feedback ticket), moves the task to `Done` on `passed` (or `In Progress` on `failed`) by
+default, and returns `409 Conflict` if a fresh `passed` run is sent against a task already in a
+completed/cancelled state. See [`testing.md`](testing.md).
 
 ### Pages
 

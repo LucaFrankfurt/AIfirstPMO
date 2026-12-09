@@ -73,7 +73,10 @@ export type EntityName =
   | 'purge'
   | 'widget'
   | 'conversation'
-  | 'conversationMessage';
+  | 'conversationMessage'
+  | 'testBrief'
+  | 'testRun'
+  | 'codeRef';
 
 export interface EntityDef {
   /** SQL table name. */
@@ -170,7 +173,7 @@ export const ENTITIES = {
     table: 'states',
     fields: [
       'workspace_id', 'project_id', 'name', 'group_key', 'color', 'sort_order',
-      'wip_limit', 'allowed_roles',
+      'wip_limit', 'allowed_roles', 'is_testing',
     ],
     json: ['allowed_roles'],
   },
@@ -210,7 +213,7 @@ export const ENTITIES = {
       'workspace_id', 'project_id', 'title', 'description', 'state_id', 'priority',
       'assignees', 'labels', 'parent_id', 'cycle_id', 'module_id', 'estimate',
       'start_date', 'due_date', 'sort_order', 'completed_at', 'archived', 'created_by',
-      'subscribers', 'recurrence', 'recurred_from', 'agenda_item_id',
+      'subscribers', 'recurrence', 'recurred_from', 'agenda_item_id', 'template_id',
     ],
     serverOnly: ['number', 'identifier'],
     json: ['assignees', 'labels', 'subscribers'],
@@ -916,6 +919,36 @@ export const ENTITIES = {
     serverOnly: ['author', 'author_id', 'sources', 'source_ids', 'links'],
     json: ['files', 'sources', 'source_ids', 'links'],
   },
+  /** Plain-language testing brief for a task (AI-, MCP-, or human-authored). */
+  testBrief: {
+    table: 'test_briefs',
+    fields: [
+      'workspace_id', 'project_id', 'task_id', 'readiness', 'summary', 'where_to_test',
+      'preconditions', 'steps', 'risks', 'open_questions', 'source_kind', 'model',
+      'source_fingerprint', 'authored_by',
+    ],
+    json: ['preconditions', 'steps', 'risks', 'open_questions'],
+  },
+  /** A single QA/UAT execution round for a task. */
+  testRun: {
+    table: 'test_runs',
+    fields: [
+      'workspace_id', 'project_id', 'task_id', 'brief_id', 'round', 'tester_id',
+      'verdict', 'environment', 'environment_url', 'commit_sha', 'pr_number',
+      'step_results', 'notes', 'started_at', 'finished_at',
+    ],
+    json: ['step_results'],
+  },
+  /** Linked PR, commit, CI status, and preview deployment from GitHub/GitLab webhooks. */
+  codeRef: {
+    table: 'code_refs',
+    fields: [
+      'workspace_id', 'project_id', 'task_id', 'provider', 'kind', 'external_id',
+      'repo', 'number', 'title', 'url', 'branch', 'author', 'state', 'head_sha',
+      'review_state', 'ci_status', 'ci_url', 'preview_url', 'deploy_env',
+      'deploy_state', 'summary',
+    ],
+  },
 } as const satisfies Record<EntityName, EntityDef>;
 
 export const ENTITY_NAMES = Object.keys(ENTITIES) as EntityName[];
@@ -1021,6 +1054,9 @@ export const COLLECTIONS: Record<EntityName, string> = {
   widget: 'widgets',
   conversation: 'conversations',
   conversationMessage: 'conversation-messages',
+  testBrief: 'test-briefs',
+  testRun: 'test-runs',
+  codeRef: 'code-refs',
 };
 
 /**

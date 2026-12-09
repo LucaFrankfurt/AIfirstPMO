@@ -243,6 +243,8 @@ CREATE TABLE IF NOT EXISTS states (
   wip_limit    INTEGER NOT NULL DEFAULT 0,
   -- Workspace roles allowed to move a task *into* it. Empty means anybody.
   allowed_roles TEXT NOT NULL DEFAULT '[]',
+  -- Whether moving a task into this column puts it in the Testing queue.
+  is_testing   INTEGER NOT NULL DEFAULT 0,
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL,
   deleted_at   INTEGER,
@@ -1113,6 +1115,8 @@ CREATE TABLE IF NOT EXISTS tasks (
   recurred_from TEXT,
   -- The agenda point this task came out of, when it came out of a meeting.
   agenda_item_id TEXT,
+  -- The template this task came from, when instantiated via a template/automation.
+  template_id  TEXT,
   priority     TEXT NOT NULL DEFAULT 'none',
   assignees    TEXT NOT NULL DEFAULT '[]',
   labels       TEXT NOT NULL DEFAULT '[]',
@@ -2505,3 +2509,86 @@ CREATE TABLE IF NOT EXISTS ai_usage (
   cost_micro_usd     INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (workspace_id, day, kind)
 );
+
+CREATE TABLE IF NOT EXISTS test_briefs (
+  id                 TEXT PRIMARY KEY,
+  workspace_id       TEXT NOT NULL,
+  project_id         TEXT NOT NULL,
+  task_id            TEXT NOT NULL,
+  readiness          TEXT NOT NULL DEFAULT 'draft',
+  summary            TEXT NOT NULL DEFAULT '',
+  where_to_test      TEXT,
+  preconditions      TEXT NOT NULL DEFAULT '[]',
+  steps              TEXT NOT NULL DEFAULT '[]',
+  risks              TEXT NOT NULL DEFAULT '[]',
+  open_questions     TEXT NOT NULL DEFAULT '[]',
+  source_kind        TEXT NOT NULL DEFAULT 'human',
+  model              TEXT,
+  source_fingerprint TEXT NOT NULL DEFAULT '',
+  authored_by        TEXT,
+  created_at         INTEGER NOT NULL,
+  updated_at         INTEGER NOT NULL,
+  deleted_at         INTEGER,
+  seq                INTEGER NOT NULL DEFAULT 0,
+  clocks             TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS test_briefs_seq ON test_briefs (workspace_id, seq);
+CREATE INDEX IF NOT EXISTS test_briefs_task ON test_briefs (task_id);
+
+CREATE TABLE IF NOT EXISTS test_runs (
+  id                 TEXT PRIMARY KEY,
+  workspace_id       TEXT NOT NULL,
+  project_id         TEXT NOT NULL,
+  task_id            TEXT NOT NULL,
+  brief_id           TEXT,
+  round              INTEGER NOT NULL DEFAULT 1,
+  tester_id          TEXT,
+  verdict            TEXT NOT NULL DEFAULT 'in_progress',
+  environment        TEXT NOT NULL DEFAULT 'preview',
+  environment_url    TEXT,
+  commit_sha         TEXT,
+  pr_number          INTEGER,
+  step_results       TEXT NOT NULL DEFAULT '[]',
+  notes              TEXT,
+  started_at         INTEGER NOT NULL,
+  finished_at        INTEGER,
+  created_at         INTEGER NOT NULL,
+  updated_at         INTEGER NOT NULL,
+  deleted_at         INTEGER,
+  seq                INTEGER NOT NULL DEFAULT 0,
+  clocks             TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS test_runs_seq ON test_runs (workspace_id, seq);
+CREATE INDEX IF NOT EXISTS test_runs_task ON test_runs (task_id);
+
+CREATE TABLE IF NOT EXISTS code_refs (
+  id                 TEXT PRIMARY KEY,
+  workspace_id       TEXT NOT NULL,
+  project_id         TEXT NOT NULL,
+  task_id            TEXT NOT NULL,
+  provider           TEXT NOT NULL DEFAULT 'github',
+  kind               TEXT NOT NULL DEFAULT 'pr',
+  external_id        TEXT NOT NULL,
+  repo               TEXT NOT NULL DEFAULT '',
+  number             INTEGER,
+  title              TEXT NOT NULL DEFAULT '',
+  url                TEXT NOT NULL DEFAULT '',
+  branch             TEXT,
+  author             TEXT,
+  state              TEXT NOT NULL DEFAULT 'open',
+  head_sha           TEXT,
+  review_state       TEXT,
+  ci_status          TEXT,
+  ci_url             TEXT,
+  preview_url        TEXT,
+  deploy_env         TEXT,
+  deploy_state       TEXT,
+  summary            TEXT,
+  created_at         INTEGER NOT NULL,
+  updated_at         INTEGER NOT NULL,
+  deleted_at         INTEGER,
+  seq                INTEGER NOT NULL DEFAULT 0,
+  clocks             TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS code_refs_seq ON code_refs (workspace_id, seq);
+CREATE INDEX IF NOT EXISTS code_refs_task ON code_refs (task_id);

@@ -158,8 +158,9 @@ are the manual for running and extending it.
 | **Files** | Content-addressed uploads with de-duplication, client-side image downscaling and offline caching; on the data volume by default, or in any S3-compatible bucket (MinIO, Ceph, R2, AWS) with pre-signed downloads. [Storage](docs/storage.md) |
 | **The vault** | Credentials kept somewhere better than a page: per person or per workspace, sealed with a key that lives beside the database rather than in it. A copied database, a backup, a workspace export, a synced device and an over-broad API token all come away with labels and no values — the value leaves the server through exactly one route, which writes an audit row naming who read what. A rotation cadence per secret, and the list says which have gone stale. An assistant gets the labels and never a value. The operator of your own server can read everything, which is what self-hosting means and is said on the screen too. [The vault](docs/secrets.md) |
 | **Calendar** | A subscribable `.ics` link per person or per saved view — Google, Apple, Outlook, Thunderbird, DAVx5. The link does not exist until you ask for it, and one button makes every copy of the old one stop working. [Details](docs/calendar.md) |
-| **Integration** | A REST API for every entity, scoped API tokens, signed outgoing webhooks with a delivery log, retries and a replay button (Slack and Discord shapes too) and incoming ones that link a commit to the task it names, plus an MCP server over HTTP and stdio with 161 tools, 6 prompts and page resources. [API](docs/api.md) · [OpenAPI](docs/openapi.json) · [MCP](docs/mcp.md) · [n8n](docs/n8n.md) |
-| **Task reviews** | Optional, manual and off by default: a button asks a model to read a task back and suggest clearer wording, with the replacement already written and applied only by a click. Anthropic, Gemini or OpenRouter, chosen by an environment variable. [What leaves the instance](docs/ai.md) |
+| **Integration** | A REST API for every entity, scoped API tokens, signed outgoing webhooks with a delivery log, retries and a replay button (Slack and Discord shapes too) and incoming ones that link a commit to the task it names, plus an MCP server over HTTP and stdio with 167 tools, 7 prompts and page resources. [API](docs/api.md) · [OpenAPI](docs/openapi.json) · [MCP](docs/mcp.md) · [n8n](docs/n8n.md) |
+| **Spec reviews** | Optional, manual and off by default: a button (*Check ticket clarity*) asks a model to read a task back and suggest clearer wording, with the replacement already written and applied only by a click; hides automatically once a task enters Testing or Done. Anthropic, Gemini or OpenRouter, chosen by an environment variable. [What leaves the instance](docs/ai.md) |
+| **Testing management** | A dedicated `/testing` queue and focused QA/UAT runner where both technical QA and business reviewers read plain-language testing briefs (generated via MCP coding agents, AI auto-drafting on entering a Testing column, or manual edits), check off test steps, inspect linked GitHub PR/CI/preview links, coordinate feedback review tickets, and record **Approve & Done** or **Report issue** verdicts (including screenshots sent back from `@kolibri-day/feedback`). Off by default; switched on per workspace. [Testing](docs/testing.md) |
 | **Languages** | English, German and French throughout — interface, notifications and emails, each in the recipient's own language. French is machine-written and says so under the language picker, because an unchecked translation is worth having and worth admitting to. [Adding one](docs/i18n.md) |
 | **Learning it** | A first-run tour that sets the instance up as it goes, a checklist ticked from your actual data, and a guide with animated, narrated diagrams of each area. A screen with nothing on it yet links to the card explaining what goes there. Press `?`. |
 | **Deployment** | One command brings up app and object store, self-configuring: bucket created on boot, owner account and demo data from the environment, optional automatic HTTPS, and a dev overlay with a mail capture inbox. [TLS, backups, upgrades](docs/deployment.md) |
@@ -184,7 +185,7 @@ it grants is an ordinary token you can revoke in Settings.
 A read-only token (`scopes: "read"`) is refused for every write tool, so you can hand an assistant a
 view of the backlog without handing it a pen.
 
-**161 tools**, in these groups:
+**167 tools**, in these groups:
 
 | | |
 |---|---|
@@ -204,6 +205,7 @@ view of the backlog without handing it a pen.
 | Infrastructure | `list_components`, `landscape`, `record_component`, `plan_move`, `list_moves`, `list_vendors` |
 | Support | `list_conversations`, `get_conversation`, `reply_to_conversation`, `update_conversation`, `create_task_from_conversation`, `list_widgets`, `update_widget`, `try_assistant` |
 | Mail *(read-only but two)* | `list_mailboxes`, `search_mail`, `get_mail`, `mail_thread`, `find_documents`, `list_mail_attachments`, `mail_stats`, `sync_mailbox`, `file_mail_as_task` |
+| Testing | `list_testing_queue`, `get_test_brief`, `upsert_test_brief`, `list_test_runs`, `record_test_run` |
 | Reports *(read-only)* | `project_status`, `changes_since`, `deadlines_at_risk`, `workload`, `blocked_tasks`, `stale_tasks`, `cycle_review`, `prepare_meeting` |
 | Vault *(read-only)* | `list_secrets` — labels only: what exists, who each is for, what is overdue. Never a value |
 
@@ -221,7 +223,7 @@ quote — because a model asked for a figure will otherwise pick whichever it se
 the two readings is out by a factor of a hundred. `project_costs` runs the other way: not what a
 budget totals, but what lands on one project out of every budget that charges it.
 
-**6 prompts**: `weekly_review`, `meeting_notes`, `standup`, `sprint_planning`, `triage` — the list a
+**7 prompts**: `weekly_review`, `meeting_notes`, `standup`, `sprint_planning`, `triage` — the list a
 client offers under "add from Kolibri", which is not the tool list. Every tool, prompt and resource
 with examples: [`docs/mcp.md`](docs/mcp.md).
 
@@ -291,6 +293,7 @@ length. Source in [`sites/docs`](sites/docs).
 | [`products.md`](docs/products.md) | What is sold: why a package is a product, which of several prices applies, the three ways a break-even has no answer, and what retention is honestly claiming |
 | [`calendar.md`](docs/calendar.md) | The `.ics` feed, what a subscription is worth, and why the URL is a password |
 | [`insights.md`](docs/insights.md) | Throughput, burn-up and cycle time, and the rules the charts follow |
+| [`testing.md`](docs/testing.md) | The QA/UAT testing queue, plain-language testing briefs, feedback ticket coordination, GitHub webhooks and preview widget capture |
 | [`design.md`](docs/design.md) | The tokens, the type scale, the ten rules that are not about looks, and the order to port a screen in |
 
 **Where it stands**
@@ -338,7 +341,7 @@ KOLIBRI_LOCALE=fr node scripts/smoke.mjs  # and the French one
 
 npm run check:openapi     # docs/openapi.json, against the registry and every route file
 npm run check:css         # every class the source uses is actually defined — no build needed
-npm run check:responsive  # 49 screens, 340px to 1600px in 20px steps, looking for overflow
+npm run check:responsive  # 50 screens, 340px to 1600px in 20px steps, looking for overflow
 npm run check:contrast    # WCAG ratios for every element that renders text, light and dark
 npm run check:a11y        # names, keyboard reach, focus rings, landmarks, 24px targets
 npm run check:packaged    # the iOS/Android way in: bundle on its own origin, server elsewhere

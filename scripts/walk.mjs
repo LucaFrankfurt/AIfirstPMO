@@ -217,6 +217,7 @@ export async function walkable(page, base) {
     // and a button share one row — the row that decides 340px.
     ['incidents', '/incidents'],
     ['incident', `/incidents/${incidentId}`],
+    ['testing', '/testing'],
     // Behind the secrets switch, and the widest row on any screen: a name, an
     // environment, a strength pill, a rotation state and two icon buttons, which
     // at 340px is the case that decides whether a table folds or overflows.

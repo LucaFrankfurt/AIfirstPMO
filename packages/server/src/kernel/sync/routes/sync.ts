@@ -147,6 +147,9 @@ function filterFor(entity: EntityName, table: string = ENTITIES[entity].table): 
     case 'fieldValue':
     case 'baseline':
     case 'projectMember':
+    case 'testBrief':
+    case 'testRun':
+    case 'codeRef':
       return `AND ${table}.project_id IN (${VISIBLE_PROJECTS})`;
     case 'project':
       return `AND ${table}.id IN (${VISIBLE_PROJECTS})`;

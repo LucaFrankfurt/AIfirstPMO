@@ -1039,6 +1039,11 @@ export interface WorkspaceFeatures {
    * onto nobody is worse than no button — and the conversations stay.
    */
   support?: boolean;
+  /**
+   * Dedicated QA / UAT testing workflow: plain-language test briefs,
+   * structured test rounds, and GitHub PR / CI / preview badges.
+   */
+  testing?: boolean;
 }
 
 export interface Workspace {
@@ -1130,6 +1135,12 @@ export interface State extends Base {
    * Workspace roles, so "only a lead signs work off" is one entry.
    */
   allowed_roles: WorkspaceRole[];
+  /**
+   * Whether moving a task into this column puts it into the Testing queue
+   * (and triggers automatic AI test-brief generation when configured).
+   * Read defensively as `Number(state.is_testing ?? 0) === 1` for offline clients.
+   */
+  is_testing?: number;
 }
 
 /** What a share link points at. */
@@ -1302,6 +1313,8 @@ export interface Task extends Base {
    * whichever synced second holding the only one.
    */
   agenda_item_id: ID | null;
+  /** The template this task was instantiated from, when created via a template or automation rule. */
+  template_id: ID | null;
 }
 
 export interface Relation extends Base {
@@ -2847,6 +2860,126 @@ export interface EntityMap {
   widget: Widget;
   conversation: Conversation;
   conversationMessage: ConversationMessage;
+  testBrief: TestBrief;
+  testRun: TestRun;
+  codeRef: CodeRef;
+}
+
+/* ---------------------------------------------------------------- testing */
+
+export const TEST_BRIEF_READINESS = ['ready', 'needs_info', 'draft'] as const;
+export type TestBriefReadiness = (typeof TEST_BRIEF_READINESS)[number];
+
+export const TEST_BRIEF_SOURCES = ['ai', 'mcp', 'human'] as const;
+export type TestBriefSource = (typeof TEST_BRIEF_SOURCES)[number];
+
+export const TEST_RUN_VERDICTS = ['in_progress', 'passed', 'failed', 'blocked'] as const;
+export type TestRunVerdict = (typeof TEST_RUN_VERDICTS)[number];
+
+export const TEST_STEP_STATUSES = ['pass', 'fail', 'skip'] as const;
+export type TestStepStatus = (typeof TEST_STEP_STATUSES)[number];
+
+export const TEST_ENVIRONMENTS = ['preview', 'staging', 'production', 'local'] as const;
+export type TestEnvironment = (typeof TEST_ENVIRONMENTS)[number];
+
+export const CODE_REF_PROVIDERS = ['github', 'gitlab'] as const;
+export type CodeRefProvider = (typeof CODE_REF_PROVIDERS)[number];
+
+export const CODE_REF_KINDS = ['pr', 'commit'] as const;
+export type CodeRefKind = (typeof CODE_REF_KINDS)[number];
+
+export const CODE_REF_STATES = ['draft', 'open', 'merged', 'closed'] as const;
+export type CodeRefState = (typeof CODE_REF_STATES)[number];
+
+export const CODE_REF_REVIEWS = ['pending', 'approved', 'changes_requested'] as const;
+export type CodeRefReview = (typeof CODE_REF_REVIEWS)[number];
+
+export const CODE_REF_CI = ['pending', 'success', 'failure'] as const;
+export type CodeRefCi = (typeof CODE_REF_CI)[number];
+
+export interface TestStep {
+  id: string;
+  title: string;
+  instructions: string;
+  expected: string;
+}
+
+export interface TestStepResult {
+  step_id: string;
+  status: TestStepStatus;
+  note?: string;
+}
+
+/**
+ * A plain-language, audience-adapted test plan hanging off a task.
+ * Kept separate from `tasks.description` so engineering context and
+ * tester-facing checklists stay decoupled.
+ */
+export interface TestBrief extends Base {
+  workspace_id: ID;
+  project_id: ID;
+  task_id: ID;
+  readiness: TestBriefReadiness;
+  summary: string;
+  where_to_test: string | null;
+  preconditions?: string[];
+  steps?: TestStep[];
+  risks?: string[];
+  open_questions?: string[];
+  source_kind: TestBriefSource;
+  model: string | null;
+  source_fingerprint: string;
+  authored_by: ID | null;
+}
+
+/**
+ * One execution round of testing on a task (Pass / Fail / Blocked),
+ * tracking exact build metadata and per-step verdicts.
+ */
+export interface TestRun extends Base {
+  workspace_id: ID;
+  project_id: ID;
+  task_id: ID;
+  brief_id: ID | null;
+  round: number;
+  tester_id: ID | null;
+  verdict: TestRunVerdict;
+  environment: TestEnvironment;
+  environment_url: string | null;
+  commit_sha: string | null;
+  pr_number: number | null;
+  step_results?: TestStepResult[];
+  notes: string | null;
+  started_at: number;
+  finished_at: number | null;
+}
+
+/**
+ * A GitHub/GitLab PR, commit, or preview deployment linked to a task
+ * via inbound webhooks.
+ */
+export interface CodeRef extends Base {
+  workspace_id: ID;
+  project_id: ID;
+  task_id: ID;
+  provider: CodeRefProvider;
+  kind: CodeRefKind;
+  external_id: string;
+  repo: string;
+  number: number | null;
+  title: string;
+  url: string;
+  branch: string | null;
+  author: string | null;
+  state: CodeRefState;
+  head_sha: string | null;
+  review_state: CodeRefReview | null;
+  ci_status: CodeRefCi | null;
+  ci_url: string | null;
+  preview_url: string | null;
+  deploy_env: string | null;
+  deploy_state: CodeRefCi | null;
+  summary: string | null;
 }
 
 /* ------------------------------------------------------------------- chat */
