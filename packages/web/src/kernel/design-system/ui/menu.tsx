@@ -141,8 +141,19 @@ export function MenuSubContent({ className, sideOffset = 4, onFocusOutside, ...p
           if ((event.target as HTMLElement | null)?.getAttribute('role') === 'menu') event.preventDefault();
           onFocusOutside?.(event);
         }}
+        /*
+         * A width it may not pass, as well as a height.
+         *
+         * Without one a drawer is as wide as its longest row, and `truncate` on
+         * a row truncates nothing inside a box that grows to fit it. The drawer
+         * of tasks a link is made to (#225) was the first to hold rows of
+         * free text — one long title made it 1253px on an 864px window, Radix
+         * slid it to x = -606 to keep its right edge in view, and every row
+         * started off the screen: an empty box with a search field across it.
+         */
         className={cn(
           'menu z-50 min-w-[13rem] max-h-[min(24rem,var(--radix-dropdown-menu-content-available-height))] overflow-y-auto',
+          'max-w-[min(28rem,var(--radix-dropdown-menu-content-available-width))]',
           floatingSurface, 'p-1 text-body',
           'data-[state=open]:animate-in data-[state=closed]:animate-out motion-reduce:animate-none',
           className,

@@ -4321,6 +4321,26 @@ mark.anchor.active { background: color-mix(in srgb, var(--accent) 18%, transpare
   border-bottom: none;
   /* The home indicator sits over the last row otherwise. */
   padding-bottom: max(4px, env(safe-area-inset-bottom));
+  /*
+   * Over the page, and seen to be.
+   *
+   * A dropdown hangs off the button that opened it, and that is how anybody
+   * knows it is a menu. A sheet across the bottom of a phone has no button
+   * beside it, and as glass the colour of the task sheet underneath it read as
+   * the next section of that sheet: a screenshot from a phone showed the
+   * priority choices under "Teilaufgaben" looking like part of the task, with
+   * the text behind showing through the last row.
+   *
+   * So the page behind is dimmed the way a dialog's is, and the sheet itself
+   * is solid. The dimming is a spread with no blur: no element of its own to
+   * place, no stacking order to get right, and it fades in and out with the
+   * menu because it is part of the menu's own box. `check:tokens` reads a
+   * shadow with no blur as a ring, not as an elevation.
+   */
+  box-shadow: 0 0 0 100vmax var(--overlay), var(--shadow);
+  background-color: var(--bg-raised);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 /* A row meant for a thumb rather than a pointer: 12px over a 20px line is a

@@ -1,8 +1,8 @@
 /**
  * Which projects a thing covers.
  *
- * Two entities are scoped this way — a cycle and a module — and they are
- * scoped identically, so this is one pair of functions rather than two. Each
+ * A cycle, a module, a budget, a KPI and a custom field are all scoped this
+ * way, identically, so this is one pair of functions rather than five. Each
  * is one of three things, and the difference is worth stating once here rather
  * than inferring it at fifteen call sites:
  *

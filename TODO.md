@@ -854,9 +854,49 @@ would close them in — is in [`docs/comparison.md`](docs/comparison.md).
       of projects rather than a board — so the task arrived somewhere with no screen that shows it.
       Through `forced` on the write path, where a batch from a device that has been away must not
       fail; out loud over MCP, where an assistant would read a corrected field as success.
-      Deliberately untouched: relations, assignees, the hours already booked against the old
-      project, and that project's custom field values — which are still answered if the task is ever
-      filed back.
+      Deliberately untouched: relations, assignees and the hours already booked against the old
+      project. Custom-field answers used to be on that list and are not any more — see the next
+      entry.
+- [x] **A custom field can be asked in several projects, and a moved task takes its answers
+      (KOL-15).** A field was one project's, so two projects asking the same question each typed it
+      in, and a task moved between them left its answer behind: still on the row, unread by a screen
+      that shows only the current project's fields, which looked exactly like losing it. A field is
+      scoped now the way a cycle, a module, a budget and a KPI are — one project, a list, or every
+      project — chosen in the field's settings, which also say how many answers a narrower scope
+      would strand. A move then does the first of three things per answer, in one shared function
+      (`carryAnswers`) that the client applies before any round trip and the work rules apply to a
+      `PATCH`, an MCP `update_task` or an automation: nothing beyond re-filing the answer row when
+      the destination asks the same field; a copy into the destination's own field of the same name
+      and kind, adding a choice it lacks, when it has one — the original stays, so filing the task
+      back finds it; otherwise the field is widened to the destination. Both ends write the copy at
+      the id derived from task and field, so the two converge. Sub-tasks that follow the parent take
+      their answers too. Copying a project brings the shared fields it asks along by widening them
+      rather than duplicating them; a project export carries them, a workspace export carries the
+      ones that belong to no single project.
+      **The re-filing is not cosmetic.** An answer row's `project_id` decides which devices are sent
+      it; left on the old project, the destination's members would never have received it.
+      **Known and left open.** Widening is a bigger change than the move: every task in the
+      destination is asked the field from then on, and nobody is asked first — the alternative, an
+      answer kept where nobody can see it, is the bug this fixes. An archived field is not carried and
+      not revived. A field's REST visibility is now checked against its list; the same gap for a
+      cycle or module scoped to a list (visible to anyone who may see a project with no owner) was
+      seen and not changed.
+- [x] **A board column can be renamed and deleted from the board, and deleting one keeps its
+      cards (KOL-14).** The column menu on the board offered left and right and nothing else; renaming
+      or removing a column meant finding it in project settings. It has rename (inline, in the
+      header) and delete now. Deleting was worse than hard to find: it tombstoned the state and
+      nothing else, so every card in it vanished from the board — a board draws one column per live
+      state — and the project's default kept pointing at it, so new tasks landed in a column nobody
+      could see. A column with cards now asks where they go, defaulting to the nearest column of the
+      same group (`successorState`, so work in progress stays in progress) and offering only columns
+      the person may move cards into; the default moves with them; the last column cannot be deleted;
+      and undo puts back the column, the default and every card that has not been moved on since.
+      Both doors — the board and project settings — go through the same `useDeleteState`.
+      **Known and left open.** A rule triggered by a card entering the deleted column is not
+      re-pointed, so it simply never fires again. The cards are moved as ordinary edits, so each one
+      is a state change like any other — a rule watching the column they land in fires for each. A
+      device that was offline when the column went can still write a task into it: the server checks
+      a `state_id` is live only when the task changes project.
 - [x] **Comment reactions.** Six of them, counted, with who reacted in the tooltip.
 - [x] **Gantt layout, and the scheduling behind it.** All five layouts are built. Bars are dragged
       to move and resized at the edges, `blocks` relations are drawn as arrows, and moving a task
@@ -1777,7 +1817,7 @@ follows is what was deliberately *not* built, and why, so that none of it is re-
       that one column and can never invent one — and both the terminal and a comment above the table
       say so rather than leaving it to be inferred. Doing it properly means rebuilding the table
       instead of altering it, in a generator that so far only ever adds. It is one column out of the
-      **101** the list carries; the other undroppable-looking eight turned out to be something else
+      **102** the list carries; the other undroppable-looking eight turned out to be something else
       entirely, list entries for columns `CREATE TABLE` never creates at all, which is the shape
       everything here is trying to reach. The shape comparison inherits the same blind spot: the
       recorded table carries the `UNIQUE`, so the check believes an upgraded instance has it, while

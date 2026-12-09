@@ -35,13 +35,18 @@
  * - **Time already logged.** An entry carries the project it was booked
  *   against, and that project is where the hours went. Rewriting them would
  *   move money between two budgets to tidy a board.
- * - **The old project's custom field values.** They stay on the row, unread by
- *   a screen that only ever shows the current project's fields — and they are
- *   still there, answered, if the task is ever filed back. Clearing them would
- *   throw away something somebody typed to make a move look tidier.
+ *
+ * Custom-field answers are not in that list any more. They used to stay on
+ * the row, unread by a screen that only shows the current project's fields,
+ * which looked exactly like losing them (KOL-15). They travel now — see
+ * `carryAnswers` below, which answers for them the way this answers for the
+ * column and the labels. Nothing is cleared on the way: an answer to a field
+ * the destination asks under another name is copied, not moved, so it is
+ * still there if the task is ever filed back.
  */
 import { compareOrder } from '../../kernel/registry/order.ts';
-import type { ID, StateGroup } from '../../kernel/registry/types.ts';
+import { coversProject, projectScope, type ProjectScope } from '../../kernel/registry/scope.ts';
+import type { FieldKind, ID, StateGroup } from '../../kernel/registry/types.ts';
 
 /** Everything on a task that is scoped to its project. */
 export interface Scoped {
@@ -79,6 +84,135 @@ function landingState(group: StateGroup | undefined, to: ProjectVocabulary): ID 
   if (sameGroup) return sameGroup.id;
   const named = to.defaultStateId && ordered.find((state) => state.id === to.defaultStateId);
   return named ? named.id : ordered[0]?.id ?? null;
+}
+
+/* ------------------------------------------------------------ custom fields */
+
+/** What `carryAnswers` needs to know about a field. */
+export interface CarriedField extends ProjectScope {
+  id: ID;
+  name: string;
+  kind: FieldKind;
+  options: string[];
+  archived: number;
+}
+
+/** One answer a task holds. A row whose value was cleared is not an answer. */
+export interface CarriedAnswer {
+  field_id: ID;
+  value: string | null;
+}
+
+/** The writes a move makes to custom fields, beyond re-filing the answer rows. */
+export interface AnswerMove {
+  /** Answers re-filed under the destination's own field of the same name and kind. */
+  copies: { from: ID; to: ID; value: string }[];
+  /** Fields the destination did not ask, and now does: the scope each is to store. */
+  widened: { field: ID; scope: { project_id: ID | null; projects: ID[] } }[];
+  /** Choices a destination field gains, so an answer it receives is one it offers. */
+  options: { field: ID; options: string[] }[];
+}
+
+/**
+ * What a task's custom-field answers need when it is filed somewhere else
+ * (KOL-15).
+ *
+ * They used to stay behind: on the row, unread by a screen that shows only the
+ * current project's fields. So "Impact: high" set in one project was gone the
+ * moment the task moved, as far as anybody looking at it could tell. Now each
+ * answer arrives, in the first of three ways that applies:
+ *
+ * 1. **The destination asks the same field.** A field can be asked in several
+ *    projects; one that covers both needs nothing but the answer row re-filed,
+ *    which the caller does for every row.
+ * 2. **The destination has its own field by the same name and kind.** Two
+ *    projects that each typed in an "Impact" before fields could be shared
+ *    mean the same question, the way two "regression" labels mean one word.
+ *    The answer is copied across, and a choice the other field does not offer
+ *    is added to it rather than lost.
+ * 3. **Otherwise the field comes along.** It is widened to cover the
+ *    destination too, which asks every task there the question from now on.
+ *    That is a bigger change than the move, and it is still the one asked for:
+ *    an answer kept somewhere nobody can see is the bug, not the safe option.
+ *
+ * An archived field is left alone. Its answers are kept but not shown in the
+ * project it belongs to either, and bringing it back to life in another
+ * project by moving a task would be a surprise nobody asked for.
+ *
+ * Pure, and shared, for the reason `relocate` is: the interface applies it so
+ * the task arrives complete without a round trip, and the server applies it
+ * to a move that comes from REST, MCP or an automation. Every write it asks
+ * for lands on an id both sides derive the same way, so the two converge.
+ */
+export function carryAnswers(
+  answers: CarriedAnswer[], fields: CarriedField[], destination: ID,
+): AnswerMove {
+  const move: AnswerMove = { copies: [], widened: [], options: [] };
+  const byId = new Map(fields.map((field) => [field.id, field]));
+  const asked = fields.filter((field) => !field.archived && coversProject(field, destination));
+  const grown = new Map<ID, string[]>();
+
+  for (const answer of answers) {
+    if (answer.value === null || answer.value === '') continue;
+    const field = byId.get(answer.field_id);
+    if (!field || field.archived || coversProject(field, destination)) continue;
+
+    const twin = asked.find((other) => other.kind === field.kind && fold(other.name) === fold(field.name));
+    if (twin) {
+      move.copies.push({ from: field.id, to: twin.id, value: answer.value });
+      if (twin.kind === 'select' || twin.kind === 'multi_select') {
+        const offered = grown.get(twin.id) ?? [...twin.options];
+        const wanted = twin.kind === 'select' ? [answer.value] : readChoices(answer.value);
+        const missing = wanted.filter((choice) => !offered.includes(choice));
+        if (missing.length) grown.set(twin.id, [...offered, ...missing]);
+      }
+      continue;
+    }
+
+    if (move.widened.some((entry) => entry.field === field.id)) continue;
+    const covered = field.projects?.length ? field.projects : field.project_id ? [field.project_id] : [];
+    move.widened.push({ field: field.id, scope: projectScope({ projects: [...covered, destination] }) });
+  }
+
+  for (const [field, options] of grown) move.options.push({ field, options });
+  return move;
+}
+
+/** A several-of answer's choices, as `readFieldValue` would read them. */
+function readChoices(raw: string): string[] {
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map(String) : [raw];
+  } catch {
+    return [raw];
+  }
+}
+
+/**
+ * Where a column's tasks go when the column is deleted.
+ *
+ * The same preference `landingState` has, for the same reason: the closest
+ * column of the same group first, so work that was in progress stays in
+ * progress. Then the nearest neighbour on the board, the left one before the
+ * right, because the column beside it is the one a person clearing it by hand
+ * would have dragged the cards into.
+ *
+ * Only a default. Whoever deletes the column is shown it and may pick another,
+ * because "Review" going away might mean "it is done" just as well as "it is
+ * still in progress".
+ */
+export function successorState<S extends { id: ID; group_key: StateGroup; sort_order: string }>(
+  gone: S, states: S[],
+): S | undefined {
+  const ordered = [...states].sort(byOrder);
+  const at = ordered.findIndex((state) => state.id === gone.id);
+  // Twice the distance, plus one on the right: left wins a tie.
+  const distance = (index: number) => Math.abs(index - at) * 2 + (index > at ? 1 : 0);
+  const differs = (state: S) => (state.group_key === gone.group_key ? 0 : 1);
+  return ordered
+    .map((state, index) => ({ state, index }))
+    .filter(({ state }) => state.id !== gone.id)
+    .sort((a, b) => differs(a.state) - differs(b.state) || distance(a.index) - distance(b.index))[0]?.state;
 }
 
 /**

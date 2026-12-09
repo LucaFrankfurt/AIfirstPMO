@@ -138,7 +138,7 @@ export function TaskDetail({ taskId, onClose, onOpen }: { taskId: string; onClos
               { id: 'subscribe',
               label: (task.subscribers ?? []).includes(me) ? t('task.unsubscribe') : t('task.subscribe'),
               icon: <Icon name="bell" size={14} />,
-              hint: (task.subscribers ?? []).includes(me) ? '✓' : undefined,
+              selected: (task.subscribers ?? []).includes(me),
               onSelect: () => {
                 const current = task.subscribers ?? [];
                 update('task', task.id, {

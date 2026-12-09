@@ -1,15 +1,19 @@
 /**
- * Custom fields — the ones a project invents for itself.
+ * Custom fields — the questions a project asks of its tasks.
  *
  * Two screens: the editor in project settings, and the answers on a task. A
- * field can be limited to particular work item types, which is what makes a Bug
- * ask for steps to reproduce while a Feature does not.
+ * field is one project's own, or shared with several projects, or asked in all
+ * of them — the same three answers a cycle gives (KOL-15). A shared field is
+ * one row: renaming it in one project renames it everywhere it is asked, and a
+ * task moving between two projects that ask it keeps its answer as it is.
  */
 import { useState } from 'react';
 import {
-  FIELD_KINDS, emptyValue, fieldValueId, fieldsForTask, orderKey, readFieldValue, writeFieldValue,
-  type Field, type FieldKind, type Task,
+  FIELD_KINDS, coversProject, emptyValue, fieldValueId, fieldsForTask, helpLines, orderKey, projectScope, readFieldValue,
+  writeFieldValue, type Field, type FieldKind, type Task,
 } from '@kolibri/shared';
+import { ProjectScopeField, useScopeChoice, type ScopeChoice } from '../planning/scope-field';
+import { useScopeTargets } from '../planning/parts';
 import { useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { byId, list, useQuery } from '../../kernel/sync/store';
 import { create, remove, update } from '../../kernel/sync/mutations';
@@ -20,14 +24,20 @@ import { Button } from '../../kernel/design-system/ui/button';
 import { buttonVariants } from '../../kernel/design-system/ui/button';
 import { chipVariants } from '../../kernel/design-system/ui/chip';
 import { Input, Select, Textarea, formField } from '../../kernel/design-system/ui/field';
+import { InfoTip } from '../../kernel/design-system/ui/info-tip';
 import { DateField } from './task-parts';
 
 export const kindKey = (kind: string): TranslationKey => `field.kind.${kind}` as TranslationKey;
 
-/** The fields of one project, in order, ignoring the archived ones. */
+/**
+ * The fields a project asks, in order, ignoring the archived ones.
+ *
+ * Its own and the ones it shares — `coversProject`, not `project_id`, since a
+ * field may be asked in several projects or in all of them (KOL-15).
+ */
 export const useFields = (projectId: string | undefined) =>
   useQuery(
-    () => list('field', (f) => f.project_id === projectId && !f.archived)
+    () => list('field', (f) => coversProject(f, projectId) && !f.archived)
       .sort((a, b) => (a.sort_order < b.sort_order ? -1 : 1)),
     [projectId],
   );
@@ -135,6 +145,22 @@ function FieldInput({ field, value, onChange }: { field: Field; value: unknown; 
   }
 }
 
+/**
+ * A field's help, inside its "i": one line per step when it is a list.
+ *
+ * A list rather than lines of text, so a screen reader says how many steps
+ * there are before reading them.
+ */
+function HelpText({ help }: { help: string }) {
+  const lines = helpLines(help);
+  if (lines.length < 2) return <>{help}</>;
+  return (
+    <ul className="m-0 flex list-none flex-col gap-1 p-0">
+      {lines.map((line, at) => <li key={at}>{line}</li>)}
+    </ul>
+  );
+}
+
 /** The custom fields on a task — only the ones its type asks for. */
 export function TaskFields({ task }: { task: Task }) {
   const t = useT();
@@ -155,15 +181,22 @@ export function TaskFields({ task }: { task: Task }) {
             : value === '' || value === null || value === false;
           return (
             <div className={formField} key={field.id} style={{ marginBottom: 0 }}>
-              <label htmlFor={`cf-${field.id}`}>
-                {field.name}
-                {/* A prompt, not a gate: the task saves either way. */}
-                {!!field.required && empty && <span className="text-muted ms-[5px]">{t('field.wanted')}</span>}
-              </label>
+              {/* The help sits behind an "i" beside the name, not under the
+                  control: written once per field and long enough to define a
+                  whole scale, it was pushing the rest of the task off screen.
+                  Beside the label rather than inside it — a button inside a
+                  <label> would be read as part of the control's name. */}
+              <div className="flex min-w-0 items-center gap-1">
+                <label htmlFor={`cf-${field.id}`}>
+                  {field.name}
+                  {/* A prompt, not a gate: the task saves either way. */}
+                  {!!field.required && empty && <span className="text-muted ms-[5px]">{t('field.wanted')}</span>}
+                </label>
+                {field.help && <InfoTip label={t('field.helpFor', { name: field.name })}><HelpText help={field.help} /></InfoTip>}
+              </div>
               {canWrite
                 ? <FieldInput field={field} value={value} onChange={(next) => setFieldValue(task, field, next)} />
                 : <span>{field.kind === 'checkbox' ? (value ? '✓' : '—') : String(value || '—')}</span>}
-              {field.help && <span className="text-label text-muted">{field.help}</span>}
             </div>
           );
         })}
@@ -173,6 +206,61 @@ export function TaskFields({ task }: { task: Task }) {
 }
 
 /* -------------------------------------------------------------- the editor */
+
+/**
+ * Which projects ask a field.
+ *
+ * Written as it is chosen, like everything else in this editor, rather than
+ * behind a Save — except "chosen projects" with none ticked, which is the one
+ * choice that is not an answer and is left unsaved until it is one.
+ *
+ * What a narrower choice leaves behind is said before it is made: tasks in
+ * the projects dropped keep their answers, but no screen there asks the field
+ * any more, so nobody would see them.
+ */
+function FieldScope({ field, projectId }: { field: Field; projectId: string }) {
+  const t = useT();
+  const projects = useScopeTargets();
+  const choice = useScopeChoice(field, projectId);
+  const listed = (choice.settled.projects ?? []).join(',');
+  const stranded = useQuery(
+    () => list('fieldValue', (row) => row.field_id === field.id && !!row.value && !coversProject(choice.settled, row.project_id))
+      .map((row) => byId('task', row.task_id))
+      .filter((task): task is Task => !!task),
+    [field.id, choice.settled.project_id, listed],
+  );
+
+  const save = (scope: ScopeChoice, picked: string[]) => {
+    choice.setScope(scope);
+    choice.setPicked(picked);
+    if (scope === 'some' && !picked.length) return;
+    update('field', field.id, projectScope(
+      scope === 'this' ? { project: projectId } : scope === 'all' ? {} : { projects: picked },
+    ));
+  };
+
+  return (
+    <ProjectScopeField
+      id={`scope-${field.id}`}
+      scope={choice.scope} onScope={(next) => save(next, choice.picked)}
+      picked={choice.picked} onPicked={(next) => save(choice.scope, next)}
+      projects={projects}
+      stranded={stranded}
+      labels={{
+        legend: t('field.scope'),
+        this: t('field.scopeThis'), some: t('field.scopeSome'), all: t('field.scopeAll'),
+        thisHint: t('field.scopeThisHint'), someHint: t('field.scopeSomeHint'), allHint: t('field.scopeAllHint'),
+        pickOne: t('field.scopePickOne'),
+        strandTitle: t('field.scopeStrandTitle', { count: stranded.length }),
+        strandMore: t('field.scopeStrandMore', { count: stranded.length - 12 }),
+        strandHint: t('field.scopeStrandHint'),
+      }}
+    />
+  );
+}
+
+/** How many projects a field is asked in — none means every one. */
+const sharedWith = (field: Field): number => (field.projects ?? []).length || (field.project_id ? 1 : 0);
 
 export function ProjectFields({ projectId }: { projectId: string }) {
   const t = useT();
@@ -186,32 +274,58 @@ export function ProjectFields({ projectId }: { projectId: string }) {
 
       {fields.map((field) => (
         <div key={field.id} className="stack-card">
-          <div className="flex items-center gap-2">
+          {/* The name first, on a line of its own once the row is too narrow
+              for all of it: at 340px the kind, the chevron and the bin took
+              everything and left the name 14px to be typed into
+              (`check:responsive`). The three wrap as one group, so a field's
+              controls never end up split across two lines. */}
+          <div className="flex flex-wrap items-center gap-2">
             <Input
-              className="flex-1 min-w-0" value={field.name} aria-label={t('field.name')}
+              className="min-w-[10rem] flex-1" value={field.name} aria-label={t('field.name')}
               onChange={(event) => update('field', field.id, { name: event.target.value })}
             />
-            <Select style={{ width: 150 }} value={field.kind} aria-label={t('field.kind')}
-              onChange={(event) => update('field', field.id, { kind: event.target.value as FieldKind })}
-            >
-              {FIELD_KINDS.map((kind) => <option key={kind} value={kind}>{t(kindKey(kind))}</option>)}
-            </Select>
-            <Button variant="ghost" size="iconSm" aria-expanded={open === field.id} aria-label={t('field.options')}
-              onClick={() => setOpen(open === field.id ? null : field.id)}
-            >
-              <Icon name={open === field.id ? 'chevronDown' : 'chevronRight'} size={14} />
-            </Button>
-            <Button variant="ghost" size="iconSm" aria-label={t('field.remove')} title={t('field.remove')}
-              onClick={async () => {
-                if (await confirm(t('field.removeConfirm', { name: field.name }), t('action.remove'))) remove('field', field.id);
-              }}
-            >
-              <Icon name="trash" size={13} />
-            </Button>
+            <div className="flex items-center gap-2">
+              <Select style={{ width: 150 }} value={field.kind} aria-label={t('field.kind')}
+                onChange={(event) => update('field', field.id, { kind: event.target.value as FieldKind })}
+              >
+                {FIELD_KINDS.map((kind) => <option key={kind} value={kind}>{t(kindKey(kind))}</option>)}
+              </Select>
+              <Button variant="ghost" size="iconSm" aria-expanded={open === field.id} aria-label={t('field.options')}
+                onClick={() => setOpen(open === field.id ? null : field.id)}
+              >
+                <Icon name={open === field.id ? 'chevronDown' : 'chevronRight'} size={14} />
+              </Button>
+              <Button variant="ghost" size="iconSm" aria-label={t('field.remove')} title={t('field.remove')}
+                onClick={async () => {
+                  // A shared field is one row, so removing it removes it from
+                  // every project that asks it — said before, not discovered
+                  // after. Taking it out of this project alone is the scope's job.
+                  const shared = sharedWith(field);
+                  const message = shared === 1
+                    ? t('field.removeConfirm', { name: field.name })
+                    : shared === 0
+                      ? t('field.removeConfirmAll', { name: field.name })
+                      : t('field.removeConfirmShared', { name: field.name, count: shared });
+                  if (await confirm(message, t('action.remove'))) remove('field', field.id);
+                }}
+              >
+                <Icon name="trash" size={13} />
+              </Button>
+            </div>
           </div>
+
+          {/* Said on the row, closed or open, because a rename here renames
+              it in every project that asks it. */}
+          {sharedWith(field) !== 1 && open !== field.id && (
+            <span className="text-label text-muted mt-1.5" style={{ display: 'block' }}>
+              {sharedWith(field) === 0 ? t('field.sharedAll') : t('field.sharedSome', { count: sharedWith(field) })}
+            </span>
+          )}
 
           {open === field.id && (
             <div className="mt-2.5">
+              <FieldScope field={field} projectId={projectId} />
+
               {(field.kind === 'select' || field.kind === 'multi_select') && (
                 <div className={formField}>
                   <label htmlFor={`opt-${field.id}`}>{t('field.choices')}</label>
@@ -225,10 +339,13 @@ export function ProjectFields({ projectId }: { projectId: string }) {
                 </div>
               )}
 
+              {/* A box that takes line breaks: help is often a scale, one
+                  step per line, and a one-line input made people write it
+                  with ` | ` between the steps instead (`helpLines`). */}
               <div className={formField}>
                 <label htmlFor={`help-${field.id}`}>{t('field.help')}</label>
-                <Input
-                  id={`help-${field.id}`} value={field.help ?? ''}
+                <Textarea
+                  id={`help-${field.id}`} rows={3} value={field.help ?? ''}
                   onChange={(event) => update('field', field.id, { help: event.target.value || null })}
                 />
               </div>

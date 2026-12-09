@@ -30,7 +30,7 @@ import type { LucideIcon } from 'lucide-react';
 import {
   Archive, Bell, Bookmark, Calendar, ChartGantt, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp,
   CircleAlert, CircleHelp, ClipboardList, Clock, CloudOff, Copy, CornerLeftUp, EllipsisVertical, FileText,
-  Folder, FlaskConical, Funnel, Globe, GripVertical, Hash, Headset, House, Image, Inbox, IterationCw, LayoutDashboard,
+  Folder, FlaskConical, Funnel, Globe, GripVertical, Hash, Headset, House, Image, Inbox, Info, IterationCw, LayoutDashboard,
   Layers, Link, List, LogOut, Mail, MapPin, Maximize2, Menu, MessageSquare, Minimize2, Minus, Moon,
   PanelLeft, Paperclip, Pause, Pencil, Play, Plus, RefreshCw, Redo2, Reply, Scan, Search, SendHorizontal,
   Settings, ShieldCheck, SlidersHorizontal, SmilePlus, Sparkles, SquareKanban, StickyNote, Sun, Table, Tag,
@@ -97,6 +97,10 @@ const ICONS = {
   play: Play,
   pause: Pause,
   help: CircleHelp,
+  // "More about this one thing, here": an explanation opened in place. Not
+  // `help`, whose question mark leads away into the guide — the two sit on the
+  // same screens and must not be the same drawing.
+  info: Info,
   sparkle: Sparkles,
   shield: ShieldCheck,
   wallet: Wallet,

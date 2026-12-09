@@ -476,14 +476,14 @@ function PagesTree({ onLibrary }: { onLibrary?: () => void }) {
             <MenuButton
               variant="secondary" size="sm"
               items={[
-                { id: 'all', label: t('page.allPages'), hint: filtering ? undefined : '✓',
+                { id: 'all', label: t('page.allPages'), selected: !filtering,
                   onSelect: () => { setLabelsOn([]); setRung(''); setTypeOn(''); setHideKnowledge(false); } },
                 // A switch rather than a list, so a row of its own and not a drawer.
                 ...(knowledge ? [{
                   id: 'hide-knowledge',
                   label: t('page.hideKnowledge'),
                   icon: <Icon name="globe" size={14} />,
-                  hint: hideKnowledge ? '✓' : undefined,
+                  selected: hideKnowledge,
                   onSelect: () => setHideKnowledge(!hideKnowledge),
                 }] : []),
                 ...(inUse.length ? [{
@@ -498,8 +498,8 @@ function PagesTree({ onLibrary }: { onLibrary?: () => void }) {
                     icon: <span className={chipDot} style={{ background: label.color }} />,
                     // Which project's: eight projects each seeded a `Bug`, and the
                     // name alone names none of them.
-                    hint: [labelsOn.includes(label.id) ? '✓' : null,
-                      label.project_id ? byId('project', label.project_id)?.name : null].filter(Boolean).join(' ') || undefined,
+                    selected: labelsOn.includes(label.id),
+                    hint: label.project_id ? byId('project', label.project_id)?.name : undefined,
                     keepOpen: true,
                     onSelect: () => toggleLabel(label.id),
                   })),
@@ -513,7 +513,7 @@ function PagesTree({ onLibrary }: { onLibrary?: () => void }) {
                     id: `status-${status.id}`,
                     label: status.name,
                     icon: <span className={chipDot} style={{ background: status.color }} />,
-                    hint: rung === status.id ? '✓' : undefined,
+                    selected: rung === status.id,
                     onSelect: () => setRung(rung === status.id ? '' : status.id),
                   })),
                 }] : []),
@@ -527,10 +527,10 @@ function PagesTree({ onLibrary }: { onLibrary?: () => void }) {
                       id: `type-${type.id}`,
                       label: type.name,
                       icon: <span aria-hidden="true">{type.icon ?? '•'}</span>,
-                      hint: typeOn === type.id ? '✓' : undefined,
+                      selected: typeOn === type.id,
                       onSelect: () => setTypeOn(typeOn === type.id ? '' : type.id),
                     })),
-                    { id: 'type-none', label: t('page.typeNone'), hint: typeOn === NO_TYPE ? '✓' : undefined,
+                    { id: 'type-none', label: t('page.typeNone'), selected: typeOn === NO_TYPE,
                       onSelect: () => setTypeOn(typeOn === NO_TYPE ? '' : NO_TYPE) },
                   ],
                 }] : []),
@@ -628,7 +628,7 @@ function PagesTree({ onLibrary }: { onLibrary?: () => void }) {
                     items={GROUPINGS.map((one) => ({
                       id: `group-${one}`,
                       label: t(GROUP_LABEL[one]),
-                      hint: grouping === one ? '✓' : undefined,
+                      selected: grouping === one,
                       onSelect: () => {
                         // A selection made in a tree means nothing in a flat
                         // list, and the flat lists have no Select to end it with.
@@ -646,7 +646,7 @@ function PagesTree({ onLibrary }: { onLibrary?: () => void }) {
                     items={SORTINGS.map((one) => ({
                       id: `sort-${one}`,
                       label: t(SORT_LABEL[one]),
-                      hint: sorting === one ? '✓' : undefined,
+                      selected: sorting === one,
                       onSelect: () => setSorting(one),
                     }))}
                   >
@@ -1066,10 +1066,10 @@ export function PageDetail() {
             // room for it, and on the ones where there is not, a control for
             // something invisible is worse than no control.
             { id: 'aside', label: aside ? t('page.sidebarHide') : t('page.sidebarShow'),
-              icon: <Icon name="hierarchy" size={14} />, hint: aside ? '✓' : undefined,
+              icon: <Icon name="hierarchy" size={14} />, selected: aside,
               onSelect: () => showTree(!aside) },
             { id: 'watch', label: watching ? t('page.unwatch') : t('page.watch'), icon: <Icon name="bell" size={14} />,
-              hint: watching ? '✓' : undefined, onSelect: toggleWatch },
+              selected: watching, onSelect: toggleWatch },
             // Three ways out of the same door, so one row rather than three. A
             // canvas or a board page is its boards, not text, so it leaves as a
             // file of its boards or a PDF of them — the print layer is the view's.
@@ -1099,7 +1099,7 @@ export function PageDetail() {
               items: (['markdown', 'html'] as const).map((one) => ({
                 id: `format-${one}`,
                 label: t(one === 'html' ? 'page.formatHtml' : 'page.formatMarkdown'),
-                hint: (page.format ?? 'markdown') === one ? '✓' : undefined,
+                selected: (page.format ?? 'markdown') === one,
                 onSelect: () => { void convert(one); },
               })),
             }]),
@@ -1128,11 +1128,11 @@ export function PageDetail() {
                 { ...chaptersItem(page, t), keepOpen: true },
                 { ...spaceItem(page, t), keepOpen: true },
                 { id: 'template', label: page.is_template ? t('page.unmarkTemplate') : t('page.markTemplate'),
-                  icon: <Icon name="copy" size={14} />, hint: page.is_template ? '✓' : undefined, keepOpen: true,
+                  icon: <Icon name="copy" size={14} />, selected: !!page.is_template, keepOpen: true,
                   onSelect: () => update('page', id, { is_template: page.is_template ? 0 : 1 }) },
                 { id: 'public-knowledge',
                   label: isPublicKnowledge(page) ? t('page.unmarkPublicKnowledge') : t('page.markPublicKnowledge'),
-                  icon: <Icon name="globe" size={14} />, hint: isPublicKnowledge(page) ? '✓' : undefined, keepOpen: true,
+                  icon: <Icon name="globe" size={14} />, selected: isPublicKnowledge(page), keepOpen: true,
                   onSelect: () => update('page', id, { public_knowledge: isPublicKnowledge(page) ? 0 : 1 }) },
               ],
             },
@@ -1150,7 +1150,7 @@ export function PageDetail() {
               items: (['workspace', 'project', 'private'] as const).map((access) => ({
                 id: `access-${access}`,
                 label: t(ACCESS_KEY[access]),
-                hint: page.access === access ? '✓' : undefined,
+                selected: page.access === access,
                 onSelect: () => {
                   // `project` access on a page that belongs to no project would
                   // hide it from everybody, including its author.
@@ -1172,10 +1172,10 @@ export function PageDetail() {
                 ...projects.map((project) => ({
                   id: `move-${project.id}`,
                   label: `${project.icon ?? ''} ${project.name}`.trim(),
-                  hint: page.project_id === project.id ? '✓' : undefined,
+                  selected: page.project_id === project.id,
                   onSelect: () => update('page', id, { project_id: project.id }),
                 })),
-                { id: 'move-none', label: t('page.workspaceLevel'), hint: page.project_id ? undefined : '✓',
+                { id: 'move-none', label: t('page.workspaceLevel'), selected: !page.project_id,
                   onSelect: () => update('page', id, { project_id: null }) },
               ],
             },

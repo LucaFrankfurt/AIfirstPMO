@@ -228,7 +228,7 @@ export function PageBulkBar({ selection, pages }: { selection: Selection; pages:
         icon: <span className={chipDot} style={{ background: status.color }} />,
         // Ticked only when *every* page in the selection is on this rung: a tick
         // that meant "some of them" would be a tick nobody could act on.
-        hint: selected.every((page) => statusOf(page, statuses)?.id === status.id) ? '✓' : undefined,
+        selected: selected.every((page) => statusOf(page, statuses)?.id === status.id),
         onSelect: () => applyTo(selected, { status_id: status.id }),
       })),
     },
@@ -241,9 +241,8 @@ export function PageBulkBar({ selection, pages }: { selection: Selection; pages:
         id: `label-${label.id}`,
         label: label.name,
         icon: <span className={chipDot} style={{ background: label.color }} />,
-        hint: [selected.every((page) => (page.labels ?? []).includes(label.id)) ? '✓' : null,
-          label.project_id ? projects.find((project) => project.id === label.project_id)?.name : null]
-          .filter(Boolean).join(' ') || undefined,
+        selected: selected.every((page) => (page.labels ?? []).includes(label.id)),
+        hint: label.project_id ? projects.find((project) => project.id === label.project_id)?.name : undefined,
         onSelect: () => toggleLabel(label),
       })),
     },
@@ -256,7 +255,7 @@ export function PageBulkBar({ selection, pages }: { selection: Selection; pages:
           id: `type-${type.id}`,
           label: type.name,
           icon: <span aria-hidden="true">{type.icon ?? '•'}</span>,
-          hint: selected.every((page) => typeOf(page, types)?.id === type.id) ? '✓' : undefined,
+          selected: selected.every((page) => typeOf(page, types)?.id === type.id),
           onSelect: () => applyTo(selected, { type_id: type.id }),
         })),
         ...(types.length ? [{ id: 'type-none', label: t('page.typeNone'), onSelect: () => applyTo(selected, { type_id: null }) }] : []),

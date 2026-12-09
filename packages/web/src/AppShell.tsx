@@ -275,7 +275,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     ...(session?.workspaces ?? []).map((workspace) => ({
       id: workspace.id,
       label: workspace.name,
-      hint: workspace.id === workspaceId ? '✓' : workspace.role,
+      selected: workspace.id === workspaceId,
+      hint: workspace.role,
       onSelect: () => setWorkspace(workspace.id),
     })),
     { id: 'new', section: t('nav.workspaces'), label: t('nav.newWorkspace'), icon: <Icon name="plus" size={14} />, onSelect: () => navigate('/settings/workspaces') },

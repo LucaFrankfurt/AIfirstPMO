@@ -814,8 +814,8 @@ export function parseIds(value: unknown): string[] {
 }
 
 /**
- * The canonical `project_id`/`projects` pair, for the four entities scoped that
- * way: a cycle, a milestone, a KPI and a budget.
+ * The canonical `project_id`/`projects` pair, for the entities scoped that
+ * way: a cycle, a milestone, a KPI, a budget and a custom field.
  *
  * `projectScope` in `@kolibri/shared` is the rule — one project's own, a named
  * few, or every project, and never the fourth combination of an owner *and* a
@@ -848,6 +848,17 @@ export function settleProjectScope(
     forced.projects = encoded;
   }
 }
+
+/**
+ * `coversProject` in SQL, for a row scoped by `project_id` and `projects`.
+ *
+ * Binds the project id twice. The same clause the move rule and the cycle
+ * lookups write out inline; a custom field is the first reader that needed it
+ * in more than one file at once, so it is said here once.
+ */
+export const coversProjectSql = (alias: string): string =>
+  `((json_array_length(${alias}.projects) = 0 AND (${alias}.project_id IS NULL OR ${alias}.project_id = ?))
+    OR EXISTS (SELECT 1 FROM json_each(${alias}.projects) WHERE json_each.value = ?))`;
 
 /* ------------------------------------------------------------- visibility */
 
@@ -931,7 +942,7 @@ export const canSeeBudget = (userId: string, budgetId: string | null | undefined
  * the same decision in their own docblocks.
  */
 function canSeeScoped(
-  userId: string, table: 'budgets' | 'kpis' | 'cycles' | 'modules', id: string | null | undefined,
+  userId: string, table: 'budgets' | 'kpis' | 'cycles' | 'modules' | 'custom_fields', id: string | null | undefined,
   liveOnly = true,
 ): boolean {
   if (!id) return false;
@@ -957,6 +968,18 @@ function canSeeScoped(
  */
 export const canSeeKpi = (userId: string, kpiId: string | null | undefined): boolean =>
   canSeeScoped(userId, 'kpis', kpiId);
+
+/**
+ * Whether somebody may see a custom field: through any project that asks it.
+ *
+ * A field asked in several projects has no owner, and `canSeeProject(null)` is
+ * the whole workspace — so without this, a field shared only between two
+ * private projects answered REST for every member while their devices were
+ * correctly never sent it. Not live-only, so a deleted field can still be
+ * restored by whoever could see it.
+ */
+export const canSeeField = (userId: string, fieldId: string | null | undefined): boolean =>
+  canSeeScoped(userId, 'custom_fields', fieldId, false);
 
 /** The budget a line, an actual or a scenario hangs off. */
 export const budgetOf = (row: Row): string | null => (row.budget_id as string | null) ?? null;

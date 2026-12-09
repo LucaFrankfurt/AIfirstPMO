@@ -15,7 +15,7 @@ import { all, get, tx, type Row } from '../../kernel/platform/db/index.ts';
 import { badRequest, notFound } from '../../kernel/platform/http.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 import { createProject, serverClock } from '../../kernel/write-path/bootstrap.ts';
-import { writeEntity } from '../../kernel/write-path/repo.ts';
+import { coversProjectSql, parseIds, writeEntity } from '../../kernel/write-path/repo.ts';
 
 export interface CopyOptions {
   name: string;
@@ -102,6 +102,20 @@ export function copyProject(
         writeEntity(entity, id, { ...rest, project_id: projectId, workspace_id: workspaceId }, opts());
         bump(table);
       }
+    }
+
+    // A field shared with the source is asked in the copy too — widened to
+    // cover it rather than duplicated, since one field asked in both is what
+    // sharing it meant (KOL-15). One every project asks needs no write. Either
+    // way it maps to itself, so the answers below find it.
+    for (const row of all<Row>(
+      `SELECT * FROM custom_fields f
+        WHERE f.workspace_id = ? AND f.project_id IS NULL AND ${coversProjectSql('f')} AND f.deleted_at IS NULL`,
+      workspaceId, sourceId, sourceId,
+    )) {
+      map.set(String(row.id), String(row.id));
+      const listed = parseIds(row.projects);
+      if (listed.length) writeEntity('field', String(row.id), { projects: [...listed, projectId] }, opts());
     }
 
     // The default state travelled as an id into the old project's list.

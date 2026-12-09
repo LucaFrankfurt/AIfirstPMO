@@ -238,6 +238,18 @@ curl -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
 
 Kinds: `text`, `long_text`, `number`, `select`, `multi_select`, `date`, `checkbox`, `url`, `person`.
 
+A field can also be asked in several projects, scoped the way a cycle or a budget is: `project_id`
+for one project's own, `"projects": [a, b]` for exactly those, and neither for every project in the
+workspace. A list of one is stored as `project_id`, and a list of two or more clears it, so there is
+one spelling of each. `GET …/fields?project_id=X` answers every field X asks — its own, the ones
+listing it and the ones every project shares — not only the ones X owns.
+
+A task moved to another project takes its answers with it. Each answer row is re-filed under the
+destination; an answer to a field the destination does not ask is copied into the destination's own
+field of the same name and kind if it has one (adding a choice that field lacks), and otherwise the
+field is widened to cover the destination. That holds for a `PATCH` of `project_id`, `update_task`
+over MCP and a drag on the board alike, because the rule is one function both ends share.
+
 An answer is a row in `field-values`, and **its id is `<task_id>.<field_id>`**. Send that id when
 creating one:
 

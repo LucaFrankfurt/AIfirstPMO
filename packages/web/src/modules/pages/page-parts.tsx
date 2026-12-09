@@ -100,8 +100,9 @@ export function labelItems(
       id: `label-${label.id}`,
       label: label.name,
       icon: <span className={chipDot} style={{ background: label.color }} />,
+      selected: on.includes(label.id),
       /*
-       * The project *and* the tick, not one or the other.
+       * The project, chosen or not.
        *
        * Eight projects each seeded a label called "Bug", so the name alone
        * names nothing — the project is the only thing telling the eight apart,
@@ -109,10 +110,7 @@ export function labelItems(
        * is on the page. The search reads this line too, so `bug website` finds
        * the one that is wanted.
        */
-      hint: [
-        on.includes(label.id) ? '✓' : null,
-        label.project_id ? byId('project', label.project_id)?.name : null,
-      ].filter(Boolean).join(' ') || undefined,
+      hint: label.project_id ? byId('project', label.project_id)?.name : undefined,
       onSelect: () => {
         update('page', page.id, {
           labels: on.includes(label.id) ? on.filter((id) => id !== label.id) : [...on, label.id],

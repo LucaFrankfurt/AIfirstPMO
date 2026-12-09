@@ -99,7 +99,7 @@ export function Teams() {
                             id: member.id,
                             section: t('team.members'),
                             label: member.name,
-                            hint: membership ? '✓' : undefined,
+                            selected: !!membership,
                             icon: <Avatar user={member} size={20} />,
                             onSelect: async () => {
                               if (!membership) create('teamMember', { team_id: team.id, user_id: member.id, role: 'member' });
@@ -150,7 +150,7 @@ export function Teams() {
                       items={projects.map((project) => ({
                         id: project.id,
                         label: `${project.icon ?? ''} ${project.name}`.trim(),
-                        hint: project.team_id === team.id ? '✓' : undefined,
+                        selected: project.team_id === team.id,
                         onSelect: () => update('project', project.id, { team_id: project.team_id === team.id ? null : team.id }),
                       }))}
                     >

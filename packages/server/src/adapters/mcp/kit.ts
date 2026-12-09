@@ -21,7 +21,9 @@ import { todayFor } from '../../kernel/i18n/i18n.ts';
 import { type Auth } from '../../kernel/identity/auth.ts';
 import { serverClock } from '../../kernel/write-path/bootstrap.ts';
 import { hasFeature } from '../../kernel/platform/features.ts';
-import { canSeeBudget, canSeeKpi, canSeeProject, pageIsVisible, serialize, visibleProjectIds, writeEntity } from '../../kernel/write-path/repo.ts';
+import {
+  canSeeBudget, canSeeKpi, canSeeProject, coversProjectSql, pageIsVisible, serialize, visibleProjectIds, writeEntity,
+} from '../../kernel/write-path/repo.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 
 export interface ToolDef {
@@ -838,14 +840,17 @@ export const taskView = (row: Row) => ({
 });
 
 /**
- * Answers to a project's own fields, addressed by name because a name is what
- * an assistant has been told. An unknown name is an error rather than a silent
- * no-op: a rule that quietly writes nothing is worse than one that complains.
+ * Answers to the fields a task's project asks, addressed by name because a
+ * name is what an assistant has been told. An unknown name is an error rather
+ * than a silent no-op: a rule that quietly writes nothing is worse than one
+ * that complains. "Asks" rather than "owns": a field shared with the project is
+ * as much its question as one it made (KOL-15).
  */
 export function writeCustomFields(task: Row, answers: Record<string, unknown>, workspaceId: string, ctx: McpCtx): void {
   const fields = all<Row>(
-    `SELECT * FROM custom_fields WHERE project_id = ? AND deleted_at IS NULL AND archived = 0`,
-    task.project_id,
+    `SELECT * FROM custom_fields f WHERE f.workspace_id = ? AND ${coversProjectSql('f')}
+        AND f.deleted_at IS NULL AND f.archived = 0`,
+    workspaceId, task.project_id, task.project_id,
   );
   for (const [name, value] of Object.entries(answers)) {
     const field = fields.find((f) => String(f.name).toLowerCase() === name.toLowerCase() || f.id === name);

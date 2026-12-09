@@ -7,14 +7,15 @@
  */
 
 import {
-  COMMENT_RESOLUTIONS, ENTITIES, ENTITY_NAMES, LINK_COLUMNS, type EntityName, attachmentSubject, escapeHtml, findAnchor,
-  isAttachmentSubject, isDoneGroup, orderKey, passageOf, PRIORITIES, type ProjectVocabulary, relocate, soleLink, TASK_TITLE_MAX,
+  COMMENT_RESOLUTIONS, ENTITIES, ENTITY_NAMES, LINK_COLUMNS, type EntityName, attachmentSubject, carryAnswers, escapeHtml,
+  fieldValueId, findAnchor, isAttachmentSubject, isDoneGroup, orderKey, passageOf, PRIORITIES, type ProjectVocabulary,
+  relocate, soleLink, TASK_TITLE_MAX,
 } from '@kolibri/shared';
 import { all, get, type Row, run } from '../../../kernel/platform/db/index.ts';
 import { badRequest, forbidden } from '../../../kernel/platform/http.ts';
 import {
   canSeePage, canSeeProject, canSeeSubject, canSeeTask, type EntityRule, isWorkspaceAdmin, parseIds, settleAuthored,
-  wouldLoop, writeEntity, type WriteOpts,
+  settleProjectScope, wouldLoop, writeEntity, type WriteOpts,
 } from '../../../kernel/write-path/repo.ts';
 
 const asId = (value: unknown): string | null => (typeof value === 'string' && value ? value : null);
@@ -369,6 +370,63 @@ function followParent(task: Row, opts: WriteOpts): void {
       if (String(child.project_id) === destination) continue;
       writeEntity('task', id, { project_id: destination }, { ...opts, op: 'upsert', silent: true });
     }
+  }
+}
+
+/**
+ * A moved task's custom-field answers, which go where it went (KOL-15).
+ *
+ * The rule is `carryAnswers` in `@kolibri/shared`; the interface applies it
+ * itself in `moveTaskToProject`, and this is the same rule for a move that did
+ * not come from a screen. Run as an effect, after the task's row has its new
+ * project, and once per row of a sub-tree, since `followParent` writes each
+ * child and each child's write comes back through here.
+ *
+ * Every answer row is re-filed under the new project, which is what the pull
+ * filter and the push guard read: left on the old one, an answer the new
+ * project's screen shows would never reach anybody who sees only that project,
+ * and they could not change it either. A client that already did all of this
+ * leaves nothing to write — the fields cover the destination by then, and the
+ * rows already name it.
+ *
+ * `silent` for the reason `followParent` is: the task's own write publishes,
+ * and one nudge is enough for a client to pull the lot.
+ */
+function carryFieldAnswers(task: Row, opts: WriteOpts): void {
+  const destination = String(task.project_id);
+  const rows = all<Row>(
+    `SELECT id, field_id, value, project_id FROM field_values WHERE task_id = ? AND deleted_at IS NULL`, task.id,
+  );
+  if (!rows.length) return;
+  const fields = all<Row>(
+    `SELECT id, name, kind, options, project_id, projects, archived FROM custom_fields
+      WHERE workspace_id = ? AND deleted_at IS NULL`,
+    task.workspace_id,
+  ).map((row) => ({
+    id: String(row.id),
+    name: String(row.name ?? ''),
+    kind: row.kind as never,
+    options: parseIds(row.options),
+    project_id: asId(row.project_id),
+    projects: parseIds(row.projects),
+    archived: Number(row.archived ?? 0),
+  }));
+  const move = carryAnswers(
+    rows.map((row) => ({ field_id: String(row.field_id), value: (row.value as string | null) ?? null })),
+    fields, destination,
+  );
+  const write = (entity: EntityName, id: string, values: Record<string, unknown>) =>
+    writeEntity(entity, id, values, { ...opts, op: 'upsert', silent: true });
+
+  for (const { field, scope } of move.widened) write('field', field, scope);
+  for (const { field, options } of move.options) write('field', field, { options });
+  for (const row of rows) {
+    if (String(row.project_id) !== destination) write('fieldValue', String(row.id), { project_id: destination });
+  }
+  for (const copy of move.copies) {
+    write('fieldValue', fieldValueId(String(task.id), copy.to), {
+      project_id: destination, task_id: task.id, field_id: copy.to, value: copy.value,
+    });
   }
 }
 
@@ -767,6 +825,8 @@ export const workRules = {
         forced.key = settled;
       }
     }
+    // A field is scoped the way a cycle is (KOL-15), and stored the one way.
+    if (entity === 'field') settleProjectScope(values, forced);
     if (entity === 'task') applyTaskInvariants(values, existing, forced);
     if (entity === 'comment' && existing) settleAuthored('comment', values, existing, forced, opts, COMMENT_FIXED);
     if (entity === 'comment') settleResolution(values, existing, forced, opts);
@@ -777,6 +837,7 @@ export const workRules = {
     // state, for the same reason the project cascade below reads `before`.
     if (entity === 'task' && before && !row.deleted_at && row.project_id !== before.project_id) {
       followParent(row, opts);
+      carryFieldAnswers(row, opts);
     }
     if (entity === 'task' && before) {
       if (row.deleted_at && !before.deleted_at) cascadeTask(row, false, opts);

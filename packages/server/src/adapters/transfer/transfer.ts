@@ -17,7 +17,7 @@ import { all, get, run, tx, type Row } from '../../kernel/platform/db/index.ts';
 import { badRequest, forbidden, notFound } from '../../kernel/platform/http.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 import { createProject, serverClock } from '../../kernel/write-path/bootstrap.ts';
-import { canSeeProject, writeEntity } from '../../kernel/write-path/repo.ts';
+import { canSeeProject, coversProjectSql, writeEntity } from '../../kernel/write-path/repo.ts';
 import { activeKind as activeStorageKind } from '../../kernel/files/storage.ts';
 
 export const FORMAT = 'kolibri.project/1';
@@ -257,7 +257,21 @@ export function exportProject(workspaceId: string, projectId: string, options: E
     project: clean(project),
     states: live('states', 'project_id = ?', projectId).map(clean),
     labels: live('labels', 'project_id = ?', projectId).map(clean),
-    fields: live('custom_fields', 'project_id = ?', projectId).map(clean),
+    /* Its own fields, plus every shared one it asks (KOL-15) — or its tasks'
+       answers to those would import pointing at nothing. Like a shared cycle,
+       a shared field lands as the imported project's own: the other projects
+       that asked it are not in this file. `write` clears the list on the way
+       in, and a workspace export carries the shared ones once instead. */
+    fields: [
+      ...live('custom_fields', 'project_id = ?', projectId),
+      // The workspace too: a field with no owner and no list is every
+      // project's — in its own workspace, not in every one on the instance.
+      ...(shared ? live(
+        'custom_fields',
+        `workspace_id = ? AND project_id IS NULL AND ${coversProjectSql('custom_fields')}`,
+        workspaceId, projectId, projectId,
+      ) : []),
+    ].map(clean),
     /* This project's own cycles, plus any shared cycle that covers it or that
        its tasks are in. Without the second half a shared fortnight is dropped
        from the file and every task in it arrives at the far end with no cycle
@@ -508,8 +522,9 @@ export function importProject(workspaceId: string, actorId: string, doc: Project
     for (const row of doc.states ?? []) writeNamed('state', states, row, {});
     const labels = byName('labels');
     for (const row of doc.labels ?? []) writeNamed('label', labels, row, {});
+    // `projects` cleared for the same reason the cycles' is, below.
     const fields = byName('custom_fields');
-    for (const row of doc.fields ?? []) writeNamed('field', fields, row, {});
+    for (const row of doc.fields ?? []) writeNamed('field', fields, row, { projects: [] });
     // `projects` is cleared: a cycle arriving into one project is that
     // project's, and carrying a list of ids from another instance would name
     // projects that do not exist here. The workspace importer puts the shared
