@@ -22,7 +22,7 @@ import { acceptInvite } from './workspaces.ts';
 import { addMember, createProject, createWorkspace, serverClock } from '../../write-path/bootstrap.ts';
 import { generateRecoveryCodes, generateSecret, otpauthUri, verifyCode } from '../totp.ts';
 import {
-  authorizeUrl, discover, emailFrom, enabled as oidcEnabled, exchangeCode, groupsFrom, nameFrom,
+  authorizeUrl, discover, domainAllowed, emailFrom, enabled as oidcEnabled, exchangeCode, groupsFrom, nameFrom,
   parseRoleMap, roleFor, startFlow, verifyIdToken,
 } from '../../../adapters/oauth/oidc.ts';
 import {
@@ -330,6 +330,12 @@ export function registerAuthRoutes(router: Router): void {
       const tokens = await exchangeCode(document, ctx.query.get('code') ?? '', flow.verifier, redirectUri(ctx));
       const claims = await verifyIdToken(document, tokens.id_token, flow.nonce);
       const email = emailFrom(claims);
+      // Before the account is looked up, not only before one is made: an
+      // existing account whose address is outside the list is not let in
+      // through the provider either, or the list would only bind newcomers.
+      if (!domainAllowed(email, claims, env.oidc.allowedDomains, env.oidc.domainClaim)) {
+        return fail(`${email} is not an address this instance signs in through ${env.oidc.label}`);
+      }
 
       const groups = groupsFrom(claims, env.oidc.groupsClaim);
       const map = parseRoleMap(env.oidc.roleMap);

@@ -187,6 +187,11 @@ services:
       KOLIBRI_OIDC_GROUPS_CLAIM: "${KOLIBRI_OIDC_GROUPS_CLAIM:-groups}"
       KOLIBRI_OIDC_ROLE_MAP: "${KOLIBRI_OIDC_ROLE_MAP:-}"
       KOLIBRI_OIDC_DEFAULT_ROLE: "${KOLIBRI_OIDC_DEFAULT_ROLE:-member}"
+      # Who may sign in through the provider at all, by email domain — needed for
+      # a provider anybody has an account at. Google: KOLIBRI_OIDC_DOMAIN_CLAIM=hd.
+      KOLIBRI_OIDC_ALLOWED_DOMAINS: "${KOLIBRI_OIDC_ALLOWED_DOMAINS:-}"
+      KOLIBRI_OIDC_DOMAIN_CLAIM: "${KOLIBRI_OIDC_DOMAIN_CLAIM:-}"
+      KOLIBRI_OIDC_PROMPT: "${KOLIBRI_OIDC_PROMPT:-}"
 
 
       # --- task reviews ------------------------------------------------------

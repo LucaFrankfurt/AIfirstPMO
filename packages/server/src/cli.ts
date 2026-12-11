@@ -40,6 +40,7 @@ const USAGE = `kolibri — maintenance
   restore <dir> [--force]   put a snapshot back. The server must be stopped
   export <workspace> [file] write a workspace out as a .zip you can import anywhere
   files move <disk|s3>      move stored blobs onto the other backend
+  rename-email <old> <new>  move an account to another address; its history stays with it
 
 Database: ${env.dbFile}
 Backups:  ${env.backup.dir ? `${env.backup.dir}, ${String(env.backup.hour).padStart(2, '0')}:00 daily, keeping ${env.backup.keep || 'all'}` : 'no directory'} — "kolibri backups" says where else they go
@@ -340,6 +341,28 @@ async function main(): Promise<Exit> {
       }
       out('  The copies on the old backend are left in place — delete them once you are happy.');
       return 0;
+    }
+
+    /**
+     * Here rather than on a settings screen because it is the operator's call:
+     * the address is what a password and a single sign-on provider both match
+     * on, so changing it is handing the account to whoever holds the new one.
+     * Safe while the server runs — it is one write through the same counter
+     * the server uses, and devices pick it up on their next pull.
+     */
+    case 'rename-email': {
+      const [from, to] = rest;
+      if (!from || !to) { err('kolibri rename-email ada@old.example ada@new.example'); return 1; }
+      const { renameEmail } = await import('./kernel/identity/rename.ts');
+      try {
+        const moved = renameEmail(from, to);
+        out(`${moved.name} signs in as ${moved.to} now, not ${moved.from}.`);
+        out('  Everything the account did stays with it, and so do its sessions and its password.');
+        return 0;
+      } catch (problem) {
+        err(`${problem instanceof Error ? problem.message : problem}`);
+        return 1;
+      }
     }
 
     default:

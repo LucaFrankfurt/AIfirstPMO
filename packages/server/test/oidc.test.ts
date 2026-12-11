@@ -12,6 +12,7 @@ process.env.KOLIBRI_DATA_DIR = `/tmp/kolibri-oidc-${process.pid}`;
 
 import assert from 'node:assert/strict';
 import { createSign, generateKeyPairSync, createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { rmSync } from 'node:fs';
 import { after, before, describe, it } from 'node:test';
@@ -405,5 +406,142 @@ describe('a role the directory decides', () => {
     } finally {
       env.oidc.defaultRole = 'member';
     }
+  });
+});
+
+describe('a list of domains, for a provider anybody can have an account at', () => {
+  const settings = async () => (await import('../src/kernel/platform/env.ts')).env.oidc;
+  const accountFor = async (email: string) =>
+    (await import('../src/kernel/platform/db/index.ts')).get<any>(`SELECT id FROM users WHERE email = ?`, email);
+
+  after(async () => {
+    const oidc = await settings();
+    oidc.allowedDomains = [];
+    oidc.domainClaim = '';
+    oidc.prompt = '';
+    identity = { sub: 'user-1', email: 'ada@example.com', email_verified: true, name: 'Ada Lovelace' };
+  });
+
+  it('turns away an address outside it, and makes no account for it', async () => {
+    (await settings()).allowedDomains = ['example.org'];
+    identity = { sub: 'eve', email: 'eve@elsewhere.test', email_verified: true, name: 'Eve' };
+    const result = await signIn();
+    assert.match(result.location, /sso_error/, 'sent back with a reason');
+    assert.equal(result.cookie, '', 'and without a session');
+    assert.equal(await accountFor('eve@elsewhere.test'), undefined, 'and no account was made');
+  });
+
+  it('turns away an account that already exists outside it, or the list binds only newcomers', async () => {
+    identity = { sub: 'user-1', email: 'ada@example.com', email_verified: true, name: 'Ada Lovelace' };
+    assert.ok(await accountFor('ada@example.com'), 'Ada has had an account since the first test');
+    const result = await signIn();
+    assert.match(result.location, /sso_error/);
+    assert.equal(result.cookie, '');
+  });
+
+  it('lets in an address on it', async () => {
+    identity = { sub: 'grace', email: 'grace@example.org', email_verified: true, name: 'Grace Hopper' };
+    const result = await signIn();
+    assert.equal(result.location, '/');
+    assert.ok(result.cookie.startsWith('kolibri_session='));
+  });
+
+  it('asks for the organisation claim as well, when one is named, and refuses its absence', async () => {
+    (await settings()).domainClaim = 'hd';
+    identity = { sub: 'grace', email: 'grace@example.org', email_verified: true, name: 'Grace Hopper' };
+    assert.match((await signIn()).location, /sso_error/, 'a private account under a work address belongs to no organisation');
+
+    identity = { ...identity, hd: 'elsewhere.test' };
+    assert.match((await signIn()).location, /sso_error/, 'nor does one that belongs to somebody else');
+
+    identity = { ...identity, hd: 'example.org' };
+    assert.equal((await signIn()).location, '/', 'one the organisation vouches for is let in');
+  });
+
+  it('matches whole domains, never a suffix', () => {
+    assert.equal(oidc.domainAllowed('mallory@example.org.evil.test', {} as any, ['example.org']), false);
+    assert.equal(oidc.domainAllowed('mallory@evilexample.org', {} as any, ['example.org']), false);
+    assert.equal(oidc.domainAllowed('team@eu.example.org', {} as any, ['example.org']), false, 'a subdomain is named or it is out');
+    assert.equal(oidc.domainAllowed('Grace@Example.ORG', {} as any, ['example.org']), true, 'case is not identity');
+    assert.equal(oidc.domainAllowed('anyone@anywhere.test', {} as any, []), true, 'no list admits whoever the provider vouches for');
+  });
+
+  it('lets the person choose an account at the provider, when told to', async () => {
+    const oidc_ = await settings();
+    oidc_.allowedDomains = [];
+    oidc_.domainClaim = '';
+    await signIn();
+    assert.equal(lastAuthorize!.searchParams.get('prompt'), null, 'nothing is sent that nobody asked for');
+
+    oidc_.prompt = 'select_account';
+    await signIn();
+    assert.equal(lastAuthorize!.searchParams.get('prompt'), 'select_account');
+  });
+});
+
+describe('moving an account to the address the provider vouches for', () => {
+  /** The command an operator runs, in its own process, against the database the server has open. */
+  const kolibri = (...args: string[]) => spawnSync(
+    process.execPath,
+    ['--experimental-sqlite', '--disable-warning=ExperimentalWarning', new URL('../src/cli.ts', import.meta.url).pathname, ...args],
+    { encoding: 'utf8' },
+  );
+  const post = (path: string, body: unknown) => fetch(`${base}${path}`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+  let before_: { id: string; seq: number; workspace: string };
+
+  before(async () => {
+    (await import('../src/kernel/identity/ratelimit.ts')).resetRateLimits();
+    const signedUp = await post('/api/auth/register', { email: 'lin@private.test', password: 'hunter2hunter2', name: 'Lin' });
+    assert.equal(signedUp.status, 200);
+    const session: any = await signedUp.json();
+    const { get } = await import('../src/kernel/platform/db/index.ts');
+    const row = get<any>(`SELECT id, seq FROM users WHERE email = 'lin@private.test'`);
+    // The workspace the account owns is what has to survive the move.
+    before_ = { id: row.id, seq: row.seq, workspace: session.workspaces[0].id };
+  });
+
+  after(() => {
+    identity = { sub: 'user-1', email: 'ada@example.com', email_verified: true, name: 'Ada Lovelace' };
+  });
+
+  it('keeps the account, and moves it past every device\'s cursor', async () => {
+    const moved = kolibri('rename-email', ' Lin@Private.test ', 'lin@work.test');
+    assert.equal(moved.status, 0, moved.stderr);
+    assert.match(moved.stdout, /lin@work\.test/);
+
+    const { get } = await import('../src/kernel/platform/db/index.ts');
+    const row = get<any>(`SELECT id, email, seq FROM users WHERE id = ?`, before_.id);
+    assert.equal(row.email, 'lin@work.test');
+    assert.ok(row.seq > before_.seq, 'a plain UPDATE would leave every phone showing the old address');
+  });
+
+  it('is the same person through the provider, with the same workspaces', async () => {
+    identity = { sub: 'lin-at-work', email: 'lin@work.test', email_verified: true, name: 'Lin' };
+    const result = await signIn();
+    const session: any = await (await fetch(`${base}/api/session`, { headers: { cookie: result.cookie } })).json();
+    assert.equal(session.user.id, before_.id, 'not a second, empty account');
+    assert.deepEqual(session.workspaces.map((w: any) => w.id), [before_.workspace]);
+  });
+
+  it('keeps the password, under the new address only', async () => {
+    (await import('../src/kernel/identity/ratelimit.ts')).resetRateLimits();
+    assert.equal((await post('/api/auth/login', { email: 'lin@work.test', password: 'hunter2hunter2' })).status, 200);
+    assert.equal((await post('/api/auth/login', { email: 'lin@private.test', password: 'hunter2hunter2' })).status, 401);
+  });
+
+  it('refuses to move onto an address that has an account, rather than merge two', async () => {
+    const refused = kolibri('rename-email', 'lin@work.test', 'ada@example.com');
+    assert.equal(refused.status, 1);
+    assert.match(refused.stderr, /already has an account/);
+    const { get } = await import('../src/kernel/platform/db/index.ts');
+    assert.equal(get<any>(`SELECT email FROM users WHERE id = ?`, before_.id).email, 'lin@work.test', 'and changes nothing');
+  });
+
+  it('says so when there is nobody to move, or nowhere sensible to move them', () => {
+    assert.match(kolibri('rename-email', 'nobody@private.test', 'nobody@work.test').stderr, /No account uses nobody@private\.test/);
+    assert.match(kolibri('rename-email', 'lin@work.test', 'not an address').stderr, /is not an email address/);
+    assert.equal(kolibri('rename-email', 'lin@work.test').status, 1, 'and says how, given half a command');
   });
 });
