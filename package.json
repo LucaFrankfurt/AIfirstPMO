@@ -60,5 +60,9 @@
   },
   "allowScripts": {
     "esbuild@0.28.2": true
+  },
+  "overrides": {
+    "tar": "^8.1.4",
+    "katex": "^0.18.2"
   }
 }
