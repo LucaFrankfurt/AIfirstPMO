@@ -45,6 +45,13 @@ would close them in — is in [`docs/comparison.md`](docs/comparison.md).
       how "only these groups may sign in" is written. And an account made through the provider now
       joins the instance's only workspace rather than starting a private one, which was the
       behaviour that made single sign-on look configured and useless.
+      That same behaviour, pointed at a provider anybody has an account at, put any of its
+      accounts into the workspace — and `KOLIBRI_ALLOW_SIGNUP=false` does not stop it, because that
+      is the password form's switch and the provider has `KOLIBRI_OIDC_AUTO_CREATE` of its own,
+      which is easy to miss. `KOLIBRI_OIDC_ALLOWED_DOMAINS` is the door now, with
+      `KOLIBRI_OIDC_DOMAIN_CLAIM` for providers that say which organisation an account belongs to
+      apart from its address (Google's `hd`). `kolibri rename-email` moves an account onto the
+      address the provider vouches for without losing its history, and refuses to merge two.
       **SAML and LDAP are deliberate non-goals, not a to-do.** SAML means verifying XML digital
       signatures, which means XML canonicalisation — a specification with a long history of
       signature-wrapping bugs in libraries written by people who work on nothing else. LDAP means an

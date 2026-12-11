@@ -538,6 +538,23 @@ export const env = {
      * gets its own — see `joinWorkspace` in `auth.ts`.
      */
     workspace: process.env.KOLIBRI_OIDC_WORKSPACE ?? '',
+    /**
+     * The email domains that may sign in through the provider, exactly as
+     * written: `example.com` does not admit `eu.example.com`. Empty admits
+     * whoever the provider vouches for, which is right for a company directory
+     * and wrong for a provider anybody can have an account at — see
+     * `domainAllowed` in `oidc.ts`.
+     */
+    allowedDomains: (process.env.KOLIBRI_OIDC_ALLOWED_DOMAINS ?? '')
+      .split(',').map((domain) => domain.trim().toLowerCase().replace(/^@/, '')).filter(Boolean),
+    /**
+     * A claim that has to name one of those domains as well, for a provider
+     * that says which organisation an account belongs to separately from its
+     * address. Google's is `hd`. Empty checks the address alone.
+     */
+    domainClaim: (process.env.KOLIBRI_OIDC_DOMAIN_CLAIM ?? '').trim(),
+    /** OpenID Connect's `prompt`, passed through: `select_account`, `login`, `consent`. */
+    prompt: (process.env.KOLIBRI_OIDC_PROMPT ?? '').trim(),
   },
   /**
    * Web Push. On by default: the key pair is generated into the data directory

@@ -176,6 +176,9 @@ redirect URI `https://your-domain/api/auth/oidc/callback`, then:
 | `KOLIBRI_OIDC_LABEL` | `Single sign-on` | What the button on the sign-in screen says |
 | `KOLIBRI_OIDC_AUTO_CREATE` | `true` | Create an account for anybody the provider vouches for. Set `false` to admit only people invited first. |
 | `KOLIBRI_OIDC_ONLY` | `false` | Hide the password form, and refuse password sign-in and sign-up server-side |
+| `KOLIBRI_OIDC_ALLOWED_DOMAINS` | empty | Email domains that may sign in through the provider, comma-separated and matched exactly. Empty admits whoever the provider vouches for. |
+| `KOLIBRI_OIDC_DOMAIN_CLAIM` | empty | A claim that must also name one of those domains — the organisation the account belongs to, as opposed to its address. Google's is `hd`. |
+| `KOLIBRI_OIDC_PROMPT` | empty | Passed to the provider as OpenID Connect's `prompt`. `select_account` lets somebody signed into a private account choose the work one. |
 
 `KOLIBRI_PUBLIC_URL` should be set: the redirect URI is built from it, and a
 provider will refuse a redirect URI it does not recognise.
@@ -186,6 +189,45 @@ verified — otherwise anyone who can type their own address at the provider cou
 claim an existing Kolibri account. Turning `KOLIBRI_OIDC_ONLY` on closes the
 password door for accounts that still carry one from before the switch, so make
 sure the provider can actually let you back in before you set it.
+
+#### A provider anybody has an account at
+
+A company directory only holds the company, so "whoever the provider vouches
+for" means colleagues. Google, Microsoft and the like hold everybody: with
+`KOLIBRI_OIDC_AUTO_CREATE` on and nothing else set, any of their accounts gets
+one here — and on an instance with a single workspace, joins it. Name the
+domains that may sign in. For Google Workspace:
+
+```bash
+KOLIBRI_OIDC_ISSUER=https://accounts.google.com
+KOLIBRI_OIDC_LABEL=Google
+KOLIBRI_OIDC_ALLOWED_DOMAINS=example.com
+KOLIBRI_OIDC_DOMAIN_CLAIM=hd           # the account belongs to the Workspace, not only its address
+KOLIBRI_OIDC_PROMPT=select_account     # people are often signed into a private account too
+```
+
+`hd` matters because an address is not an organisation: a private Google
+account can be registered under a work address, and its token carries the
+address but no `hd`. Marking the OAuth consent screen *Internal* in the Google
+Cloud console refuses those at Google's end as well; the list here is what
+still holds if somebody switches it to *External* later.
+
+#### Moving an account to another address
+
+Everything an account has done — its tasks, comments, time, messages, roles and
+sessions — hangs off the account, not its address, so moving somebody from a
+private address to the one the provider vouches for keeps all of it:
+
+```bash
+docker compose exec kolibri kolibri rename-email ada@private.example ada@example.com
+```
+
+The password still works, under the new address. Devices show the new address
+on their next sync. Do it **before** that person first signs in through the
+provider: with `KOLIBRI_OIDC_AUTO_CREATE` on, that sign-in makes a second,
+empty account for the new address, and the command then refuses — it will not
+merge two accounts. Setting `KOLIBRI_OIDC_AUTO_CREATE=false` until everybody
+has been moved closes that gap.
 
 #### Which workspace, and which role
 
@@ -765,6 +807,7 @@ log, expired rows nobody swept, and whether every stored file's bytes are still 
 | `verify <dir>` / `restore <dir>` | Above |
 | `export <workspace> [file]` | Writes a workspace out as a `.zip` — see [`export.md`](export.md) |
 | `files move <disk\|s3>` | Moves stored blobs onto the other backend — see [`storage.md`](storage.md) |
+| `rename-email <old> <new>` | Moves an account to another address, keeping everything it has done. Refuses an address that already has an account — see *Moving an account to another address* above |
 
 `doctor --json` is the one to put on a schedule; a `status` of `fail` is the only thing that should
 page anybody.

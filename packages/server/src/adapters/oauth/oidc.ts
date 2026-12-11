@@ -116,6 +116,10 @@ export function authorizeUrl(document: Discovery, pending: Pending, redirectUri:
     code_challenge: challengeFor(pending.verifier),
     code_challenge_method: 'S256',
   });
+  // Without it a provider may answer for whichever account the browser is
+  // already signed into — a private one, at a provider that will then refuse
+  // it — and the person never gets the chance to pick the right one.
+  if (env.oidc.prompt) params.set('prompt', env.oidc.prompt);
   return `${document.authorization_endpoint}?${params}`;
 }
 
@@ -223,6 +227,36 @@ export function emailFrom(claims: Claims): string {
 
 export const nameFrom = (claims: Claims): string =>
   String(claims.name || claims.preferred_username || claims.email || 'Someone').slice(0, 120);
+
+/**
+ * Whether this person's organisation may sign in here at all.
+ *
+ * A company directory only knows the company, so "whoever the provider vouches
+ * for" is the right default there. A provider anybody can have an account at
+ * is the opposite: with no list, every one of its accounts is somebody this
+ * instance will make an account for and, with a single workspace, put in it.
+ * The list is that door.
+ *
+ * The address alone is not always enough. A provider can vouch for an address
+ * on a domain without the account belonging to the organisation that owns the
+ * domain — a private account registered under a work address, say — and some
+ * providers say which organisation an account belongs to in a claim of its
+ * own. When `claim` names one, it must be present and on the list as well: a
+ * missing claim means "no organisation", which is the case this exists to
+ * refuse.
+ *
+ * Exact matches only. A suffix match would let `example.com.evil.test` in, and
+ * subdomains that belong are few enough to name.
+ */
+export function domainAllowed(email: string, claims: Claims, domains: readonly string[], claim = ''): boolean {
+  if (!domains.length) return true;
+  const allowed = new Set(domains.map((domain) => domain.toLowerCase()));
+  const domain = email.slice(email.lastIndexOf('@') + 1).toLowerCase();
+  if (!email.includes('@') || !allowed.has(domain)) return false;
+  if (!claim) return true;
+  const stated = claims[claim];
+  return typeof stated === 'string' && allowed.has(stated.trim().toLowerCase());
+}
 
 
 /* ------------------------------------------------------- groups and roles */
