@@ -240,6 +240,17 @@ guessed at:
 curl -s $URL/mcp -H "Authorization: Bearer $TOKEN" | jq -r '.tools[]' | grep get_attachment
 ```
 
+**An argument added by an upgrade arrives as text.** The same holds for an argument a tool gained:
+the client never learnt its type, so it sends the value it is given as a string. Measured on 12
+December 2026: a session connected before `update_widget` took `terms` sent `{"de": {...}}` as text
+and was refused — "`terms` must be an object, not a string" — and was refused again after the
+connector had been removed and added back, because the running session kept the list it started
+with. So the server reads such text as the type the schema wants before it checks the arguments
+(`readTextAsTyped`): JSON for an object or a list, a plain number for a number, `true` or `false`
+for a yes or no — only where the schema does not take text itself, and only text that is that
+type whole. Anything else is refused as before: `kinds: "task"` is still not a list, and
+`archived: "no"` is still not a yes or a no.
+
 Two things keep this small. The list is fixed at build time — it changes when somebody deploys and
 never on its own — and re-fetching `tools/list` on a timer is something a client may do whenever it
 likes, with or without a notification. This is a property of the transport rather than a bug in it;
