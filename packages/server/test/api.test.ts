@@ -571,6 +571,25 @@ describe('kolibri api', () => {
     assert.equal(all<any>(`SELECT id FROM tasks WHERE title LIKE 'Batch fine%' OR title LIKE 'Batch owned%'`).length, 0);
   });
 
+  it('reads text as the type the schema wants, where the text says exactly that', async () => {
+    // What a client sends for an argument it learnt no type for: everything as text.
+    const listed = await callTool('list_tasks', { project: 'WEB', limit: '2' });
+    assert.equal(listed.result.isError, undefined, JSON.stringify(listed));
+    assert.ok(listed.result.structuredContent.result.length <= 2, 'the number in the text is the number');
+    const kinds = await callTool('search', { query: 'Batch', kinds: '["task"]' });
+    assert.equal(kinds.result.isError, undefined, JSON.stringify(kinds));
+    // Text that is not that type whole is refused as it always was.
+    const half = await callTool('search', { query: 'Batch', kinds: 'task' });
+    assert.match(half.result.content[0].text, /`kinds` must be an array, not a string/);
+    const broken = await callTool('search', { query: 'Batch', kinds: '["task"' });
+    assert.match(broken.result.content[0].text, /`kinds` must be an array, not a string/);
+    const many = await callTool('list_tasks', { project: 'WEB', limit: '2 tasks' });
+    assert.match(many.result.content[0].text, /`limit` must be a number, not a string/);
+    // Where the schema takes text itself, text stays text: a title of "[1]" is a title.
+    const titled = await callTool('create_task', { project: 'WEB', title: '[1]' });
+    assert.equal(titled.result.structuredContent.title, '[1]');
+  });
+
   it('answers a refused call as a tool result, and keeps JSON-RPC errors for protocol faults', async () => {
     const missing = await callTool('get_task', { task: 'WEB-99999' });
     assert.equal(missing.error, undefined, 'a task that is not there is not a protocol fault');
@@ -1035,7 +1054,8 @@ describe('kolibri api', () => {
       [{ assignees: 'ada@example.com' }, /assignees/],
       [{ assignees: ['Nobody At All'] }, /Nobody in this workspace/],
       [{ labels: 'bug' }, /labels/],
-      [{ archived: 'false' }, /archived/],
+      // Not a yes or a no: refused. "false" itself is read as no (`readTextAsTyped`) — below.
+      [{ archived: 'no' }, /archived/],
     ];
     for (const [args, refusal] of refusals) {
       const answer = await callTool('update_task', { task: task.identifier, ...args });
@@ -1044,6 +1064,8 @@ describe('kolibri api', () => {
     const kept = (await callTool('get_task', { task: task.identifier })).result.structuredContent;
     assert.equal(kept.cycle_id, own.id, 'a misspelt cycle cleared the real one');
     assert.equal(kept.assignees.length, 1, 'a malformed list cleared the assignees');
+    const unarchived = await callTool('update_task', { task: task.identifier, archived: 'false' });
+    assert.equal(unarchived.result?.isError, undefined, '"false" is a no, read as one');
     assert.equal(all<any>(`SELECT archived FROM tasks WHERE id = ?`, task.id)[0].archived, 0, '"false" archived the task');
   });
 

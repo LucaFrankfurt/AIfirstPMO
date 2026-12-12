@@ -190,6 +190,51 @@ const PROMPTS = [
  * `_meta` travels on requests and is not the caller's argument — and they pass
  * through untouched.
  */
+/**
+ * A value the schema wants as an object, a list, a number or a yes/no, sent as
+ * text, read as what the text says — in place, before the arguments are
+ * checked — where it says exactly that and nothing else.
+ *
+ * A client learns the tools once, when it connects (this server says
+ * `listChanged: false`), and a client that has not learnt an argument knows no
+ * type for it, so it sends what it is given as text. Measured on 12 December
+ * 2026: a session whose connector had connected before `update_widget` took
+ * `terms` sent `{"de": {...}}` as a string, was refused with "`terms` must be
+ * an object, not a string", and was refused again after the connector had been
+ * removed and added back — the running session kept the list it started with.
+ * Every argument added from then on would meet every such session the same way.
+ *
+ * Only where the schema does not take text itself, so no string anybody meant
+ * is ever read as something else; only text that is that type whole — JSON
+ * for an object or a list, a plain number, `true` or `false` — so anything else
+ * is still refused, with the message it always had.
+ */
+function readTextAsTyped(schema: Schema, value: unknown): unknown {
+  const types = schema.type === undefined ? [] : [schema.type].flat();
+  if (typeof value === 'string' && types.length && !types.includes('string')) {
+    const text = value.trim();
+    let read: unknown = value;
+    if ((types.includes('object') || types.includes('array')) && /^[[{]/.test(text)) {
+      try { read = JSON.parse(text); } catch { read = value; }
+    } else if ((types.includes('number') || types.includes('integer')) && /^-?\d+(\.\d+)?$/.test(text)) {
+      read = Number(text);
+    } else if (types.includes('boolean') && (text === 'true' || text === 'false')) {
+      read = text === 'true';
+    }
+    if (read !== value && types.some((type) => isType(read, type))) value = read;
+  }
+  if (Array.isArray(value) && schema.items) {
+    const items = schema.items;
+    value.forEach((item, at) => { value[at] = readTextAsTyped(items, item); });
+  } else if (isType(value, 'object') && schema.properties) {
+    const object = value as Record<string, unknown>;
+    for (const [key, inner] of Object.entries(schema.properties)) {
+      if (object[key] !== undefined && object[key] !== null) object[key] = readTextAsTyped(inner, object[key]);
+    }
+  }
+  return value;
+}
+
 function checkArguments(tool: ToolDef, args: Record<string, unknown>): void {
   const problems = problemsWith(tool.schema as Schema, args, tool.name, '');
   if (problems.length) throw new McpError(problems.join('\n'));
@@ -399,7 +444,7 @@ export async function handleRpc(request: RpcRequest, ctx: McpCtx): Promise<Recor
         let result: unknown;
         // A refused call is the tool's answer, not a protocol fault: `isError` is what a model reads to correct itself.
         try {
-          checkArguments(tool, args);
+          checkArguments(tool, readTextAsTyped(tool.schema as Schema, args) as Record<string, unknown>);
           result = await tool.run(args, ctx);
         } catch (err) {
           return ok({ content: [{ type: 'text', text: err instanceof Error ? err.message : String(err) }], isError: true });
