@@ -3836,6 +3836,8 @@ export const en = {
   'widgets.stylePlaceholder': 'In German, address the visitor as du. Keep menu and button names in English.',
   'widgets.screens': 'Screens of your app',
   'widgets.screensHint': 'One per line as Name: /path. When an answer sends the visitor to one of them, its name becomes a link that opens that screen in your app — where the snippet on your page says navigate. Paths on your own site only.',
+  'widgets.terms': 'Names on the screen in other languages',
+  'widgets.termsHint': 'For knowledge written in another language than your app. A line [de] starts a language, then one Name in the pages = what the screen says per line. The model is given only the names the pages it answers from use, for the language the visitor writes in. At most {max} names in all.',
   'support.suggest': 'Suggest a reply',
   'support.suggestNothing': 'The knowledge pages say nothing about this.',
   'support.draftSources': 'Based on',

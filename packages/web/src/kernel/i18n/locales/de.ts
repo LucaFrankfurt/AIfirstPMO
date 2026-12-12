@@ -3830,6 +3830,8 @@ export const de: Catalogue = {
   'widgets.stylePlaceholder': 'Sprich Besucher auf Deutsch mit du an. Menü- und Button-Namen bleiben englisch.',
   'widgets.screens': 'Bildschirme deiner App',
   'widgets.screensHint': 'Einer pro Zeile als Name: /pfad. Schickt eine Antwort Besucher zu einem davon, wird sein Name zum Link, der diesen Bildschirm in deiner App öffnet – sofern das Snippet auf deiner Seite navigate erlaubt. Nur Pfade deiner eigenen Seite.',
+  'widgets.terms': 'Namen auf dem Bildschirm in anderen Sprachen',
+  'widgets.termsHint': 'Für Wissensseiten in einer anderen Sprache als deine App. Eine Zeile [de] beginnt eine Sprache, danach pro Zeile Name auf den Seiten = was der Bildschirm sagt. Das Modell bekommt nur die Namen, die auf den Seiten seiner Antwort vorkommen, in der Sprache, in der Besucher schreiben. Höchstens {max} Namen insgesamt.',
   'support.suggest': 'Antwort vorschlagen',
   'support.suggestNothing': 'Die Wissensseiten sagen dazu nichts.',
   'support.draftSources': 'Beruht auf',

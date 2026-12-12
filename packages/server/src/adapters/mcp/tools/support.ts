@@ -16,7 +16,8 @@
  */
 import {
   APP_SCREENS_MAX, ASSISTANT_STYLE_MAX, CONTEXT_FIELDS_MAX, CONTEXT_LONG_FIELDS_MAX, CONTEXT_LONG_VALUE_MAX, CONTEXT_VALUE_MAX, SUPPORT_MESSAGE_MAX,
-  WIDGET_ASSISTANTS, WIDGET_IDENTITIES, awaitsReply, cleanAppScreens, cleanContextFields, cleanOrigins, isAppPath, modelMayAnswer,
+  TERMS_MAX, TERM_CHARS, WIDGET_ASSISTANTS, WIDGET_IDENTITIES, WRITTEN_LANGUAGES, awaitsReply, cleanAppScreens, cleanContextFields, cleanOrigins,
+  cleanTerms, isAppPath, isWrittenLanguage, modelMayAnswer, termCounts,
   excerpt, unreadByTeam, visitorLabel, widgetSnippet, type Conversation, type WidgetIdentity,
 } from '@kolibri/shared';
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
@@ -146,6 +147,9 @@ function widgetView(row: Row) {
     answers_a_day: Number(row.assistant_budget ?? 0),
     style: row.assistant_style ?? null,
     app_screens: widget.app_screens ?? [],
+    // How many, not which: a widget may carry an app's every label, and a
+    // listing of widgets is no place for two thousand of them.
+    terms: termCounts(widget.terms),
     // What the model used, as the provider counted it: today, and the thirty
     // days the instance keeps. By kind, so test questions do not read as
     // visitors' answers.
@@ -164,6 +168,42 @@ function widgetView(row: Row) {
       ? widgetSnippet(env.publicUrl, String(row.id), row.identity as WidgetIdentity, (row.color as string | null) ?? null)
       : null,
   };
+}
+
+/**
+ * The widget's terms once the given languages replace their lists.
+ *
+ * A language at a time, because a host uploads the labels of one translation
+ * of its app at a time, and having to send every other language along to keep
+ * it is how one gets lost. Refused aloud where a name could never be used —
+ * empty, or longer than a screen's label — so that a typo is not a term that
+ * silently never applies; a name the screen writes the same way is dropped,
+ * there being nothing to tell the model.
+ */
+function termsPatch(given: unknown, current: Row | null): Record<string, Record<string, string>> {
+  if (!given || typeof given !== 'object' || Array.isArray(given)) throw new McpError('terms is an object of languages, each an object of name → what the screen says');
+  const languages = Object.keys(given);
+  const unknown = languages.filter((language) => !isWrittenLanguage(language));
+  if (unknown.length) throw new McpError(`Not a language terms are kept for: ${unknown.join(', ')} — one of ${WRITTEN_LANGUAGES.join(', ')}`);
+  const odd: string[] = [];
+  for (const [language, names] of Object.entries(given as Record<string, unknown>)) {
+    if (!names || typeof names !== 'object' || Array.isArray(names)) throw new McpError(`terms.${language} is an object of name → what the screen says`);
+    for (const [from, to] of Object.entries(names as Record<string, unknown>)) {
+      const a = String(from).trim();
+      const b = typeof to === 'string' ? to.trim() : '';
+      if (!a || !b || a.length > TERM_CHARS || b.length > TERM_CHARS) odd.push(`${language}: ${JSON.stringify(from)}`);
+    }
+  }
+  if (odd.length) {
+    throw new McpError(`Each name and what the screen says are text of 1 to ${TERM_CHARS} characters — not ${odd.slice(0, 5).join(', ')}${odd.length > 5 ? ` and ${odd.length - 5} more` : ''}`);
+  }
+  const kept = cleanTerms(current ? (serialize('widget', current) as Record<string, any>).terms : {});
+  const wanted: Record<string, Record<string, unknown>> = { ...kept, ...(given as Record<string, Record<string, unknown>>) };
+  const count = Object.values(wanted)
+    .reduce((sum, names) => sum + Object.entries(names).filter(([from, to]) => from.trim() !== String(to).trim()).length, 0);
+  // Said rather than cut: which two thousand of more would be kept is not the server's to choose.
+  if (count > TERMS_MAX) throw new McpError(`At most ${TERMS_MAX.toLocaleString('en')} names in all; this would be ${count.toLocaleString('en')}`);
+  return cleanTerms(wanted);
 }
 
 /** The settings both `create_widget` and `update_widget` take, as one argument list. */
@@ -189,6 +229,13 @@ const WIDGET_SETTINGS = {
       + 'site starting with /, e.g. {"name": "Staff", "path": "/dashboard/staff"}; each name once, several names may share a path; [] for none. The host page has to allow it too: '
       + '`navigate` in the snippet\'s options',
     items: { type: 'object', properties: { name: { type: 'string' }, path: { type: 'string' } }, required: ['name', 'path'] },
+  },
+  terms: {
+    type: 'object',
+    description: `What the visitor's screen says for a name the knowledge writes, per language the visitor writes in (${WRITTEN_LANGUAGES.join(', ')}): `
+      + '{"de": {"Add Staff": "Mitarbeiter hinzufügen"}}. Each language given replaces that language\'s list, {} removes it, a language not given is kept. '
+      + `The model is given only the names the pages it answers from use. At most ${TERMS_MAX.toLocaleString('en')} names in all, ${TERM_CHARS} characters a side`,
+    additionalProperties: { type: 'object', additionalProperties: { type: 'string' } },
   },
   style: {
     type: 'string',
@@ -219,7 +266,7 @@ const WIDGET_SETTINGS = {
  * will be once this is written, which decides whether customer fields mean
  * anything.
  */
-function widgetPatch(args: Record<string, any>, workspaceId: string, ctx: McpCtx, identity: unknown): Record<string, unknown> {
+function widgetPatch(args: Record<string, any>, workspaceId: string, ctx: McpCtx, identity: unknown, current: Row | null = null): Record<string, unknown> {
   const patch: Record<string, unknown> = {};
   if (args.name !== undefined) {
     if (!str(args.name)) throw new McpError('A widget needs a name');
@@ -271,6 +318,7 @@ function widgetPatch(args: Record<string, any>, workspaceId: string, ctx: McpCtx
     if (twice.length) throw new McpError(`A screen's name is given once — not ${twice.map((name) => JSON.stringify(name)).join(', ')} again`);
     patch.app_screens = cleanAppScreens(args.app_screens);
   }
+  if (args.terms !== undefined) patch.terms = termsPatch(args.terms, current);
   if (args.style !== undefined) {
     const style = str(args.style) ?? '';
     // Said rather than cut: the end of a rule is where its exception usually is.
@@ -595,6 +643,7 @@ export const supportTools: ToolDef[] = [
       + 'the form of address, names it keeps untranslated — below Kolibri\'s own rules, which it cannot change. '
       + '`app_screens` are the screens of the host\'s app the model may link a visitor to ({name, path}, the whole list); '
       + 'a click moves the host page only where its snippet allows it (`navigate`). '
+      + '`terms` say, per language, what the visitor\'s screen calls a name the knowledge writes — for knowledge written in another language than the app. '
       + `${NO_SECRET} Owners and admins only.`,
     schema: {
       type: 'object',
@@ -616,7 +665,7 @@ export const supportTools: ToolDef[] = [
         );
         if (taken) throw new McpError(`There is already a widget called "${str(args.name)}"`);
       }
-      const patch = widgetPatch(args, workspaceId, ctx, row.identity);
+      const patch = widgetPatch(args, workspaceId, ctx, row.identity, row);
       if (!Object.keys(patch).length) throw new McpError('Nothing to change');
       const { row: updated } = writeEntity('widget', String(row.id), patch, writeOpts(workspaceId, ctx));
       return widgetView(updated);

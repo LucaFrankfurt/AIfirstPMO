@@ -267,6 +267,9 @@ for (const [table, column, definition] of [
   // The screens of the host's app a widget's model may link to. None on every
   // widget before it: the model sent nobody anywhere until somebody said where.
   ['widgets', 'app_screens', `TEXT NOT NULL DEFAULT '[]'`],
+  // What the host's app calls the knowledge's names, per language. None on
+  // every widget before it: names stayed as the knowledge writes them.
+  ['widgets', 'terms', `TEXT NOT NULL DEFAULT '{}'`],
 ] as const) {
   const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
   if (!columns.some((c) => c.name === column)) {

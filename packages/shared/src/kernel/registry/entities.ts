@@ -887,10 +887,10 @@ export const ENTITIES = {
     fields: [
       'workspace_id', 'project_id', 'name', 'origins', 'identity', 'greeting', 'color', 'agents', 'enabled', 'reply_to',
       'assistant', 'knowledge', 'knowledge_subpages', 'assistant_budget', 'context_fields', 'assistant_style', 'app_screens',
-      'created_by',
+      'terms', 'created_by',
     ],
     secret: ['secret'],
-    json: ['origins', 'agents', 'knowledge', 'context_fields', 'app_screens'],
+    json: ['origins', 'agents', 'knowledge', 'context_fields', 'app_screens', 'terms'],
   },
   /**
    * Opened by a visitor, never by a client: the public routes create it as a

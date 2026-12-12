@@ -3824,6 +3824,8 @@ export const fr: Catalogue = {
   'widgets.stylePlaceholder': 'En français, vouvoyez le visiteur. Gardez les noms des menus et des boutons en anglais.',
   'widgets.screens': 'Écrans de votre application',
   'widgets.screensHint': 'Un par ligne sous la forme Nom : /chemin. Quand une réponse envoie le visiteur vers l’un d’eux, son nom devient un lien qui ouvre cet écran dans votre application — si le snippet de votre page autorise navigate. Uniquement des chemins de votre propre site.',
+  'widgets.terms': 'Noms à l’écran dans d’autres langues',
+  'widgets.termsHint': 'Pour des pages écrites dans une autre langue que votre application. Une ligne [fr] ouvre une langue, puis une ligne par nom : Nom dans les pages = ce que l’écran affiche. Le modèle ne reçoit que les noms utilisés par les pages de sa réponse, dans la langue du visiteur. Au plus {max} noms en tout.',
   'support.suggest': 'Proposer une réponse',
   'support.suggestNothing': 'Les pages de connaissance n’en disent rien.',
   'support.draftSources': 'D’après',

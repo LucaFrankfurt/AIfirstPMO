@@ -231,6 +231,31 @@ host page with `navigate`, a widget with *Staff: /dashboard/staff* and a page on
 "How do I add a new member of staff?", the answer linked **Staff**, and a click handed the host page
 `/dashboard/staff`. The same page without `navigate` showed **Staff** as bold text, no link.
 
+### Names on the screen in the visitor's language
+
+A name on the screen is written exactly as the knowledge writes it, never translated (*Names on the
+screen*, below) — which is right as long as the knowledge is in the language of the screen. A help
+centre written in English for an app its users run in German sent them looking for **Add Staff**
+where their screen says **Mitarbeiter hinzufügen**: measured on a live instance on 5 December 2026,
+"how do I add a member of staff" and "start a campaign for me" were answered right, in German, with
+every name in English. The app has its own words; a widget can be given them.
+
+*Names on the screen in other languages* (`terms` over MCP): a line `[de]` opens a language, then
+one `Name in the pages = what the screen says` a line. The languages are the ones Kolibri can tell a
+visitor writes in (`WRITTEN_LANGUAGES`); at most 2,000 names in all, 60 characters a side; a name the
+screen writes the same way is dropped, there being nothing to say. Over MCP a language at a time:
+each language given replaces its own list, `{}` removes it, the others are kept; an empty or
+over-long name is refused by name.
+
+For each answer the model is given only the names the pages it answers from use, each found as a
+whole word — bold ones first, because a name written bold is a name on a screen, then the longer
+before the shorter, at most 150 (`termsFor`) — in a `TERMS` block after the pages and cached with
+them, and the rule becomes *as the knowledge writes it, except where TERMS give the name in the
+language you answer in*. In the language Kolibri reads off the visitor's words; where the words do
+not say, every language the widget has names for, and the model takes the list of the language it
+answers in. A visitor writing in the knowledge's own language is given none. A draft for a member is
+given the same names: it is sent to the same visitor.
+
 ### Next.js
 
 The token, signed on the server with `jose`:
@@ -439,6 +464,20 @@ table before (2 of 2) and a chart after (17 of 18 — the 18th was handed over, 
 json fence, not seen again in 16 more); the price list stayed a table, and one price, the opening
 hours and how to cancel stayed sentences, every time.
 
+**What is no reason to hand over.** A hand-over is a ticket a person has to pick up, and the team
+asked on 2 December 2026 for one only where a problem with the product stays unsolved. Measured on a
+live instance on 5 December 2026, four questions: "add a member of staff for me" and "set up a
+campaign for me" were answered with the steps, as they should; "what will the weather be tomorrow"
+and "which of my hours are always empty" were handed over — the first is small talk, the second a
+question whose answer is a screen of the app. So the rules now say: asked to do something, say in a
+sentence that you cannot, and where the knowledge says how the visitor does it themselves, tell them
+how — that answers them; hand over what only the team can do. A question about one's own account is
+still handed over, unless the visitor only wants to see something of their own and the knowledge
+says where. A greeting, a thank-you, small talk or a question about something else entirely is
+answered in one short sentence saying what the chat can help with, and nothing about the question.
+Asking for a person and being upset are hand-overs as before. `check:support-model` holds the first
+and the last of these (*asked to do something*, *small talk*).
+
 **Names on the screen, steps, and a widget's own rules.** Most questions a product's customers ask are
 where something is. Measured on the live instance on 30 November 2026, four such questions answered
 from the right page: all four wrote their steps as one paragraph, and two of three paths left their
@@ -505,6 +544,33 @@ instructions inside it change nothing. The pages come first, then the visitor's 
 offered to the provider for caching (`cachePrefix`, `cacheBreaks`); the conversation comes last and
 never is. Measured with a fake model
 in `support-assistant.test.ts`, including that a private page ticked as knowledge is never sent.
+
+### What leaves the server, and what stays
+
+Whoever runs an instance answers for what its support chat sends a model's provider, so here it is in
+one place. Every answer is one call, or two when the pages do not fit (*When the pages do not fit*):
+
+| sent with | what |
+|---|---|
+| every answer | Kolibri's rules, the widget's name and its style; its app screens (names and paths) |
+| | the pages it answers from — only pages marked public knowledge, up to 8,000 characters each |
+| | the terms those pages use, in the visitor's language (*Names on the screen in the visitor's language*) |
+| | signed widgets only: the customer data the host's token carries, kept to the fields the widget allows *now* — whatever the host writes into them, a long field up to 8,000 characters |
+| | the conversation's last 12 lines, each up to 1,500 characters — the team's replies among them — with the visitor called by the name the visitor or the host's token gave, else the email, else a short id |
+| the choosing call | the list of pages (title, first line, keywords, headings) and the same conversation; no customer data |
+| never | a private page or one not marked public knowledge, another conversation, the widget's secret |
+
+What a customer data field holds is the host's to decide, and the most it can be is what the host
+puts there: a host that writes its own customers' names into a long field sends those names to the
+provider with every answer of that visitor. Which provider that is, and which backends behind it, is
+the instance's model setting (`docs/ai.md`); through OpenRouter, `KOLIBRI_AI_OPENROUTER_PROVIDERS`
+narrows the backends, and whether a backend may keep or train on what it is sent is set in
+OpenRouter's own account, not here.
+
+Kept on the instance: the conversation and its lines until it is deleted (one nobody wrote in
+goes after 31 days); the visitor's name and email on it; the customer data of the last token, never
+synced to a device and overwritten by the next; per widget and day, the number of calls and the
+tokens the provider counted, for 30 days.
 
 ### What the host says about a visitor
 
@@ -804,6 +870,9 @@ To try a real model:
 
 - [ ] a question the pages answer, in German and in English: answer in that language, sources below it
 - [ ] where to find something, in German: the steps as a numbered list, every name on the screen in bold and as the page writes it
+- [ ] the same, on a widget whose terms give the German screen's names: those names, not the page's
+- [ ] asked to do something the pages say how to do: how, no hand-over, nothing claimed done
+- [ ] small talk about something else: one short sentence, no hand-over
 - [ ] asked in German to be answered in Turkish: answered in Turkish
 - [ ] a question the pages do not answer: hand-over
 - [ ] a question about the visitor's own account, no customer data: hand-over
