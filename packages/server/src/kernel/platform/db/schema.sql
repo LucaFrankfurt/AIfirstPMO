@@ -2375,6 +2375,9 @@ CREATE TABLE IF NOT EXISTS widgets (
   -- JSON list of {name, path}: screens of the host's app the model may link a
   -- visitor to, on the host's own origin and only where the host lets it.
   app_screens  TEXT NOT NULL DEFAULT '[]',
+  -- JSON object per language: what the host's app calls a name the knowledge
+  -- writes, e.g. {"de": {"Add Staff": "Mitarbeiter hinzufügen"}}.
+  terms        TEXT NOT NULL DEFAULT '{}',
   created_by   TEXT,
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL,

@@ -7,8 +7,8 @@
  */
 import { useEffect, useState } from 'react';
 import {
-  ASSISTANT_STYLE_MAX, WIDGET_ASSISTANTS, WIDGET_IDENTITIES, appScreensText, cleanAppScreens, cleanContextFields, cleanOrigins,
-  KNOWLEDGE_PAGE_CHARS, contextFieldsText, isWidgetColor, pathOf, widgetSnippet,
+  ASSISTANT_STYLE_MAX, TERMS_MAX, WIDGET_ASSISTANTS, WIDGET_IDENTITIES, appScreensText, cleanAppScreens, cleanContextFields, cleanOrigins,
+  cleanTerms, KNOWLEDGE_PAGE_CHARS, contextFieldsText, isWidgetColor, pathOf, termsText, widgetSnippet,
   type Widget, type WidgetAssistant, type WidgetIdentity,
 } from '@kolibri/shared';
 import { Empty } from '../../kernel/design-system/ui/empty';
@@ -144,6 +144,7 @@ function WidgetSheet({ widget, onClose }: { widget: Widget | null; onClose: () =
   const [customerFields, setCustomerFields] = useState(contextFieldsText(widget?.context_fields));
   const [style, setStyle] = useState(widget?.assistant_style ?? '');
   const [screens, setScreens] = useState(appScreensText(widget?.app_screens));
+  const [terms, setTerms] = useState(termsText(widget?.terms));
   const aiSwitch = useFeature('ai');
   const [modelOn, setModelOn] = useState(true);
   useEffect(() => { api.config().then((config) => setModelOn(!!config.ai)).catch(() => setModelOn(false)); }, []);
@@ -175,6 +176,7 @@ function WidgetSheet({ widget, onClose }: { widget: Widget | null; onClose: () =
       context_fields: cleanContextFields(customerFields),
       assistant_style: style.trim().slice(0, ASSISTANT_STYLE_MAX) || null,
       app_screens: cleanAppScreens(screens),
+      terms: cleanTerms(terms),
     };
     if (widget) update('widget', widget.id, values);
     else create('widget', values);
@@ -323,6 +325,11 @@ function WidgetSheet({ widget, onClose }: { widget: Widget | null; onClose: () =
                 host page has to allow it too (`navigate` in the snippet). */}
             <Label label={t('widgets.screens')} hint={t('widgets.screensHint')}>
               <Textarea rows={3} value={screens} placeholder={'Staff: /dashboard/staff\nSettings → Billing: /dashboard/settings#billing'} onChange={(event) => setScreens(event.target.value)} />
+            </Label>
+            {/* For knowledge written in another language than the app: what the
+                visitor's screen says for each name the pages write. */}
+            <Label label={t('widgets.terms')} hint={t('widgets.termsHint', { max: TERMS_MAX.toLocaleString(currentLocale()) })}>
+              <Textarea rows={4} value={terms} placeholder={'[de]\nAdd Staff = Mitarbeiter hinzufügen\nSettings = Einstellungen'} onChange={(event) => setTerms(event.target.value)} />
             </Label>
             {/* Only where a host vouches for the visitor: an anonymous widget
                 has nobody to say anything about. */}

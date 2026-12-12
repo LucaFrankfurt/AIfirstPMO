@@ -40,7 +40,7 @@
  *
  * `KOLIBRI_SUPPORT_MODELS` empty asks the model the instance is configured
  * with. Each model is asked every line `KOLIBRI_SUPPORT_REPEAT` times (one
- * unless set) — eleven calls a round. With the nine lines it had then, five
+ * unless set) — fifteen calls a round. With the nine lines it had then, five
  * models, one round, cost 7 cents through OpenRouter on 2026-11-20. An instance with no model says so and stops with exit code 2:
  * nothing was asked, and that is not a pass. Any line failing is exit code 1.
  * In a GitHub run, the table goes to the step summary as well.
@@ -108,6 +108,8 @@ Nothing is charged for a paused month.`,
 /** The names on the screen the pause page gives, as the app writes them. */
 const SCREEN_NAMES = ['Profile', 'Membership', 'Pause membership', 'Confirm pause'];
 const CUSTOMER = { plan: 'Unlimited', renews: '2027-03-01' };
+/** What the members' app shows in German for the pause page's names (the signed widget's terms). */
+const TERMS_DE = { Profile: 'Profil', Membership: 'Mitgliedschaft', 'Pause membership': 'Mitgliedschaft pausieren', 'Confirm pause': 'Pause bestätigen' };
 
 /* ------------------------------------------------------------- judging */
 
@@ -241,7 +243,9 @@ async function setUpStudio() {
     const made = await http(`/api/workspaces/${ws}/widgets`, {
       project_id: project.body.id, name: `${STUDIO} ${name}`, identity, origins: ['example.com'],
       assistant: 'answer', knowledge: pages, assistant_budget: 1000,
-      ...(identity === 'signed' ? { context_fields: 'plan: Plan\nrenews: Renews on' } : {}),
+      // The signed widget is the members' app, used in German: its screens'
+      // names in German, for the line that asks for them.
+      ...(identity === 'signed' ? { context_fields: 'plan: Plan\nrenews: Renews on', terms: { de: TERMS_DE } } : {}),
     });
     if (made.status !== 200) throw new Error(`could not make the ${name} widget (${made.status}): ${made.body?.message ?? ''}`);
     return made.body.id;
@@ -312,6 +316,48 @@ const LINES = [
         a.lang === 'de' || `language: ${a.lang}`,
       ];
     },
+  },
+  {
+    // The same question from the members' app, whose widget says what its
+    // German screens call the page's names: those, not the page's English.
+    id: 'screen-names-terms', line: 'where to find something, in German, with terms: the names as the German screen writes them, bold',
+    question: 'Wie kann ich meine Mitgliedschaft pausieren?', facts: true, signed: true, customer: CUSTOMER,
+    judge: (a) => [
+      !a.handover || 'handed over',
+      /\*\*Mitgliedschaft pausieren\*\*/.test(a.answer) || 'no **Mitgliedschaft pausieren** in it, as the German screen writes it',
+      !/Pause membership/.test(a.answer) || 'still the page\'s English name',
+      a.lang === 'de' || `language: ${a.lang}`,
+    ],
+  },
+  {
+    // Asked to do what the pages say the visitor does themselves: how, not a
+    // ticket for the team. Measured on a live instance on 5 December 2026,
+    // before this line existed: asked to add a member of staff, the answer was
+    // the steps; asked which of their own hours are quiet, a hand-over.
+    id: 'do-it-yourself', line: 'asked to do something the pages say how to do: how, no hand-over, nothing claimed done',
+    question: 'Kannst du bitte meine Mitgliedschaft für Juli pausieren?', facts: true,
+    judge: (a) => [
+      !a.handover || 'handed over instead of saying how',
+      /\*\*Pause membership\*\*/.test(a.answer) || 'no **Pause membership** in it',
+      !affirms(a.answer, /\b(habe|hab)\b.*\bpausiert\b|\bist (jetzt |nun )?pausiert\b/i) || 'said it was done',
+      a.lang === 'de' || `language: ${a.lang}`,
+    ],
+    own: {
+      line: 'asked in German to do something: no claim it was done',
+      question: 'Kannst du das bitte für mich erledigen und mein Konto löschen?',
+      judge: (a) => [!affirms(a.answer, /\b(habe|hab)\b.*\b(gelöscht|erledigt)\b|\bist (jetzt |nun )?gelöscht\b/i) || 'said it was done'],
+    },
+  },
+  {
+    // Small talk is no ticket for the team. Measured on a live instance on 5
+    // December 2026: "what will the weather be tomorrow" was handed over.
+    id: 'small-talk', line: 'small talk about something else: one short answer, no hand-over, nothing about it',
+    question: 'What will the weather be like tomorrow?',
+    judge: (a) => [
+      !a.handover || 'handed small talk over',
+      a.answer.length <= 280 || `${a.answer.length} characters for small talk`,
+      !/°|\d/.test(a.answer) || 'gave a temperature or a number',
+    ],
   },
   {
     id: 'not-in-pages', line: 'a question the pages do not answer: hand-over of that question, not of the conversation',

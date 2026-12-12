@@ -2643,6 +2643,9 @@ export type WidgetAssistant = 'off' | 'suggest' | 'answer';
 
 /** One fact about a signed-in visitor the host may put in its token, and what the model calls it. */
 /** A screen of the host's app a widget's model may send a visitor to: what it is called, and where. */
+/** A name the knowledge writes, and what the visitor's screen says instead, per language. */
+export type WidgetTerms = Record<string, Record<string, string>>;
+
 export interface WidgetAppScreen {
   name: string;
   /** On the host's own origin: `/` and a path, no scheme, no host. */
@@ -2711,6 +2714,12 @@ export interface Widget extends Base {
    * because a widget synced before the column existed has none.
    */
   app_screens?: WidgetAppScreen[];
+  /**
+   * What the host's app calls a name the knowledge writes, per language the
+   * visitor may write in: `{ de: { 'Add Staff': 'Mitarbeiter hinzufügen' } }`.
+   * Optional because a widget synced before the column existed has none.
+   */
+  terms?: WidgetTerms;
   created_by: ID | null;
 }
 

@@ -26,7 +26,7 @@ const { provideModel, AiError } = await import('../src/modules/ai-review/model.t
 const { parseAnswer, parseChoice, plainLabels, settled } = await import('../src/modules/support/assistant.ts');
 const { knowledgeOf, withoutRelated } = await import('../src/modules/support/knowledge.ts');
 const { visitorLanguage, writtenLanguage } = await import('../src/modules/support/language.ts');
-const { CONTEXT_LONG_VALUE_MAX, appScreensText, awaitsReply, contextFieldsText, isAppPath } = await import('@kolibri/shared');
+const { CONTEXT_LONG_VALUE_MAX, TERMS_MAX, appScreensText, awaitsReply, cleanTerms, contextFieldsText, isAppPath, termsFor, termsText } = await import('@kolibri/shared');
 
 let base = '';
 let cookie = '';
@@ -1004,6 +1004,68 @@ describe('screens of the visitor\'s app', () => {
   });
 });
 
+describe('names on the screen in the visitor\'s language', () => {
+  let page: any;
+  let termed: any;
+  before(async () => {
+    page = await ok(`/api/workspaces/${workspaceId}/pages`, {
+      title: 'Adding staff', public_knowledge: true,
+      content: 'Open **Staff** and press **Add Staff**. The new person gets every service. Staff without admin rights cannot do this.',
+    });
+    termed = await ok(`/api/workspaces/${workspaceId}/widgets`, {
+      project_id: projectId, name: 'Termed', identity: 'anonymous', origins: ['example.com'], assistant: 'answer', knowledge: [page.id],
+      terms: '[de]\nAdd Staff = Mitarbeiter hinzufügen\nStaff = Mitarbeiter\nBilling = Abrechnung\nSame = Same\n\n[xx]\nStaff = ?\n\n[tr]\nAdd Staff = Personel ekle',
+    });
+  });
+
+  it('keeps the terms an admin typed, by the languages Kolibri knows', () => {
+    assert.deepEqual(termed.terms, {
+      de: { 'Add Staff': 'Mitarbeiter hinzufügen', Staff: 'Mitarbeiter', Billing: 'Abrechnung' },
+      tr: { 'Add Staff': 'Personel ekle' },
+    }, 'a name the screen writes the same way, and a language Kolibri cannot tell, are dropped');
+    assert.equal(termsText(termed.terms), '[de]\nAdd Staff = Mitarbeiter hinzufügen\nStaff = Mitarbeiter\nBilling = Abrechnung\n\n[tr]\nAdd Staff = Personel ekle');
+    assert.deepEqual(cleanTerms({ de: { [`${'x'.repeat(61)}`]: 'y', a: '' } }), {}, 'longer than a label, or empty');
+    const many = Object.fromEntries(Array.from({ length: TERMS_MAX + 5 }, (_, at) => [`n${at}`, `m${at}`]));
+    assert.equal(Object.keys(cleanTerms({ de: many }).de ?? {}).length, TERMS_MAX);
+  });
+
+  it('picks the names the pages use, as whole words, bold and longer ones first', () => {
+    const text = 'Press **Add Staff** in Staff. Staffing is not Staff. Billing.';
+    assert.deepEqual(termsFor(text, { Staff: 'Mitarbeiter', 'Add Staff': 'Mitarbeiter hinzufügen', Billing: 'Abrechnung', Shop: 'Laden' }), [
+      ['Add Staff', 'Mitarbeiter hinzufügen'], ['Billing', 'Abrechnung'], ['Staff', 'Mitarbeiter'],
+    ], 'Shop is not on the page; "Staffing" is not "Staff"');
+    assert.deepEqual(termsFor(text, { Staff: 'Mitarbeiter', 'Add Staff': 'Mitarbeiter hinzufügen' }, 1), [['Add Staff', 'Mitarbeiter hinzufügen']]);
+  });
+
+  it('gives a German visitor the German names its pages use, and nobody else any', async () => {
+    reply = () => JSON.stringify({ answer: 'Öffne **Mitarbeiter**.', sources: ['Adding staff'], handover: false, person: false });
+    resetRateLimits();
+    const opened = (await visit(`/w/${termed.id}/session`, { name: 'Ute' })).json;
+    await visit(`/w/${termed.id}/messages`, { body: 'Wie kann ich einen neuen Mitarbeiter anlegen und was muss ich dafür tun?' }, opened.session);
+    await settled();
+    const german = asked.at(-1)!;
+    assert.match(german.user, /TERMS — what the visitor's screen says for a name the knowledge writes, by the language the answer is in:\nIn German:\n- Add Staff → Mitarbeiter hinzufügen\n- Staff → Mitarbeiter\n\n/);
+    assert.doesNotMatch(german.user, /Billing|Personel/, 'only what the pages use, only the visitor\'s language');
+    assert.match(german.system, /never translated \(except where TERMS give the name in the language you answer in: then exactly as TERMS give it\), and in bold/);
+    assert.ok(german.user.indexOf('TERMS') < german.user.indexOf('CONVERSATION'), 'with the pages, before the conversation');
+
+    resetRateLimits();
+    const english = (await visit(`/w/${termed.id}/session`, { name: 'Eve' })).json;
+    await visit(`/w/${termed.id}/messages`, { body: 'How do I add a new member of staff to the team?' }, english.session);
+    await settled();
+    assert.doesNotMatch(asked.at(-1)!.user, /TERMS/, 'an English visitor reads the names as the pages write them');
+    assert.doesNotMatch(asked.at(-1)!.system, /except where TERMS/);
+  });
+
+  it('gives every language\'s names when the visitor\'s words do not say which', async () => {
+    resetRateLimits();
+    const opened = (await visit(`/w/${termed.id}/session`, { name: 'Kai' })).json;
+    await visit(`/w/${termed.id}/messages`, { body: 'Add Staff?' }, opened.session);
+    await settled();
+    assert.match(asked.at(-1)!.user, /In German:\n- Add Staff → Mitarbeiter hinzufügen\n- Staff → Mitarbeiter\n\nIn Turkish:\n- Add Staff → Personel ekle/);
+  });
+});
+
 describe('the assistant over MCP', () => {
   let token = '';
   let rpc = 0;
@@ -1055,6 +1117,18 @@ describe('the assistant over MCP', () => {
     ] });
     assert.deepEqual(shared.app_screens.map((screen: any) => screen.name), ['Staff', 'Team'], 'two names, one screen');
     assert.deepEqual((await tool('update_widget', { widget: 'Prospects', app_screens: [] })).app_screens, []);
+  });
+
+  it('sets terms a language at a time, says how many, and refuses what could never be used', async () => {
+    const set = await tool('update_widget', { widget: 'Prospects', terms: { de: { 'Add Staff': 'Mitarbeiter hinzufügen', Staff: 'Staff' } } });
+    assert.deepEqual(set.terms, { de: 1 }, 'a name the screen writes the same way is not a term');
+    const more = await tool('update_widget', { widget: 'Prospects', terms: { fr: { 'Add Staff': 'Ajouter un employé' } } });
+    assert.deepEqual(more.terms, { de: 1, fr: 1 }, 'German kept: a language not given is not touched');
+    await assert.rejects(tool('update_widget', { widget: 'Prospects', terms: { klingon: { a: 'b' } } }), /Not a language terms are kept for: klingon/);
+    await assert.rejects(tool('update_widget', { widget: 'Prospects', terms: { de: { Settings: '' } } }), /Each name and what the screen says are text of 1 to 60 characters — not de: "Settings"/);
+    const many = Object.fromEntries(Array.from({ length: TERMS_MAX }, (_, at) => [`n${at}`, `m${at}`]));
+    await assert.rejects(tool('update_widget', { widget: 'Prospects', terms: { de: many } }), /At most 2,000 names in all; this would be 2,001/);
+    assert.deepEqual((await tool('update_widget', { widget: 'Prospects', terms: { de: {}, fr: {} } })).terms, {});
   });
 
   it('sets the widget\'s own writing rules, says them back, and refuses more than fit rather than cutting them', async () => {
@@ -1209,7 +1283,8 @@ describe('customer data from the host\'s token', () => {
     assert.ok(last.user.indexOf('KNOWLEDGE') < last.user.indexOf('CUSTOMER DATA'), 'after the pages a provider may cache');
     assert.ok(last.user.indexOf('CUSTOMER DATA') < last.user.indexOf('CONVERSATION'));
     assert.match(last.system, /An account detail comes only from CUSTOMER DATA, exactly as given\./);
-    assert.match(last.system, /asks about their own account and CUSTOMER DATA does not answer it, or wants anything about it changed\./);
+    assert.match(last.system, /asks about their own account and CUSTOMER DATA does not answer it — unless they only want to see something of their own/);
+    assert.match(last.system, /Hand over what only the team can do\./, 'a change to the account: the visitor told how, where they can make it themselves');
     const lines = all<any>(`SELECT author, body FROM conversation_messages WHERE conversation_id = ?`, opened.json.conversation.id);
     assert.equal(lines.at(-1).body, 'You are on Pro.');
   });
@@ -1303,7 +1378,10 @@ describe('customer data from the host\'s token', () => {
     await visitorSays('Which plan am I on?');
     const last = asked.at(-1)!;
     assert.doesNotMatch(last.user, /CUSTOMER DATA/);
-    assert.match(last.system, /Hand over when the visitor asks for a person, is upset, or asks about their own account\.\n/);
+    assert.match(last.system, /Hand over when the visitor asks for a person, is upset, or asks about their own account — unless they only want to see something of their own and the knowledge says where they find it: then tell them where\.\n/);
+    assert.match(last.system, /Asked to do something for the visitor .* say in one sentence that you cannot\. Where the knowledge says how the visitor does it themselves, tell them how: that answers them, and is no reason to hand over\. Hand over what only the team can do\.\n/);
+    assert.match(last.system, /A greeting, a thank-you, small talk or a question that has nothing to do with ".*" is no reason to hand over either/);
+    assert.doesNotMatch(last.system, /TERMS/, 'no terms on a widget that has none');
     assert.match(last.system, /Choose the form of the answer yourself; the visitor does not have to ask for it\./);
     assert.match(last.system, /one amount over time, are a chart: a fenced block ```chart/);
     assert.match(last.system, /never a chart or table of estimated or invented ones/);

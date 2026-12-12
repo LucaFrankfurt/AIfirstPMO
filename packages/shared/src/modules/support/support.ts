@@ -4,7 +4,7 @@
  * The server decides with these and the settings screen previews with them, so
  * a site the screen accepts is a site the server will let frame the widget.
  */
-import type { Conversation, WidgetAppScreen, WidgetAssistant, WidgetContextField, WidgetIdentity } from '../../kernel/registry/types.ts';
+import type { Conversation, WidgetAppScreen, WidgetAssistant, WidgetContextField, WidgetIdentity, WidgetTerms } from '../../kernel/registry/types.ts';
 
 export const WIDGET_IDENTITIES = ['signed', 'anonymous'] as const satisfies readonly WidgetIdentity[];
 
@@ -128,6 +128,114 @@ export function cleanAppScreens(value: unknown): WidgetAppScreen[] {
 /** The screens as the settings form shows them: one `Name: /path` a line. */
 export const appScreensText = (screens: WidgetAppScreen[] | undefined): string =>
   (screens ?? []).map((screen) => `${screen.name}: ${screen.path}`).join('\n');
+
+/**
+ * The languages Kolibri can tell a visitor writes in (the server's
+ * `writtenLanguage`): the app's three, and the few more the model is told of.
+ * Here because a widget's terms are kept per language, and the form that
+ * edits them and the server that reads them have to agree which ones exist.
+ */
+export const WRITTEN_LANGUAGES = ['en', 'de', 'fr', 'tr', 'es', 'it', 'pl', 'nl', 'pt', 'th'] as const;
+export type WrittenLanguage = typeof WRITTEN_LANGUAGES[number];
+export const isWrittenLanguage = (value: unknown): value is WrittenLanguage =>
+  (WRITTEN_LANGUAGES as readonly unknown[]).includes(value);
+
+/**
+ * A widget's terms: what the host's app calls, in the visitor's language, a
+ * name its knowledge writes in another.
+ *
+ * The rule has always been that a name on the screen is written exactly as
+ * the knowledge writes it, never translated — a model translating on its own
+ * turned "Staff card" into "Karte der Person", which no screen says. That holds
+ * as long as the knowledge is in the language of the screen. A help centre
+ * written in English for an app the visitor uses in German sent them looking
+ * for **Add Staff** where their screen says **Mitarbeiter hinzufügen**:
+ * measured on a live instance on 5 December 2026, both "how do I add a member
+ * of staff" and "start a campaign" were answered right and with every name in
+ * English. The app has the German words; these are them, given to the model
+ * as facts rather than left to its guess.
+ *
+ * Bounded because a widget is synced: 2,000 names in all, 60 characters a
+ * side — a screen's labels, not its sentences.
+ */
+export const TERMS_MAX = 2_000;
+export const TERM_CHARS = 60;
+/** How many terms one answer is given at most: those its pages use, bold ones and longer ones first. */
+export const TERMS_PER_ANSWER = 150;
+
+/** Terms as they may arrive — an object per language, or the form's text — kept to what is allowed. */
+export function cleanTerms(value: unknown): WidgetTerms {
+  const raw: Record<string, unknown> = typeof value === 'string' ? termsFromText(value) : value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  const out: WidgetTerms = {};
+  let count = 0;
+  for (const language of WRITTEN_LANGUAGES) {
+    const given = raw[language];
+    if (!given || typeof given !== 'object' || Array.isArray(given)) continue;
+    const kept: Record<string, string> = {};
+    for (const [from, to] of Object.entries(given as Record<string, unknown>)) {
+      const source = String(from ?? '').replace(/\s+/g, ' ').trim();
+      const target = String(to ?? '').replace(/\s+/g, ' ').trim();
+      if (!source || !target || source === target || source.length > TERM_CHARS || target.length > TERM_CHARS) continue;
+      if (Object.hasOwn(kept, source)) continue;
+      if (count === TERMS_MAX) break;
+      kept[source] = target;
+      count += 1;
+    }
+    if (Object.keys(kept).length) out[language] = kept;
+  }
+  return out;
+}
+
+/** The form's text: a `[de]` line opens a language, then one `name = what the screen says` a line. */
+function termsFromText(text: string): Record<string, Record<string, string>> {
+  const out: Record<string, Record<string, string>> = {};
+  let language = '';
+  for (const line of text.split('\n')) {
+    const header = /^\s*\[([a-z]{2})\]\s*$/i.exec(line);
+    if (header) {
+      language = header[1].toLowerCase();
+      out[language] ??= {};
+      continue;
+    }
+    const pair = /^(.*?)\s=\s(.*)$/.exec(line);
+    if (!language || !pair) continue;
+    const source = pair[1].trim();
+    if (source && !Object.hasOwn(out[language], source)) out[language][source] = pair[2].trim();
+  }
+  return out;
+}
+
+/** The terms as the settings form shows them: `[de]`, then one `name = what the screen says` a line. */
+export const termsText = (terms: WidgetTerms | undefined): string =>
+  Object.entries(terms ?? {}).map(([language, names]) =>
+    [`[${language}]`, ...Object.entries(names).map(([from, to]) => `${from} = ${to}`)].join('\n')).join('\n\n');
+
+/** How many names each language has, for a list that should not carry them all. */
+export const termCounts = (terms: WidgetTerms | undefined): Record<string, number> =>
+  Object.fromEntries(Object.entries(terms ?? {}).map(([language, names]) => [language, Object.keys(names).length]));
+
+const wordEdge = (name: string) =>
+  new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'u');
+
+/**
+ * The terms an answer from these pages needs: the names the pages write, each
+ * as a whole word, with what the screen says instead.
+ *
+ * A name written bold is a name on a screen (the knowledge's own convention,
+ * and the one the model is told to keep), so those come first; then the
+ * longer before the shorter, because "Add Staff" says more than "Staff". At
+ * most `max`, so a widget with every label of its app adds a short list to an
+ * answer, not the app.
+ */
+export function termsFor(text: string, names: Record<string, string> | undefined, max = TERMS_PER_ANSWER): [string, string][] {
+  const found: { from: string; to: string; bold: boolean }[] = [];
+  for (const [from, to] of Object.entries(names ?? {})) {
+    if (!text.includes(from) || !wordEdge(from).test(text)) continue;
+    found.push({ from, to, bold: text.includes(`**${from}**`) });
+  }
+  found.sort((a, b) => Number(b.bold) - Number(a.bold) || b.from.length - a.from.length || a.from.localeCompare(b.from));
+  return found.slice(0, max).map((term) => [term.from, term.to]);
+}
 
 /** The fields as the settings form shows them: one `key: Label` a line, `[long]` after a long one. */
 export const contextFieldsText = (fields: WidgetContextField[] | undefined): string =>

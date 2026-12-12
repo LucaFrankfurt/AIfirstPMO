@@ -1,3 +1,5 @@
+import type { WrittenLanguage } from '@kolibri/shared';
+
 /**
  * Which language a visitor writes in — one of the app's three, or one of the
  * few more the model is told of — or null, when the words do not say.
@@ -20,7 +22,9 @@ export type VisitorLanguage = 'en' | 'de' | 'fr';
 
 /**
  * The languages the model is told a visitor writes in: the app's three, and a
- * few more that Calendoora's visitors write, which it has no screens in.
+ * few more that a live instance's visitors write, which it has no screens in.
+ * The list itself is `WRITTEN_LANGUAGES` in shared, because a widget's terms
+ * are kept by these same languages and its settings form has to know them.
  *
  * Only the app's three were named, and a line in any other language left the
  * model to the rule — which a smaller model kept less well: measured on the
@@ -33,7 +37,7 @@ export type VisitorLanguage = 'en' | 'de' | 'fr';
  * a line in either is plainly not German, and its script alone does not say
  * which language it is.
  */
-export type WrittenLanguage = VisitorLanguage | 'tr' | 'es' | 'it' | 'pl' | 'nl' | 'pt' | 'th';
+export type { WrittenLanguage };
 
 const WORDS: Record<WrittenLanguage, string[]> = {
   en: [

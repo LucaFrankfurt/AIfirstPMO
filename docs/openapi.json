@@ -6700,6 +6700,19 @@
             "description": "Server-assigned, workspace-monotonic sync cursor.",
             "readOnly": true
           },
+          "terms": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "description": "What the host's app calls a name the knowledge writes, per language the visitor may write in: `{ de: { 'Add Staff': 'Mitarbeiter hinzufügen' } }`. Optional because a widget synced before the column existed has none."
+          },
           "updated_at": {
             "type": "number",
             "readOnly": true
