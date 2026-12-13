@@ -272,6 +272,11 @@ const computeAi = () => ({
    * the answer, and the list is most of what it reads. Same provider and key.
    */
   chooserModel: setting('KOLIBRI_AI_SUPPORT_CHOOSER_MODEL') ?? '',
+  /**
+   * The model that turns a ticket + PR context into a plain-language test brief.
+   * Empty falls back to `KOLIBRI_AI_MODEL`.
+   */
+  testingModel: setting('KOLIBRI_AI_TESTING_MODEL') ?? '',
   /** For a gateway, a proxy, or a model running on the same docker network. */
   baseUrl: setting('KOLIBRI_AI_BASE_URL')?.replace(/\/$/, '') ?? '',
   /**

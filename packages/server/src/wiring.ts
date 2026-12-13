@@ -31,6 +31,7 @@ import { upgradeRules } from './modules/automation/upgrade.ts';
 import { backfillTaskStamps } from './modules/work/stamps.ts';
 import { restampTasks } from './modules/work/restamp.ts';
 import { installNotifications } from './modules/notifications/effects.ts';
+import { installTestingEffects } from './modules/testing/effects.ts';
 import { installWebhookEvents } from './adapters/webhooks/effects.ts';
 import { sendMoment } from './adapters/webhooks/moments.ts';
 import { installRuleSending } from './adapters/webhooks/rule-send.ts';
@@ -71,6 +72,7 @@ import { artboardRules } from './modules/pages/rules/artboards.ts';
 import { landscapeRules } from './modules/infrastructure/rules/infrastructure.ts';
 import { rateRules } from './modules/time/rules/rates.ts';
 import { workRules } from './modules/work/rules/work.ts';
+import { testingRules } from './modules/testing/rules/testing.ts';
 import { pageRules } from './modules/pages/rules/pages.ts';
 import { chatRules } from './modules/chat/rules/chat.ts';
 import { peopleRules } from './modules/planning/rules/people.ts';
@@ -115,6 +117,7 @@ export function installEffects(): void {
   installNotifications();
   // A product changing rung tells its watchers — the products module's own rule on the same port.
   installRoadmapNotices();
+  installTestingEffects();
   installWebhookEvents();
   installRuleSending();
   // The half every binary needs, including the ones that never write.
@@ -147,7 +150,7 @@ export function installEffects(): void {
   // The order within an entity is the order they were branches in. Across
   // entities it cannot matter — one write is one entity. See `repo.onEntity`.
   for (const rule of [
-    workRules, pageRules, chatRules, planningRules, peopleRules, labelRules,
+    workRules, testingRules, pageRules, chatRules, planningRules, peopleRules, labelRules,
     budgetRules, productRules, workCountRules, rateRules, kpiRules, landscapeRules,
     mailRules, secretRules, environmentRules, decisionRules, meetingRules, incidentRules, artboardRules,
     shareRules, webhookRules, supportRules, dashboardRules, ruleRules, idleRules, byRoleRules, byPlaceRules,

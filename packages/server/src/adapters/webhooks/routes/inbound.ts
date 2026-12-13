@@ -11,17 +11,19 @@
  * secret in an unguessable URL is the same strength as a shared secret in a
  * header — as long as the URL is only ever given to the service that needs it.
  */
-import { get, run, type Row } from '../../../kernel/platform/db/index.ts';
+import { all, get, run, type Row } from '../../../kernel/platform/db/index.ts';
 import { requireAuth, requireWorkspace, requireWrite } from '../../../kernel/identity/auth.ts';
 import { env } from '../../../kernel/platform/env.ts';
 import { badRequest, HttpError, notFound, readBody, readJson, type Ctx, type Router } from '../../../kernel/platform/http.ts';
 import { byAddress, byValue, enforce, LIMITS } from '../../../kernel/identity/ratelimit.ts';
 import { token } from '../../../kernel/platform/ids.ts';
-import { canSeeProject } from '../../../kernel/write-path/repo.ts';
+import { serverClock } from '../../../kernel/write-path/bootstrap.ts';
+import { canSeeProject, writeEntity } from '../../../kernel/write-path/repo.ts';
 import { deliveryKey, receive } from '../arrivals.ts';
 import { callsOf, kindOf, lastSample } from '../inbox.ts';
 import { clearKey, setKey } from '../key.ts';
 import { deliveriesOf, replayDelivery, testHook } from '../webhooks.ts';
+import { handleGitHubWebhook, inferGitHubEvent, verifyWebhookSignature } from '../github.ts';
 
 const MAX_BODY = 2 * 1024 * 1024;
 
@@ -72,10 +74,48 @@ export function registerInboundRoutes(router: Router): void {
     // the address was renewed, or switched off, is one to the old address.
     const still = at();
     if (!still) throw notFound('No such hook');
+    const sig = typeof ctx.req.headers['x-hub-signature-256'] === 'string' ? ctx.req.headers['x-hub-signature-256'] : undefined;
+    if (sig && !verifyWebhookSignature(raw, sig, String(still.secret ?? ''))) {
+      console.warn(`[inbound-hook] signature mismatch on hook ${String(still.id)} (accepted via URL token)`);
+    }
+
+    const headerEvent = typeof ctx.req.headers['x-github-event'] === 'string' ? ctx.req.headers['x-github-event'] : undefined;
+    const event = inferGitHubEvent(headerEvent, body);
+    let ghOutcome: { handled: boolean; event: string; linked: number; updated: number } | undefined;
+    if (event !== 'push') {
+      const tasks = all<Row>(
+        still.project_id
+          ? `SELECT id, identifier, project_id, state_id FROM tasks WHERE project_id = ? AND deleted_at IS NULL`
+          : `SELECT id, identifier, project_id, state_id FROM tasks WHERE workspace_id = ? AND deleted_at IS NULL`,
+        still.project_id ?? still.workspace_id,
+      );
+      const byIdentifier = new Map(tasks.map((task) => [String(task.identifier).toUpperCase(), task]));
+      const opts = () => ({
+        workspaceId: String(still.workspace_id),
+        actorId: String(still.created_by ?? ''),
+        hlc: serverClock.now(),
+        system: true,
+        announce: true,
+      });
+      const handled = handleGitHubWebhook(event, body, still, byIdentifier, opts);
+      if (handled.handled) ghOutcome = handled;
+    }
+
     const { outcome, linked, closed, held, rules } = receive(still, body, deliveryKey(ctx.req.headers, raw), Date.now(), {
       chain: String(ctx.req.headers['x-kolibri-chain'] ?? '').trim() || null,
       event: kindOf(ctx.req.headers, body),
     });
+    if (ghOutcome) {
+      return {
+        ok: true,
+        event: ghOutcome.event,
+        linked: ghOutcome.linked + linked,
+        updated: ghOutcome.updated,
+        closed,
+        ...(held ? { held } : {}),
+        ...(rules ? { rules } : {}),
+      };
+    }
     return {
       ok: true,
       linked,

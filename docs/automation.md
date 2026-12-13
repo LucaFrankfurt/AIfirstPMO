@@ -552,3 +552,18 @@ says that it understands them when it syncs; see [`sync.md`](sync.md#rules-are-s
   rule with two halves is a rule whose sentence nobody reads to the end.
 - **A rule on every keystroke**, and one that waits a chosen number of minutes. Time is looked at once an
   hour and counted in days.
+
+## With Testing Management
+
+When `features.testing` is on, tickets produced by `feedback`-kind templates (`tasks.template_id`)
+stay integrated without cluttering the Testing queue:
+
+- Linked feedback tickets are kept out of the main `/testing` queue and never trigger AI briefs of
+  their own.
+- Their checklist criteria are fed into the parent task's AI brief prompt (`describeTaskForTesting`)
+  and shown inside the parent runner's **Feedback reviews** card (`Sign off`, `Reopen`, `Claim`,
+  `Note`), or requested manually via `+ Request review` (`POST /api/templates/:id/apply` with
+  `source_task_id`).
+- Recording **Approve & Done** or **Report issue** on the parent task automatically closes any open
+  feedback ticket(s) assigned to the tester and moves the parent task to `Done` or `In Progress` by
+  default. See [`testing.md`](testing.md).

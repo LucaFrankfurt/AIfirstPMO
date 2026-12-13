@@ -104,6 +104,29 @@ export interface FeedbackBacklink {
   label?: string;
 }
 
+/** Verdict recorded when a feedback report is linked to an active Kolibri Testing run. */
+export type FeedbackTestVerdict = 'passed' | 'failed' | 'blocked';
+export type FeedbackTestEnvironment = 'preview' | 'staging' | 'production' | 'local';
+
+/**
+ * Optional Testing Management link attached to a feedback report (for example,
+ * carried into a preview app via `?kolibri_task=WEB-42` from Kolibri Testing).
+ */
+export interface FeedbackTestingTarget {
+  /** Kolibri task UUID or identifier under test (e.g. from `?kolibri_task=…`). */
+  taskId: string;
+  /** Optional test run UUID for idempotency; defaults to `report.id`. */
+  runId?: string;
+  /** Verdict to record on the test run. Default: 'failed'. */
+  verdict?: FeedbackTestVerdict;
+  /** Environment label. Default: 'preview'. */
+  environment?: FeedbackTestEnvironment;
+  /** Optional step id from the test brief. */
+  stepId?: string;
+  /** Whether Kolibri should move the task state on pass/fail. Default: true. */
+  moveTask?: boolean;
+}
+
 /** The normalized report — the ONLY thing a FeedbackTarget consumes. */
 export interface FeedbackReport<K extends string = string> {
   /**
@@ -120,6 +143,8 @@ export interface FeedbackReport<K extends string = string> {
   /** When the app received the report (server clock). */
   createdAt: Date;
   backlink?: FeedbackBacklink | null;
+  /** When set, KolibriFeedbackTarget completes a TestRun + attaches screenshots on that task. */
+  testing?: FeedbackTestingTarget | null;
 }
 
 /** What the target created. `externalUrl` is the human backlink, when the target has one. */

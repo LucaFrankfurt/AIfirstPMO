@@ -435,7 +435,7 @@ for (const [label, options] of MODES) {
     '/portfolio', '/settings', '/settings?tab=members', '/settings?tab=data', '/settings?tab=instance',
     '/settings?tab=automation',
     '/mail', ['/settings?tab=mailboxes', openMailboxEditor],
-    '/support', `/support/${conversationId}`, '/settings?tab=widgets', `/w/${widgetId}`, '/decisions', '/meetings', `/meetings/${meetingId}`, '/incidents', `/incidents/${incidentId}`, '/secrets',
+    '/support', `/support/${conversationId}`, '/settings?tab=widgets', `/w/${widgetId}`, '/decisions', '/meetings', `/meetings/${meetingId}`, '/incidents', `/incidents/${incidentId}`, '/testing', '/secrets',
     // Behind the products switch, and reached only because the fixture above
     // turned it on. The catalogue is the widest table here and the simulation
     // tab the densest form; between them they carry every rule these checks

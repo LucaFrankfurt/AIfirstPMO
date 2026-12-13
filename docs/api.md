@@ -291,6 +291,12 @@ body again, because the same monitor may be down for the second time. Both conte
 JSON, and a form with the JSON in a field called `payload`. When something last arrived and what came
 of it is on the hook's card, and on its row as `last_received_at` and `last_result`.
 
+**GitHub Tier 1 testing events** share the same incoming hook URL (with optional
+`x-hub-signature-256` HMAC-SHA256 verification against the hook secret): `pull_request`,
+`pull_request_review`, `check_suite` / `check_run`, and `deployment_status` payloads link PRs to
+referenced task identifiers and update review state, CI status, commit SHA, and preview URLs in
+`code_refs`. See [`testing.md`](testing.md).
+
 **n8n, Make, and anything else with a webhook node.** Both directions work with no vendor-specific
 code, and the recipes — signature check, the report workflow, the MCP node — are in
 [`n8n.md`](n8n.md).
@@ -443,6 +449,9 @@ GET  /api/tasks/:id/activity                 field-level change history, with `v
 GET  /api/tasks/:id/children                 sub-tasks
 GET  /api/workspaces/:ws/by-identifier/WEB-42
 POST /api/workspaces/:ws/tasks/bulk          { ids, patch }  or  { ids, op: "delete" }
+POST /api/tasks/:id/test-brief/draft         generate or refresh AI testing brief
+POST /api/tasks/:id/test-runs/:runId/complete  record verdict (passed | failed | blocked)
+POST /api/templates/:id/apply                { project_id, assignees?, source_task_id? }
 ```
 
 ### Rules and buttons
@@ -478,13 +487,22 @@ GET  /api/projects/:id/let-in                a private project: which rules for 
 POST /api/projects/:id/let-in                { rule_id, allow, saved_at }  `saved_at` is the version that was read; needed to allow
 GET  /api/workspaces/:ws/rules/unowned       rules from before their author was recorded, for an admin
 POST /api/workspaces/:ws/rules/unowned       looked over and kept
-POST /api/templates/:id/apply                { project_id?, assignees? }  file a template by hand; `title`, `description`, `priority`, `labels`, `due_date`, `state_id`, `cycle_id` and `recurrence` where they are said already
+POST /api/templates/:id/apply                { project_id?, assignees?, source_task_id? }  file a template by hand; `title`, `description`, `priority`, `labels`, `due_date`, `state_id`, `cycle_id` and `recurrence` where they are said already
 ```
 
 A run about work the caller cannot open says that it happened and nothing else, with `hidden: true`. Where
 a project's rules send their messages is its `rule_channels`, a list out of `inbox`, `telegram`, `push` and
 `email`; somebody's own say over it is `rule_prefs` in `PATCH /api/me`: `project`, `inbox` or `off`.
 What a rule is and why it is the way it is: [`automation.md`](automation.md).
+
+### Testing notes
+
+`complete` accepts a task UUID or identifier (e.g. `WEB-42`), is idempotent per `runId`, optionally
+closes open linked feedback tickets (`close_feedback_tickets` for the caller's own, plus
+`close_all_feedback_tickets` for all linked feedback tickets, posting a reference comment on each
+closed feedback ticket), moves the task to `Done` on `passed` (or `In Progress` on `failed`) by
+default, and returns `409 Conflict` if a fresh `passed` run is sent against a task already in a
+completed/cancelled state. See [`testing.md`](testing.md).
 
 ### Pages
 

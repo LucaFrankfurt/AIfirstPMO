@@ -10,7 +10,12 @@
 //
 // Framework-agnostic: takes a standard `Request`, so it works in a Next.js route
 // handler, Hono, Remix, a Cloudflare worker or plain Node 18+.
-import type { FeedbackClientContext } from './types.ts';
+import type {
+  FeedbackClientContext,
+  FeedbackTestingTarget,
+  FeedbackTestEnvironment,
+  FeedbackTestVerdict,
+} from './types.ts';
 import { SCREENSHOT_MIME_TYPES } from './files.ts';
 import { en, type FeedbackMessages } from './messages.ts';
 
@@ -54,6 +59,7 @@ export interface FeedbackInput {
   message: string;
   clientContext: unknown;
   screenshot?: FeedbackScreenshotInput | null;
+  testing?: unknown;
 }
 
 export interface ParsedFeedbackInput<K extends string = string> {
@@ -61,6 +67,7 @@ export interface ParsedFeedbackInput<K extends string = string> {
   message: string;
   clientContext: FeedbackClientContext;
   screenshot: FeedbackScreenshotInput | null;
+  testing?: FeedbackTestingTarget | null;
 }
 
 /**
@@ -115,6 +122,40 @@ export function sanitizeClientContext(raw: unknown, limits: Partial<FeedbackLimi
   return out;
 }
 
+const VALID_VERDICTS = new Set<FeedbackTestVerdict>(['passed', 'failed', 'blocked']);
+const VALID_ENVIRONMENTS = new Set<FeedbackTestEnvironment>(['preview', 'staging', 'production', 'local']);
+
+/**
+ * Validate and normalize an optional `FeedbackTestingTarget` link so malformed
+ * optional testing metadata never breaks or exploits a feedback submission.
+ */
+export function sanitizeTestingTarget(raw: unknown): FeedbackTestingTarget | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const taskId = typeof obj.taskId === 'string' ? obj.taskId.trim().slice(0, 64) : '';
+  if (!taskId || /[\s/?#]/.test(taskId)) return null;
+
+  const out: FeedbackTestingTarget = { taskId };
+  if (typeof obj.runId === 'string') {
+    const runId = obj.runId.trim().slice(0, 64);
+    if (runId && !/[\s/?#]/.test(runId)) out.runId = runId;
+  }
+  if (typeof obj.verdict === 'string' && VALID_VERDICTS.has(obj.verdict as FeedbackTestVerdict)) {
+    out.verdict = obj.verdict as FeedbackTestVerdict;
+  }
+  if (typeof obj.environment === 'string' && VALID_ENVIRONMENTS.has(obj.environment as FeedbackTestEnvironment)) {
+    out.environment = obj.environment as FeedbackTestEnvironment;
+  }
+  if (typeof obj.stepId === 'string') {
+    const stepId = obj.stepId.trim().slice(0, 64);
+    if (stepId) out.stepId = stepId;
+  }
+  if (typeof obj.moveTask === 'boolean') {
+    out.moveTask = obj.moveTask;
+  }
+  return out;
+}
+
 export interface ParseOptions<K extends string> extends InputOptions {
   /** The kinds this app accepts. Anything else is refused rather than defaulted. */
   kinds: readonly K[];
@@ -156,11 +197,14 @@ export function parseFeedbackInput<K extends string>(
     }
   }
 
+  const testing = input.testing !== undefined ? sanitizeTestingTarget(input.testing) : null;
+
   return {
     kind: input.kind as K,
     message,
     clientContext: sanitizeClientContext(input.clientContext, limits),
     screenshot,
+    ...(testing ? { testing } : {}),
   };
 }
 
@@ -239,6 +283,16 @@ export async function readFeedbackForm(request: Request, options: InputOptions =
     screenshot = { bytes: new Uint8Array(await file.arrayBuffer()), contentType: file.type };
   }
 
+  const rawTesting = form.get('testing');
+  let testing: unknown;
+  if (typeof rawTesting === 'string' && rawTesting.length > 0 && rawTesting.length < limits.maxContextJsonLength) {
+    try {
+      testing = JSON.parse(rawTesting);
+    } catch {
+      testing = undefined;
+    }
+  }
+
   const kind = form.get('kind');
   const message = form.get('message');
   return {
@@ -246,5 +300,6 @@ export async function readFeedbackForm(request: Request, options: InputOptions =
     message: typeof message === 'string' ? message : '',
     clientContext,
     screenshot,
+    ...(testing !== undefined ? { testing } : {}),
   };
 }
