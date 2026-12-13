@@ -173,18 +173,22 @@ and people tend to report bugs precisely when something is down.
 ## Testing Management mode
 
 When a preview deployment URL is opened from Kolibri Testing (`?kolibri_task=<id>&kolibri_env=preview`),
-the reporter can attach findings directly to that task's test run instead of filing a separate bug
-ticket:
+the reporter can opt in to attach findings directly to that task's test run instead of filing a
+separate bug ticket:
 
 1. In the browser, call `readTestingContextFromUrl()` (`@kolibri-day/feedback/browser`) to detect
-   `{ task, environment }` (and optionally persist it across client-side navigations in
-   `sessionStorage`). Pass `testing` to `submitFeedback(...)`.
-2. On your server, `parseFeedbackInput` preserves the validated `testing` target (`FeedbackTestingTarget`,
-   normalised via `sanitizeTestingTarget`) so it is stored with the `FeedbackReport`.
-3. `KolibriFeedbackTarget.submit` checks `report.testing?.task`: when present, it calls
-   `POST /api/tasks/:task/test-runs/:runId/complete` (using `report.id` as the idempotent `runId`)
-   and uploads any attached screenshot to that task, where it appears under **Screenshots & evidence**
-   inside the Kolibri runner.
+   `{ taskId, environment, stepId }` (persisted in `sessionStorage` with a 2-hour TTL, and cleared
+   automatically once `submitFeedback(...)` succeeds). Only pass `testing` to `submitFeedback(...)`
+   when the reporter explicitly chooses to attach to the active test.
+2. On your server, `parseFeedbackInput` preserves the sanitized `testing` target (`FeedbackTestingTarget`:
+   `taskId`, optional `environment`, optional `stepId` — client `verdict`, `runId`, and `moveTask`
+   fields are stripped so browser users cannot alter workflow state or forge approvals).
+3. `KolibriFeedbackTarget.submit` checks `report.testing?.taskId` (and optional `config.testingKinds`
+   allowlist): when present, it calls `POST /api/tasks/:task/test-runs/:runId/complete` scoped to the
+   configured `workspaceId` + `projectId` with server-enforced `verdict: 'failed'` and
+   `move_task: false` by default (`config.testingMoveTask`), falling back to creating a normal
+   feedback ticket if the target returns `403` or `404`. Any captured screenshot is uploaded to the
+   target task and appears under **Screenshots & evidence** inside the Kolibri runner.
 
 ## Configuration
 

@@ -54,7 +54,7 @@ describe('buildFeedbackForm', () => {
 });
 
 describe('readTestingContextFromUrl', () => {
-  it('reads ?kolibri_task from URL, persists to storage across routes, and clears on demand', () => {
+  it('reads ?kolibri_task from URL, persists to storage within TTL, expires, and clears after submit', async () => {
     const store = new Map<string, string>();
     const storage = {
       getItem: (k: string) => store.get(k) ?? null,
@@ -62,14 +62,37 @@ describe('readTestingContextFromUrl', () => {
       removeItem: (k: string) => { store.delete(k); },
     };
 
+    const t0 = 1_000_000;
     const fromUrl = readTestingContextFromUrl(
       'https://preview.example/checkout?kolibri_task=WEB-42&kolibri_env=preview&kolibri_step=step-2',
       storage,
+      { now: t0 },
     );
     assert.deepEqual(fromUrl, { taskId: 'WEB-42', environment: 'preview', stepId: 'step-2' });
 
-    const fromStorage = readTestingContextFromUrl('https://preview.example/another-page', storage);
+    const fromStorage = readTestingContextFromUrl('https://preview.example/another-page', storage, { now: t0 + 60_000 });
     assert.deepEqual(fromStorage, { taskId: 'WEB-42', environment: 'preview', stepId: 'step-2' });
+
+    // Expired stored context is purged and returns null so unrelated browsing later is not misrouted.
+    assert.equal(
+      readTestingContextFromUrl('https://preview.example/later', storage, { now: t0 + 3 * 60 * 60 * 1000 }),
+      null,
+    );
+    assert.equal(store.has('kolibri:testing-context'), false);
+
+    // Re-seed via URL and verify submitFeedback clears stored testing context on success.
+    const ctx = readTestingContextFromUrl('https://preview.example/checkout?kolibri_task=WEB-42', storage, { now: t0 });
+    assert.ok(ctx);
+    const res = await submitFeedback(
+      '/api/feedback',
+      { kind: 'BUG', message: 'broken', testing: ctx },
+      {
+        fetch: async () => new Response(JSON.stringify({ ok: true, id: 'rep-2' }), { status: 201 }),
+        storage,
+      },
+    );
+    assert.deepEqual(res, { ok: true, id: 'rep-2' });
+    assert.equal(readTestingContextFromUrl('https://preview.example/next', storage, { now: t0 + 1000 }), null);
 
     clearTestingContext(storage);
     assert.equal(readTestingContextFromUrl('https://preview.example/another-page', storage), null);

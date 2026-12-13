@@ -18,7 +18,7 @@
  * has something to be measured against. It is idempotent, so calling it twice
  * (a test that boots the server and also seeds) is not a bug.
  */
-import { backfillEnvironments, backfillPageStatuses, backfillPageTypes } from './kernel/write-path/bootstrap.ts';
+import { backfillEnvironments, backfillPageStatuses, backfillPageTypes, backfillTaskTemplateIds } from './kernel/write-path/bootstrap.ts';
 import { untiePageOrder } from './modules/pages/order.ts';
 import { installSettling } from './modules/automation/clock.ts';
 import { installSame } from './modules/automation/same.ts';
@@ -184,6 +184,9 @@ function bringUpToDate(): void {
     // A date for the rungs set before the server kept one, from the stamp of the
     // write that set them — so "since when" and the roadmap's rule can read it.
     backfillStageStamps();
+    // Record template_id on tasks created by older automation runs so Testing
+    // recognises feedback/review tickets consistently.
+    backfillTaskTemplateIds();
     // When each task came to its column and was last touched, for the ones from
     // before that was kept — before the rules, whose log it reads one thing from.
     backfillTaskStamps();

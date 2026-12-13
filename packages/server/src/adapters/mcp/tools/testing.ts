@@ -26,6 +26,7 @@ import {
 import { all, get, limitOf, type Row } from '../../../kernel/platform/db/index.ts';
 import { env } from '../../../kernel/platform/env.ts';
 import { hasFeature } from '../../../kernel/platform/features.ts';
+import { HttpError } from '../../../kernel/platform/http.ts';
 import { uid } from '../../../kernel/platform/ids.ts';
 import { canSeeProject, serialize, writeEntity } from '../../../kernel/write-path/repo.ts';
 import { generateAndSaveTestBrief } from '../../../modules/testing/brief.ts';
@@ -90,6 +91,13 @@ function runsFor(taskId: string) {
   ).map((row) => serialize('testRun', row)!);
 }
 
+function subtaskTitlesFor(taskId: string): string[] {
+  return all<Row>(
+    `SELECT title FROM tasks WHERE parent_id = ? AND deleted_at IS NULL`,
+    taskId,
+  ).map((row) => String(row.title ?? ''));
+}
+
 export const testingTools: ToolDef[] = [
   {
     name: 'list_testing_queue',
@@ -130,32 +138,47 @@ export const testingTools: ToolDef[] = [
         params.push(cycle.id);
       }
 
+      const stateRows = all<Row>(
+        project
+          ? `SELECT * FROM states WHERE project_id = ? AND deleted_at IS NULL`
+          : `SELECT * FROM states WHERE workspace_id = ? AND deleted_at IS NULL`,
+        project ? project.id : workspaceId,
+      );
+      const statesByProject = new Map<string, State[]>();
+      for (const row of stateRows) {
+        const pid = String(row.project_id);
+        if (!canSeeProject(ctx.auth.userId, pid)) continue;
+        const arr = statesByProject.get(pid) ?? [];
+        arr.push(toState(row));
+        statesByProject.set(pid, arr);
+      }
+      const testingStateIds: string[] = [];
+      const stateById = new Map<string, State>();
+      for (const projectStates of statesByProject.values()) {
+        for (const st of projectStates) {
+          if (isTestingState(st, projectStates)) {
+            testingStateIds.push(st.id);
+            stateById.set(st.id, st);
+          }
+        }
+      }
+      if (!testingStateIds.length) return { items: [], count: 0 };
+
+      where.push(`t.state_id IN (${testingStateIds.map(() => '?').join(',')})`);
+      params.push(...testingStateIds);
+
       const tasks = all<Row>(
-        `SELECT t.* FROM tasks t WHERE ${where.join(' AND ')} ORDER BY t.updated_at DESC LIMIT 400`,
+        `SELECT t.* FROM tasks t WHERE ${where.join(' AND ')} ORDER BY t.updated_at DESC`,
         ...params,
       ).filter((row) => canSeeProject(ctx.auth.userId, String(row.project_id)));
-
-      const statesByProject = new Map<string, State[]>();
-      const getStates = (projectId: string): State[] => {
-        let cached = statesByProject.get(projectId);
-        if (!cached) {
-          cached = all<Row>(
-            `SELECT * FROM states WHERE project_id = ? AND deleted_at IS NULL`,
-            projectId,
-          ).map(toState);
-          statesByProject.set(projectId, cached);
-        }
-        return cached;
-      };
 
       const limit = limitOf(args.limit, 50, 200);
       const items = [];
 
       for (const task of tasks) {
         if (isFeedbackTaskRow(task)) continue;
-        const projectStates = getStates(String(task.project_id));
-        const state = projectStates.find((s) => s.id === task.state_id);
-        if (!isTestingState(state, projectStates)) continue;
+        const state = stateById.get(String(task.state_id ?? ''));
+        if (!state) continue;
 
         const brief = briefFor(String(task.id));
         const refs = codeRefsFor(String(task.id));
@@ -171,7 +194,11 @@ export const testingTools: ToolDef[] = [
         const stale = brief
           ? isBriefStale(
             { source_fingerprint: String(brief.source_fingerprint ?? '') },
-            Number(task.updated_at ?? 0),
+            {
+              title: String(task.title ?? ''),
+              description: String(task.description ?? ''),
+              subtask_titles: subtaskTitlesFor(String(task.id)),
+            },
             refs.map((r) => ({
               external_id: String(r.external_id ?? ''),
               head_sha: r.head_sha ? String(r.head_sha) : null,
@@ -237,7 +264,11 @@ export const testingTools: ToolDef[] = [
       const stale = brief
         ? isBriefStale(
           { source_fingerprint: String(brief.source_fingerprint ?? '') },
-          Number(task.updated_at ?? 0),
+          {
+            title: String(task.title ?? ''),
+            description: String(task.description ?? ''),
+            subtask_titles: subtaskTitlesFor(String(task.id)),
+          },
           refs.map((r) => ({
             external_id: String(r.external_id ?? ''),
             head_sha: r.head_sha ? String(r.head_sha) : null,
@@ -294,7 +325,11 @@ export const testingTools: ToolDef[] = [
 
       const refs = codeRefsFor(String(task.id));
       const fingerprint = sourceFingerprint(
-        Number(task.updated_at ?? 0),
+        {
+          title: String(task.title ?? ''),
+          description: String(task.description ?? ''),
+          subtask_titles: subtaskTitlesFor(String(task.id)),
+        },
         refs.map((r) => ({
           external_id: String(r.external_id ?? ''),
           head_sha: r.head_sha ? String(r.head_sha) : null,
@@ -491,6 +526,7 @@ export const testingTools: ToolDef[] = [
       }));
 
       let movedTo: string | null = null;
+      let moveWarning: string | null = feedbackOutcome.warnings[0] ?? null;
       if (args.move_task !== false && feedbackOutcome.shouldMoveTask && (verdict === 'passed' || verdict === 'failed')) {
         const projectStates = all<Row>(
           `SELECT * FROM states WHERE project_id = ? AND deleted_at IS NULL`,
@@ -498,8 +534,15 @@ export const testingTools: ToolDef[] = [
         ).map(toState);
         const target = testingTargetState(projectStates, verdict);
         if (target && target.id !== task.state_id) {
-          writeEntity('task', String(task.id), { state_id: target.id }, writeOpts(workspaceId, ctx));
-          movedTo = target.name;
+          try {
+            writeEntity('task', String(task.id), { state_id: target.id }, writeOpts(workspaceId, ctx));
+            movedTo = target.name;
+          } catch (err) {
+            // Mirror the HTTP route: keep the recorded verdict and surface role refusal as a warning
+            // so retries don't duplicate test rounds.
+            if (err instanceof HttpError) moveWarning = err.message;
+            else throw err;
+          }
         }
       }
 
@@ -521,6 +564,7 @@ export const testingTools: ToolDef[] = [
         moved_to: movedTo,
         closed_feedback: closedFeedbackList,
         remaining_feedback_count: feedbackOutcome.remainingOpen.length,
+        ...(moveWarning ? { warning: moveWarning } : {}),
       };
     },
   },

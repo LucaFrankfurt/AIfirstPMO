@@ -262,21 +262,20 @@ describe('readFeedbackForm', () => {
     assert.equal(error.status, 400);
   });
 
-  it('sanitizes valid testing targets and drops malformed or disallowed fields', () => {
+  it('sanitizes valid testing targets, strips privileged verdict/moveTask/runId, and drops malformed fields', () => {
     assert.deepEqual(
       sanitizeTestingTarget({
         taskId: 'WEB-12',
-        verdict: 'blocked',
+        runId: 'forged-run-id',
+        verdict: 'passed',
         environment: 'staging',
         stepId: 'step-3',
         moveTask: false,
       }),
       {
         taskId: 'WEB-12',
-        verdict: 'blocked',
         environment: 'staging',
         stepId: 'step-3',
-        moveTask: false,
       },
     );
     assert.equal(sanitizeTestingTarget({ taskId: '../bad/path' }), null);

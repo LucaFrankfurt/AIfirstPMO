@@ -77,6 +77,10 @@ export interface KolibriConfig {
   kindLabels?: FormatOptions['kindLabels'];
   /** Keep the reported URL's query string and fragment in the ticket. Default: false. */
   fullUrl?: FormatOptions['fullUrl'];
+  /** Whether widget reports linked to a testing task may move the task back to In Progress. Default: false. */
+  testingMoveTask?: boolean;
+  /** Optional allowlist of report kinds that attach to Testing runs (others file normal tasks). */
+  testingKinds?: readonly string[];
 }
 
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -192,14 +196,14 @@ export class KolibriFeedbackTarget implements FeedbackTarget {
     }
   }
 
-  private async completeTestRun(report: FeedbackReport, target: FeedbackTestingTarget): Promise<string> {
-    const runId = target.runId || report.id;
-    const verdict = target.verdict ?? 'failed';
+  private async completeTestRun(report: FeedbackReport, target: FeedbackTestingTarget): Promise<string | null> {
+    const runId = report.id;
+    const verdict = 'failed';
     const format: FormatOptions = { messages: this.messages, kindLabels: this.config.kindLabels, fullUrl: this.config.fullUrl };
     const stepResults = target.stepId
       ? [{
         step_id: target.stepId,
-        status: verdict === 'passed' ? 'pass' : 'fail',
+        status: 'fail',
         note: report.message.trim().slice(0, 500),
       }]
       : undefined;
@@ -210,16 +214,25 @@ export class KolibriFeedbackTarget implements FeedbackTarget {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          workspace_id: this.config.workspaceId,
+          project_id: this.config.projectId,
           verdict,
           environment: target.environment ?? 'preview',
           environment_url: typeof report.client?.url === 'string' ? report.client.url : null,
           notes: buildDescriptionMarkdown(report, format),
           ...(stepResults ? { step_results: stepResults } : {}),
-          move_task: target.moveTask ?? true,
+          move_task: this.config.testingMoveTask ?? false,
+          close_feedback_tickets: false,
           post_comment: true,
         }),
       },
     );
+
+    if (res.status === 403 || res.status === 404) {
+      // Target task is gone, moved outside the configured project, or inaccessible:
+      // fall back to filing a normal feedback task rather than dropping the report.
+      return null;
+    }
 
     if (!res.ok) {
       const body = await errorBody(res);
@@ -300,11 +313,17 @@ export class KolibriFeedbackTarget implements FeedbackTarget {
    * on `report.id` / `runId`, and re-running repairs any missing notes/uploads.
    */
   async submit(report: FeedbackReport, _resume?: FeedbackResume): Promise<FeedbackSubmission> {
-    if (report.testing?.taskId) {
+    const useTesting = Boolean(
+      report.testing?.taskId
+      && (!this.config.testingKinds || this.config.testingKinds.includes(report.kind)),
+    );
+    if (useTesting && report.testing) {
       const taskId = await this.completeTestRun(report, report.testing);
-      const externalUrl = this.testingUrl(taskId);
-      const attachmentsUploaded = await this.uploadAttachments(taskId, report, externalUrl);
-      return { externalId: taskId, externalUrl, attachmentsUploaded };
+      if (taskId) {
+        const externalUrl = this.testingUrl(taskId);
+        const attachmentsUploaded = await this.uploadAttachments(taskId, report, externalUrl);
+        return { externalId: taskId, externalUrl, attachmentsUploaded };
+      }
     }
     await this.createTask(report);
     const attachmentsUploaded = await this.uploadAttachments(report.id, report);

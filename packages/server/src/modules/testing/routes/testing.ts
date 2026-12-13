@@ -26,7 +26,7 @@ import { serverClock } from '../../../kernel/write-path/bootstrap.ts';
 import { canSeeProject, serialize, writeEntity } from '../../../kernel/write-path/repo.ts';
 import { AiError } from '../../../adapters/ai/ai.ts';
 import { generateAndSaveTestBrief } from '../brief.ts';
-import { resolveFeedbackOnVerdict } from '../feedback.ts';
+import { linkedFeedbackRows, resolveFeedbackOnVerdict } from '../feedback.ts';
 
 const TESTING_LIMIT = { burst: env.ai.burst, everySeconds: env.ai.everySeconds, deepens: false };
 
@@ -114,23 +114,9 @@ export function registerTestingRoutes(router: Router): void {
     const auth = requireAuth(ctx);
     if (!auth.scopes.has('write')) throw forbidden('Token is read-only');
 
-    let task = get<Row>(`SELECT * FROM tasks WHERE id = ? AND deleted_at IS NULL`, ctx.params.id);
-    if (!task) {
-      const byIdentifier = all<Row>(
-        `SELECT * FROM tasks WHERE UPPER(identifier) = UPPER(?) AND deleted_at IS NULL`,
-        ctx.params.id,
-      ).filter((row) => canSeeProject(auth.userId, String(row.project_id)));
-      if (byIdentifier.length === 1) task = byIdentifier[0];
-    }
-    if (!task) throw notFound('No such task');
-
-    const workspaceId = String(task.workspace_id);
-    const role = requireWorkspace(ctx, workspaceId);
-    if (!hasRole(role, 'member')) throw forbidden('Guests cannot record test runs');
-    if (!canSeeProject(auth.userId, String(task.project_id))) throw notFound('No such task');
-    if (!hasFeature(workspaceId, 'testing')) throw forbidden('Testing is switched off for this workspace');
-
     const body = await readJson<{
+      workspace_id?: string | null;
+      project_id?: string | null;
       verdict?: TestRunVerdict;
       brief_id?: string | null;
       step_results?: TestStepResult[];
@@ -144,6 +130,41 @@ export function registerTestingRoutes(router: Router): void {
       close_feedback_tickets?: boolean;
       close_all_feedback_tickets?: boolean;
     }>(ctx);
+
+    const scopeWorkspace = typeof body.workspace_id === 'string' && body.workspace_id.trim()
+      ? body.workspace_id.trim()
+      : null;
+    const scopeProject = typeof body.project_id === 'string' && body.project_id.trim()
+      ? body.project_id.trim()
+      : null;
+
+    let task = get<Row>(`SELECT * FROM tasks WHERE id = ? AND deleted_at IS NULL`, ctx.params.id);
+    if (!task) {
+      const sql = scopeProject
+        ? `SELECT * FROM tasks WHERE UPPER(identifier) = UPPER(?) AND project_id = ? AND deleted_at IS NULL`
+        : scopeWorkspace
+          ? `SELECT * FROM tasks WHERE UPPER(identifier) = UPPER(?) AND workspace_id = ? AND deleted_at IS NULL`
+          : `SELECT * FROM tasks WHERE UPPER(identifier) = UPPER(?) AND deleted_at IS NULL`;
+      const sqlParams = scopeProject
+        ? [ctx.params.id, scopeProject]
+        : scopeWorkspace
+          ? [ctx.params.id, scopeWorkspace]
+          : [ctx.params.id];
+      const byIdentifier = all<Row>(sql, ...sqlParams)
+        .filter((row) => canSeeProject(auth.userId, String(row.project_id)));
+      if (byIdentifier.length === 1) task = byIdentifier[0];
+    }
+    if (!task) throw notFound('No such task');
+
+    const workspaceId = String(task.workspace_id);
+    if (scopeWorkspace && workspaceId !== scopeWorkspace) throw notFound('No such task');
+    const role = requireWorkspace(ctx, workspaceId);
+    if (!hasRole(role, 'member')) throw forbidden('Guests cannot record test runs');
+    if (!canSeeProject(auth.userId, String(task.project_id))) throw notFound('No such task');
+    if (scopeProject && String(task.project_id) !== scopeProject) {
+      throw forbidden('Task is outside the configured project');
+    }
+    if (!hasFeature(workspaceId, 'testing')) throw forbidden('Testing is switched off for this workspace');
 
     const verdict = body.verdict;
     if (!verdict || !(TEST_RUN_VERDICTS as readonly string[]).includes(verdict) || verdict === 'in_progress') {
@@ -171,7 +192,18 @@ export function registerTestingRoutes(router: Router): void {
       task.id,
     );
 
-    if (verdict === 'passed' && !existingRun) {
+    if (existingRun?.finished_at) {
+      const remainingOpen = linkedFeedbackRows(String(task.id)).filter((fb) => !fb.completed).length;
+      return {
+        run: serialize('testRun', existingRun),
+        moved_to: null,
+        closed_feedback: [],
+        remaining_feedback_count: remainingOpen,
+        already_completed: true,
+      };
+    }
+
+    if (verdict === 'passed') {
       const currentState = task.state_id
         ? get<Row>(`SELECT group_key FROM states WHERE id = ? AND deleted_at IS NULL`, task.state_id)
         : undefined;
@@ -181,7 +213,6 @@ export function registerTestingRoutes(router: Router): void {
     }
 
     const hlc = serverClock.now();
-    const alreadyFinished = Boolean(existingRun?.finished_at);
     const runPatch: Record<string, unknown> = {
       workspace_id: workspaceId,
       project_id: task.project_id,
@@ -245,7 +276,7 @@ export function registerTestingRoutes(router: Router): void {
     }
 
     const shouldComment = verdict === 'failed' || verdict === 'blocked' || !!notes;
-    if (body.post_comment !== false && !alreadyFinished && shouldComment) {
+    if (body.post_comment !== false && shouldComment) {
       const brief = get<Row>(
         `SELECT steps FROM test_briefs WHERE id = ? AND deleted_at IS NULL`,
         savedRun.brief_id ?? '',

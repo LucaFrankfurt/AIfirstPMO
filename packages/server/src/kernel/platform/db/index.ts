@@ -447,17 +447,6 @@ db.exec(`CREATE INDEX IF NOT EXISTS tasks_recurred_from ON tasks (recurred_from)
 db.exec(`CREATE INDEX IF NOT EXISTS automation_runs_chain ON automation_runs (chain_id)`);
 // Look up tasks instantiated from a given template.
 db.exec(`CREATE INDEX IF NOT EXISTS tasks_template ON tasks (template_id)`);
-db.exec(`
-  UPDATE tasks
-     SET template_id = (
-       SELECT a.template_id FROM automation_runs r
-         JOIN automations a ON a.id = r.automation_id
-        WHERE r.created_task_id = tasks.id AND a.template_id IS NOT NULL
-        ORDER BY r.created_at DESC LIMIT 1
-     )
-   WHERE template_id IS NULL
-     AND EXISTS (SELECT 1 FROM automation_runs r WHERE r.created_task_id = tasks.id)
-`);
 // An index written before `search_refs` existed: map its rows once.
 db.exec(`
   INSERT OR IGNORE INTO search_refs (kind, ref_id, doc)

@@ -724,7 +724,7 @@ export function BoardView({
       patch.labels = groupId === 'none' ? [] : [...new Set([...(task.labels ?? []), own])];
     }
     const runUpdate = (assignees?: string[]) => {
-      const nextPatch = { ...patch, ...(assignees ? { assignees } : {}) };
+      const nextPatch: Record<string, unknown> = { ...patch, ...(assignees ? { assignees } : {}) };
       // Not dropped where the column will not have it, and told why.
       if (!change([task], nextPatch) && nextPatch.state_id !== undefined && nextPatch.state_id !== task.state_id) return;
 

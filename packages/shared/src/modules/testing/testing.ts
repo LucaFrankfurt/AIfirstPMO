@@ -68,29 +68,56 @@ export function testingTargetState<T extends Pick<State, 'id' | 'name' | 'group_
     ?? ordered.find((one) => one.group_key === 'unstarted');
 }
 
+export interface BriefSourceTask {
+  title?: string | null;
+  description?: string | null;
+  subtask_titles?: readonly string[];
+}
+
+function hashText(input: string): string {
+  // Dual 32-bit FNV-1a gives a synchronous, zero-dependency 64-bit hex digest
+  // that runs identically in Node and the browser without SubtleCrypto async overhead.
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < input.length; i++) {
+    const c = input.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193);
+    h2 = Math.imul(h2 ^ (c + (i & 0xff)), 0x85ebca6b);
+  }
+  return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
+}
+
 /**
  * Deterministic fingerprint of the inputs a test brief was derived from.
- * Changing the task (new `updated_at`) or pushing a new PR commit (`head_sha`)
- * shifts the fingerprint so the UI can flag the brief as stale.
+ * Only changes to content (title, description, subtasks) or PR commit/state
+ * shift the fingerprint — state moves, assignees, or label tweaks do not.
  */
 export function sourceFingerprint(
-  taskUpdatedAt: number,
+  task: BriefSourceTask,
   codeRefs: readonly Pick<CodeRef, 'external_id' | 'head_sha' | 'state'>[],
 ): string {
+  const title = String(task.title ?? '').trim();
+  const description = String(task.description ?? '').trim();
+  const subtasks = [...(task.subtask_titles ?? [])]
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .sort()
+    .join('\n');
+  const contentHash = `v2:${hashText(`${title}\0${description}\0${subtasks}`)}`;
   const refs = [...codeRefs]
     .map((one) => `${one.external_id}:${one.head_sha ?? ''}:${one.state ?? ''}`)
     .sort()
     .join('|');
-  return refs ? `${taskUpdatedAt}:${refs}` : String(taskUpdatedAt);
+  return refs ? `${contentHash}:${refs}` : contentHash;
 }
 
 export function isBriefStale(
   brief: Pick<TestBrief, 'source_fingerprint'> | undefined,
-  taskUpdatedAt: number,
+  task: BriefSourceTask,
   codeRefs: readonly Pick<CodeRef, 'external_id' | 'head_sha' | 'state'>[],
 ): boolean {
   if (!brief?.source_fingerprint) return false;
-  return brief.source_fingerprint !== sourceFingerprint(taskUpdatedAt, codeRefs);
+  return brief.source_fingerprint !== sourceFingerprint(task, codeRefs);
 }
 
 /** Next 1-based round number for a task's test runs. */

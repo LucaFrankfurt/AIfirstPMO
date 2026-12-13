@@ -158,7 +158,7 @@ are the manual for running and extending it.
 | **Files** | Content-addressed uploads with de-duplication, client-side image downscaling and offline caching; on the data volume by default, or in any S3-compatible bucket (MinIO, Ceph, R2, AWS) with pre-signed downloads. [Storage](docs/storage.md) |
 | **The vault** | Credentials kept somewhere better than a page: per person or per workspace, sealed with a key that lives beside the database rather than in it. A copied database, a backup, a workspace export, a synced device and an over-broad API token all come away with labels and no values — the value leaves the server through exactly one route, which writes an audit row naming who read what. A rotation cadence per secret, and the list says which have gone stale. An assistant gets the labels and never a value. The operator of your own server can read everything, which is what self-hosting means and is said on the screen too. [The vault](docs/secrets.md) |
 | **Calendar** | A subscribable `.ics` link per person or per saved view — Google, Apple, Outlook, Thunderbird, DAVx5. The link does not exist until you ask for it, and one button makes every copy of the old one stop working. [Details](docs/calendar.md) |
-| **Integration** | A REST API for every entity, scoped API tokens, signed outgoing webhooks with a delivery log, retries and a replay button (Slack and Discord shapes too) and incoming ones that link a commit to the task it names or set off a rule for a merged pull request, an alert or any other call, plus an MCP server over HTTP and stdio with 179 tools, 6 prompts and page resources. [API](docs/api.md) · [OpenAPI](docs/openapi.json) · [MCP](docs/mcp.md) · [n8n](docs/n8n.md) |
+| **Integration** | A REST API for every entity, scoped API tokens, signed outgoing webhooks with a delivery log, retries and a replay button (Slack and Discord shapes too) and incoming ones that link a commit to the task it names or set off a rule for a merged pull request, an alert or any other call, plus an MCP server over HTTP and stdio with 185 tools, 7 prompts and page resources. [API](docs/api.md) · [OpenAPI](docs/openapi.json) · [MCP](docs/mcp.md) · [n8n](docs/n8n.md) |
 | **Spec reviews** | Optional, manual and off by default: a button (*Check ticket clarity*) asks a model to read a task back and suggest clearer wording, with the replacement already written and applied only by a click; hides automatically once a task enters Testing or Done. Anthropic, Gemini or OpenRouter, chosen by an environment variable. [What leaves the instance](docs/ai.md) |
 | **Testing management** | A dedicated `/testing` queue and focused QA/UAT runner where both technical QA and business reviewers read plain-language testing briefs (generated via MCP coding agents, AI auto-drafting on entering a Testing column, or manual edits), check off test steps, inspect linked GitHub PR/CI/preview links, coordinate feedback review tickets, and record **Approve & Done** or **Report issue** verdicts (including screenshots sent back from `@kolibri-day/feedback`). Off by default; switched on per workspace. [Testing](docs/testing.md) |
 | **Languages** | English, German and French throughout — interface, notifications and emails, each in the recipient's own language. French is machine-written and says so under the language picker, because an unchecked translation is worth having and worth admitting to. [Adding one](docs/i18n.md) |
@@ -185,7 +185,7 @@ it grants is an ordinary token you can revoke in Settings.
 A read-only token (`scopes: "read"`) is refused for every write tool, so you can hand an assistant a
 view of the backlog without handing it a pen.
 
-**179 tools**, in these groups:
+**185 tools**, in these groups:
 
 | | |
 |---|---|
@@ -342,7 +342,7 @@ KOLIBRI_LOCALE=fr node scripts/smoke.mjs  # and the French one
 
 npm run check:openapi     # docs/openapi.json, against the registry and every route file
 npm run check:css         # every class the source uses is actually defined — no build needed
-npm run check:responsive  # 58 screens, 340px to 1600px in 20px steps, looking for overflow
+npm run check:responsive  # 59 screens, 340px to 1600px in 20px steps, looking for overflow
 npm run check:contrast    # WCAG ratios for every element that renders text, light and dark
 npm run check:a11y        # names, keyboard reach, focus rings, landmarks, 24px targets
 npm run check:packaged    # the iOS/Android way in: bundle on its own origin, server elsewhere

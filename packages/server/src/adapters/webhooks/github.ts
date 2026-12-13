@@ -7,7 +7,7 @@
  */
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { CodeRefCi, CodeRefReview, CodeRefState } from '@kolibri/shared';
-import { all, get, type Row } from '../../kernel/platform/db/index.ts';
+import { all, get, run, type Row } from '../../kernel/platform/db/index.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 import { writeEntity, type WriteOpts } from '../../kernel/write-path/repo.ts';
 
@@ -45,6 +45,55 @@ function scopedRefs(hook: Row, sql: string, ...params: unknown[]): Row[] {
     ...(hook.project_id ? [hook.project_id] : []),
     ...params,
   );
+}
+
+function aggregateCiStatus(refId: string, sha: string): { status: CodeRefCi | null; url: string | null } {
+  const rows = all<Row>(
+    `SELECT status, url FROM code_ref_checks WHERE code_ref_id = ? AND head_sha = ? ORDER BY updated_at DESC`,
+    refId,
+    sha,
+  );
+  if (!rows.length) return { status: null, url: null };
+  const failed = rows.find((r) => r.status === 'failure');
+  if (failed) return { status: 'failure', url: failed.url ? String(failed.url) : null };
+  const pending = rows.find((r) => r.status === 'pending');
+  if (pending) return { status: 'pending', url: pending.url ? String(pending.url) : null };
+  const passed = rows.find((r) => r.status === 'success');
+  if (passed) return { status: 'success', url: passed.url ? String(passed.url) : null };
+  return { status: null, url: null };
+}
+
+function recordCiCheck(
+  ref: Row,
+  sha: string,
+  sourceKey: string,
+  status: CodeRefCi,
+  url: string | null,
+  opts: () => WriteOpts,
+): void {
+  const refId = String(ref.id);
+  run(
+    `DELETE FROM code_ref_checks WHERE code_ref_id = ? AND head_sha != ?`,
+    refId,
+    sha,
+  );
+  run(
+    `INSERT INTO code_ref_checks (code_ref_id, head_sha, source_key, status, url, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT (code_ref_id, head_sha, source_key)
+     DO UPDATE SET status = excluded.status, url = COALESCE(excluded.url, code_ref_checks.url), updated_at = excluded.updated_at`,
+    refId,
+    sha,
+    sourceKey,
+    status,
+    url,
+    Date.now(),
+  );
+  const agg = aggregateCiStatus(refId, sha);
+  writeEntity('codeRef', refId, {
+    ci_status: agg.status,
+    ...(agg.url ? { ci_url: agg.url } : {}),
+  }, opts());
 }
 
 function prStateOf(pr: any): CodeRefState {
@@ -118,11 +167,14 @@ export function handleGitHubWebhook(
     let updated = 0;
     for (const task of matched) {
       const existing = get<Row>(
-        `SELECT id FROM code_refs WHERE task_id = ? AND external_id = ? AND deleted_at IS NULL LIMIT 1`,
+        `SELECT id, head_sha FROM code_refs WHERE task_id = ? AND external_id = ? AND deleted_at IS NULL LIMIT 1`,
         task.id,
         externalId,
       );
       const id = existing ? String(existing.id) : uid();
+      const headSha = pr.head?.sha ? String(pr.head.sha) : null;
+      const shaChanged = Boolean(existing && headSha && existing.head_sha && existing.head_sha !== headSha);
+      const nextCi = shaChanged && headSha ? aggregateCiStatus(id, headSha) : null;
       writeEntity('codeRef', id, {
         workspace_id: hook.workspace_id,
         project_id: task.project_id,
@@ -137,8 +189,9 @@ export function handleGitHubWebhook(
         branch,
         author: pr.user?.login ? String(pr.user.login) : null,
         state: prStateOf(pr),
-        head_sha: pr.head?.sha ? String(pr.head.sha) : null,
+        head_sha: headSha,
         summary,
+        ...(nextCi ? { ci_status: nextCi.status, ci_url: nextCi.url } : {}),
       }, opts());
       if (existing) updated++;
       else linked++;
@@ -165,22 +218,24 @@ export function handleGitHubWebhook(
     const ciUrl = typeof suite.url === 'string' && suite.url.startsWith('https://github.com')
       ? suite.url
       : (typeof body.repository?.html_url === 'string' ? `${body.repository.html_url}/commit/${sha}/checks` : null);
+    const sourceKey = `check_suite:${String(suite.app?.slug ?? suite.app?.id ?? suite.id ?? 'default')}`;
     const refs = scopedRefs(hook, `head_sha = ?`, sha);
     for (const ref of refs) {
-      writeEntity('codeRef', String(ref.id), { ci_status: ciStatus, ...(ciUrl ? { ci_url: ciUrl } : {}) }, opts());
+      recordCiCheck(ref, sha, sourceKey, ciStatus, ciUrl, opts);
     }
     return { handled: true, event, linked: 0, updated: refs.length };
   }
 
   if (event === 'workflow_run' && body?.workflow_run) {
-    const run = body.workflow_run;
-    const sha = String(run.head_sha ?? '');
+    const runObj = body.workflow_run;
+    const sha = String(runObj.head_sha ?? '');
     if (!sha) return { handled: true, event, linked: 0, updated: 0 };
-    const ciStatus = ciStatusOf(run.status, run.conclusion);
-    const ciUrl = typeof run.html_url === 'string' ? run.html_url : null;
+    const ciStatus = ciStatusOf(runObj.status, runObj.conclusion);
+    const ciUrl = typeof runObj.html_url === 'string' ? runObj.html_url : null;
+    const sourceKey = `workflow_run:${String(runObj.workflow_id ?? runObj.name ?? runObj.id ?? 'default')}`;
     const refs = scopedRefs(hook, `head_sha = ?`, sha);
     for (const ref of refs) {
-      writeEntity('codeRef', String(ref.id), { ci_status: ciStatus, ...(ciUrl ? { ci_url: ciUrl } : {}) }, opts());
+      recordCiCheck(ref, sha, sourceKey, ciStatus, ciUrl, opts);
     }
     return { handled: true, event, linked: 0, updated: refs.length };
   }
@@ -189,9 +244,10 @@ export function handleGitHubWebhook(
     const sha = String(body.sha);
     const ciStatus = ciStatusOf(body.state, body.state);
     const ciUrl = typeof body.target_url === 'string' ? body.target_url : null;
+    const sourceKey = `status:${String(body.context ?? 'default')}`;
     const refs = scopedRefs(hook, `head_sha = ?`, sha);
     for (const ref of refs) {
-      writeEntity('codeRef', String(ref.id), { ci_status: ciStatus, ...(ciUrl ? { ci_url: ciUrl } : {}) }, opts());
+      recordCiCheck(ref, sha, sourceKey, ciStatus, ciUrl, opts);
     }
     return { handled: true, event, linked: 0, updated: refs.length };
   }

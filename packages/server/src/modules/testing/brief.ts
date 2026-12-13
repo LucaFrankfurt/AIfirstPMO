@@ -253,7 +253,11 @@ export function describeTaskForTesting(task: Row, codeRefs: readonly Row[]): { p
   }
 
   const fp = sourceFingerprint(
-    Number(task.updated_at ?? 0),
+    {
+      title: String(task.title ?? ''),
+      description: String(task.description ?? ''),
+      subtask_titles: subtasks.map((s) => String(s.title ?? '')),
+    },
     codeRefs.map((ref) => ({
       external_id: String(ref.external_id ?? ''),
       head_sha: ref.head_sha ? String(ref.head_sha) : null,
@@ -267,7 +271,7 @@ export function describeTaskForTesting(task: Row, codeRefs: readonly Row[]): { p
 export async function generateAndSaveTestBrief(
   task: Row,
   actorId: string,
-  options: { system?: boolean } = {},
+  options: { system?: boolean; automatic?: boolean } = {},
 ): Promise<Row> {
   const chosen = modelFor(env.aiProvider);
   if (!chosen) throw new AiError('No model is configured', true);
@@ -293,9 +297,25 @@ export async function generateAndSaveTestBrief(
   const parsed = parseTestBrief(reply, usedModel, fingerprint);
 
   const existing = get<Row>(
-    `SELECT id FROM test_briefs WHERE task_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 1`,
+    `SELECT * FROM test_briefs WHERE task_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 1`,
     task.id,
   );
+
+  if (options.automatic) {
+    // Re-check after the async AI call so we never write onto a deleted task or
+    // clobber a human/MCP brief saved while the model request was in flight.
+    const liveTask = get<Row>(`SELECT deleted_at FROM tasks WHERE id = ?`, task.id);
+    if (!liveTask || liveTask.deleted_at) {
+      return existing ? (serialize('testBrief', existing) ?? existing) : (null as unknown as Row);
+    }
+    if (
+      existing
+      && (existing.source_kind === 'mcp' || existing.source_kind === 'human')
+      && String(existing.summary ?? '').trim()
+    ) {
+      return serialize('testBrief', existing) ?? existing;
+    }
+  }
   const briefId = existing ? String(existing.id) : uid();
   const { row } = writeEntity('testBrief', briefId, {
     workspace_id: task.workspace_id,

@@ -1,15 +1,16 @@
 /**
  * The way in.
  *
- * A commit message that says `fixes WEB-12` should reach WEB-12 — see
- * `arrivals.ts` for what becomes of one. It is the opposite direction from the
- * outgoing webhooks, so it shares their row (`direction = 'in'`) and their
- * screen, because both are "this workspace talks to that service".
+ * Receives incoming webhooks on `/api/hooks/:token` (scoped by `webhooks.secret`
+ * with `direction = 'in'`), handling push commits (`fixes WEB-12`), inbound rules
+ * (`arrivals.ts`), and GitHub Tier 1 events (`pull_request`, `pull_request_review`,
+ * `check_suite`, `workflow_run`, `status`, `deployment_status`).
  *
- * The URL is the authorisation: the row's secret is the path. Nothing here
- * reads a signature, because GitHub and GitLab sign differently and a shared
- * secret in an unguessable URL is the same strength as a shared secret in a
- * header — as long as the URL is only ever given to the service that needs it.
+ * The URL path token is the authorisation — many existing GitHub/Gitea hooks
+ * were configured with a separate sender-side secret before GitHub PR/CI events
+ * were added. If `x-hub-signature-256` is present and does not match the hook
+ * token HMAC, we log a warning and still process the delivery so existing hooks
+ * do not fail with 400.
  */
 import { all, get, run, type Row } from '../../../kernel/platform/db/index.ts';
 import { requireAuth, requireWorkspace, requireWrite } from '../../../kernel/identity/auth.ts';
@@ -18,7 +19,7 @@ import { badRequest, HttpError, notFound, readBody, readJson, type Ctx, type Rou
 import { byAddress, byValue, enforce, LIMITS } from '../../../kernel/identity/ratelimit.ts';
 import { token } from '../../../kernel/platform/ids.ts';
 import { serverClock } from '../../../kernel/write-path/bootstrap.ts';
-import { canSeeProject, writeEntity } from '../../../kernel/write-path/repo.ts';
+import { canSeeProject } from '../../../kernel/write-path/repo.ts';
 import { deliveryKey, receive } from '../arrivals.ts';
 import { callsOf, kindOf, lastSample } from '../inbox.ts';
 import { clearKey, setKey } from '../key.ts';
@@ -76,6 +77,8 @@ export function registerInboundRoutes(router: Router): void {
     if (!still) throw notFound('No such hook');
     const sig = typeof ctx.req.headers['x-hub-signature-256'] === 'string' ? ctx.req.headers['x-hub-signature-256'] : undefined;
     if (sig && !verifyWebhookSignature(raw, sig, String(still.secret ?? ''))) {
+      // Existing inbound hooks may carry an independent sender-side secret rather than
+      // reusing the URL path token; warn instead of breaking push/PR deliveries with 400.
       console.warn(`[inbound-hook] signature mismatch on hook ${String(still.id)} (accepted via URL token)`);
     }
 
@@ -114,6 +117,8 @@ export function registerInboundRoutes(router: Router): void {
         closed,
         ...(held ? { held } : {}),
         ...(rules ? { rules } : {}),
+        ...(outcome === 'no-commits' && !rules ? { ignored: true } : {}),
+        ...(outcome === 'repeat' ? { repeat: true } : {}),
       };
     }
     return {

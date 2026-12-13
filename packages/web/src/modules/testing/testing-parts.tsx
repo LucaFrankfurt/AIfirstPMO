@@ -233,14 +233,14 @@ export function TestingColumnsSheet({
                         checked={active}
                         disabled={!canWrite}
                         onChange={(event) => {
-                          // When switching away from implicit auto-detection, persist the current
-                          // implicit state of sibling columns first if turning one off, or simply mark this one.
-                          if (!hasExplicit && event.target.checked) {
-                            update('state', state.id, { is_testing: 1 });
-                          } else if (!hasExplicit && !event.target.checked) {
+                          // When switching away from implicit auto-detection, persist every
+                          // currently auto-detected sibling as explicit alongside this toggle
+                          // so ticking one column never silently drops auto-detected ones.
+                          if (!hasExplicit) {
+                            const checked = event.target.checked;
                             for (const sibling of projectStates) {
                               if (sibling.id === state.id) {
-                                update('state', sibling.id, { is_testing: 0 });
+                                update('state', sibling.id, { is_testing: checked ? 1 : 0 });
                               } else if (isTestingState(sibling, projectStates)) {
                                 update('state', sibling.id, { is_testing: 1 });
                               }
@@ -338,7 +338,17 @@ export function TaskTestingCard({ task }: { task: Task }) {
   const normalizedRuns = runs.map((r) => withRunLists(r));
   const latestRun = normalizedRuns[0];
   const normalizedBrief = brief ? withBriefLists(brief) : null;
-  const stale = normalizedBrief ? isBriefStale(normalizedBrief, subjectTask.updated_at, refs) : false;
+  const subtaskTitles = useMemo(
+    () => workspaceTasks.filter((row) => row.parent_id === subjectTask.id).map((row) => row.title),
+    [workspaceTasks, subjectTask.id],
+  );
+  const stale = normalizedBrief
+    ? isBriefStale(
+      normalizedBrief,
+      { title: subjectTask.title, description: subjectTask.description, subtask_titles: subtaskTitles },
+      refs,
+    )
+    : false;
 
   const briefDotColor = !normalizedBrief ? '#94a3b8'
     : stale || normalizedBrief.readiness === 'needs_info' ? '#f59e0b'

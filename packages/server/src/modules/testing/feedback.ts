@@ -120,7 +120,7 @@ export function linkedFeedbackRows(sourceTaskId: string, viewerUserId?: string):
     if (!isFeedbackTaskRow(row)) continue;
     if (viewerUserId && !canSeeProject(viewerUserId, String(row.project_id))) continue;
 
-    const subtasks = all<Row>(
+    const childSubtasks = all<Row>(
       `SELECT t.id, t.identifier, t.title, s.group_key
          FROM tasks t
          LEFT JOIN states s ON s.id = t.state_id AND s.deleted_at IS NULL
@@ -133,6 +133,15 @@ export function linkedFeedbackRows(sourceTaskId: string, viewerUserId?: string):
       title: String(sub.title ?? ''),
       completed: isDoneStateGroup(sub.group_key ? String(sub.group_key) : null),
     }));
+
+    const subtasks = childSubtasks.length
+      ? childSubtasks
+      : [...String(row.description ?? '').matchAll(/^\s*-\s+\[([ xX])\]\s+(.+)$/gm)].map((match, index) => ({
+          id: `${row.id}:md:${index}`,
+          identifier: '',
+          title: match[2].trim(),
+          completed: match[1].toLowerCase() === 'x',
+        }));
 
     const stateGroup = (row.state_group ? String(row.state_group) : null) as StateGroup | null;
     out.push({

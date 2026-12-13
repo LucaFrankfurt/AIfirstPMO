@@ -291,11 +291,13 @@ body again, because the same monitor may be down for the second time. Both conte
 JSON, and a form with the JSON in a field called `payload`. When something last arrived and what came
 of it is on the hook's card, and on its row as `last_received_at` and `last_result`.
 
-**GitHub Tier 1 testing events** share the same incoming hook URL (with optional
-`x-hub-signature-256` HMAC-SHA256 verification against the hook secret): `pull_request`,
-`pull_request_review`, `check_suite` / `check_run`, and `deployment_status` payloads link PRs to
-referenced task identifiers and update review state, CI status, commit SHA, and preview URLs in
-`code_refs`. See [`testing.md`](testing.md).
+**GitHub Tier 1 testing events** share the same incoming hook URL (if `x-hub-signature-256` is
+sent and does not match the URL token HMAC, a warning is logged while keeping compatibility with
+existing hooks that use a separate sender-side secret): `pull_request`, `pull_request_review`,
+`check_suite` / `workflow_run` / `status` (aggregated per source on each commit SHA so one passing
+suite cannot mask another suite's failure), and `deployment_status` payloads link PRs to referenced
+task identifiers and update review state, CI status, commit SHA, and preview URLs in `code_refs`.
+See [`testing.md`](testing.md).
 
 **n8n, Make, and anything else with a webhook node.** Both directions work with no vendor-specific
 code, and the recipes — signature check, the report workflow, the MCP node — are in
