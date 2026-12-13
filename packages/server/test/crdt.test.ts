@@ -70,6 +70,19 @@ describe('one person editing', () => {
     state = crdt.edit(state, 'something else', 'ada');
     assert.equal(text(state), 'something else');
   });
+
+  it('keeps an emoji whole when text follows it, after a read and a merge', () => {
+    // Typed in one go, the way a textarea reports a paste: every emoji here has
+    // text after it, which is what used to cut each one in half.
+    const typed = 'Test\n## 01 · 📅 Kalender | 🟢 KB-belegt | 🛠️ Leistungen 🙋 end';
+    const once = type_(crdt.fromText('Test', 'server'), typed, 'browser');
+    assert.equal(text(once), typed);
+    const stored = JSON.parse(JSON.stringify(once)) as CrdtState;
+    assert.equal(text(crdt.merge(stored, stored)), typed, 'and after a trip through storage and a merge');
+    const more = type_(stored, `${typed} 👍 and more`, 'browser');
+    assert.equal(text(more), `${typed} 👍 and more`, 'and when somebody types after it again');
+    assert.doesNotMatch(text(more), /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/, 'no half of a surrogate pair anywhere');
+  });
 });
 
 describe('two people at once', () => {
