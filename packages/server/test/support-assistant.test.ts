@@ -1037,6 +1037,16 @@ describe('names on the screen in the visitor\'s language', () => {
     assert.deepEqual(termsFor(text, { Staff: 'Mitarbeiter', 'Add Staff': 'Mitarbeiter hinzufügen' }, 1), [['Add Staff', 'Mitarbeiter hinzufügen']]);
   });
 
+  it('finds a name whatever its case, in the spelling the page uses, the exact spelling winning', () => {
+    const text = 'Choose **All Staff**, or all staff. Then **Date & Time**. ALL STAFFING is not all staff.';
+    assert.deepEqual(termsFor(text, { 'All staff': 'Alle Mitarbeiter', 'Date & time': 'Datum & Uhrzeit' }), [
+      ['Date & Time', 'Datum & Uhrzeit'], ['All Staff', 'Alle Mitarbeiter'], ['all staff', 'Alle Mitarbeiter'],
+    ], 'one name covers every spelling, each given as the page writes it; "STAFFING" is still not "staff"');
+    assert.deepEqual(termsFor('Staff and staff.', { staff: 'Personal', Staff: 'Mitarbeiter' }), [
+      ['staff', 'Personal'], ['Staff', 'Mitarbeiter'],
+    ], 'a list with both spellings keeps each for its own');
+  });
+
   it('gives a German visitor the German names its pages use, and nobody else any', async () => {
     reply = () => JSON.stringify({ answer: 'Öffne **Mitarbeiter**.', sources: ['Adding staff'], handover: false, person: false });
     resetRateLimits();

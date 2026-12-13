@@ -316,12 +316,20 @@ export function edit(
 
   // The insertion hangs off the last surviving character before the change —
   // the *visible* one, since a tombstone is not a place anybody typed.
+  //
+  // One UTF-16 unit per character, as everywhere else here — never `for…of`,
+  // which walks code points. That loop once did: an emoji became one character
+  // two units long and took one clock, the run it was stored in counted two,
+  // and on the next read its second half was given the clock of the character
+  // after it, which overwrote it. Every emoji typed with text after it came
+  // back as half a surrogate pair, sent as U+FFFD — 158 of them on one page
+  // before anybody could say why (13 December 2026).
   const inserted = next.slice(head, next.length - tail);
   let originId = head > 0 ? idOf(visible[head - 1].agent, visible[head - 1].clock) : null;
   let at = clock;
-  for (const character of inserted) {
+  for (let i = 0; i < inserted.length; i++) {
     const id = idOf(agent, at);
-    chars.set(id, { agent, clock: at, origin: originId, char: character, deleted: false });
+    chars.set(id, { agent, clock: at, origin: originId, char: inserted[i], deleted: false });
     originId = id;
     at++;
   }
