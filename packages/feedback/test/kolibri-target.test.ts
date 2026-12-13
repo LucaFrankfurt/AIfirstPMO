@@ -307,3 +307,58 @@ describe('KolibriFeedbackTarget — configuration', () => {
     assert.ok(JSON.parse(calls[0]!.init.body as string).title.includes('[Fehler]'));
   });
 });
+
+describe('KolibriFeedbackTarget — Testing Management integration', () => {
+  it('completes the active test run and attaches screenshots to that task instead of creating a new task', async () => {
+    const { fn, calls } = stubFetch([
+      json({ run: { id: REPORT_ID, task_id: 'resolved-task-uuid', round: 1, verdict: 'failed' }, moved_to: null }),
+      json({ id: 'att-1' }),
+    ]);
+
+    const result = await new KolibriFeedbackTarget(CONFIG, fn).submit(
+      report({
+        attachments: [screenshot()],
+        testing: {
+          taskId: 'WEB-42',
+          environment: 'preview',
+          stepId: 'step-2',
+        },
+      }),
+    );
+
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0]!.url, `https://kolibri.internal/api/tasks/WEB-42/test-runs/${REPORT_ID}/complete`);
+    const body = JSON.parse(calls[0]!.init.body as string);
+    assert.equal(body.verdict, 'failed');
+    assert.equal(body.environment, 'preview');
+    assert.equal(body.environment_url, 'https://setaside.de/companies/abc');
+    assert.deepEqual(body.step_results, [{ step_id: 'step-2', status: 'fail', note: 'Speichern geht nicht' }]);
+    assert.equal(body.move_task, true);
+    assert.equal(body.post_comment, true);
+    assert.ok(body.notes.includes('Speichern geht nicht'));
+
+    assert.equal(calls[1]!.url, `https://kolibri.internal/api/workspaces/${WS}/files?task_id=resolved-task-uuid`);
+    assert.equal(result.externalId, 'resolved-task-uuid');
+    assert.equal(result.externalUrl, 'https://kolibri.internal/testing/resolved-task-uuid');
+    assert.equal(result.attachmentsUploaded, 1);
+  });
+
+  it('carries the Testing backlink URL if screenshot upload fails after completing the run', async () => {
+    const { fn } = stubFetch([
+      json({ run: { id: REPORT_ID, task_id: 'resolved-task-uuid' } }),
+      json({ error: 'too big' }, 413),
+    ]);
+
+    const error = await new KolibriFeedbackTarget(CONFIG, fn).submit(
+      report({
+        attachments: [screenshot()],
+        testing: { taskId: 'resolved-task-uuid' },
+      }),
+    ).catch((e) => e);
+
+    assert.ok(error instanceof FeedbackTargetError);
+    assert.equal(error.permanent, true);
+    assert.equal(error.externalId, 'resolved-task-uuid');
+    assert.equal(error.externalUrl, 'https://kolibri.internal/testing/resolved-task-uuid');
+  });
+});

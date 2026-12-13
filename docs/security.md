@@ -106,13 +106,14 @@ resolve and one that resolves somewhere private get one sentence — so the scre
 `KOLIBRI_ALLOW_PRIVATE_WEBHOOKS=1` turns the check off, for the instance that genuinely posts to
 `http://n8n:5678` on its own docker network or reads mail from a server on it. Off by default.
 
-**A model.** Three features send a workspace's own words to whichever provider the operator
-configured, and all three are gated twice — a model on the server *and* *AI assistance* switched on
+**A model.** Four features send a workspace's own words to whichever provider the operator
+configured, and every one is gated twice — a model on the server *and* *AI assistance* switched on
 for the workspace by an admin:
 
 | feature | sent | when |
 |---|---|---|
-| task review (`docs/ai.md`) | project name, column, labels, title and description of one task | a person clicks |
+| spec review (`docs/ai.md`) | project name, column, labels, title and description of one task | a person clicks |
+| testing brief (`docs/testing.md`) | project name, title, description, sub-tasks, linked feedback checklist criteria, PR metadata (`code_refs`) | a task enters a Testing column (unless an MCP/human brief already exists), or a person clicks |
 | board on a canvas | the description typed, the canvas's title, the board being changed, up to two other boards with *match the look* | a person clicks |
 | support assistant, *Suggests* (`docs/support.md`) | the conversation, the widget's public knowledge pages, the visitor's allowed facts | a member clicks *Suggest a reply* |
 | support assistant, *Answers first* | the same | **a visitor writes** — no member is involved, until hand-over or the widget's answers a day are spent |

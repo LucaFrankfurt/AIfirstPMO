@@ -20,7 +20,7 @@ export const chipVariants = cva(
   // beside it; and filled rather than outlined, so a row of five chips is five
   // shapes and not five borders. The border stays, transparent, because the
   // line height below was measured with it.
-  'inline-flex max-w-full items-center gap-1.5 whitespace-nowrap rounded-sm border border-transparent px-2.5 '
+  'inline-flex max-w-full overflow-hidden items-center gap-1.5 whitespace-nowrap rounded-sm border border-transparent px-2.5 '
   + 'text-caption leading-[30px] h-8',
   {
     variants: {

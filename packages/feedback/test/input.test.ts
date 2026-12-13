@@ -8,6 +8,7 @@ import { matches } from './helpers.ts';
 import {
   parseFeedbackInput,
   sanitizeClientContext,
+  sanitizeTestingTarget,
   readFeedbackForm,
   FeedbackInputError,
   DEFAULT_LIMITS,
@@ -259,5 +260,36 @@ describe('readFeedbackForm', () => {
     const error = await readFeedbackForm(req).catch((e) => e);
     assert.ok(error instanceof FeedbackInputError);
     assert.equal(error.status, 400);
+  });
+
+  it('sanitizes valid testing targets and drops malformed or disallowed fields', () => {
+    assert.deepEqual(
+      sanitizeTestingTarget({
+        taskId: 'WEB-12',
+        verdict: 'blocked',
+        environment: 'staging',
+        stepId: 'step-3',
+        moveTask: false,
+      }),
+      {
+        taskId: 'WEB-12',
+        verdict: 'blocked',
+        environment: 'staging',
+        stepId: 'step-3',
+        moveTask: false,
+      },
+    );
+    assert.equal(sanitizeTestingTarget({ taskId: '../bad/path' }), null);
+    assert.equal(sanitizeTestingTarget({ taskId: '' }), null);
+    assert.deepEqual(
+      sanitizeTestingTarget({ taskId: 'abc-123', verdict: 'hacked', environment: 'mars' }),
+      { taskId: 'abc-123' },
+    );
+
+    const parsed = parseFeedbackInput(
+      { ...input(), testing: { taskId: 'API-3', environment: 'preview' } },
+      { kinds: KINDS },
+    );
+    assert.deepEqual(parsed.testing, { taskId: 'API-3', environment: 'preview' });
   });
 });

@@ -697,6 +697,23 @@ function WorkspaceSettings() {
         </span>
       </label>
 
+      <label className={checkRow}>
+        <input
+          type="checkbox"
+          checked={!!workspace?.features?.testing}
+          disabled={!canEdit}
+          onChange={async (event) => {
+            await api.patch(`/api/workspaces/${workspaceId}`, { features: { testing: event.target.checked } });
+            await refresh();
+            toast(t('workspace.updated'));
+          }}
+        />
+        <span>
+          <span>{t('workspace.featureTesting')}</span>
+          <span className="text-label text-muted">{t('workspace.featureTestingHint')}</span>
+        </span>
+      </label>
+
       {/* The switch with the most behind it: turning it on means this instance
           holds a credential to somebody else's mail server and a copy of what
           is in it. Switching it off hides the screens and stops MCP reading;

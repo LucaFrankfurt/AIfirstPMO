@@ -10,7 +10,8 @@ import { PRIORITIES, coversProject, labelApplies } from '@kolibri/shared';
 import { priorityKey, useT } from '../../kernel/i18n/i18n';
 import { moveTaskToProject, remove, restore, update } from '../../kernel/sync/mutations';
 import { byId, list, useQuery } from '../../kernel/sync/store';
-import { useMembers, useSession } from '../../kernel/identity/session';
+import { useFeature, useMembers, useSession } from '../../kernel/identity/session';
+import { promptMoveToTesting } from '../testing/testing-parts';
 import type { Selection } from '../../kernel/design-system/selection';
 import { useLabels, useStates } from './task-parts';
 import { Button } from '../../kernel/design-system/ui/button';
@@ -28,6 +29,7 @@ import { useToast } from '../../kernel/design-system/ui/toast';
  */
 export function SelectionBar({ selection, tasks }: { selection: Selection; tasks: Task[] }) {
   const t = useT();
+  const testingEnabled = useFeature('testing');
   const toast = useToast();
   const { confirm, dialog } = useConfirm();
   const members = useMembers();
@@ -110,7 +112,9 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
     label: state.name,
     icon: <StateDot group={state.group_key} color={state.color} />,
     selected: all((task) => task.state_id === state.id),
-    onSelect: () => applyToAll({ state_id: state.id }, done),
+    onSelect: () => promptMoveToTesting(selected, state.id, testingEnabled, (assignees) => {
+      applyToAll({ state_id: state.id, ...(assignees ? { assignees } : {}) }, done);
+    }),
   }));
 
   const priorityItems: MenuItem[] = PRIORITIES.map((priority) => ({
