@@ -14,7 +14,6 @@ import type {
   FeedbackClientContext,
   FeedbackTestingTarget,
   FeedbackTestEnvironment,
-  FeedbackTestVerdict,
 } from './types.ts';
 import { SCREENSHOT_MIME_TYPES } from './files.ts';
 import { en, type FeedbackMessages } from './messages.ts';
@@ -122,12 +121,12 @@ export function sanitizeClientContext(raw: unknown, limits: Partial<FeedbackLimi
   return out;
 }
 
-const VALID_VERDICTS = new Set<FeedbackTestVerdict>(['passed', 'failed', 'blocked']);
 const VALID_ENVIRONMENTS = new Set<FeedbackTestEnvironment>(['preview', 'staging', 'production', 'local']);
 
 /**
  * Validate and normalize an optional `FeedbackTestingTarget` link so malformed
  * optional testing metadata never breaks or exploits a feedback submission.
+ * Privileged fields (`verdict`, `runId`, `moveTask`) are never accepted from clients.
  */
 export function sanitizeTestingTarget(raw: unknown): FeedbackTestingTarget | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
@@ -136,22 +135,12 @@ export function sanitizeTestingTarget(raw: unknown): FeedbackTestingTarget | nul
   if (!taskId || /[\s/?#]/.test(taskId)) return null;
 
   const out: FeedbackTestingTarget = { taskId };
-  if (typeof obj.runId === 'string') {
-    const runId = obj.runId.trim().slice(0, 64);
-    if (runId && !/[\s/?#]/.test(runId)) out.runId = runId;
-  }
-  if (typeof obj.verdict === 'string' && VALID_VERDICTS.has(obj.verdict as FeedbackTestVerdict)) {
-    out.verdict = obj.verdict as FeedbackTestVerdict;
-  }
   if (typeof obj.environment === 'string' && VALID_ENVIRONMENTS.has(obj.environment as FeedbackTestEnvironment)) {
     out.environment = obj.environment as FeedbackTestEnvironment;
   }
   if (typeof obj.stepId === 'string') {
     const stepId = obj.stepId.trim().slice(0, 64);
     if (stepId) out.stepId = stepId;
-  }
-  if (typeof obj.moveTask === 'boolean') {
-    out.moveTask = obj.moveTask;
   }
   return out;
 }

@@ -2686,3 +2686,13 @@ CREATE TABLE IF NOT EXISTS code_refs (
 );
 CREATE INDEX IF NOT EXISTS code_refs_seq ON code_refs (workspace_id, seq);
 CREATE INDEX IF NOT EXISTS code_refs_task ON code_refs (task_id);
+
+CREATE TABLE IF NOT EXISTS code_ref_checks (
+  code_ref_id TEXT NOT NULL,
+  head_sha    TEXT NOT NULL,
+  source_key  TEXT NOT NULL,
+  status      TEXT NOT NULL,
+  url         TEXT,
+  updated_at  INTEGER NOT NULL,
+  PRIMARY KEY (code_ref_id, head_sha, source_key)
+);

@@ -52,13 +52,16 @@ Briefs carry a `source_kind`:
    diff context.
 2. **`ai`** — generated via `POST /api/tasks/:id/test-brief/draft` or automatically on transition
    into a Testing column (`maybeAutoDraftBrief` in `modules/testing/effects.ts`). Auto-drafting
-   never overwrites an existing `mcp` or `human` brief, and UI cards display a subtle neutral **AI**
-   chip next to the **Testing Brief** title when AI-generated.
+   reserves against the 50/day workspace budget upfront (enforced even on bulk moves), skips saving
+   if an `mcp` or `human` brief is written while the AI request is in flight, and UI cards display a
+   subtle neutral **AI** chip next to the **Testing Brief** title when AI-generated.
 3. **`human`** — written or refined manually in the inline brief editor.
 
-**Staleness.** Every brief stores a `source_fingerprint` hash computed from `task.updated_at` and the
-head SHAs / states of linked `code_refs`. Whenever the ticket text or linked PR moves forward,
-Kolibri flags the brief as outdated (`Outdated`) so reviewers know to refresh or double-check steps.
+**Staleness.** Every brief stores a content-based `source_fingerprint` computed from the task
+title, description, subtask titles, and the head SHAs / states of linked `code_refs` (ignoring
+status moves, reassignments, or label tweaks). Whenever the ticket text, subtasks, or linked PR
+moves forward, Kolibri flags the brief as outdated (`Outdated`) so reviewers know to refresh or
+double-check steps.
 
 **Relationship with Spec review.** *Spec review* (`TaskReviewPanel`, action *Check ticket clarity*)
 clarifies scope and acceptance criteria while a task is in Backlog, Todo, or In Progress. Once a
@@ -92,7 +95,8 @@ ticket moves into a Testing column or is Done/Cancelled, Spec review hides autom
 On the backend, `POST /api/tasks/:id/test-runs/:runId/complete` and the MCP `record_test_run` tool
 enforce duplicate-approval protection: recording a fresh `passed` run against a ticket already in a
 `completed` or `cancelled` state returns `409 Conflict` (HTTP) / an error (MCP), while `failed` runs
-remain allowed to report regressions. Retrying with the same `runId` is idempotent.
+remain allowed to report regressions. Retrying `complete` with a finished `runId` is idempotent and
+returns the saved run without re-moving the task or re-closing feedback tickets.
 
 ## Feedback ticket coordination
 
@@ -128,24 +132,29 @@ Inside `TaskDetail`, **Testing** sits as a flat section alongside *Description*:
 
 ## GitHub Tier 1 inbound webhooks
 
-Incoming webhooks (`POST /api/hooks/:token`) optionally verify GitHub HMAC signatures
-(`x-hub-signature-256` against the webhook secret) and process:
+Incoming webhooks (`POST /api/hooks/:token`) authenticate by the unguessable URL token (if
+`x-hub-signature-256` is sent and mismatches, a warning is logged rather than rejecting existing
+hooks with `400`) and process:
 
 - `pull_request` — extracts task identifiers (e.g. `WEB-42`) from branch name, PR title, and PR body,
   and upserts `code_refs` (`state`: `draft` / `open` / `merged` / `closed`, PR URL, `head_sha`).
 - `pull_request_review` — updates `review_state` (`approved`, `changes_requested`, `commented`).
-- `check_suite` / `check_run` — matches by `head_sha` and updates `ci_status` (`pending`, `success`,
-  `failure`) and `ci_url`.
+- `check_suite` / `workflow_run` / `status` — records results per check source in `code_ref_checks`
+  for `head_sha` and aggregates worst status (`failure` > `pending` > `success`) onto `ci_status`
+  and `ci_url`.
 - `deployment_status` — matches by `head_sha` or branch and attaches `preview_url` + `deploy_env`.
 
 ## Preview feedback widget integration (`@kolibri-day/feedback`)
 
 When a task has a `preview_url`, links rendered in `CodeRefChips` append
 `?kolibri_task=<task_id>&kolibri_env=preview`. Apps embedding `@kolibri-day/feedback` can call
-`readTestingContextFromUrl()` in the browser and attach `testing` (`FeedbackTestingTarget`) on submit.
-`KolibriFeedbackTarget` then records the submission through `POST /api/tasks/:task/test-runs/:runId/complete`
-and uploads any captured screenshot to the task, surfacing it under **Screenshots & evidence** inside
-the runner.
+`readTestingContextFromUrl()` in the browser (persisted with a 2-hour TTL in `sessionStorage` and
+cleared automatically after submit) and attach `testing` (`FeedbackTestingTarget`, carrying
+`taskId`, optional `environment`, and optional `stepId` — never verdict or state-move authority)
+when the user opts in. `KolibriFeedbackTarget` then records a `failed` run scoped strictly to the
+configured workspace/project (leaving `move_task` off unless `testingMoveTask: true`, and falling
+back to creating a normal feedback task on `403`/`404`) and uploads any captured screenshot to the
+task, surfacing it under **Screenshots & evidence** inside the runner.
 
 ## Surfaces & configuration
 

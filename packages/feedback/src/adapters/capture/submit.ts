@@ -16,6 +16,7 @@ export const TESTING_QUERY_PARAM = 'kolibri_task';
 export const TESTING_ENV_PARAM = 'kolibri_env';
 export const TESTING_STEP_PARAM = 'kolibri_step';
 export const TESTING_STORAGE_KEY = 'kolibri:testing-context';
+export const TESTING_CONTEXT_TTL_MS = 2 * 60 * 60 * 1000;
 
 const TESTING_ENVS = new Set<FeedbackTestEnvironment>(['preview', 'staging', 'production', 'local']);
 
@@ -24,6 +25,10 @@ type SimpleStorage = {
   setItem: (key: string, value: string) => void;
   removeItem: (key: string) => void;
 };
+
+interface StoredTestingContext extends FeedbackTestingTarget {
+  savedAt?: number;
+}
 
 function defaultStorage(): SimpleStorage | null {
   try {
@@ -41,7 +46,10 @@ function defaultStorage(): SimpleStorage | null {
 export function readTestingContextFromUrl(
   url?: string,
   storage: SimpleStorage | null = defaultStorage(),
+  options: { now?: number; ttlMs?: number } = {},
 ): FeedbackTestingTarget | null {
+  const now = options.now ?? Date.now();
+  const ttlMs = options.ttlMs ?? TESTING_CONTEXT_TTL_MS;
   const targetUrl = url ?? (typeof window !== 'undefined' ? window.location.href : '');
   if (targetUrl) {
     try {
@@ -56,7 +64,7 @@ export function readTestingContextFromUrl(
         const stepParam = parsed.searchParams.get(TESTING_STEP_PARAM)?.trim().slice(0, 64);
         if (stepParam) ctx.stepId = stepParam;
         try {
-          storage?.setItem(TESTING_STORAGE_KEY, JSON.stringify(ctx));
+          storage?.setItem(TESTING_STORAGE_KEY, JSON.stringify({ ...ctx, savedAt: now }));
         } catch { /* ignore quota or private-mode storage errors */ }
         return ctx;
       }
@@ -66,7 +74,12 @@ export function readTestingContextFromUrl(
   try {
     const saved = storage?.getItem(TESTING_STORAGE_KEY);
     if (!saved) return null;
-    const parsed = JSON.parse(saved) as Partial<FeedbackTestingTarget> | null;
+    const parsed = JSON.parse(saved) as Partial<StoredTestingContext> | null;
+    const expired = typeof parsed?.savedAt !== 'number' || now - parsed.savedAt > ttlMs;
+    if (expired) {
+      try { storage?.removeItem(TESTING_STORAGE_KEY); } catch { /* ignore */ }
+      return null;
+    }
     if (parsed && typeof parsed.taskId === 'string' && parsed.taskId.trim()) {
       return {
         taskId: parsed.taskId.trim().slice(0, 64),
@@ -103,7 +116,14 @@ export function buildFeedbackForm(input: FeedbackSubmitInput): FormData {
   form.set('message', input.message);
   form.set('clientContext', JSON.stringify(input.clientContext ?? {}));
   if (input.screenshot) form.set('screenshot', input.screenshot, screenshotFilename(input.screenshot.type));
-  if (input.testing?.taskId) form.set('testing', JSON.stringify(input.testing));
+  if (input.testing?.taskId) {
+    const wireTesting: FeedbackTestingTarget = {
+      taskId: input.testing.taskId,
+      ...(input.testing.environment ? { environment: input.testing.environment } : {}),
+      ...(input.testing.stepId ? { stepId: input.testing.stepId } : {}),
+    };
+    form.set('testing', JSON.stringify(wireTesting));
+  }
   return form;
 }
 
@@ -127,13 +147,20 @@ export type FeedbackSubmitResult =
 export async function submitFeedback(
   endpoint: string,
   input: FeedbackSubmitInput,
-  options: { fetch?: typeof fetch } = {},
+  options: {
+    fetch?: typeof fetch;
+    storage?: Pick<SimpleStorage, 'removeItem'> | null;
+    keepTestingContext?: boolean;
+  } = {},
 ): Promise<FeedbackSubmitResult> {
   const doFetch = options.fetch ?? fetch;
   const res = await doFetch(endpoint, { method: 'POST', body: buildFeedbackForm(input) });
   const body = (await res.json().catch(() => null)) as { id?: unknown; error?: unknown } | null;
   if (!res.ok) {
     return { ok: false, status: res.status, error: typeof body?.error === 'string' ? body.error : null };
+  }
+  if (input.testing?.taskId && !options.keepTestingContext) {
+    clearTestingContext(options.storage);
   }
   return { ok: true, id: typeof body?.id === 'string' ? body.id : null };
 }

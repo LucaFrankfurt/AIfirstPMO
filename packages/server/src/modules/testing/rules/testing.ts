@@ -10,9 +10,9 @@ import {
   CODE_REF_CI, CODE_REF_KINDS, CODE_REF_PROVIDERS, CODE_REF_REVIEWS, CODE_REF_STATES,
   TEST_BRIEF_READINESS, TEST_BRIEF_SOURCES, TEST_ENVIRONMENTS, TEST_RUN_VERDICTS,
 } from '@kolibri/shared';
-import { get, type Row } from '../../../kernel/platform/db/index.ts';
+import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
 import { badRequest, forbidden } from '../../../kernel/platform/http.ts';
-import { canSeeTask, type EntityRule, type WriteOpts } from '../../../kernel/write-path/repo.ts';
+import { canSeeTask, writeEntity, type EntityRule, type WriteOpts } from '../../../kernel/write-path/repo.ts';
 
 function taskFor(taskId: unknown, workspaceId: string, label: string): Row {
   if (typeof taskId !== 'string' || !taskId) throw badRequest(`${label}.task_id is required`);
@@ -36,8 +36,9 @@ function guardTaskScope(values: Record<string, unknown>, existing: Row | undefin
 }
 
 export const testingRules = {
-  entities: ['testBrief', 'testRun', 'codeRef'],
+  entities: ['task', 'testBrief', 'testRun', 'codeRef'],
   defaults(entity, _id, values, opts, setForced) {
+    if (entity === 'task') return;
     const task = taskFor(values.task_id, opts.workspaceId, entity);
     if (values.project_id !== task.project_id) setForced('project_id', task.project_id);
 
@@ -68,6 +69,7 @@ export const testingRules = {
     }
   },
   guards(entity, _id, values, existing, opts) {
+    if (entity === 'task') return;
     guardTaskScope(values, existing, opts, entity);
 
     if (entity === 'testBrief') {
@@ -90,6 +92,7 @@ export const testingRules = {
     }
   },
   invariants(entity, _id, values, existing, forced) {
+    if (entity === 'task') return;
     // Keep project_id pinned to the task's project on every write so a
     // moved task's testing rows follow or never split across projects.
     const taskId = (values.task_id ?? existing?.task_id) as string | undefined;
@@ -111,6 +114,31 @@ export const testingRules = {
       } else if (!finished && wasFinished) {
         values.finished_at = null;
         forced.finished_at = null;
+      }
+    }
+  },
+  effects(entity, row, before, _changed, opts) {
+    if (entity === 'task' && before && !row.deleted_at && row.project_id !== before.project_id) {
+      const destination = String(row.project_id);
+      const childTables = [
+        ['testBrief', 'test_briefs'],
+        ['testRun', 'test_runs'],
+        ['codeRef', 'code_refs'],
+      ] as const;
+      for (const [childEntity, table] of childTables) {
+        const rows = all<Row>(
+          `SELECT id, project_id FROM ${table} WHERE task_id = ? AND deleted_at IS NULL`,
+          row.id,
+        );
+        for (const child of rows) {
+          if (String(child.project_id) === destination) continue;
+          writeEntity(childEntity, String(child.id), { project_id: destination }, {
+            ...opts,
+            op: 'upsert',
+            silent: true,
+            system: true,
+          });
+        }
       }
     }
   },

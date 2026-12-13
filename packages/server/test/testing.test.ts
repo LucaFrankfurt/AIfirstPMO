@@ -30,8 +30,10 @@ import {
 } from '@kolibri/shared';
 
 const { server } = await import('../src/index.ts');
-const { all, get } = await import('../src/kernel/platform/db/index.ts');
+const { all, get, run } = await import('../src/kernel/platform/db/index.ts');
 const { env } = await import('../src/kernel/platform/env.ts');
+const { uid } = await import('../src/kernel/platform/ids.ts');
+const { backfillTaskTemplateIds } = await import('../src/kernel/write-path/bootstrap.ts');
 const { resetRateLimits } = await import('../src/kernel/identity/ratelimit.ts');
 const { provideModel } = await import('../src/modules/ai-review/model.ts');
 const { describeTaskForTesting, parseTestBrief } = await import('../src/modules/testing/brief.ts');
@@ -150,10 +152,14 @@ describe('shared testing domain helpers', () => {
     assert.equal(failTarget?.name, 'In Progress');
   });
 
-  it('tracks brief staleness and 30-day first-pass rate', () => {
-    const fp = sourceFingerprint(1000, [{ external_id: 'org/repo#1', head_sha: 'abc', state: 'open' }]);
-    assert.equal(isBriefStale({ source_fingerprint: fp }, 1000, [{ external_id: 'org/repo#1', head_sha: 'abc', state: 'open' }]), false);
-    assert.equal(isBriefStale({ source_fingerprint: fp }, 1000, [{ external_id: 'org/repo#1', head_sha: 'def', state: 'open' }]), true);
+  it('tracks content-based brief staleness and 30-day first-pass rate', () => {
+    const srcTask = { title: 'Checkout promo codes', description: 'Apply SAVE10 at checkout', subtask_titles: ['Subtask A'] };
+    const refs = [{ external_id: 'org/repo#1', head_sha: 'abc', state: 'open' as const }];
+    const fp = sourceFingerprint(srcTask, refs);
+    assert.equal(isBriefStale({ source_fingerprint: fp }, srcTask, refs), false);
+    assert.equal(isBriefStale({ source_fingerprint: fp }, { ...srcTask, description: 'Changed desc' }, refs), true);
+    assert.equal(isBriefStale({ source_fingerprint: fp }, { ...srcTask, subtask_titles: ['Subtask B'] }, refs), true);
+    assert.equal(isBriefStale({ source_fingerprint: fp }, srcTask, [{ external_id: 'org/repo#1', head_sha: 'def', state: 'open' }]), true);
 
     const now = Date.now();
     const summary = testingStats([
@@ -204,12 +210,15 @@ describe('GitHub Tier 1 inbound webhooks', () => {
     });
     const goodSig = `sha256=${createHmac('sha256', hookSecret).update(prBody).digest('hex')}`;
 
-    const badRes = await fetch(hookUrl, {
+    // Inbound hooks configured with a separate sender secret still succeed via URL-token auth.
+    const mismatchSigRes = await fetch(hookUrl, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-github-event': 'pull_request', 'x-hub-signature-256': 'sha256=deadbeef' },
       body: prBody,
     });
-    assert.equal(badRes.status, 400);
+    assert.equal(mismatchSigRes.status, 200);
+    const mismatchJson = (await mismatchSigRes.json()) as any;
+    assert.equal(mismatchJson.linked, 1);
 
     const prRes = await fetch(hookUrl, {
       method: 'POST',
@@ -218,7 +227,7 @@ describe('GitHub Tier 1 inbound webhooks', () => {
     });
     assert.equal(prRes.status, 200);
     const prJson = (await prRes.json()) as any;
-    assert.equal(prJson.linked, 1);
+    assert.equal(prJson.updated, 1);
 
     await fetch(hookUrl, {
       method: 'POST',
@@ -620,24 +629,344 @@ describe('feedback-ticket coordination', () => {
       true,
     );
 
-    // Completing a test run by task identifier is supported and idempotent across retries with the same runId.
+    // Completing a test run by task identifier is supported and idempotent across retries with the same runId:
+    // retrying after the task moved back to Review must NOT re-move the task or re-close new feedback.
+    const idemFb = await api(`/api/templates/${fbTemplate.id}/apply`, {
+      project_id: projectId,
+      assignees: [userId],
+      source_task_id: manualTarget.id,
+    });
+    const inReviewId = states.find((s) => s.name === 'In Review')!.id;
     const idemRunId = crypto.randomUUID();
     const firstTry = await api(`/api/tasks/${manualTarget.identifier}/test-runs/${idemRunId}/complete`, {
       verdict: 'failed',
       environment: 'preview',
       notes: 'Button aligned wrong in widget capture.',
+      close_feedback_tickets: false,
     });
     assert.equal(firstTry.run.task_id, manualTarget.id);
+    await api(`/api/tasks/${manualTarget.id}`, { state_id: inReviewId }, 'PATCH');
+
     const secondTry = await api(`/api/tasks/${manualTarget.identifier}/test-runs/${idemRunId}/complete`, {
       verdict: 'failed',
       environment: 'preview',
       notes: 'Button aligned wrong in widget capture.',
+      close_all_feedback_tickets: true,
     });
     assert.equal(secondTry.run.id, firstTry.run.id);
+    assert.equal(secondTry.already_completed, true);
+    assert.equal(secondTry.moved_to, null);
+    assert.deepEqual(secondTry.closed_feedback, []);
+    const afterRetryTask = get<any>(`SELECT state_id FROM tasks WHERE id = ?`, manualTarget.id);
+    assert.equal(afterRetryTask.state_id, inReviewId, 'retry of finished run must not re-move task');
+    const idemFbAfter = get<any>(`SELECT s.group_key FROM tasks t JOIN states s ON s.id = t.state_id WHERE t.id = ?`, idemFb.id);
+    assert.notEqual(idemFbAfter.group_key, 'completed', 'retry of finished run must not close feedback');
     const retryComments = all<any>(
       `SELECT * FROM comments WHERE task_id = ? AND body LIKE '%Button aligned wrong in widget capture.%' AND deleted_at IS NULL`,
       manualTarget.id,
     );
     assert.equal(retryComments.length, 1, 'idempotent retry must not duplicate the test-run comment');
+  });
+});
+
+describe('PR review hardening regressions', () => {
+  it('enforces project_id scoping on /complete when provided (#1)', async () => {
+    const otherProject = await api(`/api/workspaces/${workspaceId}/projects`, { name: 'Other', key: 'OTH' });
+    await assert.rejects(
+      () => api(`/api/tasks/${task1.id}/test-runs/${crypto.randomUUID()}/complete`, {
+        project_id: otherProject.id,
+        verdict: 'failed',
+      }),
+      /403/,
+    );
+  });
+
+  it('migrates testing entities project_id when a task moves projects (#3)', async () => {
+    const destProject = await api(`/api/workspaces/${workspaceId}/projects`, {
+      name: 'PrivateVault',
+      key: 'PRV',
+      visibility: 'private',
+    });
+    const destStates = await api<State[]>(`/api/workspaces/${workspaceId}/states?project_id=${destProject.id}`);
+    const destTodo = destStates.find((s) => s.name === 'Todo')!;
+    await api(`/api/tasks/${task1.id}`, { project_id: destProject.id, state_id: destTodo.id }, 'PATCH');
+
+    const briefs = all<any>(`SELECT project_id FROM test_briefs WHERE task_id = ? AND deleted_at IS NULL`, task1.id);
+    const runs = all<any>(`SELECT project_id FROM test_runs WHERE task_id = ? AND deleted_at IS NULL`, task1.id);
+    const refs = all<any>(`SELECT project_id FROM code_refs WHERE task_id = ? AND deleted_at IS NULL`, task1.id);
+    assert.ok(briefs.length > 0 && runs.length > 0 && refs.length > 0);
+    for (const row of [...briefs, ...runs, ...refs]) {
+      assert.equal(row.project_id, destProject.id);
+    }
+
+    // Move task1 back to the main project so subsequent tests see it there.
+    const mainTodo = states.find((s) => s.name === 'Todo')!;
+    await api(`/api/tasks/${task1.id}`, { project_id: projectId, state_id: mainTodo.id }, 'PATCH');
+  });
+
+  it('backfills task template_id via writeEntity so seq advances for already-synced clients (#4)', () => {
+    const auto = get<any>(
+      `SELECT id, template_id FROM automations WHERE workspace_id = ? AND template_id IS NOT NULL AND deleted_at IS NULL LIMIT 1`,
+      workspaceId,
+    );
+    assert.ok(auto);
+    const tId = uid();
+    const runId = uid();
+    const now = Date.now();
+    const todo = states.find((s) => s.name === 'Todo')!;
+    run(
+      `INSERT INTO tasks (id, workspace_id, project_id, number, identifier, title, state_id, created_by, seq, created_at, updated_at)
+       VALUES (?, ?, ?, 9901, 'CHK-9901', 'Legacy FB', ?, ?, 1, ?, ?)`,
+      tId, workspaceId, projectId, todo.id, userId, now, now,
+    );
+    run(
+      `INSERT INTO automation_runs (id, workspace_id, automation_id, task_id, created_task_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      runId, workspaceId, auto.id, task1.id, tId, now,
+    );
+
+    backfillTaskTemplateIds();
+
+    const updated = get<any>(`SELECT template_id, seq FROM tasks WHERE id = ?`, tId);
+    assert.equal(updated.template_id, auto.template_id);
+    assert.ok(Number(updated.seq) > 1, 'seq must advance so synced devices pull template_id');
+  });
+
+  it('record_test_run returns warning instead of throwing on allowed_roles refusal (#7)', async () => {
+    const ownerCookie = cookie;
+    await api('/api/auth/register', {
+      email: 'mcp-member@example.com',
+      name: 'MCP Member',
+      password: 'correct horse battery',
+    });
+    const memberCookie = cookie;
+    cookie = ownerCookie;
+    const inv = await api(`/api/workspaces/${workspaceId}/invites`, { role: 'member' });
+    cookie = memberCookie;
+    await api(`/api/invites/${inv.code}/accept`, {});
+    const memTok = await api('/api/tokens', { name: 'Member MCP', workspaceId, scopes: 'read,write' });
+
+    cookie = ownerCookie;
+    const roleProj = await api(`/api/workspaces/${workspaceId}/projects`, { name: 'RoleGate', key: 'ROL' });
+    const roleStates = await api<State[]>(`/api/workspaces/${workspaceId}/states?project_id=${roleProj.id}`);
+    const doneState = roleStates.find((s) => s.group_key === 'completed')!;
+    const reviewState = roleStates.find((s) => s.name === 'In Review')!;
+    await api(`/api/states/${doneState.id}`, { allowed_roles: ['owner'] }, 'PATCH');
+    const gatedTask = await api(`/api/workspaces/${workspaceId}/tasks`, {
+      project_id: roleProj.id,
+      title: 'Gated Done transition',
+      state_id: reviewState.id,
+    });
+
+    const resp = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${memTok.token}` },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: ++rpc,
+        method: 'tools/call',
+        params: { name: 'record_test_run', arguments: { task: gatedTask.identifier, verdict: 'passed' } },
+      }),
+    });
+    const payload = (await resp.json()) as any;
+    assert.equal(Boolean(payload.result?.isError), false);
+    assert.equal(payload.result.structuredContent.run.verdict, 'passed');
+    assert.equal(payload.result.structuredContent.moved_to, null);
+    assert.ok(payload.result.structuredContent.warning);
+  });
+
+  it('does not overwrite an MCP brief written while an automatic AI draft is in flight (#8)', async () => {
+    const prevKey = env.ai.key;
+    const prevModel = env.ai.model;
+    const beforeOpenRouterKey = process.env.OPENROUTER_API_KEY;
+    env.ai.key = 'test-key';
+    env.ai.model = 'stub-model';
+    process.env.OPENROUTER_API_KEY = 'test-key';
+
+    let resolveAsk!: (value: string) => void;
+    provideModel(env.aiProvider === 'off' ? 'openrouter' : env.aiProvider, () => ({
+      model: 'openrouter/stub-tester',
+      ask: () => new Promise<string>((resolve) => { resolveAsk = resolve; }),
+    }));
+
+    try {
+      const raceTask = await api(`/api/workspaces/${workspaceId}/tasks`, {
+        project_id: projectId,
+        title: 'Race check task',
+        description: 'Avoid overwriting MCP brief.',
+      });
+      const inReview = states.find((s) => s.name === 'In Review')!;
+      const todo = states.find((s) => s.name === 'Todo')!;
+      const row = get<any>(`SELECT * FROM tasks WHERE id = ?`, raceTask.id)!;
+
+      const draftPromise = maybeAutoDraftBrief({ ...row, state_id: inReview.id }, { ...row, state_id: todo.id }, userId);
+      assert.ok(draftPromise);
+
+      // While AI call is suspended, coding agent writes an MCP brief.
+      await mcpTool('upsert_test_brief', {
+        task: raceTask.identifier,
+        summary: 'Human/MCP brief saved mid-flight.',
+      });
+
+      resolveAsk(JSON.stringify({
+        readiness: 'ready',
+        summary: 'Late AI reply that must be discarded.',
+        where_to_test: null,
+        preconditions: [],
+        steps: [{ title: 'Step', instructions: 'Do', expected: 'Done' }],
+        risks: [],
+        open_questions: [],
+      }));
+      await draftPromise;
+
+      const finalBrief = get<any>(
+        `SELECT source_kind, summary FROM test_briefs WHERE task_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 1`,
+        raceTask.id,
+      );
+      assert.equal(finalBrief.source_kind, 'mcp');
+      assert.equal(finalBrief.summary, 'Human/MCP brief saved mid-flight.');
+    } finally {
+      env.ai.key = prevKey;
+      env.ai.model = prevModel;
+      if (beforeOpenRouterKey === undefined) delete process.env.OPENROUTER_API_KEY;
+      else process.env.OPENROUTER_API_KEY = beforeOpenRouterKey;
+    }
+  });
+
+  it('caps concurrent bulk auto-drafts at 50/day per workspace (#9)', async () => {
+    const prevKey = env.ai.key;
+    const prevModel = env.ai.model;
+    const beforeOpenRouterKey = process.env.OPENROUTER_API_KEY;
+    env.ai.key = 'test-key';
+    env.ai.model = 'stub-model';
+    process.env.OPENROUTER_API_KEY = 'test-key';
+
+    let askCount = 0;
+    const alreadyUsed = Number(
+      get<any>(`SELECT COALESCE(SUM(calls), 0) AS c FROM ai_usage WHERE workspace_id = ? AND kind = 'testing'`, workspaceId)?.c ?? 0,
+    );
+    const remainingBudget = Math.max(0, 50 - alreadyUsed);
+
+    provideModel(env.aiProvider === 'off' ? 'openrouter' : env.aiProvider, () => ({
+      model: 'openrouter/stub-tester',
+      ask: async () => {
+        askCount++;
+        await new Promise((r) => setTimeout(r, 5));
+        return JSON.stringify({
+          readiness: 'ready',
+          summary: 'Bulk draft.',
+          where_to_test: null,
+          preconditions: [],
+          steps: [{ title: 'Verify', instructions: 'Run flow', expected: 'Works' }],
+          risks: [],
+          open_questions: [],
+        });
+      },
+    }));
+
+    try {
+      const inReview = states.find((s) => s.name === 'In Review')!;
+      const todo = states.find((s) => s.name === 'Todo')!;
+      const promises: Promise<any>[] = [];
+      for (let i = 0; i < 55; i++) {
+        const taskRow = {
+          id: uid(),
+          workspace_id: workspaceId,
+          project_id: projectId,
+          title: `Bulk task ${i}`,
+          description: '',
+          state_id: inReview.id,
+          created_by: userId,
+          deleted_at: null,
+          updated_at: Date.now(),
+        };
+        const p = maybeAutoDraftBrief(taskRow, { ...taskRow, state_id: todo.id }, userId);
+        if (p) promises.push(p);
+      }
+      await Promise.all(promises);
+      assert.equal(askCount, remainingBudget);
+    } finally {
+      env.ai.key = prevKey;
+      env.ai.model = prevModel;
+      if (beforeOpenRouterKey === undefined) delete process.env.OPENROUTER_API_KEY;
+      else process.env.OPENROUTER_API_KEY = beforeOpenRouterKey;
+    }
+  });
+
+  it('aggregates CI status per check source on head_sha so passing suites never mask failures (#10)', async () => {
+    const ciTask = await api(`/api/workspaces/${workspaceId}/tasks`, {
+      project_id: projectId,
+      title: 'Multi-suite CI check',
+    });
+    await fetch(hookUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-github-event': 'pull_request' },
+      body: JSON.stringify({
+        repository: { full_name: 'acme/shop' },
+        pull_request: {
+          number: 99,
+          title: `PR for ${ciTask.identifier}`,
+          html_url: 'https://github.com/acme/shop/pull/99',
+          state: 'open',
+          head: { ref: 'feat/ci', sha: 'sha-multi-1' },
+        },
+      }),
+    });
+
+    // Suite A fails
+    await fetch(hookUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-github-event': 'check_suite' },
+      body: JSON.stringify({
+        check_suite: { head_sha: 'sha-multi-1', status: 'completed', conclusion: 'failure', app: { slug: 'github-actions' }, url: 'https://github.com/acme/shop/actions/1' },
+      }),
+    });
+    let ref = get<any>(`SELECT ci_status FROM code_refs WHERE task_id = ?`, ciTask.id);
+    assert.equal(ref.ci_status, 'failure');
+
+    // Suite B (different app) passes -> overall stays failure
+    await fetch(hookUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-github-event': 'check_suite' },
+      body: JSON.stringify({
+        check_suite: { head_sha: 'sha-multi-1', status: 'completed', conclusion: 'success', app: { slug: 'vercel' }, url: 'https://github.com/acme/shop/actions/2' },
+      }),
+    });
+    ref = get<any>(`SELECT ci_status FROM code_refs WHERE task_id = ?`, ciTask.id);
+    assert.equal(ref.ci_status, 'failure');
+
+    // Suite A reruns and passes -> overall recovers to success
+    await fetch(hookUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-github-event': 'check_suite' },
+      body: JSON.stringify({
+        check_suite: { head_sha: 'sha-multi-1', status: 'completed', conclusion: 'success', app: { slug: 'github-actions' } },
+      }),
+    });
+    ref = get<any>(`SELECT ci_status FROM code_refs WHERE task_id = ?`, ciTask.id);
+    assert.equal(ref.ci_status, 'success');
+  });
+
+  it('list_testing_queue includes old testing tasks even when >400 newer tasks exist (#12)', async () => {
+    const inReview = states.find((s) => s.name === 'In Review')!;
+    const todo = states.find((s) => s.name === 'Todo')!;
+    const oldWaiting = await api(`/api/workspaces/${workspaceId}/tasks`, {
+      project_id: projectId,
+      title: 'Old waiting QA task',
+      state_id: inReview.id,
+    });
+    run(`UPDATE tasks SET updated_at = 1000 WHERE id = ?`, oldWaiting.id);
+
+    const baseTs = Date.now() + 10_000;
+    for (let i = 0; i < 410; i++) {
+      run(
+        `INSERT INTO tasks (id, workspace_id, project_id, number, identifier, title, state_id, created_by, seq, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        uid(), workspaceId, projectId, 2000 + i, `CHK-${2000 + i}`, `Noise ${i}`, todo.id, userId, 1, baseTs + i, baseTs + i,
+      );
+    }
+
+    const queue = await mcpTool('list_testing_queue', { project: projectId, limit: 100 });
+    assert.equal(queue.items.some((i: any) => i.id === oldWaiting.id), true);
   });
 });

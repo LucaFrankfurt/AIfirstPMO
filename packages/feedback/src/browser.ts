@@ -25,6 +25,7 @@ export {
   clearTestingContext,
   readTestingContextFromUrl,
   submitFeedback,
+  TESTING_CONTEXT_TTL_MS,
   TESTING_ENV_PARAM,
   TESTING_QUERY_PARAM,
   TESTING_STEP_PARAM,

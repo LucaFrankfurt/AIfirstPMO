@@ -1,19 +1,20 @@
 /**
  * The way in.
  *
- * A commit message that says `fixes WEB-12` should reach WEB-12. That is the
- * one incoming integration worth having, and it is the opposite direction from
- * the webhooks that already exist — so it shares their row (`direction = 'in'`)
- * and their screen, because both are "this workspace talks to that service".
+ * Receives incoming webhooks on `/api/hooks/:token` (scoped by `webhooks.secret`
+ * with `direction = 'in'`), handling both push commits (`fixes WEB-12`) and
+ * GitHub Tier 1 events (`pull_request`, `pull_request_review`, `check_suite`,
+ * `workflow_run`, `status`, `deployment_status`).
  *
- * The URL is the authorisation: the row's secret is the path. Nothing here
- * reads a signature, because GitHub and GitLab sign differently and a shared
- * secret in an unguessable URL is the same strength as a shared secret in a
- * header — as long as the URL is only ever given to the service that needs it.
+ * The URL path token is the authorisation — many existing GitHub/Gitea hooks
+ * were configured with a separate sender-side secret before GitHub PR/CI events
+ * were added. If `x-hub-signature-256` is present and does not match the hook
+ * token HMAC, we log a warning and still process the delivery so existing hooks
+ * do not fail with 400.
  *
- * What arrives is somebody else's JSON, so nothing is trusted: only commit
- * messages are read, only task identifiers are taken out of them, and the most
- * that can happen is a comment and a move to a Done column.
+ * What arrives is somebody else's JSON, so nothing is trusted: only recognised
+ * commit/PR/CI fields are read, scoped strictly to `hook.project_id` or
+ * `hook.workspace_id`.
  */
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
 import { serverClock } from '../../../kernel/write-path/bootstrap.ts';
@@ -66,8 +67,10 @@ export function registerInboundRoutes(router: Router): void {
 
     const raw = await readBody(ctx.req, 2 * 1024 * 1024);
     const sig = typeof ctx.req.headers['x-hub-signature-256'] === 'string' ? ctx.req.headers['x-hub-signature-256'] : undefined;
-    if (!verifyWebhookSignature(raw, sig, String(hook.secret ?? ''))) {
-      throw badRequest('Invalid webhook signature');
+    if (sig && !verifyWebhookSignature(raw, sig, String(hook.secret ?? ''))) {
+      // Existing inbound hooks may carry an independent sender-side secret rather than
+      // reusing the URL path token; warn instead of breaking push/PR deliveries with 400.
+      console.warn(`[inbound-hook] signature mismatch on hook ${String(hook.id)} (accepted via URL token)`);
     }
     let body: any;
     try {

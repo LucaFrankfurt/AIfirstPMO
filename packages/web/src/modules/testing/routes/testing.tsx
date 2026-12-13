@@ -6,7 +6,7 @@
  * verify*, with technical markdown/subtasks/PR diffs tucked into a collapsed
  * drawer underneath.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   compareOrder,
@@ -74,6 +74,17 @@ import {
 } from '../testing-parts';
 
 type QueueTab = 'ready' | 'mine' | 'failed' | 'passed';
+
+function nextStepId(steps: readonly { id: string }[]): string {
+  const existing = new Set(steps.map((s) => s.id));
+  let max = 0;
+  for (const s of steps) {
+    const match = /^step-(\d+)$/.exec(s.id);
+    if (match) max = Math.max(max, Number(match[1]));
+  }
+  const candidate = `step-${max + 1}`;
+  return existing.has(candidate) ? crypto.randomUUID() : candidate;
+}
 
 function SwitchedOff() {
   const t = useT();
@@ -173,7 +184,15 @@ function TestingRunner({
 
   const rawBrief = briefs[0];
   const brief = useMemo(() => (rawBrief ? withBriefLists(rawBrief) : undefined), [rawBrief]);
-  const stale = brief ? isBriefStale(brief, task.updated_at, refs) : false;
+  const subtaskTitles = useMemo(
+    () => workspaceTasks.filter((row) => row.parent_id === task.id).map((row) => row.title),
+    [workspaceTasks, task.id],
+  );
+  const briefSourceTask = useMemo(
+    () => ({ title: task.title, description: task.description, subtask_titles: subtaskTitles }),
+    [task.title, task.description, subtaskTitles],
+  );
+  const stale = brief ? isBriefStale(brief, briefSourceTask, refs) : false;
   const latestRun = runs[0] ? withRunLists(runs[0]) : undefined;
   const preview = primaryPreviewRef(refs);
 
@@ -182,6 +201,7 @@ function TestingRunner({
   const [form, setForm] = useState<BriefFormState>(() => briefToForm(rawBrief));
   const [stepResults, setStepResults] = useState<Record<string, TestStepResult>>({});
   const [environment, setEnvironment] = useState<TestEnvironment>('preview');
+  const envTouchedRef = useRef(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -220,7 +240,8 @@ function TestingRunner({
     && (latestRun.finished_at ?? latestRun.created_at) >= task.updated_at,
   );
 
-  // Reset local runner state when switching to a different task.
+  // Reset local runner state only when switching to a different task, so incoming
+  // sync updates (e.g. a redeployed preview URL) never wipe in-progress test steps or notes.
   useEffect(() => {
     setEditing(false);
     setReportOpen(false);
@@ -235,12 +256,24 @@ function TestingRunner({
     setRequestReviewerId('');
     setApproveConfirmMode(null);
     setStepResults({});
+    envTouchedRef.current = false;
     setEnvironment(preview?.preview_url ? 'preview' : 'staging');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task.id]);
+
+  // Update the default environment if a preview URL arrives before the tester picks one manually.
+  useEffect(() => {
+    if (!envTouchedRef.current) {
+      setEnvironment(preview?.preview_url ? 'preview' : 'staging');
+    }
   }, [task.id, preview?.preview_url]);
 
+  // Never clobber local form state while the brief editor is open.
   useEffect(() => {
-    setForm(briefToForm(rawBrief));
-  }, [rawBrief?.id, rawBrief?.updated_at]);
+    if (!editing) {
+      setForm(briefToForm(rawBrief));
+    }
+  }, [task.id, rawBrief?.id, rawBrief?.updated_at, editing]);
 
   const setStepStatus = (stepId: string, status: TestStepStatus) => {
     setStepResults((prev) => {
@@ -275,17 +308,23 @@ function TestingRunner({
   };
 
   const saveBrief = () => {
+    const seenStepIds = new Set<string>();
     const cleanSteps = form.steps
       .filter((s) => s.title.trim() || s.instructions.trim())
-      .map((s, idx) => ({
-        id: s.id || `step-${idx + 1}`,
-        title: s.title.trim() || `Step ${idx + 1}`,
-        instructions: s.instructions.trim() || s.title.trim(),
-        expected: s.expected.trim() || 'Works as expected.',
-      }));
+      .map((s, idx) => {
+        let stepId = s.id?.trim() || nextStepId(form.steps);
+        while (seenStepIds.has(stepId)) stepId = crypto.randomUUID();
+        seenStepIds.add(stepId);
+        return {
+          id: stepId,
+          title: s.title.trim() || `Step ${idx + 1}`,
+          instructions: s.instructions.trim() || s.title.trim(),
+          expected: s.expected.trim() || 'Works as expected.',
+        };
+      });
     const preconditions = form.preconditionsText.split('\n').map((l) => l.trim()).filter(Boolean);
     const risks = form.risksText.split('\n').map((l) => l.trim()).filter(Boolean);
-    const fingerprint = sourceFingerprint(task.updated_at, refs);
+    const fingerprint = sourceFingerprint(briefSourceTask, refs);
     const payload = {
       workspace_id: task.workspace_id,
       project_id: task.project_id,
@@ -579,7 +618,7 @@ function TestingRunner({
                   variant="ghost"
                   onClick={() => setForm({
                     ...form,
-                    steps: [...form.steps, { id: `step-${form.steps.length + 1}`, title: '', instructions: '', expected: '' }],
+                    steps: [...form.steps, { id: nextStepId(form.steps), title: '', instructions: '', expected: '' }],
                   })}
                 >
                   <Icon name="plus" size={13} /> {t('testing.addStep')}
@@ -984,7 +1023,10 @@ function TestingRunner({
                 id: envName,
                 label: t(`testing.env.${envName}`),
                 hint: environment === envName ? '✓' : undefined,
-                onSelect: () => setEnvironment(envName),
+                onSelect: () => {
+                  envTouchedRef.current = true;
+                  setEnvironment(envName);
+                },
               }))}
             >
               <span>{t(`testing.env.${environment}`)}</span>
@@ -1417,6 +1459,17 @@ export function TestingIndex() {
     return map;
   }, [codeRefs]);
 
+  const subtaskTitlesByParent = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const row of tasks) {
+      if (!row.parent_id) continue;
+      const arr = map.get(row.parent_id) ?? [];
+      arr.push(row.title);
+      map.set(row.parent_id, arr);
+    }
+    return map;
+  }, [tasks]);
+
   const feedbackByTask = useMemo(() => {
     const taskById = new Map(tasks.map((row) => [row.id, row]));
     const map = new Map<string, Task[]>();
@@ -1615,7 +1668,13 @@ export function TestingIndex() {
                 const itemRun = latestRunByTask.get(item.id);
                 const itemFeedback = feedbackByTask.get(item.id) ?? [];
                 const itemFbSummary = itemFeedback.length ? feedbackSummary(itemFeedback, stateById, me) : null;
-                const stale = itemBrief ? isBriefStale(itemBrief, item.updated_at, itemRefs) : false;
+                const stale = itemBrief
+                  ? isBriefStale(
+                    itemBrief,
+                    { title: item.title, description: item.description, subtask_titles: subtaskTitlesByParent.get(item.id) ?? [] },
+                    itemRefs,
+                  )
+                  : false;
                 const badge = briefStatusBadge(itemBrief, stale, t);
 
                 return (

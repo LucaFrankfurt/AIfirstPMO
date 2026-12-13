@@ -22,6 +22,7 @@ import { isFeedbackTaskRow } from './feedback.ts';
 
 const MAX_AUTO_DRAFTS_PER_DAY = 50;
 const inFlight = new Set<string>();
+const reservedInFlight = new Map<string, number>();
 
 function toState(row: Row): Pick<State, 'id' | 'name' | 'group_key' | 'sort_order' | 'is_testing'> {
   return {
@@ -33,11 +34,11 @@ function toState(row: Row): Pick<State, 'id' | 'name' | 'group_key' | 'sort_orde
   };
 }
 
-function autoCallsToday(workspaceId: string): number {
+function autoCallsToday(workspaceId: string, day: string): number {
   const row = get<Row>(
     `SELECT calls FROM ai_usage WHERE workspace_id = ? AND day = ? AND kind = 'testing'`,
     workspaceId,
-    dayOf(Date.now()),
+    day,
   );
   return Number(row?.calls ?? 0);
 }
@@ -86,21 +87,43 @@ export function maybeAutoDraftBrief(
     head_sha: ref.head_sha ? String(ref.head_sha) : null,
     state: String(ref.state ?? 'open') as CodeRef['state'],
   }));
-  const fp = sourceFingerprint(Number(row.updated_at ?? 0), codeRefs);
+  const subtasks = all<Row>(
+    `SELECT title FROM tasks WHERE parent_id = ? AND deleted_at IS NULL`,
+    row.id,
+  ).map((sub) => String(sub.title ?? ''));
+  const fp = sourceFingerprint(
+    {
+      title: String(row.title ?? ''),
+      description: String(row.description ?? ''),
+      subtask_titles: subtasks,
+    },
+    codeRefs,
+  );
   if (existing && existing.source_fingerprint === fp) return null;
 
   const taskId = String(row.id);
   if (inFlight.has(taskId)) return null;
-  if (autoCallsToday(workspaceId) >= MAX_AUTO_DRAFTS_PER_DAY) return null;
+
+  const day = dayOf(Date.now());
+  const reserveKey = `${workspaceId}:${day}`;
+  const inFlightForDay = reservedInFlight.get(reserveKey) ?? 0;
+  if (autoCallsToday(workspaceId, day) + inFlightForDay >= MAX_AUTO_DRAFTS_PER_DAY) return null;
 
   inFlight.add(taskId);
-  const runPromise = generateAndSaveTestBrief(row, actorId || String(row.created_by ?? ''), { system: true })
+  reservedInFlight.set(reserveKey, inFlightForDay + 1);
+  const runPromise = generateAndSaveTestBrief(row, actorId || String(row.created_by ?? ''), {
+    system: true,
+    automatic: true,
+  })
     .catch((error) => {
       console.error(`[testing] auto-draft failed for task ${taskId}:`, error instanceof Error ? error.message : error);
       return null;
     })
     .finally(() => {
       inFlight.delete(taskId);
+      const remaining = (reservedInFlight.get(reserveKey) ?? 1) - 1;
+      if (remaining > 0) reservedInFlight.set(reserveKey, remaining);
+      else reservedInFlight.delete(reserveKey);
     });
 
   return runPromise;
