@@ -248,13 +248,24 @@ each language given replaces its own list, `{}` removes it, the others are kept;
 over-long name is refused by name.
 
 For each answer the model is given only the names the pages it answers from use, each found as a
-whole word — bold ones first, because a name written bold is a name on a screen, then the longer
-before the shorter, at most 150 (`termsFor`) — in a `TERMS` block after the pages and cached with
+whole word whatever its case and given in the spelling the page uses — bold ones first, because a
+name written bold is a name on a screen, then the longer before the shorter, at most 150
+(`termsFor`) — in a `TERMS` block after the pages and cached with
 them, and the rule becomes *as the knowledge writes it, except where TERMS give the name in the
 language you answer in*. In the language Kolibri reads off the visitor's words; where the words do
 not say, every language the widget has names for, and the model takes the list of the language it
 answers in. A visitor writing in the knowledge's own language is given none. A draft for a member is
 given the same names: it is sent to the same visitor.
+
+Case does not count because a help centre is not consistent about it — **All Staff** on one page,
+**All staff** on another — and a list that needed both spellings could not always be sent: one MCP
+connector refuses two keys that differ only in case, even inside a string, and the first real list
+lost 22 names that way. Measured on 12 December 2026 over 134 answers: 8 bold names were still in
+English because the list held them in another case — **All Staff** three times, **Date & time**
+three times, two reminder times. One name now covers every spelling; where the list holds two, the
+one that matches the page exactly wins. The app's own words for two spellings can differ slightly
+(*All Staff* is "Alle Mitarbeiter", *All staff* "Alle Mitarbeitenden"); one of them standing for
+both is still nearer the screen than the English.
 
 ### Next.js
 

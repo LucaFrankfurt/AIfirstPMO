@@ -215,7 +215,7 @@ export const termCounts = (terms: WidgetTerms | undefined): Record<string, numbe
   Object.fromEntries(Object.entries(terms ?? {}).map(([language, names]) => [language, Object.keys(names).length]));
 
 const wordEdge = (name: string) =>
-  new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'u');
+  new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'giu');
 
 /**
  * The terms an answer from these pages needs: the names the pages write, each
@@ -226,13 +226,28 @@ const wordEdge = (name: string) =>
  * longer before the shorter, because "Add Staff" says more than "Staff". At
  * most `max`, so a widget with every label of its app adds a short list to an
  * answer, not the app.
+ *
+ * Found whatever the letter case, and given in the spelling the page uses. A
+ * help centre writes **All Staff** on one page and **All staff** on another;
+ * a list that wants both needs two names that differ only in case, and a
+ * client that refuses such keys — one MCP connector does, even inside a
+ * string — could not send them: the first real list lost 22 names that way,
+ * and the answers kept exactly those in English. One name now covers every
+ * spelling, and the model is shown the one it reads. Where the list itself
+ * holds two spellings, the one that matches the page exactly wins.
  */
 export function termsFor(text: string, names: Record<string, string> | undefined, max = TERMS_PER_ANSWER): [string, string][] {
-  const found: { from: string; to: string; bold: boolean }[] = [];
-  for (const [from, to] of Object.entries(names ?? {})) {
-    if (!text.includes(from) || !wordEdge(from).test(text)) continue;
-    found.push({ from, to, bold: text.includes(`**${from}**`) });
+  const lower = text.toLowerCase();
+  const spellings = new Map<string, { to: string; exact: boolean }>();
+  for (const [name, to] of Object.entries(names ?? {})) {
+    if (!lower.includes(name.toLowerCase())) continue;
+    for (const [spelling] of text.matchAll(wordEdge(name))) {
+      const exact = spelling === name;
+      const had = spellings.get(spelling);
+      if (!had || (exact && !had.exact)) spellings.set(spelling, { to, exact });
+    }
   }
+  const found = [...spellings].map(([from, { to }]) => ({ from, to, bold: text.includes(`**${from}**`) }));
   found.sort((a, b) => Number(b.bold) - Number(a.bold) || b.from.length - a.from.length || a.from.localeCompare(b.from));
   return found.slice(0, max).map((term) => [term.from, term.to]);
 }
