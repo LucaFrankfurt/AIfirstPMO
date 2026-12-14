@@ -164,6 +164,43 @@ export const PRODUCT_STATUS = ['draft', 'active', 'retired'] as const;
 export type ProductStatus = (typeof PRODUCT_STATUS)[number];
 
 /**
+ * How far a product has come, as one ladder the people building it and the
+ * people selling it both read.
+ *
+ * Ordered, and the order is the point: "is it at least a pilot" is the question
+ * sales asks before a demo, and an unordered list of words cannot answer it.
+ * The rungs are the ones a conversation between the two actually uses —
+ * *it works, but only for us* (`internal`) and *we can put it in front of a
+ * customer, with someone beside it* (`pilot`) are the two that were missing
+ * from every status field this replaced, and they are where the arguments are.
+ *
+ * Not `PRODUCT_STATUS` again, and the difference is deliberate. `status` says
+ * whether the catalogue *offers* it — a commercial decision; `stage` says how
+ * ready it *is* — a fact about the work. They are allowed to disagree, and when
+ * they do the roadmap says so (`roadmapSignals`) rather than letting one of
+ * them silently win: a product on offer that is still being built is exactly
+ * the thing the roadmap exists to make visible.
+ *
+ * There is no `retired` rung. A product nobody sells any more is
+ * `status: retired`, and keeping that in one field is what stops the two from
+ * contradicting each other about the one fact they share.
+ */
+export const PRODUCT_STAGES = ['idea', 'planned', 'building', 'internal', 'pilot', 'available', 'sunset'] as const;
+export type ProductStage = (typeof PRODUCT_STAGES)[number];
+
+/**
+ * What work a product can be linked to.
+ *
+ * Every one of these is a subject `canSeeSubject` on the server already
+ * answers for, which is the whole reason the list is this one: a link has no
+ * visibility of its own — it is whatever it points at — and a kind with no
+ * existing rule would need a new one written, which is how the two
+ * disclosures recorded beside `ATTACHMENT_SUBJECTS` came about.
+ */
+export const PRODUCT_LINK_KINDS = ['project', 'module', 'cycle', 'task', 'page'] as const;
+export type ProductLinkKind = (typeof PRODUCT_LINK_KINDS)[number];
+
+/**
  * What a price *is*, when a product has several.
  *
  * Almost every product has more than one, and a model with a single `price`
@@ -2072,6 +2109,64 @@ export interface Product extends Base {
   capabilities: ID[];
   archived: number;
   sort_order: string;
+  /*
+   * The roadmap's five fields. All optional, and that is the trap in
+   * `CLAUDE.md` rather than a style: `products` has synced, so a device keeps
+   * every row it already had *without* these until that row is next edited.
+   * Read them through `stageOf` and friends, never straight.
+   */
+  /**
+   * How ready it is. Null is **nobody has said** — not `idea`.
+   *
+   * Every product that predates the roadmap has null, and that is the honest
+   * migration: guessing `available` for everything on offer would put a claim
+   * on the screen sales reads that nobody in delivery ever made.
+   */
+  stage?: ProductStage | null;
+  /** The rung it is meant to reach by `target_date`. Null is `available`. */
+  target_stage?: ProductStage | null;
+  target_date?: ISODate | null;
+  /** Who it is for, in sales' words: the customer it is shown to. */
+  audience?: string | null;
+  /**
+   * What it does not do yet, said out loud.
+   *
+   * The field the word *vertretbar* is about. A pilot is only something sales
+   * can stand behind when they know where its edges are, and the edges are
+   * otherwise known only to whoever built it — which is exactly the knowledge
+   * that does not survive the hallway between the two departments.
+   */
+  limitations?: string | null;
+}
+
+/**
+ * A piece of work that is part of a product: a project, a milestone, a cycle,
+ * a task or a page.
+ *
+ * A row per link rather than a `products` list on the task, the module and the
+ * cycle, for three reasons, and the third decides it:
+ *
+ * - **Many to many.** A shared sprint works on three products and a platform
+ *   project serves all of them; a column on the work could hold one.
+ * - **It merges.** Two people linking two tasks from two devices both keep
+ *   theirs, which a list on the product would not do — the reason every other
+ *   child of a product is a row.
+ * - **Nothing that has synced changes shape.** A column added to `tasks`
+ *   reaches no device's copy of a task until that task is next edited (the
+ *   trap in `CLAUDE.md`); a new table has no old rows to be missing it.
+ *
+ * The id is derived from the three fields — see `productLinkId` — so linking
+ * the same task from a phone and a laptop while both are offline writes one
+ * row, not two, and unlinking is a tombstone on a known id.
+ *
+ * It has no visibility of its own: a link reaches exactly the people who may
+ * see what it points at, on every door. See `case 'productLink'` in the pull.
+ */
+export interface ProductLink extends Base {
+  workspace_id: ID;
+  product_id: ID;
+  subject_kind: ProductLinkKind;
+  subject_id: ID;
 }
 
 /**
@@ -2812,6 +2907,7 @@ export interface EntityMap {
   productPart: ProductPart;
   promotion: Promotion;
   productScenario: ProductScenario;
+  productLink: ProductLink;
   rate: Rate;
   vendor: Vendor;
   component: Component;

@@ -205,6 +205,11 @@ export async function walkable(page, base) {
     // The package tab, whose per-period table compares one billing period at a
     // time — four money columns, two of which a phone drops.
     ['product: package', `/products/${packageId}?tab=package`],
+    // The roadmap: cards in lanes, each with a ladder, two sales chips beside a
+    // target sentence, and a timeline whose quarter columns have to hold at
+    // 340px. The package is the product with a target and limitations on it.
+    ['roadmap', '/roadmap'],
+    ['product: roadmap', `/products/${packageId}?tab=roadmap`],
     ['decisions', '/decisions'],
     // Behind the meetings switch. The detail is the screen worth the width: a
     // numbered point with a title, a status select and a menu on one row, and

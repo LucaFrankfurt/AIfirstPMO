@@ -1,5 +1,5 @@
 /**
- * The rules the catalogue's nine tables live by.
+ * The rules the catalogue's ten tables live by.
  *
  * Shaped like `budgets.ts` and for the same reasons — a write path that knew
  * what a price kind was would be a write path that knows about selling — and
@@ -14,17 +14,17 @@
  */
 
 import {
-  capabilityName, COST_BASIS, COST_CATEGORIES, COST_RECURRENCES, type EntityName, PRICE_KINDS,
-  PRODUCT_KINDS, PRODUCT_STATUS, PROMOTION_KINDS, PROMOTION_STATUS, RENEWALS,
+  capabilityName, COST_BASIS, COST_CATEGORIES, COST_RECURRENCES, ENTITIES, type EntityName, isProductLinkKind,
+  isProductStage, PRICE_KINDS, PRODUCT_KINDS, PRODUCT_STATUS, PROMOTION_KINDS, PROMOTION_STATUS, RENEWALS,
 } from '@kolibri/shared';
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
-import { HttpError } from '../../../kernel/platform/http.ts';
-import { type EntityRule, writeEntity, type WriteOpts } from '../../../kernel/write-path/repo.ts';
+import { badRequest, forbidden, HttpError } from '../../../kernel/platform/http.ts';
+import { canSeeSubject, type EntityRule, writeEntity, type WriteOpts } from '../../../kernel/write-path/repo.ts';
 
-/** The nine tables the catalogue is made of. */
+/** The ten tables the catalogue is made of. */
 const PRODUCT_ENTITIES = new Set<EntityName>([
   'product', 'productGroup', 'productPrice', 'productCost', 'productContributor',
-  'productCapability', 'productPart', 'promotion', 'productScenario',
+  'productCapability', 'productPart', 'promotion', 'productScenario', 'productLink',
 ]);
 
 /** The rows that hang off one product and die with it. */
@@ -33,12 +33,18 @@ const PRODUCT_CHILDREN = [
   ['productCost', 'product_costs'],
   ['productContributor', 'product_contributors'],
   ['productPart', 'product_parts'],
+  // The links, and only the links: the work they point at is not the
+  // product's to delete. A product that goes takes the claim "this task is
+  // part of it" with it, and leaves the task exactly where it was.
+  ['productLink', 'product_links'],
 ] as const;
 
 /** Basis points, and nothing anywhere stores a proportion any other way. */
 const FULL_BPS = 10_000;
 
-function applyProductInvariants(entity: EntityName, values: Record<string, unknown>, forced: Record<string, unknown>): void {
+function applyProductInvariants(
+  entity: EntityName, values: Record<string, unknown>, existing: Row | undefined, forced: Record<string, unknown>,
+): void {
   const settle = (field: string, value: unknown) => { values[field] = value; forced[field] = value; };
 
   /** Snap to one of a fixed list, or to its default. See the enums in `types.ts`. */
@@ -100,6 +106,25 @@ function applyProductInvariants(entity: EntityName, values: Record<string, unkno
     bounded('term_months', 0, 600, 0);
     bounded('churn_bps', 0, FULL_BPS, 0);
     ids('capabilities');
+    /*
+     * The roadmap's rungs. A word that is not on the ladder becomes *not
+     * assessed* rather than the nearest rung: an older build that meets a rung
+     * a newer one added has no honest way to place it, and null is the one
+     * answer that does not claim anything.
+     */
+    for (const field of ['stage', 'target_stage']) {
+      if (values[field] !== undefined && values[field] !== null && !isProductStage(values[field])) settle(field, null);
+    }
+    // A day or nothing. Anything else would sort as text against an ISO day and
+    // make a product late, or never late, depending on the first character.
+    if (values.target_date !== undefined && values.target_date !== null
+      && !(typeof values.target_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(values.target_date))) {
+      settle('target_date', null);
+    }
+    // An empty box is "nothing said", the way every other optional text here is.
+    for (const field of ['audience', 'limitations']) {
+      if (typeof values[field] === 'string' && !(values[field] as string).trim()) settle(field, null);
+    }
   }
 
   if (entity === 'productPrice') {
@@ -129,6 +154,21 @@ function applyProductInvariants(entity: EntityName, values: Record<string, unkno
   }
 
   if (entity === 'productPart') bounded('quantity', 1, 1_000_000, 1);
+
+  /*
+   * A link is the three fields that name it, and they do not change.
+   *
+   * Its id is derived from them (`productLinkId`), so a row whose subject moved
+   * would be a row whose id names something it no longer points at — and the
+   * next device to link that something would compute the old id, resurrect it,
+   * and point it back. Re-pointing a link is unlinking one and linking another;
+   * an edit that tries is put back, and told so.
+   */
+  if (entity === 'productLink' && existing) {
+    for (const field of ['product_id', 'subject_kind', 'subject_id']) {
+      if (values[field] !== undefined && values[field] !== existing[field]) settle(field, existing[field]);
+    }
+  }
 
   /*
    * A capability's name is text, not markup.
@@ -227,6 +267,55 @@ function refuseCycle(values: Record<string, unknown>, existing: Row | undefined)
 }
 
 /**
+ * You cannot claim for a product what you cannot open.
+ *
+ * The attachment's rule (`guardAttachmentWrite` in `work.ts`), for the same
+ * three doors — REST, a sync push from a phone that was away, MCP — and for
+ * the same two questions, because the second does not imply the first:
+ *
+ * - **In this workspace.** A product is the whole workspace's, so somebody in
+ *   two workspaces could otherwise link a task in one to a product in the
+ *   other. Nobody would see that row — the pull scopes the subject to the
+ *   workspace — which is the reason to refuse it rather than shrug: a link no
+ *   reader can resolve looks exactly like the link having failed.
+ * - **Visible to whoever writes it.** A member who is not on a private project
+ *   cannot file its milestones under a product, where the people who *can* see
+ *   it would read the claim as somebody's who knew.
+ *
+ * An unknown kind is refused by name. A row this build cannot resolve is
+ * invisible to every reader, which looks like nothing having happened.
+ *
+ * Taking a link away asks the same question, with one exception: a subject
+ * that no longer exists at all has nothing left to protect, and refusing
+ * would leave a link nobody could ever remove.
+ */
+function guardLink(values: Record<string, unknown>, existing: Row | undefined, opts: WriteOpts): void {
+  // The row as it will be stored. Guards run before the invariants, and for a
+  // link that exists the invariants put its three names back — so asking about
+  // the subject a patch *offered* would be asking about one it will not have.
+  const named = (field: string): unknown => (existing ? existing[field] : values[field]);
+  const kind = named('subject_kind');
+  if (!isProductLinkKind(kind)) throw badRequest(`${String(kind)} is not something a product can be linked to`);
+  const subjectId = String(named('subject_id') ?? '');
+  const productId = String(named('product_id') ?? '');
+  const subject = subjectId
+    ? get<Row>(`SELECT workspace_id FROM ${ENTITIES[kind].table} WHERE id = ?`, subjectId)
+    : undefined;
+  if (values.deleted_at && existing) {
+    if (subject && !canSeeSubject(opts.actorId, kind, subjectId)) throw forbidden(`That ${kind} is not yours`);
+    return;
+  }
+  const product = get<Row>(`SELECT workspace_id FROM products WHERE id = ?`, productId);
+  if (!product || product.workspace_id !== opts.workspaceId) {
+    throw badRequest(`There is no product ${productId} in this workspace`);
+  }
+  if (!subject || subject.workspace_id !== opts.workspaceId) {
+    throw badRequest(`There is no ${kind} ${subjectId} in this workspace`);
+  }
+  if (!canSeeSubject(opts.actorId, kind, subjectId)) throw forbidden(`That ${kind} is not yours`);
+}
+
+/**
  * A product that is gone takes its prices, costs, people and parts with it —
  * and a restored one brings them back.
  *
@@ -302,14 +391,15 @@ export const productRules = {
     if (entity === 'productScenario' && !values.name) setForced('name', 'Untitled scenario');
   },
   invariants(entity, id, values, existing, forced) {
-    applyProductInvariants(entity, values, forced);
+    applyProductInvariants(entity, values, existing, forced);
     if (entity !== 'product' && entity !== 'productGroup' && entity !== 'productCapability'
       && entity !== 'promotion' && entity !== 'productScenario') {
       followProductWorkspace(values, existing);
     }
   },
-  guards(entity, id, values, existing) {
+  guards(entity, id, values, existing, opts) {
     if (entity === 'productPart') refuseCycle(values, existing);
+    if (entity === 'productLink') guardLink(values, existing, opts);
   },
   effects(entity, row, before, changed, opts) {
     // The transition, not the state: an edit to an already-deleted product must

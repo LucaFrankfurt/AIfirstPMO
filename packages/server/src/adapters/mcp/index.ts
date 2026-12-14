@@ -29,6 +29,7 @@ import { meetingTools } from './tools/meetings.ts';
 import { incidentTools } from './tools/incidents.ts';
 import { budgetTools } from './tools/budgets.ts';
 import { productTools } from './tools/products.ts';
+import { roadmapTools } from './tools/roadmap.ts';
 import { rateTools } from './tools/rates.ts';
 import { infrastructureTools } from './tools/infrastructure.ts';
 import { reportTools } from './tools/reports.ts';
@@ -76,6 +77,7 @@ const TOOLS: ToolDef[] = [
   ...incidentTools,
   ...budgetTools,
   ...productTools,
+  ...roadmapTools,
   ...rateTools,
   ...infrastructureTools,
   ...mailTools,

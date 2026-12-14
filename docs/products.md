@@ -2,7 +2,8 @@
 
 What the organisation sells, what it costs to deliver, and whether selling it is
 worth doing — prices, packages, campaigns, break-even, simulations and what a
-customer is worth over their life.
+customer is worth over their life. And, read from the other side, how ready each
+product is and what work is part of it: the [roadmap](#the-roadmap).
 
 Off by default. A workspace admin switches products on under **Settings →
 Workspace**; until then there is no sidebar entry and MCP refuses. Turning them
@@ -28,6 +29,7 @@ read side by side without a translation table.
 | **Part** | One product inside a package. |
 | **Promotion** | A campaign: a price that is different for a while, what it applies to, what running it costs and what it is expected to sell. |
 | **Scenario** | A set of assumptions kept beside the catalogue rather than instead of it. |
+| **Link** | A piece of work — a project, a module, a cycle, a task, a page — that is part of a product. See [the roadmap](#the-roadmap). |
 
 Everything is **workspace-wide**, with no `project_id` anywhere, and that is the
 one scoping decision here worth defending. A budget, a cycle and a KPI carry the
@@ -370,9 +372,120 @@ does not keep. See [`TODO.md`](../TODO.md).
   honest about what it is not: real churn is front-loaded, so this understates
   the early drop and overstates the tail.
 
+## The roadmap
+
+The catalogue says what a product is worth. The roadmap says how ready it is,
+what is being done about it, and — the reason it exists — whether the people who
+sell it and the people who build it are saying the same thing. It is a screen of
+its own (`/roadmap`, in the navigation beside the catalogue and under the same
+switch) and a tab on every product, because the people it is for are the ones
+who never open a price list: delivery, and sales before a demo.
+
+**Not a second product concept.** The roadmap is the same `products` rows with
+five more fields, so a price, a stage and a linked milestone are three facts
+about one thing — not two lists somebody has to keep in step.
+
+### The ladder
+
+`stage` is one rung of an ordered ladder, and each rung *means* something to
+sales — written down once in `salesGuidance`, so nobody keeps their own version:
+
+| Rung | Means | Demo | Sell |
+|---|---|---|---|
+| `idea` | Nothing built, nothing promised | no | no |
+| `planned` | Decided and scoped, not started | no | no |
+| `building` | Being built, not usable | no | no |
+| `internal` | Works, but only for us | internally | no |
+| `pilot` | Can be put in front of a customer | yes | as a pilot, by agreement |
+| `available` | Ready | yes | yes |
+| `sunset` | No longer sold to new customers | no | existing customers only |
+
+`internal` and `pilot` are the two a status field never had, and they are where
+the arguments are: *it works* is not *you can show it*, and *you can show it* is
+not *you can sell it*. `limitations` — what it does not do yet — is the field
+that makes a pilot something sales can stand behind, because the edges are
+otherwise known only to whoever built it.
+
+**Null is not assessed**, and is not the first rung. Every product that
+predates the roadmap has null, and that is the migration: guessing `available`
+for everything on offer would put a claim on the screen sales reads that nobody
+in delivery ever made. It reads as *ask before promising anything*.
+
+**`stage` is not `status`, and the two may disagree.** `status` says whether the
+catalogue *offers* it — a commercial decision; `stage` says how ready it *is* —
+a fact about the work. When they disagree the roadmap says so rather than
+letting one silently win: a product on offer that is not yet a pilot gets
+`offered_not_ready`, and one that is available but still a draft gets
+`ready_not_offered`. There is no `retired` rung: a product nobody sells is
+`status: retired`, and it leaves the roadmap, which is about what is coming and
+what can be sold.
+
+A target is a rung and a day — *pilot by 31 March* — and a day alone aims at
+`available`. It is late when the day has passed and the rung has not been
+reached, and never otherwise, however old the date.
+
+### Linked work
+
+A product is linked to the work that is part of it — projects, modules, cycles,
+tasks and pages — by rows in `product_links`. A row per link rather than a
+`products` list on the task, the module and the cycle, for three reasons:
+
+- **Many to many.** A shared sprint works on three products; a platform project
+  serves all of them.
+- **It merges**, row by row, the way every other child of a product does.
+- **Nothing that has synced changes shape.** A column added to `tasks` reaches
+  no device's copy of a task until that task is next edited (the trap in
+  `CLAUDE.md`). A new table has no old rows to be missing it.
+
+The id is derived — `product.kind.subject`, `productLinkId` — so the same link
+made on a phone and a laptop while both are offline is one row, and unlinking is
+a tombstone on an id the client can compute. The three fields that name a link
+do not change: an edit that tries is put back, because the id would otherwise
+name something the row no longer points at.
+
+**A link has no visibility of its own.** It is whatever it points at, on every
+door: the pull asks the work's own clause (`case 'productLink'`, through the
+same `subjectVisibleSql` an attachment uses), REST asks `canSeeSubject`, MCP
+filters by the same rule, and the write path refuses a link to work in another
+workspace or to work the writer cannot see. Deleting a product takes its links
+with it and restoring it brings them back; the work itself is never touched.
+
+### What is counted, and what is not
+
+Progress is **derived, never stored**, for the reason every other figure here
+is: a stored percentage is wrong the moment somebody closes a task on a train.
+`roadmap` in `@kolibri/shared` counts it on the device and over MCP alike.
+
+- **A task is counted once per product** however many routes lead to it — a
+  task in a linked module, inside a linked project, in a linked cycle is one
+  piece of work. The items keep their own counts; only the product's total is
+  de-duplicated.
+- **A milestone is a module or a project with a date.** It is overdue when the
+  date has passed and it is not finished — every task done, *or* its status says
+  completed or cancelled. A module marked completed with two stragglers open is
+  not overdue; calling it so on the screen sales reads would be crying wolf. This
+  is the first thing that reads a module's `status`.
+- **A cycle is never late.** It is a box of time and is over when its last day
+  is; carrying work over is what cycles do.
+- **Health** is four words, not a score: `unassessed` (not green — a product
+  nobody has put on the ladder cannot be on track), `late`, `at_risk` (a
+  milestone overdue, the catalogue offering something not ready, or something
+  said to be in development with nothing linked), and `on_track`.
+  `ready_not_offered` does not move it: that is money left on the table, not a
+  risk to delivery.
+
+**Progress is the work the reader can see.** A link into a private project does
+not reach a member who is not on it — not its name, and not its weight in the
+total — so two people with different access can read different progress off the
+same product. That is the price of the rule above and it is paid on purpose; the
+screen says so in a line under the view switch. What a person *states* on the
+product — the rung, the target, who it is for and what it does not do — reads the
+same for everybody, and is what sales should be reading first. `TODO.md` records
+the shared total that would close the gap.
+
 ## Over MCP
 
-Eleven tools. Every read answers with the *derived* figures rather than the rows,
+The catalogue's tools and the roadmap's three. Every read answers with the *derived* figures rather than the rows,
 because an assistant handed four price rows and eleven cost rows will do the
 arithmetic itself and get a different answer from the screen. The arithmetic
 lives in `@kolibri/shared` and both sides call it.
@@ -391,6 +504,13 @@ lives in `@kolibri/shared` and both sides call it.
 | `create_promotion` | Refuses a product or group it cannot resolve |
 | `simulate_product` | A saved scenario, arguments over it, or both |
 | `retention_outlook` | Lifetime value and payback, with what is missing named |
+| `product_roadmap` | Every product's rung, what sales may do, the target, the work and how much is done, the next milestone and the signals — counted from what the caller may see |
+| `link_product_work` / `unlink_product_work` | Say that a project, module, cycle, task or page is part of a product, or take it back |
+
+`create_product` and `update_product` take the roadmap's five fields as well —
+`stage`, `target_stage`, `target_date`, `audience`, `limitations` — with the
+same description on both, because the difference between `status` and `stage`
+is the whole design and a caller should not meet two wordings of it.
 
 Every percentage crossing that boundary is a percentage and every one stored is
 basis points, converted in one place — the alternative is a tool that takes `5`
@@ -401,8 +521,13 @@ and a tool that takes `500` for the same 5% and no way to tell from the schema.
 | | |
 |---|---|
 | `shared/src/modules/products/product.ts` | Every figure. Pure functions over plain objects, so the server and the browser cannot disagree |
-| `server/src/modules/products/rules/products.ts` | Defaults, invariants, the cycle refusal, the two cascades |
+| `server/src/modules/products/rules/products.ts` | Defaults, invariants, the cycle refusal, the link guard, the two cascades |
 | `server/src/adapters/mcp/tools/products.ts` | The ten tools |
 | `web/src/modules/products/` | The screens, which compute from the local mirror and therefore work offline |
 | `server/test/product.test.ts` | The arithmetic, including every case where a plausible answer is the wrong one |
 | `server/test/product-api.test.ts` | The switch, the invariants, the cascades and the cycle |
+| `shared/src/modules/products/roadmap.ts` | The ladder, what each rung allows, and everything the roadmap counts |
+| `server/src/adapters/mcp/tools/roadmap.ts` | `product_roadmap`, `link_product_work`, `unlink_product_work` |
+| `web/src/modules/products/roadmap.tsx`, `product-roadmap.tsx` | The roadmap screen, the product's tab, and the two sheets |
+| `server/test/product-roadmap.test.ts` | What is counted: once per task, milestones, cycles, the signals |
+| `server/test/product-roadmap-api.test.ts` | What a link may point at, and who is told about it — on every door |

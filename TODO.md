@@ -1032,6 +1032,30 @@ would close them in — is in [`docs/comparison.md`](docs/comparison.md).
       product write, a read and a sync pull without it, because the column carries
       `NOT NULL DEFAULT 'once'` and the insert never names it. It would be tidied by whatever
       eventually closes the removal gap; it is not worth a migration runner of its own.
+- [ ] **The roadmap's progress is the work the reader can see, not the work there is.** A link
+      into a private project reaches only the people on it — its name and its weight in the total
+      alike — so a salesperson who is not on delivery's private project reads a lower percentage, or
+      "no work linked", off the same product delivery reads as nearly done. That is the visibility
+      rule doing its job, and the screen says so under the view switch; what a person *states* on
+      the product (the rung, the target, the limitations) reads the same for everybody. **Closing
+      it means a total the server keeps**: two `serverOnly` counts on the product, maintained by the
+      write path when a linked task changes state or moves — the shape `decision.voters` already
+      has, for the same reason (a figure everybody may see over rows not everybody may). Not done in
+      the first version because it is a write-path listener over five link kinds and three ways a
+      task reaches a product, and the derived figure was the one that could be measured right.
+- [ ] **Nothing records when a product moved up the ladder.** "Since when is this a pilot" is a
+      question sales asks and the roadmap cannot answer: a product's `stage` is overwritten, and
+      `recordActivity` writes a trail for tasks, pages and projects only — not for products. The
+      cheap answer is an activity row on a change of `stage` or `target_date`; the dear one is a
+      roadmap snapshot, the way a baseline is a snapshot of a plan. Neither is built.
+- [ ] **The work does not say which product it is part of.** A link is made and seen from the
+      product's side only — a module's screen, a task's sheet and a project's header do not name the
+      products they are linked to, and cannot link from there. The rows would support it (a lookup by
+      `subject_id` is indexed); the screens are the missing half.
+- [ ] **Nobody is told when a product changes rung.** Sales would want to hear the day something
+      becomes a pilot or available, and today they find out by opening the roadmap. A notification
+      on a change of `stage`, to whoever watches the product, is the obvious shape — there is no
+      "watch a product" yet either.
 - [x] **The capability vocabulary can be managed, not only added to.** `update_capability` and
       `delete_capability` over MCP, and a tab of its own in the interface with the same two
       controls — the vocabulary belongs to the workspace, not to whichever product happened to be
@@ -1721,7 +1745,7 @@ confused later.
       bound. Nothing is wrong today and nothing has been measured. The options when it does start to
       hurt: a windowed sync, an age-based local prune, or paging the stream. The measurement to take
       first is the size of one device's mirror after a busy year.
-- [ ] **An assistant cannot read a conversation.** MCP exposes 161 tools over tasks, pages, time and
+- [ ] **An assistant cannot read a conversation.** MCP exposes 164 tools over tasks, pages, time and
       cycles, and none of them touch chat — so "what did we decide about the pricing page" finds the
       task and the page and misses the room the decision was actually made in. The permission story
       is already settled: a token acts as the person it belongs to, so it would see exactly what they
@@ -1824,7 +1848,7 @@ follows is what was deliberately *not* built, and why, so that none of it is re-
       that one column and can never invent one — and both the terminal and a comment above the table
       say so rather than leaving it to be inferred. Doing it properly means rebuilding the table
       instead of altering it, in a generator that so far only ever adds. It is one column out of the
-      **101** the list carries; the other undroppable-looking eight turned out to be something else
+      **106** the list carries; the other undroppable-looking eight turned out to be something else
       entirely, list entries for columns `CREATE TABLE` never creates at all, which is the shape
       everything here is trying to reach. The shape comparison inherits the same blind spot: the
       recorded table carries the `UNIQUE`, so the check believes an upgraded instance has it, while

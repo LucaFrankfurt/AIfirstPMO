@@ -1,0 +1,347 @@
+/**
+ * One product's place on the roadmap: where it stands, what sales may do with
+ * it, and the work that is part of it — with the two sheets that change them.
+ *
+ * The figures come from `useRoadmap`, the same pass the roadmap screen draws
+ * from, so a product reads the same here as in its lane.
+ */
+import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  PRODUCT_LINK_KINDS, PRODUCT_STAGES, isProductStage, productLinkId,
+  type Product, type ProductLinkKind, type ProductStage, type RoadmapItem,
+} from '@kolibri/shared';
+import {
+  HealthChip, NextLine, SalesAnswers, Signals, StageChip, StageLadder, WorkLine, kindKey, linkedIds,
+  stageHintKey, stageKey, targetLine, useRoadmap,
+} from './roadmap';
+import { useT, type TranslationKey } from '../../kernel/i18n/i18n';
+import { byId, list, useQuery } from '../../kernel/sync/store';
+import { create, remove } from '../../kernel/sync/mutations';
+import { useSaveChanges } from '../../kernel/design-system/row-form';
+import { useCanWrite } from '../../kernel/identity/session';
+import { Button } from '../../kernel/design-system/ui/button';
+import { Chip } from '../../kernel/design-system/ui/chip';
+import { Icon } from '../../kernel/design-system/ui/icon';
+import { Input, Select, Textarea, formField, formRow } from '../../kernel/design-system/ui/field';
+import { MenuButton } from '../../kernel/design-system/ui/menu-button';
+import { SectionHeading } from '../../kernel/design-system/ui/section';
+import { Segmented, SegmentedItem } from '../../kernel/design-system/ui/segmented';
+import { Sheet, useConfirm, useDirty } from '../../kernel/design-system/ui/sheet';
+import { noticeWarn } from '../../kernel/design-system/ui/notice';
+import { useToast } from '../../kernel/design-system/ui/toast';
+import { shortDate, today } from '../../kernel/design-system/format';
+import { cn } from '../../kernel/design-system/cn';
+
+/** Where each kind of work opens. A task opens over the screen it was found on. */
+const hrefOf = (kind: ProductLinkKind, id: string): string => ({
+  project: `/projects/${id}`,
+  module: `/modules/${id}`,
+  cycle: `/cycles/${id}`,
+  task: `/t/${id}`,
+  page: `/pages/${id}`,
+})[kind];
+
+export function ProductRoadmap({ product }: { product: Product }) {
+  const t = useT();
+  const canWrite = useCanWrite();
+  const entries = useRoadmap();
+  const entry = entries.find((row) => row.product.id === product.id);
+  const [editing, setEditing] = useState(false);
+  const [linking, setLinking] = useState(false);
+
+  if (!entry) return null;
+  const byKind = PRODUCT_LINK_KINDS
+    .map((kind) => ({ kind, items: entry.items.filter((item) => item.kind === kind) }))
+    .filter((group) => group.items.length);
+
+  return (
+    <div className="grid gap-3.5">
+      {/* Said rather than hidden: the roadmap leaves retired and archived
+          products out, and a reader who arrives here from a link should not
+          have to wonder why the product is missing from it. */}
+      {(product.status === 'retired' || !!product.archived) && <p className={noticeWarn}>{t('roadmap.notOnRoadmap')}</p>}
+
+      <div className="grid gap-2.5 rounded border border-line bg-raised p-3.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <StageChip stage={entry.stage} />
+          <HealthChip health={entry.health} />
+          <span className="flex-1" />
+          <span className="text-label text-muted">{targetLine(t, entry)}</span>
+        </div>
+        <StageLadder stage={entry.stage} target={entry.target?.stage} />
+        <p className="text-label text-muted">{t(stageHintKey(entry.stage))}</p>
+      </div>
+
+      <Signals entry={entry} />
+
+      <div className="grid gap-3.5 md:grid-cols-2">
+        <div>
+          <SectionHeading tight>{t('roadmap.sales')}</SectionHeading>
+          <SalesAnswers guidance={entry.guidance} />
+          <dl className="mt-3 grid gap-2">
+            <div>
+              <dt className="text-label text-muted">{t('roadmap.audience')}</dt>
+              <dd className="text-body">{product.audience || '—'}</dd>
+            </div>
+            <div>
+              <dt className="text-label text-muted">{t('roadmap.limitations')}</dt>
+              {/* Kept as typed: a list of edges is usually a list, and the line
+                  breaks are the structure somebody gave it. */}
+              <dd className="whitespace-pre-wrap text-body">{product.limitations || '—'}</dd>
+            </div>
+          </dl>
+        </div>
+        <div>
+          <SectionHeading tight>{t('roadmap.work')}</SectionHeading>
+          <div className="grid gap-2">
+            <WorkLine entry={entry} />
+            <NextLine item={entry.next} />
+          </div>
+        </div>
+      </div>
+
+      {canWrite && (
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={() => setEditing(true)}>{t('roadmap.edit')}</Button>
+          <Button onClick={() => setLinking(true)}><Icon name="link" size={13} /> {t('roadmap.link')}</Button>
+        </div>
+      )}
+
+      <div>
+        <SectionHeading>{t('roadmap.links')}</SectionHeading>
+        <p className="mb-2 text-label text-muted">{t('roadmap.linksHint')}</p>
+        {!byKind.length && <p className="text-label text-muted">{t('roadmap.noLinks')}</p>}
+        {byKind.map((group) => (
+          <div key={group.kind} className="mb-3">
+            <h3 className="mb-1 text-label font-semibold text-soft">{t(`roadmap.kinds.${group.kind}` as TranslationKey)}</h3>
+            <ul className="grid gap-1">
+              {group.items.map((item) => <LinkedRow key={`${item.kind}.${item.id}`} product={product} item={item} />)}
+            </ul>
+          </div>
+        ))}
+        {entry.unresolved > 0 && <p className="text-label text-muted">{t('roadmap.unresolved', { count: entry.unresolved })}</p>}
+      </div>
+
+      <Link className="text-label text-accent" to="/roadmap">{t('roadmap.allRoadmap')}</Link>
+
+      {editing && <RoadmapForm product={product} onClose={() => setEditing(false)} />}
+      {linking && <LinkPicker product={product} linked={linkedIds(entry)} onClose={() => setLinking(false)} />}
+    </div>
+  );
+}
+
+/** One linked thing: what it is, how far along, when, and the way to take it off. */
+function LinkedRow({ product, item }: { product: Product; item: RoadmapItem }) {
+  const t = useT();
+  const canWrite = useCanWrite();
+  const toast = useToast();
+  const { confirm, dialog } = useConfirm();
+  // A cycle that ran out is over, not late — carrying work over is what cycles do.
+  const late = !item.finished && !!item.end && item.kind !== 'cycle' && item.end < today();
+  return (
+    <li className="flex items-center gap-2 rounded-sm px-2 py-1.5 hover:bg-hover">
+      <Link className="min-w-0 flex-1 truncate text-body text-fg hover:text-accent" to={hrefOf(item.kind, item.id)}>{item.name}</Link>
+      {item.kind !== 'page' && item.kind !== 'task' && (
+        <span className="text-caption text-muted">{t('roadmap.itemDone', { done: String(item.done), total: String(item.total) })}</span>
+      )}
+      {item.finished && <Chip className="health-healthy">{t('roadmap.finished')}</Chip>}
+      {late && <Chip className="health-over">{t('roadmap.overdue')}</Chip>}
+      {item.end && <span className="text-caption text-muted">{shortDate(item.end)}</span>}
+      {canWrite && (
+        <MenuButton
+          variant="ghost" size="iconSm"
+          label={t('common.moreActions')}
+          items={[{
+            id: 'unlink',
+            label: t('roadmap.unlink'),
+            danger: true,
+            onSelect: async () => {
+              if (!(await confirm(t('roadmap.unlinkHint', { name: item.name }), t('roadmap.unlink')))) return;
+              remove('productLink', productLinkId(product.id, item.kind, item.id));
+              toast(t('roadmap.unlinked'));
+            },
+          }]}
+        >
+          <Icon name="dots" size={14} />
+        </MenuButton>
+      )}
+      {dialog}
+    </li>
+  );
+}
+
+/**
+ * Where a product stands, said by a person.
+ *
+ * Its own sheet rather than a section of the product form, because the people
+ * who keep it current are not the people who keep the prices current — and a
+ * form that opens on currencies and churn rates is a form delivery closes
+ * again. The ladder's meaning is printed under the choice, so the rung is
+ * picked by what it allows rather than by what its name sounds like.
+ */
+export function RoadmapForm({ product, onClose }: { product: Product; onClose: () => void }) {
+  const t = useT();
+  const toast = useToast();
+  const saveChanges = useSaveChanges('product', product);
+  const [form, setForm] = useState({
+    stage: (isProductStage(product.stage) ? product.stage : '') as ProductStage | '',
+    target_stage: (isProductStage(product.target_stage) ? product.target_stage
+      : product.target_date ? 'available' : '') as ProductStage | '',
+    target_date: product.target_date ?? '',
+    audience: product.audience ?? '',
+    limitations: product.limitations ?? '',
+  });
+  const dirty = useDirty(form);
+
+  return (
+    <Sheet
+      title={t('roadmap.editTitle', { name: product.name })}
+      onClose={onClose}
+      dirty={dirty}
+      footer={(
+        <Button
+          variant="primary"
+          onClick={() => {
+            saveChanges({
+              stage: form.stage || null,
+              // No target is no target: a date left behind with no rung would
+              // still read as "available by", which nobody chose.
+              target_stage: form.target_stage || null,
+              target_date: form.target_stage ? (form.target_date || null) : null,
+              audience: form.audience.trim() || null,
+              limitations: form.limitations.trim() || null,
+            });
+            toast(t('roadmap.saved'));
+            onClose();
+          }}
+        >
+          {t('action.save')}
+        </Button>
+      )}
+    >
+      <div className={formField}>
+        <label htmlFor="rm-stage">{t('roadmap.stageLabel')}</label>
+        <Select id="rm-stage" value={form.stage} onChange={(event) => setForm({ ...form, stage: event.target.value as ProductStage | '' })}>
+          <option value="">{t('roadmap.unassessed')}</option>
+          {PRODUCT_STAGES.map((stage) => <option key={stage} value={stage}>{t(stageKey(stage))}</option>)}
+        </Select>
+        <span className="text-label text-muted">{t(stageHintKey(form.stage || null))}</span>
+      </div>
+      <div className={formRow}>
+        <div className={cn(formField, 'min-w-0 flex-1')}>
+          <label htmlFor="rm-target">{t('roadmap.targetStage')}</label>
+          <Select id="rm-target" value={form.target_stage} onChange={(event) => setForm({ ...form, target_stage: event.target.value as ProductStage | '' })}>
+            <option value="">{t('roadmap.noTarget')}</option>
+            {PRODUCT_STAGES.map((stage) => <option key={stage} value={stage}>{t(stageKey(stage))}</option>)}
+          </Select>
+        </div>
+        <div className={cn(formField, 'min-w-0 flex-1')}>
+          <label htmlFor="rm-date">{t('roadmap.targetDate')}</label>
+          <Input
+            id="rm-date" type="date" value={form.target_date} disabled={!form.target_stage}
+            onChange={(event) => setForm({ ...form, target_date: event.target.value })}
+          />
+        </div>
+      </div>
+      <div className={formField}>
+        <label htmlFor="rm-audience">{t('roadmap.audience')}</label>
+        <Input id="rm-audience" value={form.audience} placeholder={t('roadmap.audiencePlaceholder')}
+          onChange={(event) => setForm({ ...form, audience: event.target.value })} />
+      </div>
+      <div className={formField}>
+        <label htmlFor="rm-limits">{t('roadmap.limitations')}</label>
+        <Textarea id="rm-limits" rows={4} value={form.limitations}
+          onChange={(event) => setForm({ ...form, limitations: event.target.value })} />
+        <span className="text-label text-muted">{t('roadmap.limitationsHint')}</span>
+      </div>
+    </Sheet>
+  );
+}
+
+/** How many candidates the picker lists at once. A search narrows the rest. */
+const SHOWN = 40;
+
+/**
+ * Choosing work to link: one kind at a time, searchable, and what is already
+ * linked left out.
+ *
+ * It stays open after a link, because linking is rarely one thing — a
+ * product's milestones come in threes — and a sheet that closes after each
+ * one is a sheet opened six times. What it offers is what this device holds,
+ * which is what this person may see; the server asks the same question again.
+ */
+function LinkPicker({ product, linked, onClose }: { product: Product; linked: Set<string>; onClose: () => void }) {
+  const t = useT();
+  const toast = useToast();
+  const [kind, setKind] = useState<ProductLinkKind>('module');
+  const [query, setQuery] = useState('');
+
+  const candidates = useQuery(() => {
+    switch (kind) {
+      case 'project':
+        return list('project', (row) => !row.archived)
+          .map((row) => ({ id: row.id, name: row.name, hint: row.key }));
+      case 'module':
+        return list('module').map((row) => ({
+          id: row.id, name: row.name,
+          hint: [byId('project', row.project_id)?.name ?? t('module.shared'), row.target_date ? shortDate(row.target_date) : ''].filter(Boolean).join(' · '),
+        }));
+      case 'cycle':
+        return list('cycle').map((row) => ({
+          id: row.id, name: row.name,
+          hint: [row.start_date, row.end_date].filter(Boolean).map((day) => shortDate(day)).join(' – '),
+        }));
+      case 'task':
+        return list('task', (row) => !row.archived)
+          .sort((a, b) => b.updated_at - a.updated_at)
+          .map((row) => ({ id: row.id, name: `${row.identifier} ${row.title}`, hint: byId('project', row.project_id)?.name ?? '' }));
+      case 'page':
+        return list('page', (row) => !row.is_template)
+          .map((row) => ({ id: row.id, name: row.title || t('common.untitled'), hint: '' }));
+    }
+  }, [kind]);
+
+  const shown = useMemo(() => {
+    const wanted = query.trim().toLowerCase();
+    return candidates
+      .filter((row) => !linked.has(productLinkId(product.id, kind, row.id)))
+      .filter((row) => !wanted || row.name.toLowerCase().includes(wanted) || row.hint.toLowerCase().includes(wanted));
+  }, [candidates, linked, query, kind, product.id]);
+
+  return (
+    <Sheet title={t('roadmap.linkTitle', { name: product.name })} onClose={onClose}>
+      <Segmented aria-label={t('roadmap.linkKind')} className="flex-wrap">
+        {PRODUCT_LINK_KINDS.map((each) => (
+          <SegmentedItem key={each} pressed={kind === each} onClick={() => { setKind(each); setQuery(''); }}>
+            {t(kindKey(each))}
+          </SegmentedItem>
+        ))}
+      </Segmented>
+      <div className={cn(formField, 'mt-3')}>
+        <label htmlFor="rm-search">{t('roadmap.linkSearch')}</label>
+        <Input id="rm-search" value={query} autoFocus onChange={(event) => setQuery(event.target.value)} />
+      </div>
+      {!shown.length && <p className="text-label text-muted">{t('roadmap.linkNone')}</p>}
+      <ul className="grid gap-1">
+        {shown.slice(0, SHOWN).map((row) => (
+          <li key={row.id}>
+            <button
+              type="button"
+              className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-start hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+              onClick={() => {
+                create('productLink', { product_id: product.id, subject_kind: kind, subject_id: row.id }, productLinkId(product.id, kind, row.id));
+                toast(t('roadmap.linked', { name: row.name }));
+              }}
+            >
+              <Icon name="plus" size={13} />
+              <span className="min-w-0 flex-1 truncate text-body">{row.name}</span>
+              {row.hint && <span className="truncate text-caption text-muted">{row.hint}</span>}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {shown.length > SHOWN && <p className="mt-2 text-label text-muted">{t('roadmap.linkMore', { count: shown.length - SHOWN })}</p>}
+    </Sheet>
+  );
+}

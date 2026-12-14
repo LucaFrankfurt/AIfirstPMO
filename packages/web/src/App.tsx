@@ -52,6 +52,7 @@ const BudgetIndex = lazy(() => import('./modules/budgets/routes/budgets').then((
 const BudgetDetail = lazy(() => import('./modules/budgets/routes/budgets').then((m) => ({ default: m.BudgetDetail })));
 const ProductIndex = lazy(() => import('./modules/products/routes/products').then((m) => ({ default: m.ProductIndex })));
 const ProductDetail = lazy(() => import('./modules/products/routes/products').then((m) => ({ default: m.ProductDetail })));
+const RoadmapPage = lazy(() => import('./modules/products/routes/products').then((m) => ({ default: m.RoadmapPage })));
 // Tidying up is a screen somebody opens when they have decided to tidy up, and
 // not otherwise — the one page in the wiki that is lazy by the rule above.
 const PagesTidy = lazy(() => import('./modules/pages/routes/tidy').then((m) => ({ default: m.PagesTidy })));
@@ -328,6 +329,7 @@ export default function App() {
           <Route path="/budgets/:id" element={<BudgetDetail />} />
           <Route path="/products" element={<ProductIndex />} />
           <Route path="/products/:id" element={<ProductDetail />} />
+          <Route path="/roadmap" element={<RoadmapPage />} />
           <Route path="/pages" element={<PagesIndex />} />
           {/* Above `:id` in the file for a reader; the router ranks the literal
               segment higher either way. This is where a link to a page nobody

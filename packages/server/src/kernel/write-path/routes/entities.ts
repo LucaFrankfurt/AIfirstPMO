@@ -1,6 +1,6 @@
 import {
   ENTITIES, IMPORT_FIELDS, REST_ENTITIES, attachmentSubject, canReadMailbox, convert, detectFormat, guessMapping,
-  isCrossWorkspace, isGuestWritable, parseCsv,
+  isCrossWorkspace, isGuestWritable, isProductLinkKind, parseCsv,
   type EntityName, type ImportField, type Mapping, type WorkspaceRole,
 } from '@kolibri/shared';
 import { all, get, limitOf, run, type Row } from '../../platform/db/index.ts';
@@ -92,6 +92,15 @@ function visibleRow(userId: string, entity: EntityName, row: Row): boolean {
   }
   // A board on a canvas is its page's, all of it — read, change and delete.
   if (entity === 'artboard') return canSeePage(userId, String(row.page_id ?? ''));
+  /*
+   * A product's link to a piece of work is the work's, the way an attachment is
+   * its subject's: the pull's `case 'productLink'`, at this door. A kind this
+   * build cannot name is refused rather than waved through — the fall-through
+   * that cost the two disclosures in `TODO.md`.
+   */
+  if (entity === 'productLink') {
+    return isProductLinkKind(row.subject_kind) && canSeeSubject(userId, row.subject_kind, String(row.subject_id ?? ''));
+  }
   // A support message carries no project; its conversation does.
   if (entity === 'conversationMessage') {
     const conversation = get<Row>(`SELECT project_id FROM conversations WHERE id = ?`, row.conversation_id);

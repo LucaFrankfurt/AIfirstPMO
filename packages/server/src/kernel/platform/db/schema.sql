@@ -494,6 +494,15 @@ CREATE TABLE IF NOT EXISTS products (
   capabilities TEXT NOT NULL DEFAULT '[]',
   archived     INTEGER NOT NULL DEFAULT 0,
   sort_order   TEXT NOT NULL DEFAULT 'V',
+  -- The roadmap. `stage` is one rung of `PRODUCT_STAGES`, and NULL is "nobody
+  -- has said" — not `idea`, and not guessed from `status`, which answers a
+  -- different question (is it offered) and is allowed to disagree. Added after
+  -- the table had synced, so the upgrade list carries all five as well.
+  stage        TEXT,
+  target_stage TEXT,
+  target_date  TEXT,
+  audience     TEXT,
+  limitations  TEXT,
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL,
   deleted_at   INTEGER,
@@ -689,6 +698,29 @@ CREATE TABLE IF NOT EXISTS product_scenarios (
 );
 CREATE INDEX IF NOT EXISTS product_scenarios_seq ON product_scenarios (workspace_id, seq);
 CREATE INDEX IF NOT EXISTS product_scenarios_product ON product_scenarios (product_id);
+
+-- A piece of work that is part of a product: a project, a milestone, a cycle,
+-- a task or a page. A row per link because it is many to many and two people
+-- link two things from two devices; a table rather than a column on the work
+-- because `tasks` has synced and a new column reaches no device's old rows.
+-- The id is `product.kind.subject`, so the same link made twice offline is one
+-- row. No visibility of its own: it reaches whoever may see what it points at.
+CREATE TABLE IF NOT EXISTS product_links (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  product_id   TEXT NOT NULL,
+  -- project | module | cycle | task | page. See `PRODUCT_LINK_KINDS`.
+  subject_kind TEXT NOT NULL,
+  subject_id   TEXT NOT NULL,
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL,
+  deleted_at   INTEGER,
+  seq          INTEGER NOT NULL DEFAULT 0,
+  clocks       TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS product_links_seq ON product_links (workspace_id, seq);
+CREATE INDEX IF NOT EXISTS product_links_product ON product_links (product_id);
+CREATE INDEX IF NOT EXISTS product_links_subject ON product_links (subject_kind, subject_id);
 
 -- Read-only links to one page or one filtered task list. The token is the whole
 -- of the authorisation, so it is generated here and never taken from a client.

@@ -270,6 +270,19 @@ for (const [table, column, definition] of [
   // What the host's app calls the knowledge's names, per language. None on
   // every widget before it: names stayed as the knowledge writes them.
   ['widgets', 'terms', `TEXT NOT NULL DEFAULT '{}'`],
+  /*
+   * The roadmap's five, on a table that has synced. NULL on every product
+   * before them, and NULL is the migration: a product nobody has put on the
+   * ladder is *not assessed*, which is true, rather than `available` because
+   * the catalogue happened to offer it — that would be a claim on the screen
+   * sales reads that nobody in delivery ever made. Read through `stageOf` and
+   * `targetOf` on the device, which holds old rows without the fields at all.
+   */
+  ['products', 'stage', 'TEXT'],
+  ['products', 'target_stage', 'TEXT'],
+  ['products', 'target_date', 'TEXT'],
+  ['products', 'audience', 'TEXT'],
+  ['products', 'limitations', 'TEXT'],
 ] as const) {
   const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
   if (!columns.some((c) => c.name === column)) {

@@ -1787,3 +1787,17 @@ CREATE TABLE ai_usage (
   cost_micro_usd     INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (workspace_id, day, kind)
 );
+
+CREATE TABLE product_links (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  product_id   TEXT NOT NULL,
+  -- project | module | cycle | task | page. See `PRODUCT_LINK_KINDS`.
+  subject_kind TEXT NOT NULL,
+  subject_id   TEXT NOT NULL,
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL,
+  deleted_at   INTEGER,
+  seq          INTEGER NOT NULL DEFAULT 0,
+  clocks       TEXT NOT NULL DEFAULT '{}'
+);

@@ -31,7 +31,7 @@ import {
   Archive, Bell, Bookmark, Calendar, ChartGantt, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp,
   CircleAlert, CircleHelp, ClipboardList, Clock, CloudOff, Copy, CornerLeftUp, EllipsisVertical, FileText,
   Folder, Funnel, Globe, GripVertical, Hash, Headset, House, Image, Inbox, Info, IterationCw, LayoutDashboard,
-  Layers, Link, List, LogOut, Mail, MapPin, Maximize2, Menu, MessageSquare, Minimize2, Minus, Moon,
+  Layers, Link, List, LogOut, Mail, MapPin, Maximize2, Menu, MessageSquare, Milestone, Minimize2, Minus, Moon,
   PanelLeft, Paperclip, Pause, Pencil, Play, Plus, RefreshCw, Redo2, Reply, Scan, Search, SendHorizontal,
   Settings, ShieldCheck, SlidersHorizontal, SmilePlus, Sparkles, SquareKanban, StickyNote, Sun, Table, Tag,
   Target, Trash2, Undo2, Users, Wallet, X, Zap,
@@ -88,6 +88,10 @@ const ICONS = {
   bookmark: Bookmark,
   table: Table,
   gantt: ChartGantt,
+  // A signpost, for the product roadmap: where each product is headed. Not
+  // `gantt`, which is a task list laid out on dates — the roadmap is read for
+  // where things stand, and two places with one drawing read as one place.
+  roadmap: Milestone,
   target: Target,
   // "The way up", above a sub-task's title: to the parent.
   hierarchy: CornerLeftUp,

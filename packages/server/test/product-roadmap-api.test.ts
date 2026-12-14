@@ -1,0 +1,267 @@
+/**
+ * The roadmap over the wire: what a product may be linked to, who is told
+ * about the link, and what the server will not take a client's word for.
+ *
+ * The visibility half is the one worth the length. A link has no visibility of
+ * its own — it is whatever it points at — and the failure this file is written
+ * against is quiet: a member who is not on a private project being sent the
+ * ids of its milestones and tasks, and a progress bar on their screen that
+ * moves when work nobody showed them is closed. So every door is asked: the
+ * pull, the REST listing, the single-row read, and the write.
+ */
+process.env.NODE_ENV = 'test';
+process.env.KOLIBRI_DATA_DIR = `/tmp/kolibri-product-roadmap-${process.pid}`;
+
+import assert from 'node:assert/strict';
+import { rmSync } from 'node:fs';
+import { after, before, describe, it } from 'node:test';
+import type { AddressInfo } from 'node:net';
+import { productLinkId } from '@kolibri/shared';
+
+const { server } = await import('../src/index.ts');
+const { resetRateLimits } = await import('../src/kernel/identity/ratelimit.ts');
+
+let base = '';
+
+interface Person { cookie: string; id: string; token: string }
+
+async function call(path: string, options: { cookie?: string; token?: string; body?: unknown; method?: string } = {}) {
+  const response = await fetch(`${base}${path}`, {
+    method: options.method ?? (options.body === undefined ? 'GET' : 'POST'),
+    headers: {
+      ...(options.body === undefined ? {} : { 'content-type': 'application/json' }),
+      ...(options.cookie ? { cookie: options.cookie } : {}),
+      ...(options.token ? { authorization: `Bearer ${options.token}` } : {}),
+    },
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+  });
+  const text = await response.text();
+  return { status: response.status, body: text ? JSON.parse(text) : null, setCookie: response.headers.get('set-cookie') };
+}
+
+async function ok<T = any>(path: string, options: Parameters<typeof call>[1] = {}): Promise<T> {
+  const result = await call(path, options);
+  if (result.status >= 400) throw new Error(`${result.status} ${path}: ${result.body?.message ?? ''}`);
+  return result.body as T;
+}
+
+let rpcId = 0;
+async function tool(token: string, name: string, args: Record<string, unknown> = {}) {
+  const response = await ok('/mcp', {
+    token, body: { jsonrpc: '2.0', id: ++rpcId, method: 'tools/call', params: { name, arguments: args } },
+  });
+  if (response.error) throw new Error(`${name}: ${response.error.message}`);
+  if (response.result?.isError) throw new Error(`${name}: ${response.result.content?.[0]?.text ?? 'failed'}`);
+  return response.result.structuredContent;
+}
+
+let author: Person;
+let colleague: Person;
+let workspace = '';
+/** A project everybody in the workspace is on. */
+let open = '';
+/** A project only its creator is on. */
+let closed = '';
+let product = '';
+
+const link = (person: Person, kind: string, subject: string, productId = product) =>
+  call(`/api/workspaces/${workspace}/product-links`, {
+    cookie: person.cookie,
+    body: { id: productLinkId(productId, kind as never, subject), product_id: productId, subject_kind: kind, subject_id: subject },
+  });
+
+const pulledLinks = async (person: Person): Promise<{ id: string; subject_id: string; deleted_at: number | null }[]> =>
+  (await ok(`/api/sync/pull?workspace=${workspace}&since=0`, { cookie: person.cookie })).changes?.productLink ?? [];
+
+before(async () => {
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+  const register = async (email: string): Promise<Person> => {
+    resetRateLimits();
+    const result = await call('/api/auth/register', {
+      body: { email, name: email.split('@')[0], password: 'correct horse battery' },
+    });
+    if (result.status >= 400) throw new Error(`register ${email}: ${result.body?.message}`);
+    return { cookie: result.setCookie!.split(';')[0], id: result.body.user.id, token: '' };
+  };
+
+  author = await register('roadmap-author@example.com');
+  workspace = (await ok('/api/session', { cookie: author.cookie })).workspaces[0].id;
+  author.token = (await ok('/api/tokens', { cookie: author.cookie, body: { name: 'mcp', workspaceId: workspace } })).token;
+  await ok(`/api/workspaces/${workspace}`, { cookie: author.cookie, method: 'PATCH', body: { features: { products: true } } });
+
+  const invite = await ok(`/api/workspaces/${workspace}/invites`, { cookie: author.cookie, body: { role: 'member' } });
+  colleague = await register('roadmap-colleague@example.com');
+  await ok(`/api/invites/${invite.code}/accept`, { cookie: colleague.cookie, body: {} });
+  colleague.token = (await ok('/api/tokens', { cookie: colleague.cookie, body: { name: 'mcp', workspaceId: workspace } })).token;
+
+  open = (await ok(`/api/workspaces/${workspace}/projects`, {
+    cookie: author.cookie, body: { name: 'Website', key: 'WEB' },
+  })).id;
+  closed = (await ok(`/api/workspaces/${workspace}/projects`, {
+    cookie: author.cookie, body: { name: 'Acquisition', key: 'ACQ', visibility: 'private' },
+  })).id;
+  product = (await ok(`/api/workspaces/${workspace}/products`, {
+    cookie: author.cookie, body: { name: 'Buchung', status: 'active' },
+  })).id;
+});
+
+after(() => {
+  server.close();
+  rmSync(process.env.KOLIBRI_DATA_DIR!, { recursive: true, force: true });
+});
+
+describe('the roadmap fields on a product', () => {
+  it('reads a rung it has never heard of as not assessed, and a non-day as no date', async () => {
+    // These arrive in sync batches from devices that have been away, and a
+    // newer build may know a rung this one does not. Null is the one answer
+    // that claims nothing; the nearest rung would be a claim nobody made.
+    const made = await ok(`/api/workspaces/${workspace}/products`, {
+      cookie: author.cookie,
+      body: { name: 'From the future', stage: 'hyperdrive', target_stage: 'pilot', target_date: 'next spring' },
+    });
+    assert.equal(made.stage, null);
+    assert.equal(made.target_stage, 'pilot');
+    assert.equal(made.target_date, null, 'a date that does not sort as a day cannot be late or on time');
+  });
+
+  it('keeps a rung on the ladder and an empty text box as nothing said', async () => {
+    const made = await ok(`/api/workspaces/${workspace}/products`, {
+      cookie: author.cookie,
+      body: { name: 'Kalender', stage: 'pilot', target_date: '2027-03-31', audience: 'Praxen', limitations: '   ' },
+    });
+    assert.equal(made.stage, 'pilot');
+    assert.equal(made.target_date, '2027-03-31');
+    assert.equal(made.audience, 'Praxen');
+    assert.equal(made.limitations, null);
+  });
+
+  it('starts every product unassessed, rather than guessing from the catalogue', async () => {
+    const row = await ok(`/api/products/${product}`, { cookie: author.cookie });
+    assert.equal(row.status, 'active');
+    assert.equal(row.stage ?? null, null, 'on offer is not the same claim as ready');
+  });
+});
+
+describe('what a product may be linked to', () => {
+  it('refuses a kind that is not on the list, by name', async () => {
+    const result = await call(`/api/workspaces/${workspace}/product-links`, {
+      cookie: author.cookie, body: { product_id: product, subject_kind: 'meeting', subject_id: 'x' },
+    });
+    assert.equal(result.status, 400);
+    assert.match(result.body.message, /meeting is not something a product can be linked to/);
+  });
+
+  it('refuses work that is not in this workspace', async () => {
+    const result = await link(author, 'task', 'no-such-task');
+    assert.equal(result.status, 400);
+    assert.match(result.body.message, /no task no-such-task in this workspace/);
+  });
+
+  it('refuses a product that is not in this workspace', async () => {
+    const result = await link(author, 'project', open, 'no-such-product');
+    assert.equal(result.status, 400);
+    assert.match(result.body.message, /no product/);
+  });
+
+  it('refuses a member who cannot see the work', async () => {
+    // Filing a private project's work under a product would put the claim in
+    // front of the people who can see it, as if made by somebody who knew.
+    const result = await link(colleague, 'project', closed);
+    assert.equal(result.status, 403);
+  });
+
+  it('puts back an edit that tries to re-point a link', async () => {
+    const made = await link(author, 'project', open);
+    assert.equal(made.status, 200);
+    const other = (await ok(`/api/workspaces/${workspace}/projects`, {
+      cookie: author.cookie, body: { name: 'Other', key: 'OTH' },
+    })).id;
+    const edited = await ok(`/api/product-links/${made.body.id}`, {
+      cookie: author.cookie, method: 'PATCH', body: { subject_id: other },
+    });
+    assert.equal(edited.subject_id, open, 'its id names the old subject, so the subject stays');
+  });
+
+  it('writes one row when the same link is made twice', async () => {
+    // The derived id is the whole of the offline story: two devices linking the
+    // same thing while apart write one row and merge.
+    const first = await link(author, 'module', (await ok(`/api/workspaces/${workspace}/modules`, {
+      cookie: author.cookie, body: { name: 'Beta', project_id: open },
+    })).id);
+    const again = await call(`/api/workspaces/${workspace}/product-links`, {
+      cookie: author.cookie, body: { id: first.body.id, product_id: product, subject_kind: 'module', subject_id: first.body.subject_id },
+    });
+    assert.equal(again.body.id, first.body.id);
+    const rows = await ok(`/api/workspaces/${workspace}/product-links`, { cookie: author.cookie });
+    assert.equal(rows.filter((row: any) => row.subject_id === first.body.subject_id).length, 1);
+  });
+});
+
+describe('a link into a private project', () => {
+  let task = '';
+  let linkId = '';
+
+  before(async () => {
+    task = (await ok(`/api/workspaces/${workspace}/tasks`, {
+      cookie: author.cookie, body: { project_id: closed, title: 'Due diligence' },
+    })).id;
+    const made = await link(author, 'task', task);
+    assert.equal(made.status, 200);
+    linkId = made.body.id;
+  });
+
+  it('reaches the author’s devices', async () => {
+    assert.ok((await pulledLinks(author)).some((row) => row.id === linkId));
+  });
+
+  it('does not mirror to a member who is not on the project', async () => {
+    assert.ok(!(await pulledLinks(colleague)).some((row) => row.id === linkId),
+      'the pull handed over the id of a task in a private project');
+  });
+
+  it('is not in that member’s listing, and not readable, patchable or deletable by them', async () => {
+    const rows = await ok(`/api/workspaces/${workspace}/product-links`, { cookie: colleague.cookie });
+    assert.ok(!rows.some((row: any) => row.id === linkId));
+    const path = `/api/product-links/${linkId}`;
+    assert.equal((await call(path, { cookie: colleague.cookie })).status, 403);
+    assert.equal((await call(path, { cookie: colleague.cookie, method: 'DELETE' })).status, 403);
+    assert.ok((await ok(path, { cookie: author.cookie })).id, 'and it is still there afterwards');
+  });
+
+  it('is counted for the author over MCP, and is not there at all for the member', async () => {
+    // The same rule the pull follows, so an assistant and the screen agree for
+    // each of them — and the member's answer carries no trace of the task, not
+    // its name and not its weight in the total.
+    const mine = await tool(author.token, 'product_roadmap', { product: 'Buchung' });
+    const theirs = await tool(colleague.token, 'product_roadmap', { product: 'Buchung' });
+    const names = (answer: any): string[] => answer.products[0].items.map((item: any) => item.name);
+    assert.ok(names(mine).some((name) => name.includes('Due diligence')));
+    assert.ok(!names(theirs).some((name) => name.includes('Due diligence')), 'MCP named a private task');
+    assert.equal(mine.products[0].work.total - theirs.products[0].work.total, 1);
+  });
+});
+
+describe('a link into an open project', () => {
+  it('reaches every member, and leaves with its product', async () => {
+    const task = (await ok(`/api/workspaces/${workspace}/tasks`, {
+      cookie: author.cookie, body: { project_id: open, title: 'Landing page' },
+    })).id;
+    const doomed = (await ok(`/api/workspaces/${workspace}/products`, {
+      cookie: author.cookie, body: { name: 'Doomed' },
+    })).id;
+    const made = await link(author, 'task', task, doomed);
+    assert.ok((await pulledLinks(colleague)).some((row) => row.id === made.body.id));
+
+    await ok(`/api/products/${doomed}`, { cookie: author.cookie, method: 'DELETE' });
+    const after = (await pulledLinks(colleague)).find((row) => row.id === made.body.id);
+    assert.ok(after?.deleted_at, 'a deleted product left its claim on the task behind');
+    // The work is not the product's to delete.
+    assert.equal((await ok(`/api/tasks/${task}`, { cookie: author.cookie })).deleted_at, null);
+
+    await ok(`/api/products/${doomed}`, { cookie: author.cookie, method: 'PATCH', body: { deleted_at: null } });
+    const restored = (await pulledLinks(colleague)).find((row) => row.id === made.body.id);
+    assert.equal(restored?.deleted_at, null, 'restoring the product brought its links back');
+  });
+});

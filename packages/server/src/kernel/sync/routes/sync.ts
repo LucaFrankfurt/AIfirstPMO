@@ -2,6 +2,7 @@ import {
   ENTITY_NAMES,
   ENTITIES,
   GENERIC_SUBJECTS,
+  PRODUCT_LINK_KINDS,
   entityDef,
   isCrossWorkspace,
   isGuestWritable,
@@ -99,7 +100,7 @@ interface Scope {
  * it and the files are gone" is a worse answer than mirroring a row whose
  * parent is in the trash — which is, after all, where the restore button is.
  */
-const subjectVisibleSql = (table: string): string => GENERIC_SUBJECTS
+const subjectVisibleSql = (table: string, kinds: readonly EntityName[] = GENERIC_SUBJECTS): string => kinds
   .map((kind) => `(${table}.subject_kind = '${kind}'
                    AND EXISTS (SELECT 1 FROM ${ENTITIES[kind].table} sub
                                 WHERE sub.id = ${table}.subject_id
@@ -460,6 +461,23 @@ function filterFor(entity: EntityName, table: string = ENTITIES[entity].table): 
               AND (${table}.subject_id IS NULL OR ${subjectVisibleSql(table)})`;
     case 'relation':
       return `AND ${visibleTaskSql(`${table}.task_id`, '?1', '?2')}`;
+    /*
+     * A product's link to a piece of work reaches exactly the people who may
+     * see the work — by asking the work's own clause, the way an attachment
+     * asks its subject's, and through the same helper so the two cannot drift.
+     *
+     * The product half needs no clause: a product is the whole workspace's, and
+     * the workspace clause has already been asked. The work half is the one
+     * that matters. Without it every member's device would learn that a
+     * product counts six tasks in a private project — not their titles, but
+     * their ids and the fact of them, and a progress bar that moves when work
+     * nobody may see is closed.
+     *
+     * Not `deleted_at` on the work, for the reason `subjectVisibleSql` gives:
+     * a milestone restored from the trash must come back still on its product.
+     */
+    case 'productLink':
+      return `AND (${subjectVisibleSql(table, PRODUCT_LINK_KINDS)})`;
     /*
      * A board on a canvas is exactly as visible as its page, and has no
      * visibility of its own to add. Unlike a comment it always has a page, so

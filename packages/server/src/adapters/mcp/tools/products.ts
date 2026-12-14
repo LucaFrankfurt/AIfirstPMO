@@ -12,7 +12,7 @@ import {
   COST_BASIS, COST_CATEGORIES, COST_RECURRENCES, DEFAULT_ASSUMPTIONS,
   formatMoney, healthOfProduct, orderKey, overlappingPrices, PRICE_KINDS, priceChangeRefusal, priceFor,
   priceHistory,
-  PRODUCT_KINDS, PRODUCT_STATUS, PROMOTION_KINDS, PROMOTION_STATUS, promotionPhase, raisePrice, RENEWALS,
+  PRODUCT_KINDS, PRODUCT_STAGES, PRODUCT_STATUS, PROMOTION_KINDS, PROMOTION_STATUS, promotionPhase, raisePrice, RENEWALS,
   retentionOf, simulate, unitCosts, type ProductAssumptions,
   type ProductContributor, type ProductCost, type ProductPart, type ProductPrice, type Promotion, type Product,
 } from '@kolibri/shared';
@@ -328,6 +328,32 @@ const horizon = (args: Record<string, any>) => ({
   deliveries: args.deliveries === undefined ? DEFAULT_ASSUMPTIONS.deliveries : whole(args.deliveries, 'deliveries', 0, 1000),
 });
 
+/**
+ * The roadmap's five fields, as both the creating and the changing tool take
+ * them. One description each, written once, because the difference between
+ * `status` (is it offered) and `stage` (is it ready) is the whole design and a
+ * caller reading two tools should not meet two wordings of it.
+ */
+const ROADMAP_FIELDS = {
+  stage: {
+    type: ['string', 'null'], enum: [...PRODUCT_STAGES, null],
+    description: 'How ready it is — not whether it is offered, which is `status`. internal: works, only for us. '
+      + 'pilot: can be shown to a customer, sold only as a pilot. Null: not assessed',
+  },
+  target_stage: { type: ['string', 'null'], enum: [...PRODUCT_STAGES, null], description: 'The rung it should reach by target_date. Null means available' },
+  target_date: { type: ['string', 'null'], description: 'YYYY-MM-DD the target rung should be reached by' },
+  audience: { type: ['string', 'null'], description: 'Who it is for, in sales\' words' },
+  limitations: { type: ['string', 'null'], description: 'What it does not do yet — what sales must not promise' },
+} as const;
+
+const roadmapPatch = (args: Record<string, any>) => patchOf(args, {
+  stage: (raw) => (raw === null ? null : oneOf(raw, PRODUCT_STAGES, 'stage')),
+  target_stage: (raw) => (raw === null ? null : oneOf(raw, PRODUCT_STAGES, 'target_stage')),
+  target_date: (raw) => isoDay(raw, 'target_date'),
+  audience: (raw) => str(raw) ?? null,
+  limitations: (raw) => str(raw) ?? null,
+});
+
 export const productTools: ToolDef[] = [
   {
     name: 'list_products',
@@ -569,6 +595,7 @@ export const productTools: ToolDef[] = [
         churn_percent: { type: 'number', description: 'Customers lost per month, e.g. 3.5' },
         acquisition_cost: { type: 'string', description: 'What winning one customer costs' },
         price: { type: 'string', description: 'The list price, if it is known. Adds a price row' },
+        ...ROADMAP_FIELDS,
         workspace_id: { type: 'string' },
       },
     },
@@ -610,6 +637,7 @@ export const productTools: ToolDef[] = [
         acquisition_cost: args.acquisition_cost === undefined ? 0 : requireMoney(args.acquisition_cost, 'acquisition_cost'),
         capabilities: [],
         archived: 0,
+        ...roadmapPatch(args),
       }, writeOpts(workspaceId, ctx));
 
       /*
@@ -640,7 +668,8 @@ export const productTools: ToolDef[] = [
     title: 'Change a product',
     description:
       'Change anything about a product that is not a price, a cost, a person or a part: its name, '
-      + 'code, description, group, kind, status, currency, scope, capacity, or the retention fields. '
+      + 'code, description, group, kind, status, currency, scope, capacity, the retention fields, or '
+      + 'where it stands on the roadmap (stage, target, audience, limitations). '
       + 'Only the fields named are touched; everything else is left alone. `archived` takes it out of '
       + 'the catalogue while keeping it, `status` says where it is in its life, and `delete_product` '
       + 'removes it — three different meanings of "not on sale", and this tool reaches the first two.',
@@ -668,6 +697,7 @@ export const productTools: ToolDef[] = [
         churn_percent: { type: 'number' },
         acquisition_cost: { type: 'string' },
         archived: { type: 'boolean' },
+        ...ROADMAP_FIELDS,
         workspace_id: { type: 'string' },
       },
     },
@@ -707,6 +737,7 @@ export const productTools: ToolDef[] = [
         renewal: (raw) => oneOf(raw, RENEWALS, 'renewal'),
         acquisition_cost: (raw) => requireMoney(raw, 'acquisition_cost'),
       });
+      Object.assign(patch, roadmapPatch(args));
       if (args.churn_percent !== undefined) patch.churn_bps = bps(args.churn_percent, 'churn_percent', 0, 100);
       if (args.archived !== undefined) patch.archived = args.archived ? 1 : 0;
       if (args.group !== undefined) {

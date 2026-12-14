@@ -78,6 +78,11 @@ export const PLANNING_DESTINATIONS: readonly Destination[] = [
   { to: '/infrastructure', icon: 'stack', label: 'nav.infrastructure', feature: 'infrastructure' },
   { to: '/budgets', icon: 'wallet', label: 'nav.budgets', feature: 'budget' },
   { to: '/products', icon: 'tag', label: 'nav.products', feature: 'products' },
+  // Beside the catalogue and under its switch, because it is the catalogue read
+  // from the other side — how ready each product is rather than what it earns.
+  // Its own entry rather than a tab in there, because the people it is for are
+  // the ones who never open a price list: delivery, and sales before a demo.
+  { to: '/roadmap', icon: 'roadmap', label: 'nav.roadmap', feature: 'products' },
   { to: '/kpis', icon: 'target', label: 'nav.kpis', feature: 'kpi' },
   { to: '/decisions', icon: 'check', label: 'nav.decisions', feature: 'decisions' },
 ];

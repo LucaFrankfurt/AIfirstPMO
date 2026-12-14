@@ -6,10 +6,13 @@
  * people come back for, the packages are its other half, the campaigns are what
  * is being done to it this quarter, the scenarios are the argument somebody
  * makes about it on a Tuesday, and the capabilities are the vocabulary all of
- * it is written in. Five on a product, in the order a product is filled in:
- * what it is,
- * what it costs to sell, what it costs to make, what is in it, and what happens
- * next.
+ * it is written in. Six on a product, in the order a product is filled in:
+ * what it is, how ready it is, what it costs to sell, what it costs to make,
+ * what is in it, and what happens next.
+ *
+ * The roadmap is a screen of its own as well (`RoadmapPage`), reached from the
+ * navigation rather than from a tab here: the people it is for are the ones
+ * who never open a price list.
  *
  * Everything is read from the local mirror and added up on render, so all of
  * this works offline — the simulation included, which is the whole reason
@@ -38,6 +41,8 @@ import { Prices } from '../prices';
 import { ProductForm } from '../product-form';
 import { Promotions } from '../promotions';
 import { Scenarios, SimulationTab } from '../scenarios';
+import { RoadmapBoard } from '../roadmap';
+import { ProductRoadmap } from '../product-roadmap';
 
 type IndexTab = 'catalogue' | 'packages' | 'promotions' | 'scenarios' | 'capabilities';
 
@@ -92,12 +97,13 @@ export function ProductIndex() {
   );
 }
 
-type Tab = 'overview' | 'prices' | 'costs' | 'package' | 'simulation';
+type Tab = 'overview' | 'roadmap' | 'prices' | 'costs' | 'package' | 'simulation';
 
-const TABS: Tab[] = ['overview', 'prices', 'costs', 'package', 'simulation'];
+const TABS: Tab[] = ['overview', 'roadmap', 'prices', 'costs', 'package', 'simulation'];
 
 const TAB_KEY: Record<Tab, TranslationKey> = {
   overview: 'product.tabOverview',
+  roadmap: 'product.tabRoadmap',
   prices: 'product.tabPrices',
   costs: 'product.tabCosts',
   package: 'product.tabPackage',
@@ -151,10 +157,33 @@ export function ProductDetail() {
       </TabList>
       <div className={pageBody}>
         {tab === 'overview' && <Overview product={product} entry={entry} />}
+        {tab === 'roadmap' && <ProductRoadmap product={product} />}
         {tab === 'prices' && <Prices product={product} />}
         {tab === 'costs' && <Costs product={product} />}
         {tab === 'package' && <Package product={product} entry={entry} />}
         {tab === 'simulation' && <SimulationTab product={product} />}
+      </div>
+    </>
+  );
+}
+
+/**
+ * Every product on one screen, by how ready it is.
+ *
+ * Behind the catalogue's switch, because it is the catalogue read from the
+ * other side; a workspace that has not decided to model products has nothing
+ * to put on a roadmap either.
+ */
+export function RoadmapPage() {
+  const t = useT();
+  const enabled = useFeature('products');
+  if (!enabled) return <><Header title={t('roadmap.title')} /><SwitchedOff /></>;
+  return (
+    <>
+      <Header title={t('roadmap.title')} />
+      <div className={pageBody}>
+        <p className="mb-3 text-label text-muted">{t('roadmap.subtitle')}</p>
+        <RoadmapBoard />
       </div>
     </>
   );

@@ -108,6 +108,40 @@ export async function switchOnProducts(page) {
       product_id: bundle.id, name: 'Einrichtung', kind: 'list', amount: 45_000, recurrence: 'once',
     });
 
+    /*
+     * Where the two stand on the roadmap, and one piece of work under each.
+     *
+     * The seminar is on offer and available; the package is a pilot aiming at
+     * available, with its limitations written out — so the roadmap has two
+     * lanes, a target, the sales chips at both settings, and a card whose
+     * longest line is a sentence somebody typed. The link is to the first
+     * project the seed made, which gives the card a progress bar rather than
+     * its "no work" line; without one the widest row on the card never draws.
+     */
+    await fetch(`/api/products/${seminar.id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ stage: 'available', audience: 'Projektleitungen in mittelständischen Unternehmen' }),
+    });
+    await fetch(`/api/products/${bundle.id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        stage: 'pilot',
+        target_stage: 'available',
+        target_date: `${new Date().getUTCFullYear() + 1}-03-31`,
+        audience: 'Teams, die beide Termine zusammen buchen',
+        limitations: 'Nur ein Termin pro Quartal buchbar.\nKeine Rechnung auf Kostenstellen.',
+      }),
+    });
+    const projects = await (await fetch(`/api/workspaces/${workspace}/projects`)).json();
+    const project = Array.isArray(projects) ? projects.find((row) => !row.is_container) : null;
+    if (project) {
+      await post(`/api/workspaces/${workspace}/product-links`, {
+        id: `${bundle.id}.project.${project.id}`, product_id: bundle.id, subject_kind: 'project', subject_id: project.id,
+      });
+    }
+
     // Live and inside its window, so the phase chip is `running` rather than
     // the draft state every other row would otherwise show.
     await post(`/api/workspaces/${workspace}/promotions`, {

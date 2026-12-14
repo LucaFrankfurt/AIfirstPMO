@@ -29,6 +29,7 @@ export type EntityName =
   | 'productPart'
   | 'promotion'
   | 'productScenario'
+  | 'productLink'
   | 'rate'
   | 'vendor'
   | 'component'
@@ -273,11 +274,11 @@ export const ENTITIES = {
   /**
    * The catalogue: what is sold, what it is worth, and what it costs to make.
    *
-   * Nine tables and not one, for the reason a budget is four: a product has
-   * several prices, several costs, several people and — when it is a package —
-   * several parts, and every one of those lists is edited by two people from
-   * two devices. A `prices` array on the product merges by one device winning
-   * the whole list; rows merge row by row.
+   * Ten tables and not one, for the reason a budget is four: a product has
+   * several prices, several costs, several people, several parts when it is a
+   * package and several pieces of work on the roadmap, and every one of those
+   * lists is edited by two people from two devices. A `prices` array on the
+   * product merges by one device winning the whole list; rows merge row by row.
    *
    * Workspace-scoped throughout, with no `project_id` anywhere. See `Product`
    * in `types.ts` for why a catalogue is the one thing here that is not about
@@ -290,6 +291,8 @@ export const ENTITIES = {
       'owner_id', 'currency', 'unit_label', 'scope_amount', 'scope_unit', 'capacity',
       'term_months', 'renewal', 'churn_bps', 'acquisition_cost',
       'capabilities', 'archived', 'sort_order',
+      // The roadmap's. Added after the table synced — read through `stageOf`.
+      'stage', 'target_stage', 'target_date', 'audience', 'limitations',
     ],
     json: ['capabilities'],
   },
@@ -341,6 +344,16 @@ export const ENTITIES = {
     table: 'product_scenarios',
     fields: ['workspace_id', 'product_id', 'name', 'description', 'assumptions', 'sort_order'],
     json: ['assumptions'],
+  },
+  /**
+   * A piece of work that is part of a product. No `sort_order`: a product's
+   * links are read in the order of what they point at — a milestone by its
+   * date, a task by its project — and a second order beside that one would be
+   * a second answer to "what comes next". See `ProductLink` in `types.ts`.
+   */
+  productLink: {
+    table: 'product_links',
+    fields: ['workspace_id', 'product_id', 'subject_kind', 'subject_id'],
   },
   /**
    * A link that lets somebody outside the workspace read one thing.
@@ -976,6 +989,7 @@ export const COLLECTIONS: Record<EntityName, string> = {
   productPart: 'product-parts',
   promotion: 'promotions',
   productScenario: 'product-scenarios',
+  productLink: 'product-links',
   rate: 'rates',
   vendor: 'vendors',
   component: 'components',

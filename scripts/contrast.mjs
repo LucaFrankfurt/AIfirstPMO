@@ -220,7 +220,7 @@ for (const [label, options] of MODES) {
     // turned it on. The catalogue is the widest table here and the simulation
     // tab the densest form; between them they carry every rule these checks
     // have.
-    '/products', '/products?tab=promotions',
+    '/products', '/products?tab=promotions', '/roadmap',
     // Behind the budget, kpi, infrastructure and time switches; see `planning-fixture.mjs`.
     '/budgets', `/budgets/${budgetId}`, '/kpis', `/kpis/${kpiId}`, '/infrastructure', '/timesheet', '/guide', '/design'];
 
