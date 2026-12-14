@@ -503,6 +503,16 @@ CREATE TABLE IF NOT EXISTS products (
   target_date  TEXT,
   audience     TEXT,
   limitations  TEXT,
+  -- When `stage` last changed, stamped by the write path: "pilot since when"
+  -- answered on the card, offline, without reading the activity trail.
+  stage_changed_at INTEGER,
+  -- How much of the linked work there is and how much is done, over *all* of
+  -- it — counted by the server, which can see the private projects a reader
+  -- may not. See `recountWork`: a total, never which tasks.
+  work_total   INTEGER NOT NULL DEFAULT 0,
+  work_done    INTEGER NOT NULL DEFAULT 0,
+  -- Who is told when it moves up or down the ladder, besides its owner.
+  watchers     TEXT NOT NULL DEFAULT '[]',
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL,
   deleted_at   INTEGER,
@@ -1883,6 +1893,8 @@ CREATE TABLE IF NOT EXISTS activities (
   project_id   TEXT,
   task_id      TEXT,
   page_id      TEXT,
+  -- A product's or a topic's own trail: its rung, its target, its kind.
+  product_id   TEXT,
   -- Which secret was read, set, rotated. The only entry kind that records a
   -- *read*: everything else here is a write, and for a credential the read is
   -- the event worth keeping.

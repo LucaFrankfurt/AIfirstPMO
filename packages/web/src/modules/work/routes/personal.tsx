@@ -282,6 +282,13 @@ export function Inbox() {
                   // Put on an incident, or a P1 opened: the incident itself.
                   // Read defensively — older rows have no such field.
                   else if (notification.incident_id) navigate(`/incidents/${notification.incident_id}`);
+                  // A product or topic moved on the roadmap: where it stands.
+                  // A topic opens at its own address under the roadmap.
+                  else if (notification.product_id) {
+                    navigate(byId('product', notification.product_id)?.kind === 'topic'
+                      ? `/roadmap/${notification.product_id}`
+                      : `/products/${notification.product_id}?tab=roadmap`);
+                  }
                   // A report from outside is about a project's queue rather
                   // than a row, so it opens the tab that holds it.
                   else if (notification.project_id) navigate(`/projects/${notification.project_id}?tab=intake`);

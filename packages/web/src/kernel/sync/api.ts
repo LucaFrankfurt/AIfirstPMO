@@ -186,6 +186,8 @@ export const api = {
   activity: (taskId: string) => request<any[]>(`/api/tasks/${taskId}/activity`),
   /** The same trail for a page: renames, moves, archiving, labels, visibility. */
   pageActivity: (pageId: string) => request<any[]>(`/api/pages/${pageId}/activity`),
+  /** A product's or topic's trail: its rung, target and kind over time. History, never mirrored. */
+  productActivity: (productId: string) => request<any[]>(`/api/products/${productId}/activity`),
   /**
    * Ask a model to read a task back.
    *

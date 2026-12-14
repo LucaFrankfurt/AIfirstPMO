@@ -63,6 +63,14 @@ const ProjectKpis = lazy(() => import('../../kpis/routes/kpis').then((m) => ({ d
  */
 const ProjectBudget = lazy(() => import('../../budgets/budget').then((m) => ({ default: m.ProjectBudget })));
 
+/**
+ * Which products and topics this is part of. Fetched rather than imported,
+ * for the reason `ProjectKpis` is in `routes/projects.tsx`: a static import
+ * would carry the products capability into the first load of every workspace
+ * that has it switched off.
+ */
+const WorkProducts = lazy(() => import('../../products/work-products').then((m) => ({ default: m.WorkProducts })));
+
 const VIEW_KEY = (projectId: string) => `kolibri.view.${projectId}`;
 
 const TAB_KEY: Record<string, TranslationKey> = {
@@ -385,6 +393,7 @@ export function ProjectPage() {
   const isContainer = !!project?.is_container;
   const budgets = useFeature('budget');
   const kpis = useFeature('kpi');
+  const productsOn = useFeature('products');
   // `?tab=` so a link can point at one — a notification about a report has to
   // land on the reports, not on the task list beside them.
   const [search, setSearch] = useSearchParams();
@@ -452,6 +461,12 @@ export function ProjectPage() {
           tab. */}
       <div className="px-3 pt-3 sm:px-6">
         <Trail parts={crumbs} />
+        {/* Which product this project builds — under the way out rather than
+            in a tab, because it is a fact about the whole project and the one
+            line somebody from sales opens a project to find. */}
+        {productsOn && (
+          <Suspense fallback={null}><WorkProducts kind="project" id={id} className="mt-2" /></Suspense>
+        )}
       </div>
 
       <TabList ref={strip} className="tabs" style={{ padding: '0 12px' }}>

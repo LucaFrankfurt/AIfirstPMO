@@ -91,10 +91,15 @@ function useRecoverable(workspaceId: string, mode: 'deleted' | 'archived'): Entr
         if (mode === 'archived' && (entity === 'comment' || entity === 'cycle')) continue;
 
         const project = record.project_id ? byId('project', record.project_id) : undefined;
+        // A roadmap topic is a row of `products` and not a product, so the
+        // label is read off the row rather than off the table. The first kind
+        // here whose name depends on the row; putting it back is the same
+        // restore either way, and it comes back a topic.
+        const topic = entity === 'product' && record.kind === 'topic';
         out.push({
           entity,
-          label,
-          icon,
+          label: topic ? 'trash.kindTopic' : label,
+          icon: topic ? 'roadmap' : icon,
           id: record.id,
           title: String(record.title ?? record.name
             ?? (record.summary !== undefined ? `${record.identifier ?? ''} ${record.summary}`.trim() : null)

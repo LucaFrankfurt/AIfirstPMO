@@ -39,6 +39,8 @@ import { releaseSenderSuppressions, startMailWorker, stopMailWorker } from './ad
 import { reloadTelegram } from './adapters/telegram/telegram.ts';
 import { budgetRules } from './modules/budgets/rules/budgets.ts';
 import { productRules } from './modules/products/rules/products.ts';
+import { backfillWorkCounts, workCountRules } from './modules/products/roadmap-world.ts';
+import { installRoadmapNotices } from './modules/products/roadmap-notices.ts';
 import { kpiRules } from './modules/kpis/rules/kpis.ts';
 import { decisionRules } from './modules/decisions/rules/decisions.ts';
 import { meetingRules } from './modules/meetings/rules/meetings.ts';
@@ -74,6 +76,8 @@ export function installEffects(): void {
   installed = true;
   installAutomations();
   installNotifications();
+  // A product changing rung tells its watchers — the products module's own rule on the same port.
+  installRoadmapNotices();
   installWebhookEvents();
   // The half every binary needs, including the ones that never write.
   installBackends();
@@ -96,7 +100,7 @@ export function installEffects(): void {
   // entities it cannot matter — one write is one entity. See `repo.onEntity`.
   for (const rule of [
     workRules, pageRules, chatRules, planningRules,
-    budgetRules, productRules, rateRules, kpiRules, landscapeRules,
+    budgetRules, productRules, workCountRules, rateRules, kpiRules, landscapeRules,
     mailRules, secretRules, environmentRules, decisionRules, meetingRules, incidentRules, artboardRules,
     shareRules, webhookRules, supportRules,
   ]) onEntity(rule);
@@ -110,6 +114,9 @@ export function installEffects(): void {
   backfillEnvironments();
   backfillPageStatuses();
   backfillPageTypes();
+  // Each product's count over all its linked work — for links made before the
+  // server kept one, and as the net under `workCountRules`. Writes only what moved.
+  backfillWorkCounts();
   // Pages that were given the column's default key instead of a place; see `order.ts`.
   untiePageOrder();
   // A widget's signing key, stored as typed before keys were sealed.

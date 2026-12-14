@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import type { Task } from '@kolibri/shared';
 import { api } from '../../kernel/sync/api';
 import { useTabStrip } from '../../kernel/design-system/tab-strip';
@@ -32,9 +32,18 @@ import { Input, Select } from '../../kernel/design-system/ui/field';
 import { Button } from '../../kernel/design-system/ui/button';
 import { useMinute } from '../../kernel/design-system/minute';
 
+/**
+ * Which products and topics this is part of. Fetched rather than imported,
+ * for the reason `ProjectKpis` is in `planning/routes/projects.tsx`: a static
+ * import would carry the products capability into the first load of every
+ * workspace that has it switched off.
+ */
+const WorkProducts = lazy(() => import('../products/work-products').then((m) => ({ default: m.WorkProducts })));
+
 export function TaskDetail({ taskId, onClose, onOpen }: { taskId: string; onClose: () => void; onOpen: (task: Task) => void }) {
   useMinute(); // re-reads the ages below once a minute — `design-system/minute.ts`
   const time = useFeature('time');
+  const productsOn = useFeature('products');
   const canWrite = useCanWrite();
   const t = useT();
   const task = useRow('task', taskId);
@@ -192,6 +201,15 @@ export function TaskDetail({ taskId, onClose, onOpen }: { taskId: string; onClos
         {time && <TaskTime taskId={task.id} projectId={task.project_id} />}
 
         <TaskFields task={task} />
+
+        {/* The product this is part of, directly or through its module, cycle
+            or project — the line that tells somebody closing it what is
+            waiting on it. */}
+        {productsOn && (
+          <Suspense fallback={null}>
+            <WorkProducts kind="task" id={task.id} task={task} className="mb-[18px]" />
+          </Suspense>
+        )}
 
         {/* description */}
         <section className="mb-[18px]">

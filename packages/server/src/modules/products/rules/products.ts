@@ -125,6 +125,19 @@ function applyProductInvariants(
     for (const field of ['audience', 'limitations']) {
       if (typeof values[field] === 'string' && !(values[field] as string).trim()) settle(field, null);
     }
+    ids('watchers');
+    /*
+     * When the rung moved, stamped here and never taken from a client.
+     *
+     * "Pilot since when" is the first thing sales asks after "is it a pilot",
+     * and the card should answer it offline, without reading the activity
+     * trail for every product on the screen. A client clock cannot be the one
+     * that says it — a phone a week fast would make every pilot older — so
+     * this is the server's, like `edited_at` on a comment.
+     */
+    if (values.stage !== undefined && (values.stage ?? null) !== (existing?.stage ?? null)) {
+      settle('stage_changed_at', Date.now());
+    }
   }
 
   if (entity === 'productPrice') {

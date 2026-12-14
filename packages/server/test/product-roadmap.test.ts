@@ -263,3 +263,27 @@ describe('topics', () => {
     assert.deepEqual(entry.guidance, { demo: 'no', sell: 'no' });
   });
 });
+
+describe('the shared count', () => {
+  it('says how much of it this reader cannot see, and never less than nothing', () => {
+    const w = world({ tasks: [task('t1')] });
+    const behind = only([product({ stage: 'building', work_total: 3, work_done: 1 })], [link('task', 't1')], w);
+    assert.deepEqual(behind.shared, { total: 3, done: 1 });
+    assert.equal(behind.hidden, 2);
+    // A task linked here offline is counted before the server has: not hidden work.
+    const ahead = only([product({ stage: 'building', work_total: 0, work_done: 0 })], [link('task', 't1')], w);
+    assert.equal(ahead.hidden, 0);
+  });
+
+  it('is unknown, not zero, on a row synced before the server kept one', () => {
+    const entry = only([product({ stage: 'building' })], [link('task', 't1')], world({ tasks: [task('t1')] }));
+    assert.equal(entry.shared, null);
+    assert.equal(entry.hidden, 0);
+  });
+
+  it('does not tell somebody there is no work when it is only work they cannot see', () => {
+    const entry = only([product({ stage: 'building', status: 'draft', work_total: 4, work_done: 0 })], [], world());
+    assert.ok(!entry.signals.includes('no_work'));
+    assert.equal(entry.health, 'on_track');
+  });
+});

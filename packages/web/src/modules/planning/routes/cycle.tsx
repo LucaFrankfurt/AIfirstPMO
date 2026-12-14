@@ -1,5 +1,5 @@
 /** One cycle: how far it has got, its papers, and its tasks. */
-import { useMemo, useState } from 'react';
+import { Suspense, lazy, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { isDoneGroup } from '@kolibri/shared';
 import { Header, Trail } from '../../../kernel/design-system/chrome';
@@ -13,12 +13,20 @@ import { Progress } from '../../../kernel/design-system/ui/progress';
 import { shortDate } from '../../../kernel/design-system/format';
 import { useOpenTask } from '../../../kernel/design-system/navigation';
 import { byId, list, useQuery, useRow } from '../../../kernel/sync/store';
-import { useCanWrite } from '../../../kernel/identity/session';
+import { useCanWrite, useFeature } from '../../../kernel/identity/session';
 import { useT } from '../../../kernel/i18n/i18n';
 import { Button } from '../../../kernel/design-system/ui/button';
 import { Attachments } from '../../../kernel/files/Attachments';
 import { pageBody } from '../../../kernel/design-system/ui/page';
 import { planningCrumbs } from '../parts';
+
+/**
+ * Which products and topics this is part of. Fetched rather than imported,
+ * for the reason `ProjectKpis` is in `routes/projects.tsx`: a static import
+ * would carry the products capability into the first load of every workspace
+ * that has it switched off.
+ */
+const WorkProducts = lazy(() => import('../../products/work-products').then((m) => ({ default: m.WorkProducts })));
 
 export function CyclePage() {
   const t = useT();
@@ -26,6 +34,7 @@ export function CyclePage() {
   const openTask = useOpenTask();
   const { id = '' } = useParams();
   const cycle = useRow('cycle', id);
+  const productsOn = useFeature('products');
   const [view, setView] = useState<ViewConfig>({ ...DEFAULT_VIEW, groupBy: 'state' });
   const [adding, setAdding] = useState(false);
   const canWrite = useCanWrite();
@@ -87,6 +96,9 @@ export function CyclePage() {
         {/* The sprint's own papers: the retro notes, the demo recording, the
             capacity sheet somebody built it from. Above the tasks, because it
             is about the cycle and the list below is about the work. */}
+        {productsOn && (
+          <Suspense fallback={null}><WorkProducts kind="cycle" id={cycle.id} className="mb-3.5" /></Suspense>
+        )}
         <Attachments on={{ kind: 'cycle', id: cycle.id }} className="mb-3.5" />
         <ViewControls view={view} onChange={setView} projectId={cycle.project_id ?? undefined} className="mb-3" />
         <TaskViews tasks={visible} view={view} projectId={cycle.project_id ?? undefined} onOpen={openTask} implied={{ cycleId: cycle.id }} />

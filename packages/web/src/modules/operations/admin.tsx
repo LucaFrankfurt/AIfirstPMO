@@ -64,7 +64,7 @@ export function AuditLog() {
                   : entry.verb === 'restored' ? t('audit.restored')
                     : t('audit.updated', { field: entry.field ?? '' })}
               {' · '}
-              {entry.task_identifier ? `${entry.task_identifier} ${entry.task_title ?? ''}` : entry.page_title ?? entry.project_name ?? ''}
+              {entry.task_identifier ? `${entry.task_identifier} ${entry.task_title ?? ''}` : entry.page_title ?? entry.product_name ?? entry.project_name ?? ''}
             </span>
             <span className="text-muted hide-sm text-label">{shortDate(entry.created_at)}</span>
             <span className="text-muted text-label">{relativeTime(entry.created_at)}</span>

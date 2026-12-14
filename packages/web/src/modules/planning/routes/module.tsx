@@ -20,6 +20,14 @@ import { planningCrumbs } from '../parts';
 /** Fetched rather than imported, for the reason `ProjectKpis` is — see `routes/projects.tsx`. */
 const MilestoneKpis = lazy(() => import('../../kpis/routes/kpis').then((m) => ({ default: m.MilestoneKpis })));
 
+/**
+ * Which products and topics this is part of. Fetched rather than imported,
+ * for the reason `ProjectKpis` is in `planning/routes/projects.tsx`: a static
+ * import would carry the products capability into the first load of every
+ * workspace that has it switched off.
+ */
+const WorkProducts = lazy(() => import('../../products/work-products').then((m) => ({ default: m.WorkProducts })));
+
 export function ModulePage() {
   const t = useT();
   const navigate = useNavigate();
@@ -32,6 +40,7 @@ export function ModulePage() {
   const visible = useVisibleTasks(tasks, view);
   const canWrite = useCanWrite();
   const kpis = useFeature('kpi');
+  const productsOn = useFeature('products');
   if (!module) {
     return (
       <>
@@ -74,6 +83,9 @@ export function ModulePage() {
         ) : null}
         {/* What the milestone is being judged against: the spec, the signed
             acceptance criteria, the screenshots from the review. */}
+        {productsOn && (
+          <Suspense fallback={null}><WorkProducts kind="module" id={module.id} className="mb-3.5" /></Suspense>
+        )}
         <Attachments on={{ kind: 'module', id: module.id }} className="mb-3.5" />
         {/* `?? undefined` for the same reason the cycle page does it: a module
             several projects work on has no single project to scope a view to. */}

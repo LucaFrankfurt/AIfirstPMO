@@ -14,13 +14,7 @@
  * today is, because "today" on a server in one timezone and on a phone in
  * another are different days and only the caller knows which one it meant.
  */
-import type { StateGroup } from '../../kernel/registry/types.ts';
-
-/** A state group that means the work has stopped, one way or the other. */
-export const DONE_GROUPS: readonly StateGroup[] = ['completed', 'cancelled'];
-
-export const isDoneGroup = (group: string | null | undefined): boolean =>
-  DONE_GROUPS.includes(group as StateGroup);
+import { isDoneGroup } from '../../kernel/registry/types.ts';
 
 /**
  * Whole days from `today` to `due`, negative when the day has passed.

@@ -1032,35 +1032,37 @@ would close them in — is in [`docs/comparison.md`](docs/comparison.md).
       product write, a read and a sync pull without it, because the column carries
       `NOT NULL DEFAULT 'once'` and the insert never names it. It would be tidied by whatever
       eventually closes the removal gap; it is not worth a migration runner of its own.
-- [ ] **The roadmap's progress is the work the reader can see, not the work there is.** A link
-      into a private project reaches only the people on it — its name and its weight in the total
-      alike — so a salesperson who is not on delivery's private project reads a lower percentage, or
-      "no work linked", off the same product delivery reads as nearly done. That is the visibility
-      rule doing its job, and the screen says so under the view switch; what a person *states* on
-      the product (the rung, the target, the limitations) reads the same for everybody. **Closing
-      it means a total the server keeps**: two `serverOnly` counts on the product, maintained by the
-      write path when a linked task changes state or moves — the shape `decision.voters` already
-      has, for the same reason (a figure everybody may see over rows not everybody may). Not done in
-      the first version because it is a write-path listener over five link kinds and three ways a
-      task reaches a product, and the derived figure was the one that could be measured right.
-- [ ] **Nothing records when a product moved up the ladder.** "Since when is this a pilot" is a
-      question sales asks and the roadmap cannot answer: a product's `stage` is overwritten, and
-      `recordActivity` writes a trail for tasks, pages and projects only — not for products. The
-      cheap answer is an activity row on a change of `stage` or `target_date`; the dear one is a
-      roadmap snapshot, the way a baseline is a snapshot of a plan. Neither is built.
-- [ ] **The work does not say which product it is part of.** A link is made and seen from the
-      product's side only — a module's screen, a task's sheet and a project's header do not name the
-      products they are linked to, and cannot link from there. The rows would support it (a lookup by
-      `subject_id` is indexed); the screens are the missing half.
-- [ ] **The trash calls a deleted topic a product.** It lists `products` rows under one label,
-      and a roadmap topic is one of those rows (`kind: 'topic'`). Restoring it works — it comes back
-      a topic, with its links — but the line it is listed under says "Product". A label read off
-      `kind` is the whole fix; it is here rather than done because the trash's labels are per
-      entity, and this would be the first one that is per row.
-- [ ] **Nobody is told when a product changes rung.** Sales would want to hear the day something
-      becomes a pilot or available, and today they find out by opening the roadmap. A notification
-      on a change of `stage`, to whoever watches the product, is the obvious shape — there is no
-      "watch a product" yet either.
+- [x] **The roadmap's progress is the work there is, and the names are the work the reader can
+      see.** The server keeps two numbers on each product — `work_total` and `work_done`, `serverOnly`
+      — over every linked task, the private projects included, recounted by `workCountRules` when a
+      task changes state or moves, a link comes or goes, a module, cycle or project goes to the trash
+      or comes back, or a state changes group; and once at every boot (`backfillWorkCounts`). It
+      counts through the same `roadmap()` the screen runs, with no reader. A member outside a private
+      project reads the same bar and "3 of them in projects you cannot see", and never which tasks.
+      The trade — a count published over rows not everybody may open — is the one `decision.voters`
+      already makes, and it is made by somebody who could see the work and chose to link it to a
+      product the whole workspace reads; `docs/products.md` says so.
+- [x] **When a product moved up the ladder is recorded.** `stage_changed_at` is stamped by the
+      write path on every change of rung — never by a client — so a card says "Pilot since 3 Nov"
+      offline. The full trail is the activity log, which records products now (`product_id` on
+      `activities`): rung, target, kind, status, read at `/api/products/:id/activity` and shown as
+      the History section of the roadmap tab, and in the admin's audit log under the product's name.
+      What is still not there is a snapshot of the whole roadmap on a day — a baseline for products.
+- [x] **The work says which product it is part of.** A task's sheet, a module's, a cycle's and a
+      project's screen show the products and topics they are linked to — a task also those it is
+      part of through its module, cycle or project — and link or unlink from there. Fetched lazily,
+      behind the switch, so no work screen carries the catalogue into the first load. `isDoneGroup`
+      moved down into the registry for it: asked from `work`, it made `products` lean on `work`, and
+      the work could then never have shown its products without a circle.
+- [x] **The trash calls a deleted topic a topic.** The label is read off the row for `products`,
+      the first kind whose name depends on the row. "Products" and "Incidents" were plural in a list
+      of singular labels, and are not any more.
+- [x] **Watchers are told when a product changes rung.** A Watch button on the roadmap tab of a
+      product and of a topic; a change of `stage`, or a topic becoming a product, tells the watchers
+      and the owner, never the person who did it, and nobody who has left the workspace. Not on a
+      changed date or text. `product` is an important kind, so "only what needs me" still delivers
+      it. The rule lives in the products module (`roadmap-notices.ts`) on the `onCommitted` port,
+      not as another branch in `notify`.
 - [x] **The capability vocabulary can be managed, not only added to.** `update_capability` and
       `delete_capability` over MCP, and a tab of its own in the interface with the same two
       controls — the vocabulary belongs to the workspace, not to whichever product happened to be
@@ -1853,7 +1855,7 @@ follows is what was deliberately *not* built, and why, so that none of it is re-
       that one column and can never invent one — and both the terminal and a comment above the table
       say so rather than leaving it to be inferred. Doing it properly means rebuilding the table
       instead of altering it, in a generator that so far only ever adds. It is one column out of the
-      **106** the list carries; the other undroppable-looking eight turned out to be something else
+      **112** the list carries; the other undroppable-looking eight turned out to be something else
       entirely, list entries for columns `CREATE TABLE` never creates at all, which is the shape
       everything here is trying to reach. The shape comparison inherits the same blind spot: the
       recorded table carries the `UNIQUE`, so the check believes an upgraded instance has it, while

@@ -729,20 +729,36 @@ const TRACKED_FIELDS = new Set([
   'parent_id', 'archived', 'labels', 'access', 'project_id', 'is_template', 'public_knowledge',
 ]);
 
+/**
+ * A product's trail: where it stands and what it is, not what it costs.
+ *
+ * Its own list rather than more names in the one above, because `status` is a
+ * project's field too and adding it there would start a project trail nobody
+ * asked for. Prices and costs are rows with their own history (`priceHistory`),
+ * and the work totals the server keeps are counts, not events — a line for
+ * every task closed would bury the one line this exists for: the day it
+ * became a pilot.
+ */
+const PRODUCT_TRACKED = new Set([
+  'name', 'stage', 'target_stage', 'target_date', 'kind', 'status', 'archived',
+]);
+
 function recordActivity(entity: EntityName, row: Row, before: Row | undefined, changed: Record<string, unknown>, opts: WriteOpts): void {
-  if (entity !== 'task' && entity !== 'page' && entity !== 'project') return;
+  if (entity !== 'task' && entity !== 'page' && entity !== 'project' && entity !== 'product') return;
+  const tracked = entity === 'product' ? PRODUCT_TRACKED : TRACKED_FIELDS;
   const base = {
     workspace_id: opts.workspaceId,
-    project_id: entity === 'project' ? row.id : row.project_id ?? null,
+    project_id: entity === 'project' ? row.id : entity === 'product' ? null : row.project_id ?? null,
     task_id: entity === 'task' ? row.id : null,
     page_id: entity === 'page' ? row.id : null,
+    product_id: entity === 'product' ? row.id : null,
     actor_id: opts.actorId,
   };
   const push = (verb: string, field: string | null, oldValue: unknown, newValue: unknown) => {
     run(
-      `INSERT INTO activities (id, workspace_id, project_id, task_id, page_id, actor_id, verb, field, old_value, new_value, created_at, updated_at, seq, clocks)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}')`,
-      uid(), base.workspace_id, base.project_id, base.task_id, base.page_id, base.actor_id,
+      `INSERT INTO activities (id, workspace_id, project_id, task_id, page_id, product_id, actor_id, verb, field, old_value, new_value, created_at, updated_at, seq, clocks)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}')`,
+      uid(), base.workspace_id, base.project_id, base.task_id, base.page_id, base.product_id, base.actor_id,
       verb, field, oldValue == null ? null : String(oldValue), newValue == null ? null : String(newValue),
       Date.now(), Date.now(), nextSeq(),
     );
@@ -765,7 +781,7 @@ function recordActivity(entity: EntityName, row: Row, before: Row | undefined, c
     return;
   }
   for (const field of Object.keys(changed)) {
-    if (!TRACKED_FIELDS.has(field)) continue;
+    if (!tracked.has(field)) continue;
     if (String(before[field] ?? '') === String(row[field] ?? '')) continue;
     push('updated', field, before[field], row[field]);
   }

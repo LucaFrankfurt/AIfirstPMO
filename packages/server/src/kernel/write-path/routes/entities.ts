@@ -354,12 +354,13 @@ export function registerEntityRoutes(router: Router): void {
 
     const rows = all<Row>(
       `SELECT a.*, u.name AS actor_name, t.identifier AS task_identifier, t.title AS task_title,
-              p.title AS page_title, pr.name AS project_name
+              p.title AS page_title, pr.name AS project_name, pd.name AS product_name
          FROM activities a
          LEFT JOIN users u ON u.id = a.actor_id
          LEFT JOIN tasks t ON t.id = a.task_id
          LEFT JOIN pages p ON p.id = a.page_id
          LEFT JOIN projects pr ON pr.id = a.project_id
+         LEFT JOIN products pd ON pd.id = a.product_id
         WHERE ${where.join(' AND ')}
         ORDER BY a.created_at DESC, a.id DESC
         LIMIT ?`,
@@ -671,6 +672,7 @@ export function registerEntityRoutes(router: Router): void {
               : row.meeting_id ? `/meetings/${row.meeting_id}`
                 : row.conversation_id ? `/support/${row.conversation_id}`
                   : row.incident_id ? `/incidents/${row.incident_id}`
+                    : row.product_id ? `/products/${row.product_id}?tab=roadmap`
                     : row.project_id ? `/projects/${row.project_id}?tab=intake`
                       : '/inbox',
       unread: Number(get<Row>(
@@ -1014,6 +1016,23 @@ export function registerEntityRoutes(router: Router): void {
     guardPage(auth.userId, 'page', page);
     return all<Row>(
       `SELECT * FROM activities WHERE page_id = ? ORDER BY created_at DESC LIMIT 200`,
+      ctx.params.id,
+    ).map((row) => serialize('activity', row));
+  });
+
+  /**
+   * Where a product or a topic has stood, and when it moved: its rung, its
+   * target, whether it became a product. Written by `recordActivity` since the
+   * roadmap learned to keep it, and read here because activities are history
+   * rather than state and are never mirrored. A product is the whole
+   * workspace's, so membership is the whole of the rule.
+   */
+  router.get('/api/products/:id/activity', (ctx: Ctx) => {
+    requireAuth(ctx);
+    const product = workspaceOf('product', ctx.params.id);
+    requireWorkspace(ctx, product.workspace_id);
+    return all<Row>(
+      `SELECT * FROM activities WHERE product_id = ? ORDER BY created_at DESC LIMIT 200`,
       ctx.params.id,
     ).map((row) => serialize('activity', row));
   });

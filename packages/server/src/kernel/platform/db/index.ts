@@ -283,6 +283,21 @@ for (const [table, column, definition] of [
   ['products', 'target_date', 'TEXT'],
   ['products', 'audience', 'TEXT'],
   ['products', 'limitations', 'TEXT'],
+  /*
+   * What the roadmap learned to keep after its first day on `main`, on the same
+   * synced table, so read defensively on the device for the same reason. NULL
+   * and nothing is the honest start for each: nobody knows when an existing
+   * rung was set, `recountWork` fills the totals at the next boot, and nobody
+   * was watching anything.
+   */
+  ['products', 'stage_changed_at', 'INTEGER'],
+  ['products', 'work_total', 'INTEGER NOT NULL DEFAULT 0'],
+  ['products', 'work_done', 'INTEGER NOT NULL DEFAULT 0'],
+  ['products', 'watchers', `TEXT NOT NULL DEFAULT '[]'`],
+  // A product's trail, and the product a notification is about. In the same
+  // commit as the code that writes them — `decision_id` above says why.
+  ['activities', 'product_id', 'TEXT'],
+  ['notifications', 'product_id', 'TEXT'],
 ] as const) {
   const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
   if (!columns.some((c) => c.name === column)) {
@@ -313,6 +328,8 @@ db.exec(`CREATE INDEX IF NOT EXISTS activities_secret ON activities (secret_id, 
 // task, a page or a comment. Both columns, because every reader names both: a
 // decision's Files section asks for one kind and one id, never a kind alone.
 db.exec(`CREATE INDEX IF NOT EXISTS attachments_subject ON attachments (subject_kind, subject_id)`);
+// After the list, because `product_id` reaches an existing database there.
+db.exec(`CREATE INDEX IF NOT EXISTS activities_product ON activities (product_id, created_at)`);
 // The same reason again: an agenda point lists the tasks that came out of it,
 // and the column it asks by is one the loop above may just have added.
 db.exec(`CREATE INDEX IF NOT EXISTS tasks_agenda_item ON tasks (agenda_item_id)`);

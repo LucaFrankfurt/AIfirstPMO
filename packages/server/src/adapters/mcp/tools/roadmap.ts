@@ -18,98 +18,17 @@
  */
 import {
   isProductLinkKind, onRoadmap, PRODUCT_LINK_KINDS, PRODUCT_STAGES, productLinkId, roadmap, byRoadmap,
-  type ProductLink, type ProductLinkKind, type Product, type RoadmapItem, type RoadmapEntry, type RoadmapWorld,
+  type ProductLinkKind, type Product, type RoadmapItem, type RoadmapEntry,
 } from '@kolibri/shared';
-import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
+import { get, type Row } from '../../../kernel/platform/db/index.ts';
 import { env } from '../../../kernel/platform/env.ts';
-import { canSeeSubject, deleteEntity, serialize, visibleProjectsSql, writeEntity } from '../../../kernel/write-path/repo.ts';
+import { deleteEntity, serialize, writeEntity } from '../../../kernel/write-path/repo.ts';
+import { roadmapWorldOf } from '../../../modules/products/roadmap-world.ts';
 import { todayFor } from '../../../kernel/i18n/i18n.ts';
 import {
   findCycle, findModule, findPage, findProduct, findProject, findTask, McpError, productsOf, requireFeature,
   requireWrite, str, type McpCtx, type ToolDef, workspaceOf, writeOpts,
 } from '../kit.ts';
-
-/** `?, ?, ?` for a list, because an `IN ()` with nothing in it is a syntax error, not an empty set. */
-const marks = (ids: readonly string[]): string => ids.map(() => '?').join(', ');
-
-/**
- * Everything a roadmap reads, as this caller may see it.
- *
- * Only what the links point at, rather than the whole workspace: a roadmap of
- * five products touches a few milestones and a few hundred tasks, and reading
- * ten thousand tasks to find them is the shape that makes a tool slow on
- * exactly the instance that uses it most.
- *
- * The links are filtered by `canSeeSubject` — the rule the pull and REST ask —
- * and the tasks by their project, because a milestone shared between an open
- * project and a private one is visible while the private half of its work is
- * not. The device has the same two answers for free: it was never sent either.
- */
-function roadmapWorldOf(workspaceId: string, userId: string): { links: ProductLink[]; world: RoadmapWorld } {
-  const links = all<Row>(`SELECT * FROM product_links WHERE workspace_id = ? AND deleted_at IS NULL`, workspaceId)
-    .filter((row) => isProductLinkKind(row.subject_kind)
-      && canSeeSubject(userId, row.subject_kind, String(row.subject_id)))
-    .map((row) => serialize('productLink', row) as unknown as ProductLink);
-
-  const ids = (kind: ProductLinkKind) => [...new Set(links.filter((link) => link.subject_kind === kind).map((link) => link.subject_id))];
-  const live = (table: string, columns: string, wanted: string[]): Row[] => (wanted.length
-    ? all<Row>(`SELECT ${columns} FROM ${table} WHERE id IN (${marks(wanted)}) AND deleted_at IS NULL`, ...wanted)
-    : []);
-
-  const projectIds = ids('project');
-  const moduleIds = ids('module');
-  const cycleIds = ids('cycle');
-  const taskIds = ids('task');
-
-  const reach: string[] = [];
-  const params: string[] = [];
-  const under = (column: string, wanted: string[]) => {
-    if (!wanted.length) return;
-    reach.push(`t.${column} IN (${marks(wanted)})`);
-    params.push(...wanted);
-  };
-  under('id', taskIds);
-  under('module_id', moduleIds);
-  under('cycle_id', cycleIds);
-  under('project_id', projectIds);
-
-  const tasks = reach.length
-    ? all<Row>(
-      `SELECT t.id, t.title, t.identifier, t.project_id, t.cycle_id, t.module_id, t.start_date, t.due_date,
-              s.group_key AS group_key
-         FROM tasks t LEFT JOIN states s ON s.id = t.state_id
-        WHERE t.workspace_id = ? AND t.deleted_at IS NULL
-          AND t.project_id IN (${visibleProjectsSql()})
-          AND (${reach.join(' OR ')})`,
-      workspaceId, workspaceId, userId, ...params,
-    )
-    : [];
-
-  return {
-    links,
-    world: {
-      projects: live('projects', 'id, name, start_date, target_date, status', projectIds)
-        .map((row) => ({ id: String(row.id), name: String(row.name), start_date: row.start_date, target_date: row.target_date, status: row.status })),
-      modules: live('modules', 'id, name, start_date, target_date, status', moduleIds)
-        .map((row) => ({ id: String(row.id), name: String(row.name), start_date: row.start_date, target_date: row.target_date, status: row.status })),
-      cycles: live('cycles', 'id, name, start_date, end_date', cycleIds)
-        .map((row) => ({ id: String(row.id), name: String(row.name), start_date: row.start_date, end_date: row.end_date })),
-      pages: live('pages', 'id, title', ids('page'))
-        .map((row) => ({ id: String(row.id), title: String(row.title ?? '') })),
-      tasks: tasks.map((row) => ({
-        id: String(row.id),
-        title: String(row.title),
-        identifier: row.identifier ? String(row.identifier) : null,
-        project_id: String(row.project_id),
-        cycle_id: row.cycle_id ? String(row.cycle_id) : null,
-        module_id: row.module_id ? String(row.module_id) : null,
-        start_date: row.start_date ? String(row.start_date) : null,
-        due_date: row.due_date ? String(row.due_date) : null,
-        group_key: row.group_key ? String(row.group_key) : null,
-      })),
-    },
-  };
-}
 
 /** One linked thing, as every answer here states it. */
 const itemView = (item: RoadmapItem) => ({
@@ -140,6 +59,8 @@ function entryView(entry: RoadmapEntry): Record<string, unknown> {
     kind: product.kind === 'topic' ? 'topic' : 'product',
     offered: product.kind === 'topic' ? null : product.status,
     stage: entry.stage,
+    // When the rung last moved, as the server stamped it; null where nobody knows.
+    stage_since: product.stage_changed_at ? new Date(Number(product.stage_changed_at)).toISOString() : null,
     target: entry.target,
     sales: entry.guidance,
     audience: product.audience ?? null,
@@ -147,6 +68,16 @@ function entryView(entry: RoadmapEntry): Record<string, unknown> {
     health: entry.health,
     signals: entry.signals,
     work: { ...work, percent: work.total ? Math.round((work.done * 100) / work.total) : null },
+    /*
+     * The same count over all the linked work, kept by the server, and how
+     * much of it the caller cannot see. Two numbers and never which tasks:
+     * the trade `sharedWorkOf` records. Null on a product the server has not
+     * counted yet, which a boot puts right.
+     */
+    work_all: entry.shared
+      ? { ...entry.shared, percent: entry.shared.total ? Math.round((entry.shared.done * 100) / entry.shared.total) : null }
+      : null,
+    work_not_visible: entry.hidden,
     next_milestone: entry.next ? itemView(entry.next) : null,
     overdue_milestones: entry.overdue.map(itemView),
     items: entry.items.map(itemView),

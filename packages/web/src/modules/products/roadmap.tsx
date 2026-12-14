@@ -20,9 +20,10 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   isTopic, onRoadmap, PRODUCT_STAGES, ROADMAP_LANES, byRoadmap, productLinkId, roadmap, stageRank,
-  type Product, type ProductLink, type ProductStage, type RoadmapEntry, type RoadmapHealth, type RoadmapItem,
+  type ProductLink, type ProductStage, type RoadmapEntry, type RoadmapHealth, type RoadmapItem,
   type RoadmapSignal, type RoadmapWorld, type SalesGuidance,
 } from '@kolibri/shared';
+import { roadmapHref } from './address';
 import { useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { list, useQuery } from '../../kernel/sync/store';
 import { Chip } from '../../kernel/design-system/ui/chip';
@@ -93,14 +94,6 @@ export function useRoadmap(): RoadmapEntry[] {
     return roadmap(list('product'), links, world, today());
   }, []);
 }
-
-/**
- * Where a row on the roadmap opens: a topic at its own address under the
- * roadmap, a product on its roadmap tab in the catalogue. The navigation marks
- * whichever section the address is in, and a topic is not a product.
- */
-export const roadmapHref = (product: Pick<Product, 'id' | 'kind'>): string =>
-  (isTopic(product) ? `/roadmap/${product.id}` : `/products/${product.id}?tab=roadmap`);
 
 /** The links one product has, by their derived id, for the picker to grey out. */
 export const linkedIds = (entry: RoadmapEntry): Set<string> =>
@@ -204,16 +197,28 @@ export function targetLine(t: ReturnType<typeof useT>, entry: Pick<RoadmapEntry,
     : t('roadmap.targetNoDate', { stage });
 }
 
-/** How much of the work under a product is done, as a bar and a sentence. */
+/**
+ * How much of the work under a product is done, as a bar and a sentence.
+ *
+ * The bar is the same for everybody. Where some of the linked work is in a
+ * project this reader cannot open, it reads the server's count over all of it
+ * (`sharedWorkOf`) and says how much it could not show — a number, never which.
+ * Where they can see everything it reads their own mirror, which is the same
+ * figure and moves the moment a task is closed here, offline included.
+ * Overdue is always this reader's own: whether a date has passed is a question
+ * about tasks, and the tasks they cannot see are not theirs to be told about.
+ */
 export function WorkLine({ entry }: { entry: RoadmapEntry }) {
   const t = useT();
-  const { total, done, overdue } = entry.work;
-  if (!total) return <span className="text-label text-muted">{t('roadmap.noWork')}</span>;
+  const { overdue } = entry.work;
+  const counted = entry.hidden > 0 && entry.shared ? entry.shared : entry.work;
+  if (!counted.total) return <span className="text-label text-muted">{t('roadmap.noWork')}</span>;
   return (
     <div className="grid gap-1">
-      <Progress value={done} total={total} />
+      <Progress value={counted.done} total={counted.total} />
       <span className="text-label text-muted">
-        {t('roadmap.workDone', { count: total, done: String(done), total: String(total) })}
+        {t('roadmap.workDone', { count: counted.total, done: String(counted.done), total: String(counted.total) })}
+        {entry.hidden > 0 && <> · {t('roadmap.workHidden', { count: entry.hidden })}</>}
         {overdue > 0 && <> · <span className="text-warn">{t('roadmap.workOverdue', { count: overdue })}</span></>}
       </span>
     </div>
@@ -286,7 +291,7 @@ export function RoadmapBoard() {
           <SegmentedItem pressed={view === 'lanes'} onClick={() => setView('lanes')}>{t('roadmap.viewLanes')}</SegmentedItem>
           <SegmentedItem pressed={view === 'timeline'} onClick={() => setView('timeline')}>{t('roadmap.viewTimeline')}</SegmentedItem>
         </Segmented>
-        <span className="text-label text-muted">{t('roadmap.visibleOnly')}</span>
+        <span className="text-label text-muted">{t('roadmap.progressNote')}</span>
       </div>
 
       {view === 'lanes' ? <Lanes entries={entries} /> : <Timeline entries={entries} />}
@@ -332,6 +337,9 @@ function Card({ entry }: { entry: RoadmapEntry }) {
         </Link>
         {product.code && <span className="text-caption text-muted">{product.code}</span>}
         {isTopic(product) && <Chip>{t('roadmap.topic')}</Chip>}
+        {entry.stage && product.stage_changed_at && (
+          <span className="text-caption text-muted">{t('roadmap.since', { date: shortDate(product.stage_changed_at) })}</span>
+        )}
         <HealthChip health={entry.health} />
       </div>
       <StageLadder stage={entry.stage} target={entry.target?.stage} />

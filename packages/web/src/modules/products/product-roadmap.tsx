@@ -5,11 +5,11 @@
  * The figures come from `useRoadmap`, the same pass the roadmap screen draws
  * from, so a product reads the same here as in its lane.
  */
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
   PRODUCT_LINK_KINDS, PRODUCT_STAGES, isProductStage, productLinkId,
-  type Product, type ProductLinkKind, type ProductStage, type RoadmapItem,
+  type Activity, type Product, type ProductLinkKind, type ProductStage, type RoadmapItem,
 } from '@kolibri/shared';
 import {
   HealthChip, NextLine, SalesAnswers, Signals, StageChip, StageLadder, WorkLine, kindKey, linkedIds,
@@ -17,9 +17,9 @@ import {
 } from './roadmap';
 import { useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { byId, list, useQuery } from '../../kernel/sync/store';
-import { create, remove } from '../../kernel/sync/mutations';
+import { create, remove, update } from '../../kernel/sync/mutations';
 import { useSaveChanges } from '../../kernel/design-system/row-form';
-import { useCanWrite } from '../../kernel/identity/session';
+import { useCanWrite, useMe, useMemberMap } from '../../kernel/identity/session';
 import { Button } from '../../kernel/design-system/ui/button';
 import { Chip } from '../../kernel/design-system/ui/chip';
 import { Icon } from '../../kernel/design-system/ui/icon';
@@ -30,7 +30,8 @@ import { Segmented, SegmentedItem } from '../../kernel/design-system/ui/segmente
 import { Sheet, useConfirm, useDirty } from '../../kernel/design-system/ui/sheet';
 import { noticeWarn } from '../../kernel/design-system/ui/notice';
 import { useToast } from '../../kernel/design-system/ui/toast';
-import { shortDate, today } from '../../kernel/design-system/format';
+import { exactTime, shortDate, today } from '../../kernel/design-system/format';
+import { api } from '../../kernel/sync/api';
 import { cn } from '../../kernel/design-system/cn';
 
 /** Where each kind of work opens. A task opens over the screen it was found on. */
@@ -71,6 +72,11 @@ export function ProductRoadmap({ product, actions }: { product: Product; actions
       <div className="grid gap-2.5 rounded border border-line bg-raised p-3.5">
         <div className="flex flex-wrap items-center gap-2">
           <StageChip stage={entry.stage} />
+          {/* Since when, stamped by the server on the day the rung moved —
+              the question sales asks right after "is it a pilot". */}
+          {entry.stage && product.stage_changed_at && (
+            <span className="text-label text-muted">{t('roadmap.since', { date: shortDate(product.stage_changed_at) })}</span>
+          )}
           <HealthChip health={entry.health} />
           <span className="flex-1" />
           <span className="text-label text-muted">{targetLine(t, entry)}</span>
@@ -111,6 +117,7 @@ export function ProductRoadmap({ product, actions }: { product: Product; actions
         <div className="flex flex-wrap gap-2">
           <Button onClick={() => setEditing(true)}>{t('roadmap.edit')}</Button>
           <Button onClick={() => setLinking(true)}><Icon name="link" size={13} /> {t('roadmap.link')}</Button>
+          <WatchButton product={product} />
           {actions}
         </div>
       )}
@@ -130,10 +137,120 @@ export function ProductRoadmap({ product, actions }: { product: Product; actions
         {entry.unresolved > 0 && <p className="text-label text-muted">{t('roadmap.unresolved', { count: entry.unresolved })}</p>}
       </div>
 
+      <ProductHistory product={product} />
+
       <Link className="inline-flex min-h-6 w-fit items-center text-label text-accent" to="/roadmap">{t('roadmap.allRoadmap')}</Link>
 
       {editing && <RoadmapForm product={product} onClose={() => setEditing(false)} />}
       {linking && <LinkPicker product={product} linked={linkedIds(entry)} onClose={() => setLinking(false)} />}
+    </div>
+  );
+}
+
+/**
+ * Asking to be told when it changes rung — the day it becomes a pilot.
+ *
+ * Its owner hears anyway; this is for everybody else, sales first. A list on
+ * the product rather than a row per person, the same call a page's watchers
+ * made: it is changed one name at a time by the person it names.
+ */
+function WatchButton({ product }: { product: Product }) {
+  const t = useT();
+  const toast = useToast();
+  const me = useMe();
+  const watchers = product.watchers ?? [];
+  const watching = watchers.includes(me);
+  return (
+    <Button
+      aria-pressed={watching}
+      title={t('roadmap.watchHint')}
+      onClick={() => {
+        update('product', product.id, { watchers: watching ? watchers.filter((id) => id !== me) : [...watchers, me] });
+        toast(t(watching ? 'roadmap.unwatched' : 'roadmap.watched', { name: product.name }));
+      }}
+    >
+      <Icon name="bell" size={13} /> {t(watching ? 'roadmap.unwatch' : 'roadmap.watch')}
+    </Button>
+  );
+}
+
+/** The lines of a product's trail that mean something on a roadmap. */
+const HISTORY_FIELDS = new Set(['stage', 'target_stage', 'target_date', 'kind', 'status']);
+
+/**
+ * Where it has stood, and when it moved — read from the activity trail.
+ *
+ * History rather than state, so it is fetched rather than mirrored, the way a
+ * task's activity tab is; the "since" beside the rung is the part that has to
+ * work offline, and that one is on the product itself. Fetched again when one
+ * of the fields it shows changes, so a rung moved on this screen appears in
+ * its trail without a reload.
+ */
+function ProductHistory({ product }: { product: Product }) {
+  const t = useT();
+  const members = useMemberMap();
+  const [rows, setRows] = useState<Activity[] | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    api.productActivity(product.id)
+      .then((found) => { if (live) { setRows(found as Activity[]); setFailed(false); } })
+      .catch(() => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, [product.id, product.stage, product.target_stage, product.target_date, product.kind, product.status]);
+
+  const stage = (value: string | null) => t(stageKey(isProductStage(value) ? value : null));
+  const say = (row: Activity): string | null => {
+    if (row.verb === 'created' || row.verb === 'deleted' || row.verb === 'restored') {
+      return t(`roadmap.history.${row.verb}` as TranslationKey);
+    }
+    switch (row.field) {
+      case 'stage':
+        return t('roadmap.history.stage', { from: stage(row.old_value), to: stage(row.new_value) });
+      case 'target_stage':
+        return t('roadmap.history.target_stage', {
+          from: row.old_value ? stage(row.old_value) : '—', to: row.new_value ? stage(row.new_value) : '—',
+        });
+      case 'target_date':
+        return t('roadmap.history.target_date', {
+          from: row.old_value ? shortDate(row.old_value) : '—', to: row.new_value ? shortDate(row.new_value) : '—',
+        });
+      case 'status':
+        return t('roadmap.history.status', {
+          from: t(`product.status.${row.old_value ?? 'draft'}` as TranslationKey),
+          to: t(`product.status.${row.new_value ?? 'draft'}` as TranslationKey),
+        });
+      case 'kind':
+        if (row.new_value === 'topic') return t('roadmap.history.toTopic');
+        if (row.old_value === 'topic') return t('roadmap.history.toProduct');
+        return null;
+      default:
+        return null;
+    }
+  };
+  const lines = (rows ?? [])
+    .filter((row) => row.verb !== 'updated' || HISTORY_FIELDS.has(String(row.field)))
+    .map((row) => ({ row, text: say(row) }))
+    .filter((line): line is { row: Activity; text: string } => !!line.text);
+
+  return (
+    <div>
+      <SectionHeading>{t('roadmap.history')}</SectionHeading>
+      <p className="mb-2 text-label text-muted">{t('roadmap.historyHint')}</p>
+      {failed && <p className="text-label text-muted">{t('roadmap.historyOffline')}</p>}
+      {!failed && rows && !lines.length && <p className="text-label text-muted">{t('roadmap.historyEmpty')}</p>}
+      {lines.length > 0 && (
+        <ul className="grid gap-1.5">
+          {lines.map(({ row, text }) => (
+            <li key={row.id} className="flex flex-wrap items-baseline gap-x-2 text-body">
+              <span className="text-label text-muted">{exactTime(row.created_at)}</span>
+              <span className="text-label text-soft">{members.get(String(row.actor_id))?.name ?? t('common.someone')}</span>
+              <span>{text}</span>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

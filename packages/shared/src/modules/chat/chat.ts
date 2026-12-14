@@ -248,7 +248,14 @@ export const namesMe = (people: Mentionable[], text: string, me: string): boolea
  * channel is a rule nobody can predict — that sentence was in the code while
  * two sets quietly disagreed, which is how this came to be written down.
  */
-export const IMPORTANT_KINDS = ['assigned', 'mention', 'invite', 'due_soon', 'agenda', 'incident'] as const;
+export const IMPORTANT_KINDS = [
+  'assigned', 'mention', 'invite', 'due_soon', 'agenda', 'incident',
+  // A product changing rung, to somebody who asked to watch it or owns it. Rare
+  // by construction — it fires on a new rung, not on an edit — and the whole
+  // point of watching is not to miss the day it became a pilot, which a
+  // setting of "only what needs me" would otherwise do.
+  'product',
+] as const;
 
 /**
  * ...and the one kind the *instant* channels add.

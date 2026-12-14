@@ -41,6 +41,21 @@ export const PAGE_STATUS_KINDS = ['draft', 'review', 'final', 'superseded'] as c
 export type PageStatusKind = (typeof PAGE_STATUS_KINDS)[number];
 export type StateGroup = (typeof STATE_GROUPS)[number];
 
+/**
+ * A state group that means the work has stopped, one way or the other.
+ *
+ * Here beside the groups rather than in `work/risk.ts`, where it was written
+ * first, because it is a fact about the groups and two capabilities ask it:
+ * what is at risk, and how much of a product's work is done. Asked from
+ * `work`, the roadmap made `products` lean on `work` — which stopped `work`
+ * from ever showing which product a task is part of, since that would have been
+ * a circle. `CLAUDE.md` says to move the shared thing down; this is it.
+ */
+export const DONE_GROUPS: readonly StateGroup[] = ['completed', 'cancelled'];
+
+export const isDoneGroup = (group: string | null | undefined): boolean =>
+  DONE_GROUPS.includes(group as StateGroup);
+
 export const WORKSPACE_ROLES = ['owner', 'admin', 'member', 'guest'] as const;
 export type WorkspaceRole = (typeof WORKSPACE_ROLES)[number];
 
@@ -2161,6 +2176,17 @@ export interface Product extends Base {
    * that does not survive the hallway between the two departments.
    */
   limitations?: string | null;
+  /** When `stage` last changed. Stamped by the server; null where nobody knows. */
+  stage_changed_at?: number | null;
+  /**
+   * The linked work over everything, counted by the server — the private
+   * projects a reader cannot open included, as a number and never as names.
+   * Missing on rows a device synced before the field; read through `sharedWork`.
+   */
+  work_total?: number;
+  work_done?: number;
+  /** Who is told when it changes rung, besides its owner. */
+  watchers?: ID[];
 }
 
 /**
@@ -2712,6 +2738,8 @@ export interface Notification extends Base {
   conversation_id?: ID | null;
   /** The incident, when somebody was put on one or a P1 was opened. Missing on older rows. */
   incident_id?: ID | null;
+  /** The product or topic, when it moved on the roadmap. Missing on older rows. */
+  product_id?: ID | null;
   actor_id: ID | null;
   read_at: number | null;
   archived_at: number | null;
@@ -2722,6 +2750,8 @@ export interface Activity extends Base {
   project_id: ID | null;
   task_id: ID | null;
   page_id: ID | null;
+  /** A product's or topic's own trail. */
+  product_id?: ID | null;
   actor_id: ID;
   verb: string;
   field: string | null;

@@ -346,3 +346,147 @@ describe('a topic', () => {
     assert.ok(!rows.some((row: any) => row.name === 'Telefonbot'), 'the topic was made and the call still failed');
   });
 });
+
+describe('where a product has stood', () => {
+  let item = '';
+
+  before(async () => {
+    item = (await ok(`/api/workspaces/${workspace}/products`, {
+      cookie: author.cookie, body: { name: 'Kalender-Sync', stage: 'building' },
+    })).id;
+  });
+
+  it('stamps when the rung moved, and takes no client’s word for it', async () => {
+    const made = await ok(`/api/products/${item}`, { cookie: author.cookie });
+    assert.ok(made.stage_changed_at > 0, 'created on a rung is when it got there');
+    // A phone a week fast would make every pilot older; the server's clock says it.
+    const forged = await ok(`/api/products/${item}`, {
+      cookie: author.cookie, method: 'PATCH', body: { name: 'Kalender-Sync', stage_changed_at: 1 },
+    });
+    assert.equal(forged.stage_changed_at, made.stage_changed_at);
+    const moved = await ok(`/api/products/${item}`, { cookie: author.cookie, method: 'PATCH', body: { stage: 'pilot' } });
+    assert.ok(moved.stage_changed_at >= made.stage_changed_at);
+    const same = await ok(`/api/products/${item}`, { cookie: author.cookie, method: 'PATCH', body: { stage: 'pilot', audience: 'Praxen' } });
+    assert.equal(same.stage_changed_at, moved.stage_changed_at, 'the same rung written again is not a move');
+  });
+
+  it('keeps a trail of the rung, the target and the kind — and not of the figures', async () => {
+    await ok(`/api/products/${item}`, { cookie: author.cookie, method: 'PATCH', body: { target_stage: 'available', target_date: '2027-06-30' } });
+    const trail = await ok(`/api/products/${item}/activity`, { cookie: colleague.cookie });
+    const fields = trail.filter((row: any) => row.verb === 'updated').map((row: any) => row.field);
+    assert.ok(fields.includes('stage'));
+    assert.ok(fields.includes('target_stage'));
+    assert.ok(fields.includes('target_date'));
+    assert.ok(!fields.includes('audience'), 'who it is for is text, not a move on the roadmap');
+    const stage = trail.find((row: any) => row.field === 'stage');
+    assert.deepEqual([stage.old_value, stage.new_value], ['building', 'pilot']);
+    assert.ok(trail.some((row: any) => row.verb === 'created'));
+  });
+
+  it('shows in the audit log under the product’s name', async () => {
+    const audit = await ok(`/api/workspaces/${workspace}/audit`, { cookie: author.cookie });
+    assert.ok(audit.entries.some((row: any) => row.product_id === item && row.product_name === 'Kalender-Sync'));
+  });
+});
+
+describe('the work count everybody reads', () => {
+  /*
+   * Two numbers on the product, kept by the server over every linked task —
+   * the private projects included — so a member outside a private project reads
+   * the same progress as the people on it, and still not one of its tasks.
+   */
+  let counted = '';
+  let secret = '';
+  let shared = '';
+  let module = '';
+
+  const product = async () => ok(`/api/products/${counted}`, { cookie: author.cookie });
+  const doneIn = async (project: string) => (await ok(`/api/workspaces/${workspace}/states?project_id=${project}`, { cookie: author.cookie }))
+    .find((row: any) => row.group_key === 'completed').id;
+
+  before(async () => {
+    counted = (await ok(`/api/workspaces/${workspace}/products`, {
+      cookie: author.cookie, body: { name: 'Online-Terminbuchung', stage: 'building' },
+    })).id;
+    module = (await ok(`/api/workspaces/${workspace}/modules`, { cookie: author.cookie, body: { name: 'Buchungsmaske', project_id: open } })).id;
+    shared = (await ok(`/api/workspaces/${workspace}/tasks`, { cookie: author.cookie, body: { project_id: open, title: 'Maske bauen', module_id: module } })).id;
+    secret = (await ok(`/api/workspaces/${workspace}/tasks`, { cookie: author.cookie, body: { project_id: closed, title: 'Preis verhandeln' } })).id;
+    assert.equal((await link(author, 'module', module, counted)).status, 200);
+    assert.equal((await link(author, 'task', secret, counted)).status, 200);
+  });
+
+  it('counts everything linked, the private project included', async () => {
+    const row = await product();
+    assert.deepEqual([row.work_total, row.work_done], [2, 0]);
+  });
+
+  it('gives a member outside the private project the number and not the task', async () => {
+    const theirs = (await tool(colleague.token, 'product_roadmap', { product: counted })).products[0];
+    assert.deepEqual([theirs.work.total, theirs.work_all.total, theirs.work_not_visible], [1, 2, 1]);
+    assert.ok(!theirs.items.some((item: any) => /Preis verhandeln/.test(item.name)), 'the count leaked a name');
+    const mine = (await tool(author.token, 'product_roadmap', { product: counted })).products[0];
+    assert.equal(mine.work_not_visible, 0);
+  });
+
+  it('moves when a task is closed, moved out of a linked module, or its module goes', async () => {
+    await ok(`/api/tasks/${secret}`, { cookie: author.cookie, method: 'PATCH', body: { state_id: await doneIn(closed) } });
+    assert.deepEqual([(await product()).work_total, (await product()).work_done], [2, 1], 'closing a private task moves everybody’s bar');
+
+    await ok(`/api/tasks/${shared}`, { cookie: author.cookie, method: 'PATCH', body: { module_id: null } });
+    assert.equal((await product()).work_total, 1, 'a task taken out of the linked module stops counting');
+    await ok(`/api/tasks/${shared}`, { cookie: author.cookie, method: 'PATCH', body: { module_id: module } });
+    assert.equal((await product()).work_total, 2);
+
+    await ok(`/api/modules/${module}`, { cookie: author.cookie, method: 'DELETE' });
+    assert.equal((await product()).work_total, 1, 'a deleted module is not part of anything');
+    await ok(`/api/modules/${module}`, { cookie: author.cookie, method: 'PATCH', body: { deleted_at: null } });
+    assert.equal((await product()).work_total, 2, 'and restoring it brings its work back');
+  });
+
+  it('moves when a link is taken away, and is not a client’s to set', async () => {
+    const forged = await ok(`/api/products/${counted}`, { cookie: author.cookie, method: 'PATCH', body: { work_total: 99, work_done: 99 } });
+    assert.equal(forged.work_total, 2);
+    await ok(`/api/product-links/${productLinkId(counted, 'task', secret)}`, { cookie: author.cookie, method: 'DELETE' });
+    assert.deepEqual([(await product()).work_total, (await product()).work_done], [1, 0]);
+  });
+});
+
+describe('being told when a product moves', () => {
+  let watched = '';
+  const notes = async (person: Person) =>
+    ((await ok(`/api/sync/pull?workspace=${workspace}&since=0`, { cookie: person.cookie })).changes?.notification ?? [])
+      .filter((row: any) => row.product_id === watched);
+
+  before(async () => {
+    // The author makes it, so the author owns it.
+    watched = (await ok(`/api/workspaces/${workspace}/products`, {
+      cookie: author.cookie, body: { name: 'Videosprechstunde', kind: 'topic', status: 'draft', stage: 'idea' },
+    })).id;
+    await ok(`/api/products/${watched}`, { cookie: colleague.cookie, method: 'PATCH', body: { watchers: [colleague.id] } });
+  });
+
+  it('tells a watcher the new rung, and not the person who moved it', async () => {
+    await ok(`/api/products/${watched}`, { cookie: author.cookie, method: 'PATCH', body: { stage: 'building' } });
+    const theirs = await notes(colleague);
+    assert.equal(theirs.length, 1);
+    assert.equal(theirs[0].kind, 'product');
+    assert.match(theirs[0].title, /Videosprechstunde is now: In development/);
+    assert.equal((await notes(author)).length, 0, 'the author moved it and was told about it');
+  });
+
+  it('tells the owner when somebody else moves it', async () => {
+    await ok(`/api/products/${watched}`, { cookie: colleague.cookie, method: 'PATCH', body: { stage: 'pilot' } });
+    const owner = await notes(author);
+    assert.equal(owner.length, 1);
+    assert.match(owner[0].title, /Pilot/);
+  });
+
+  it('stays quiet for an edit that is not a move, and says so when a topic becomes a product', async () => {
+    await ok(`/api/products/${watched}`, { cookie: author.cookie, method: 'PATCH', body: { audience: 'Praxen', target_date: '2027-01-31' } });
+    assert.equal((await notes(colleague)).length, 1, 'a changed text or date rang the bell');
+    await ok(`/api/products/${watched}`, { cookie: author.cookie, method: 'PATCH', body: { kind: 'single' } });
+    const theirs = await notes(colleague);
+    assert.equal(theirs.length, 2);
+    assert.ok(theirs.some((row: any) => /is a product now/.test(row.title)));
+  });
+});

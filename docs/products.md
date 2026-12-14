@@ -519,14 +519,59 @@ is: a stored percentage is wrong the moment somebody closes a task on a train.
   `ready_not_offered` does not move it: that is money left on the table, not a
   risk to delivery.
 
-**Progress is the work the reader can see.** A link into a private project does
-not reach a member who is not on it — not its name, and not its weight in the
-total — so two people with different access can read different progress off the
-same product. That is the price of the rule above and it is paid on purpose; the
-screen says so in a line under the view switch. What a person *states* on the
-product — the rung, the target, who it is for and what it does not do — reads the
-same for everybody, and is what sales should be reading first. `TODO.md` records
-the shared total that would close the gap.
+**Everybody reads the same bar; only the people who may see the work read its
+names.** A link into a private project does not reach a member who is not on it
+— not its name, not its id — so the list of linked work, the overdue count and
+the next milestone are the work the reader can see. The bar is not. The server
+keeps two numbers on every product, `work_total` and `work_done`, over *all* of
+its linked work, the private projects included, and the screen reads them
+wherever some of the work is out of the reader's sight, with a line saying how
+much: "3 of them in projects you cannot see".
+
+That is a count published over rows not everybody may open, and it is a
+decision rather than an accident — the one `decision.voters` already makes for
+a secret ballot. It is made by somebody who could see the work and chose to
+link it to a product the whole workspace reads, and what it publishes is how
+much there is and how much is done: never which tasks, never their titles,
+never their ids. The `reportScope` rule in MCP — a report leaking a single row
+of a private project has leaked it — is about reports a reader asks for; this is
+a figure somebody put on a shared product on purpose.
+
+The count is kept by `workCountRules` in `roadmap-world.ts`, which listens to
+the writes that can move it: a task changing state or moving between modules,
+cycles and projects; a link made or taken away; a module, cycle or project going
+to the trash or coming back; a state changing group. It recounts through the
+same `roadmap()` the screen runs, with no reader, so "counted once" means the
+same on both sides; it writes only when the numbers moved; and it is never
+fatal — a count that missed is put right by the next write that touches it and
+by `backfillWorkCounts` at every boot.
+
+### Since when, what moved, and who is told
+
+**Since when** is `stage_changed_at`, stamped by the write path whenever the
+rung changes — never by a client, whose clock could make every pilot older. It
+is on the product, so a card says "since 3 Nov" offline. **What moved** is the
+activity log, which records products now: rung, target, kind and status, read
+at `/api/products/:id/activity` as the roadmap tab's History, and in the
+admin's audit log under the product's name. Text and figures are not in it: a
+line for every edited sentence or closed task would bury the one line it is
+for.
+
+**Who is told** is whoever pressed Watch on the product or the topic, and its
+owner — never the person who made the change, never somebody who has left the
+workspace. A notification goes out on a change of rung and on a topic becoming
+a product, and on nothing else. It is an important kind, so "only what needs
+me" still delivers it. The rule is the products module's own
+(`roadmap-notices.ts`), on the `onCommitted` port beside `notify`, rather than
+one more per-entity branch inside it.
+
+### From the work's side
+
+A task's sheet and a module's, a cycle's and a project's screen say which
+products and topics they are part of, and link or unlink from there — a task
+also shows what it is part of through its module, cycle or project, because
+most tasks are never linked one by one. The piece is loaded lazily, behind the
+switch, so the work screens do not carry the catalogue into the first load.
 
 ## Over MCP
 
@@ -575,5 +620,8 @@ and a tool that takes `500` for the same 5% and no way to tell from the schema.
 | `server/src/adapters/mcp/tools/roadmap.ts` | `product_roadmap`, `link_product_work`, `unlink_product_work` |
 | `web/src/modules/products/roadmap.tsx`, `product-roadmap.tsx` | The roadmap screen, the product's tab, and the two sheets |
 | `web/src/modules/products/topic.tsx` | A topic's screen, its form, and converting in both directions |
+| `web/src/modules/products/work-products.tsx` | Which products a task, module, cycle or project is part of, on the work's own screen |
+| `server/src/modules/products/roadmap-world.ts` | The roadmap's world on the server, and the shared work count it keeps |
+| `server/src/modules/products/roadmap-notices.ts` | Telling watchers a product changed rung |
 | `server/test/product-roadmap.test.ts` | What is counted: once per task, milestones, cycles, the signals |
 | `server/test/product-roadmap-api.test.ts` | What a link may point at, and who is told about it — on every door |

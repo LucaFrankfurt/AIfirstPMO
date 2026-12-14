@@ -3724,6 +3724,14 @@
             ],
             "readOnly": true
           },
+          "product_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The product or topic, when it moved on the roadmap. Missing on older rows.",
+            "readOnly": true
+          },
           "project_id": {
             "type": [
               "string",
@@ -4257,6 +4265,14 @@
             ],
             "description": "How ready it is. Null is **nobody has said** — not `idea`. Every product that predates the roadmap has null, and that is the honest migration: guessing `available` for everything on offer would put a claim on the screen sales reads that nobody in delivery ever made."
           },
+          "stage_changed_at": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "When `stage` last changed. Stamped by the server; null where nobody knows.",
+            "readOnly": true
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -4301,6 +4317,31 @@
           },
           "updated_at": {
             "type": "number",
+            "readOnly": true
+          },
+          "watchers": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Who is told when it changes rung, besides its owner."
+          },
+          "work_done": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "readOnly": true
+          },
+          "work_total": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "The linked work over everything, counted by the server — the private projects a reader cannot open included, as a number and never as names. Missing on rows a device synced before the field; read through `sharedWork`.",
             "readOnly": true
           },
           "workspace_id": {
@@ -18032,6 +18073,41 @@
           },
           "404": {
             "description": "No such row — or one this caller may not see, which answers the same on purpose.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/products/{id}/activity": {
+      "get": {
+        "operationId": "getProductsActivity",
+        "summary": "GET /api/products/:id/activity",
+        "description": "Defined in `packages/server/src/kernel/write-path/routes/entities.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
             "content": {
               "application/json": {
                 "schema": {

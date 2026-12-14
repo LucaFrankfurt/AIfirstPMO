@@ -292,9 +292,15 @@ export const ENTITIES = {
       'term_months', 'renewal', 'churn_bps', 'acquisition_cost',
       'capabilities', 'archived', 'sort_order',
       // The roadmap's. Added after the table synced — read through `stageOf`.
-      'stage', 'target_stage', 'target_date', 'audience', 'limitations',
+      'stage', 'target_stage', 'target_date', 'audience', 'limitations', 'watchers',
     ],
-    json: ['capabilities'],
+    /*
+     * The write path's, not a client's: when the rung last moved, and the work
+     * total over everything linked, which only the server can count because
+     * only the server can see every private project. See `recountWork`.
+     */
+    serverOnly: ['stage_changed_at', 'work_total', 'work_done'],
+    json: ['capabilities', 'watchers'],
   },
   productGroup: {
     table: 'product_groups',
@@ -774,8 +780,8 @@ export const ENTITIES = {
   },
   notification: {
     table: 'notifications',
-    fields: ['workspace_id', 'user_id', 'kind', 'title', 'body', 'task_id', 'page_id', 'project_id', 'channel_id', 'decision_id', 'meeting_id', 'conversation_id', 'incident_id', 'actor_id', 'read_at', 'archived_at'],
-    serverOnly: ['workspace_id', 'user_id', 'kind', 'title', 'body', 'task_id', 'page_id', 'channel_id', 'decision_id', 'meeting_id', 'conversation_id', 'incident_id', 'actor_id'],
+    fields: ['workspace_id', 'user_id', 'kind', 'title', 'body', 'task_id', 'page_id', 'project_id', 'channel_id', 'decision_id', 'meeting_id', 'conversation_id', 'incident_id', 'product_id', 'actor_id', 'read_at', 'archived_at'],
+    serverOnly: ['workspace_id', 'user_id', 'kind', 'title', 'body', 'task_id', 'page_id', 'channel_id', 'decision_id', 'meeting_id', 'conversation_id', 'incident_id', 'product_id', 'actor_id'],
     private: true,
     // A notification about a direct message has no workspace either: it has to
     // reach somebody who may not be in the one it was written from.
@@ -823,7 +829,7 @@ export const ENTITIES = {
   },
   activity: {
     table: 'activities',
-    fields: ['workspace_id', 'project_id', 'task_id', 'page_id', 'actor_id', 'verb', 'field', 'old_value', 'new_value'],
+    fields: ['workspace_id', 'project_id', 'task_id', 'page_id', 'product_id', 'actor_id', 'verb', 'field', 'old_value', 'new_value'],
     readOnly: true,
   },
   /**

@@ -21,10 +21,9 @@
  * milestone comes next, whether a date has passed — is counted here.
  */
 import {
-  PRODUCT_LINK_KINDS, PRODUCT_STAGES, isTopic,
+  PRODUCT_LINK_KINDS, PRODUCT_STAGES, isDoneGroup, isTopic,
   type ID, type ISODate, type Product, type ProductLink, type ProductLinkKind, type ProductStage,
 } from '../../kernel/registry/types.ts';
-import { isDoneGroup } from '../work/risk.ts';
 
 /* ------------------------------------------------------------- the ladder */
 
@@ -48,6 +47,24 @@ export const isProductLinkKind = (value: unknown): value is ProductLinkKind =>
  */
 export const stageOf = (product: Pick<Product, 'stage'>): ProductStage | null =>
   (isProductStage(product.stage) ? product.stage : null);
+
+/**
+ * The work total the server keeps over everything linked, or null where this
+ * row has none — a device that synced the product before the server kept one.
+ *
+ * This is what lets two people with different access read the same progress
+ * off the same product. The visible count (`RoadmapEntry.work`) is what *this*
+ * reader may see and is the one with names behind it; this one is the whole,
+ * counted where every private project is visible, and published as two
+ * numbers only. The trade is deliberate and recorded in `docs/products.md`:
+ * somebody who could see the private work chose to link it to a product the
+ * whole workspace reads, and what that publishes is how much there is and how
+ * much is done — never which tasks, never their names.
+ */
+export function sharedWorkOf(product: Pick<Product, 'work_total' | 'work_done'>): { total: number; done: number } | null {
+  if (typeof product.work_total !== 'number' || typeof product.work_done !== 'number') return null;
+  return { total: product.work_total, done: product.work_done };
+}
 
 /** Position on the ladder; -1 for not assessed, so every rung outranks it. */
 export const stageRank = (stage: ProductStage | null): number =>
@@ -145,11 +162,14 @@ interface Dated { id: ID; name: string; start_date?: ISODate | null }
  * links are filtered by the same rule *before* they get here: a link into a
  * private project does not reach a member who is not on it at all, so there is
  * nothing for them to count. That is the price of the rule and it is paid on
- * purpose. Every figure below is *the work this reader can see*, and two people
- * with different access can read different progress off the same product —
- * while the rung, the target and the limitations, which a person states on the
- * product itself, read the same for everybody. `docs/products.md` says so, and
- * `TODO.md` names the shared total that would close the gap.
+ * purpose: `work` and every item are *the work this reader can see*, with
+ * names behind them. What closes the gap is `shared` — the server's count over
+ * everything, handed to everybody as two numbers — so two people with
+ * different access read the same progress and only one of them the names.
+ *
+ * The server builds its own world with no reader at all to keep that count
+ * (`recountWork`), through this same function, so "counted once", "a cycle is
+ * over when its last day is" and the rest mean the same on both sides.
  *
  * Live rows only: a deleted milestone is not part of anything. A link held for
  * one is `unresolved` — the work is in the trash, or has not arrived yet.
@@ -213,8 +233,16 @@ export interface RoadmapEntry {
   items: RoadmapItem[];
   /** Links held whose work is not here: in the trash, or not synced yet. */
   unresolved: number;
-  /** Every distinct task under any link, counted once however many routes lead to it. */
+  /** Every distinct task under any link this reader can see, counted once however many routes lead to it. */
   work: { total: number; done: number; overdue: number };
+  /**
+   * The same count over *all* the linked work, kept by the server — which can
+   * see every private project — or null on a row synced before it kept one.
+   * See `sharedWorkOf`.
+   */
+  shared: { total: number; done: number } | null;
+  /** Tasks in that total this reader cannot see: a number, never which. */
+  hidden: number;
   /** The earliest unfinished milestone that has not passed. */
   next: RoadmapItem | null;
   /** Unfinished milestones whose date has passed. */
@@ -387,7 +415,11 @@ export function roadmap(
 
     const stage = stageOf(product);
     const target = targetOf(product);
-    const signals = roadmapSignals({ product, stage, target, overdue: overdue.length, links: own.length, today });
+    const shared = sharedWorkOf(product);
+    // Never below nothing: a device that has just linked a task offline counts
+    // it before the server has, and that is not work somebody is hiding.
+    const hidden = shared ? Math.max(0, shared.total - distinct.length) : 0;
+    const signals = roadmapSignals({ product, stage, target, overdue: overdue.length, links: own.length, hidden, today });
 
     const starts = items.map((item) => item.start).filter((day): day is ISODate => !!day);
     const ends = [...items.map((item) => item.end), target?.date ?? null].filter((day): day is ISODate => !!day);
@@ -399,6 +431,8 @@ export function roadmap(
       items,
       unresolved,
       work: { total: distinct.length, done: workDone, overdue: workOverdue },
+      shared,
+      hidden,
       next,
       overdue,
       span: {
@@ -444,8 +478,9 @@ function byItem(a: RoadmapItem, b: RoadmapItem): number {
  * - **`ready_not_offered`** — the mirror: it is available and the catalogue
  *   still has it as a draft. Not a risk to delivery, and it does not move the
  *   traffic light — it is money left on the table, and sales should see it.
- * - **`no_work`** — it is said to be planned or being built and nothing this
- *   reader can see is linked to it. The claim may well be true; the roadmap
+ * - **`no_work`** — it is said to be planned or being built and nothing is
+ *   linked to it — neither what this reader can see nor, by the server's
+ *   count, what they cannot. The claim may well be true; the roadmap
  *   simply cannot show it, and that is worth saying rather than drawing an
  *   empty bar. The screen words it as *nothing you can see*, because for a
  *   member outside a private project that is exactly what it means.
@@ -456,6 +491,8 @@ export function roadmapSignals(input: {
   target: { stage: ProductStage; date: ISODate | null } | null;
   overdue: number;
   links: number;
+  /** Linked tasks this reader cannot see. Work they cannot see is still work. */
+  hidden?: number;
   today: ISODate;
 }): RoadmapSignal[] {
   const { product, stage, target, today } = input;
@@ -469,7 +506,7 @@ export function roadmapSignals(input: {
     if (product.status === 'active' && stage !== null && !reached(stage, 'pilot')) out.push('offered_not_ready');
     if (product.status === 'draft' && stage === 'available') out.push('ready_not_offered');
   }
-  if ((stage === 'planned' || stage === 'building') && input.links === 0) out.push('no_work');
+  if ((stage === 'planned' || stage === 'building') && input.links === 0 && !input.hidden) out.push('no_work');
   return out;
 }
 
