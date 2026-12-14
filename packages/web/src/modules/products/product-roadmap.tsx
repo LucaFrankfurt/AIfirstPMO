@@ -123,7 +123,7 @@ export function ProductRoadmap({ product }: { product: Product }) {
         {entry.unresolved > 0 && <p className="text-label text-muted">{t('roadmap.unresolved', { count: entry.unresolved })}</p>}
       </div>
 
-      <Link className="text-label text-accent" to="/roadmap">{t('roadmap.allRoadmap')}</Link>
+      <Link className="inline-flex min-h-6 w-fit items-center text-label text-accent" to="/roadmap">{t('roadmap.allRoadmap')}</Link>
 
       {editing && <RoadmapForm product={product} onClose={() => setEditing(false)} />}
       {linking && <LinkPicker product={product} linked={linkedIds(entry)} onClose={() => setLinking(false)} />}
@@ -141,7 +141,7 @@ function LinkedRow({ product, item }: { product: Product; item: RoadmapItem }) {
   const late = !item.finished && !!item.end && item.kind !== 'cycle' && item.end < today();
   return (
     <li className="flex items-center gap-2 rounded-sm px-2 py-1.5 hover:bg-hover">
-      <Link className="min-w-0 flex-1 truncate text-body text-fg hover:text-accent" to={hrefOf(item.kind, item.id)}>{item.name}</Link>
+      <Link className="min-w-0 flex-1 truncate text-body leading-6 text-fg hover:text-accent" to={hrefOf(item.kind, item.id)}>{item.name}</Link>
       {item.kind !== 'page' && item.kind !== 'task' && (
         <span className="text-caption text-muted">{t('roadmap.itemDone', { done: String(item.done), total: String(item.total) })}</span>
       )}

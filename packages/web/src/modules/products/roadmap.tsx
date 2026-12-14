@@ -249,7 +249,7 @@ export function RoadmapBoard() {
         emoji="🧭"
         title={t('roadmap.emptyTitle')}
         hint={t('roadmap.emptyHint')}
-        action={<Link className="text-accent" to="/products">{t('roadmap.toCatalogue')}</Link>}
+        action={<Link className="inline-flex min-h-6 items-center text-accent" to="/products">{t('roadmap.toCatalogue')}</Link>}
       />
     );
   }
@@ -317,7 +317,9 @@ function Card({ entry }: { entry: RoadmapEntry }) {
   return (
     <article className="grid gap-2.5 rounded border border-line bg-raised p-3.5">
       <div className="flex items-center gap-2">
-        <Link className="min-w-0 flex-1 truncate font-semibold text-fg hover:text-accent" to={`/products/${product.id}?tab=roadmap`}>
+        {/* `leading-6` is the 24px a target needs (WCAG 2.2 AA); the name was a
+            20px line, and `check:a11y` measured every card's at that. */}
+        <Link className="min-w-0 flex-1 truncate font-semibold leading-6 text-fg hover:text-accent" to={`/products/${product.id}?tab=roadmap`}>
           {product.name}
         </Link>
         {product.code && <span className="text-caption text-muted">{product.code}</span>}
