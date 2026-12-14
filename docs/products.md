@@ -30,6 +30,7 @@ read side by side without a translation table.
 | **Promotion** | A campaign: a price that is different for a while, what it applies to, what running it costs and what it is expected to sell. |
 | **Scenario** | A set of assumptions kept beside the catalogue rather than instead of it. |
 | **Link** | A piece of work — a project, a module, a cycle, a task, a page — that is part of a product. See [the roadmap](#the-roadmap). |
+| **Topic** | Something on the roadmap that is not sold — a feature, an initiative — and may become a product. A row of `products` the catalogue leaves out. See [topics](#topics-on-the-roadmap-not-in-the-catalogue). |
 
 Everything is **workspace-wide**, with no `project_id` anywhere, and that is the
 one scoping decision here worth defending. A budget, a cycle and a KPI carry the
@@ -424,6 +425,50 @@ A target is a rung and a day — *pilot by 31 March* — and a day alone aims at
 `available`. It is late when the day has passed and the rung has not been
 reached, and never otherwise, however old the date.
 
+### Topics: on the roadmap, not in the catalogue
+
+Not everything on a roadmap is a product. "Domain purchase through us" is a
+feature, an initiative, something that may be sold one day or may simply become
+part of what is sold already — and it still needs a rung, a target, linked work
+and an answer to "may sales mention it". That is a **topic**: a row of
+`products` with `kind: 'topic'`.
+
+**A row and not a table, for the reason a package is one.** Turning a topic
+into a product is then a change of `kind` — the id, the rung, the target, the
+linked work and the files are simply still there. A table of its own would have
+made it a copy with every link re-made under a new id, and a link's id is
+derived from its product's, so a phone that had been away would write the old
+links back.
+
+What that costs is one rule, kept in one place each:
+
+- **`catalogue()` reads only `CATALOGUE_KINDS`** — single and bundle — so no
+  price list, total, break-even, campaign or simulation ever counts a topic. The
+  screens and MCP both read the catalogue through it.
+- **The pickers** that offer products to a package, a campaign, a scenario and
+  the capability vocabulary leave topics out, and the product form does not
+  offer the kind.
+- **The write path refuses a commercial half on a topic** (`guardTopic`): a
+  price, a cost, a person or a place in a package is a 422 that says to turn it
+  into a product first. It is a refusal and not a correction because there is
+  nothing to correct it to — and the alternative is a price no screen shows.
+- **MCP's product tools refuse a topic by name** (`findProduct`), with the way
+  forward, rather than answering "no product": a model told the row is not
+  there would make a second one. The roadmap tools, `update_product` and
+  `delete_product` take topics.
+
+**Converting is a button on the topic, and the undo is a button on the
+product** — offered, and accepted by the server, only while it loses nothing: a
+product with no prices, costs, people, parts or scenarios, in no package and
+named by no campaign can go back to being a topic. A converted topic arrives in
+the catalogue as a draft, unpriced, which is exactly what it is.
+
+On the roadmap a topic stands in the lanes beside the products, marked as one.
+The two signals that compare the ladder with the catalogue (`offered_not_ready`,
+`ready_not_offered`) say nothing about a topic — an available feature that is
+not offered on its own is what a feature *is* — and the signals about the work
+apply unchanged.
+
 ### Linked work
 
 A product is linked to the work that is part of it — projects, modules, cycles,
@@ -529,5 +574,6 @@ and a tool that takes `500` for the same 5% and no way to tell from the schema.
 | `shared/src/modules/products/roadmap.ts` | The ladder, what each rung allows, and everything the roadmap counts |
 | `server/src/adapters/mcp/tools/roadmap.ts` | `product_roadmap`, `link_product_work`, `unlink_product_work` |
 | `web/src/modules/products/roadmap.tsx`, `product-roadmap.tsx` | The roadmap screen, the product's tab, and the two sheets |
+| `web/src/modules/products/topic.tsx` | A topic's screen, its form, and converting in both directions |
 | `server/test/product-roadmap.test.ts` | What is counted: once per task, milestones, cycles, the signals |
 | `server/test/product-roadmap-api.test.ts` | What a link may point at, and who is told about it — on every door |

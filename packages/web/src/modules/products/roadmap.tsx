@@ -19,8 +19,8 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  onRoadmap, PRODUCT_STAGES, ROADMAP_LANES, byRoadmap, productLinkId, roadmap, stageRank,
-  type ProductLink, type ProductStage, type RoadmapEntry, type RoadmapHealth, type RoadmapItem,
+  isTopic, onRoadmap, PRODUCT_STAGES, ROADMAP_LANES, byRoadmap, productLinkId, roadmap, stageRank,
+  type Product, type ProductLink, type ProductStage, type RoadmapEntry, type RoadmapHealth, type RoadmapItem,
   type RoadmapSignal, type RoadmapWorld, type SalesGuidance,
 } from '@kolibri/shared';
 import { useT, type TranslationKey } from '../../kernel/i18n/i18n';
@@ -93,6 +93,14 @@ export function useRoadmap(): RoadmapEntry[] {
     return roadmap(list('product'), links, world, today());
   }, []);
 }
+
+/**
+ * Where a row on the roadmap opens: a topic at its own address under the
+ * roadmap, a product on its roadmap tab in the catalogue. The navigation marks
+ * whichever section the address is in, and a topic is not a product.
+ */
+export const roadmapHref = (product: Pick<Product, 'id' | 'kind'>): string =>
+  (isTopic(product) ? `/roadmap/${product.id}` : `/products/${product.id}?tab=roadmap`);
 
 /** The links one product has, by their derived id, for the picker to grey out. */
 export const linkedIds = (entry: RoadmapEntry): Set<string> =>
@@ -319,10 +327,11 @@ function Card({ entry }: { entry: RoadmapEntry }) {
       <div className="flex items-center gap-2">
         {/* `leading-6` is the 24px a target needs (WCAG 2.2 AA); the name was a
             20px line, and `check:a11y` measured every card's at that. */}
-        <Link className="min-w-0 flex-1 truncate font-semibold leading-6 text-fg hover:text-accent" to={`/products/${product.id}?tab=roadmap`}>
+        <Link className="min-w-0 flex-1 truncate font-semibold leading-6 text-fg hover:text-accent" to={roadmapHref(product)}>
           {product.name}
         </Link>
         {product.code && <span className="text-caption text-muted">{product.code}</span>}
+        {isTopic(product) && <Chip>{t('roadmap.topic')}</Chip>}
         <HealthChip health={entry.health} />
       </div>
       <StageLadder stage={entry.stage} target={entry.target?.stage} />
@@ -406,10 +415,12 @@ function Timeline({ entries }: { entries: RoadmapEntry[] }) {
                   is read by — was the one that got cut. */}
               <Link
                 className="flex min-w-0 flex-col justify-center px-3 py-1.5 text-fg hover:text-accent"
-                to={`/products/${entry.product.id}?tab=roadmap`}
+                to={roadmapHref(entry.product)}
               >
                 <span className="truncate text-body">{entry.product.name}</span>
-                <span className="truncate text-caption text-muted">{t(stageKey(entry.stage))}</span>
+                <span className="truncate text-caption text-muted">
+                  {isTopic(entry.product) ? `${t('roadmap.topic')} · ${t(stageKey(entry.stage))}` : t(stageKey(entry.stage))}
+                </span>
               </Link>
               <div className="relative h-12">
                 {quarters.map((quarter) => (

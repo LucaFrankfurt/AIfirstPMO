@@ -1,7 +1,7 @@
 /** Scenarios and the simulation a product runs them through. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { assumptionsOf, orderKey, promotionPhase, retentionOf, simulate, type Product, type ProductAssumptions, type ProductScenario } from '@kolibri/shared';
+import { assumptionsOf, isTopic, orderKey, promotionPhase, retentionOf, simulate, type Product, type ProductAssumptions, type ProductScenario } from '@kolibri/shared';
 import { ProjectionChart, phaseKey } from './product';
 import { Stat } from '../../kernel/design-system/ui/stat';
 import { asMoney } from '../../kernel/design-system/ui/money';
@@ -30,7 +30,7 @@ export function Scenarios() {
   const canWrite = useCanWrite();
   const { confirm, dialog } = useConfirm();
   const scenarios = useQuery(() => list('productScenario'), []);
-  const products = useQuery(() => list('product'), []);
+  const products = useQuery(() => list('product', (row) => !isTopic(row)), []);
   const [editing, setEditing] = useState<ProductScenario | null | undefined>(undefined);
   const names = useMemo(() => new Map(products.map((row) => [row.id, row.name])), [products]);
 

@@ -1052,6 +1052,11 @@ would close them in — is in [`docs/comparison.md`](docs/comparison.md).
       product's side only — a module's screen, a task's sheet and a project's header do not name the
       products they are linked to, and cannot link from there. The rows would support it (a lookup by
       `subject_id` is indexed); the screens are the missing half.
+- [ ] **The trash calls a deleted topic a product.** It lists `products` rows under one label,
+      and a roadmap topic is one of those rows (`kind: 'topic'`). Restoring it works — it comes back
+      a topic, with its links — but the line it is listed under says "Product". A label read off
+      `kind` is the whole fix; it is here rather than done because the trash's labels are per
+      entity, and this would be the first one that is per row.
 - [ ] **Nobody is told when a product changes rung.** Sales would want to hear the day something
       becomes a pilot or available, and today they find out by opening the roadmap. A notification
       on a change of `stage`, to whoever watches the product, is the obvious shape — there is no

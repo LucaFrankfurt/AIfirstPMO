@@ -136,7 +136,9 @@ function entryView(entry: RoadmapEntry): Record<string, unknown> {
     id: product.id,
     name: product.name,
     code: product.code,
-    offered: product.status,
+    // A topic is on the roadmap without being sold; `offered` says nothing about one.
+    kind: product.kind === 'topic' ? 'topic' : 'product',
+    offered: product.kind === 'topic' ? null : product.status,
     stage: entry.stage,
     target: entry.target,
     sales: entry.guidance,
@@ -149,7 +151,7 @@ function entryView(entry: RoadmapEntry): Record<string, unknown> {
     overdue_milestones: entry.overdue.map(itemView),
     items: entry.items.map(itemView),
     unresolved: entry.unresolved,
-    url: `${env.publicUrl}/products/${product.id}?tab=roadmap`,
+    url: product.kind === 'topic' ? `${env.publicUrl}/roadmap/${product.id}` : `${env.publicUrl}/products/${product.id}?tab=roadmap`,
   };
 }
 
@@ -184,7 +186,7 @@ function resolveLink(args: Record<string, any>, ctx: McpCtx) {
   const workspaceId = workspaceOf(args, ctx);
   requireWrite(ctx, workspaceId);
   requireFeature(workspaceId, 'products');
-  const product = findProduct(String(args.product ?? ''), workspaceId);
+  const product = findProduct(String(args.product ?? ''), workspaceId, { topics: true });
   const kind = String(args.kind ?? '');
   if (!isProductLinkKind(kind)) throw new McpError(`kind must be one of: ${PRODUCT_LINK_KINDS.join(', ')}`);
   const ref = str(args.work);
@@ -198,7 +200,8 @@ export const roadmapTools: ToolDef[] = [
     name: 'product_roadmap',
     title: 'Product roadmap',
     description:
-      'Where every product stands, for sales and delivery at once: its rung on the ladder '
+      'Where every product — and every topic, which is on the roadmap without being sold — stands, '
+      + 'for sales and delivery at once: its rung on the ladder '
       + `(${PRODUCT_STAGES.join(' → ')}), what sales may do with it (demo, sell), what it is aiming `
       + 'at and by when, who it is for and what it does not do yet, the work linked to it and how much '
       + 'of that is done, the next milestone, and signals where something needs a second look — late, '
@@ -217,7 +220,7 @@ export const roadmapTools: ToolDef[] = [
     run: (args, ctx) => {
       const workspaceId = workspaceOf(args, ctx);
       requireFeature(workspaceId, 'products');
-      const one = str(args.product) ? findProduct(String(args.product), workspaceId) : null;
+      const one = str(args.product) ? findProduct(String(args.product), workspaceId, { topics: true }) : null;
       if (args.stage !== undefined && !(PRODUCT_STAGES as readonly string[]).includes(String(args.stage))) {
         throw new McpError(`stage must be one of: ${PRODUCT_STAGES.join(', ')}`);
       }

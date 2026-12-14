@@ -20,11 +20,13 @@
  */
 import { useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { isTopic } from '@kolibri/shared';
 import { Header, Trail } from '../../../kernel/design-system/chrome';
 import { Health, useCatalogue } from '../product';
 import { Empty } from '../../../kernel/design-system/ui/empty';
 import { Icon } from '../../../kernel/design-system/ui/icon';
 import { Button } from '../../../kernel/design-system/ui/button';
+import { MenuButton } from '../../../kernel/design-system/ui/menu-button';
 import { useT, type TranslationKey } from '../../../kernel/i18n/i18n';
 import { useRow } from '../../../kernel/sync/store';
 import { useTabStrip } from '../../../kernel/design-system/tab-strip';
@@ -43,6 +45,7 @@ import { Promotions } from '../promotions';
 import { Scenarios, SimulationTab } from '../scenarios';
 import { RoadmapBoard } from '../roadmap';
 import { ProductRoadmap } from '../product-roadmap';
+import { BackToTopic, TopicDetail, TopicForm } from '../topic';
 
 type IndexTab = 'catalogue' | 'packages' | 'promotions' | 'scenarios' | 'capabilities';
 
@@ -123,6 +126,9 @@ export function ProductDetail() {
   const entry = entries.find((row) => row.product.id === id);
 
   if (!enabled) return <><Header title={t('product.title')} /><SwitchedOff /></>;
+  // A topic lives at a product's address and is not in the catalogue, so it has
+  // no entry here — and no prices, costs or package to show. See `topic.tsx`.
+  if (product && isTopic(product)) return <TopicDetail product={product} />;
   if (!product || !entry) {
     return (
       <>
@@ -157,7 +163,7 @@ export function ProductDetail() {
       </TabList>
       <div className={pageBody}>
         {tab === 'overview' && <Overview product={product} entry={entry} />}
-        {tab === 'roadmap' && <ProductRoadmap product={product} />}
+        {tab === 'roadmap' && <ProductRoadmap product={product} actions={<BackToTopic product={product} />} />}
         {tab === 'prices' && <Prices product={product} />}
         {tab === 'costs' && <Costs product={product} />}
         {tab === 'package' && <Package product={product} entry={entry} />}
@@ -176,15 +182,34 @@ export function ProductDetail() {
  */
 export function RoadmapPage() {
   const t = useT();
+  const canWrite = useCanWrite();
   const enabled = useFeature('products');
+  const [making, setMaking] = useState<'topic' | 'product' | null>(null);
   if (!enabled) return <><Header title={t('roadmap.title')} /><SwitchedOff /></>;
   return (
     <>
-      <Header title={t('roadmap.title')} />
+      <Header title={t('roadmap.title')}>
+        {/* Two things can go on the roadmap, and the topic is first: a product
+            has a catalogue of its own to be made from, a topic has only this. */}
+        {canWrite && (
+          <MenuButton
+            variant="primary" size="sm" align="end"
+            label={t('roadmap.new')}
+            items={[
+              { id: 'topic', label: t('roadmap.newTopic'), onSelect: () => setMaking('topic') },
+              { id: 'product', label: t('roadmap.newProduct'), onSelect: () => setMaking('product') },
+            ]}
+          >
+            <Icon name="plus" size={14} /> <span className="hide-sm">{t('roadmap.new')}</span>
+          </MenuButton>
+        )}
+      </Header>
       <div className={pageBody}>
         <p className="mb-3 text-label text-muted">{t('roadmap.subtitle')}</p>
         <RoadmapBoard />
       </div>
+      {making === 'topic' && <TopicForm onClose={() => setMaking(null)} />}
+      {making === 'product' && <ProductForm onClose={() => setMaking(null)} />}
     </>
   );
 }

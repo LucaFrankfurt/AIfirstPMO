@@ -4193,7 +4193,8 @@
             "type": "string",
             "enum": [
               "single",
-              "bundle"
+              "bundle",
+              "topic"
             ]
           },
           "limitations": {

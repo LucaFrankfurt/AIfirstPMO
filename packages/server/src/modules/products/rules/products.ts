@@ -267,6 +267,65 @@ function refuseCycle(values: Record<string, unknown>, existing: Row | undefined)
 }
 
 /**
+ * A topic has no commercial half, and a product with one is not a topic.
+ *
+ * A roadmap topic is a row of `products` that is not sold (see
+ * `CATALOGUE_KINDS`), and the catalogue leaves it out of every figure. So a
+ * price, a cost, a person or a part on one would be a commercial half that no
+ * screen shows and no total counts — written, synced, and invisible, which is
+ * the one outcome worse than a refusal. Refused rather than corrected, because
+ * there is nothing to correct it *to*: the honest move is to turn the topic
+ * into a product first, and the message says so.
+ *
+ * The other direction is the undo of a conversion, and it is allowed exactly
+ * while it loses nothing: a product with no prices, costs, people, parts or
+ * scenarios, in no package and named by no campaign, can go back to being a
+ * topic. One with any of those
+ * cannot, because the catalogue would drop them from every figure without a
+ * word.
+ *
+ * Taking a row away is always allowed — it removes a commercial half, which is
+ * the direction this rule is for.
+ */
+function guardTopic(entity: EntityName, values: Record<string, unknown>, existing: Row | undefined): void {
+  if (values.deleted_at) return;
+  const topic = (id: unknown): boolean =>
+    !!id && get<Row>(`SELECT kind FROM products WHERE id = ?`, String(id))?.kind === 'topic';
+
+  if (entity === 'product') {
+    if (values.kind !== 'topic' || !existing || existing.kind === 'topic') return;
+    const id = String(existing.id);
+    const live = (table: string, column = 'product_id') =>
+      !!get(`SELECT 1 FROM ${table} WHERE ${column} = ? AND deleted_at IS NULL`, id);
+    const held = [
+      live('product_prices') && 'prices',
+      live('product_costs') && 'costs',
+      live('product_contributors') && 'people',
+      live('product_parts') && 'parts',
+      live('product_parts', 'part_id') && 'a place in a package',
+      live('product_scenarios') && 'scenarios',
+      !!get(`SELECT 1 FROM promotions p, json_each(p.products) j
+              WHERE j.value = ? AND p.deleted_at IS NULL`, id) && 'a campaign',
+    ].filter(Boolean);
+    if (held.length) {
+      throw new HttpError(422, `${String(existing.name)} has ${held.join(', ')}, so it stays a product — a topic is not in the catalogue and those would vanish from every figure`);
+    }
+    return;
+  }
+  if (entity === 'productPrice' || entity === 'productCost' || entity === 'productContributor') {
+    if (topic(values.product_id ?? existing?.product_id)) {
+      throw new HttpError(422, 'A topic is not sold, so it has no prices, costs or people — turn it into a product first');
+    }
+    return;
+  }
+  if (entity === 'productPart') {
+    if (topic(values.product_id ?? existing?.product_id) || topic(values.part_id ?? existing?.part_id)) {
+      throw new HttpError(422, 'A topic is not sold, so it is not a package and is in none — turn it into a product first');
+    }
+  }
+}
+
+/**
  * You cannot claim for a product what you cannot open.
  *
  * The attachment's rule (`guardAttachmentWrite` in `work.ts`), for the same
@@ -398,6 +457,7 @@ export const productRules = {
     }
   },
   guards(entity, id, values, existing, opts) {
+    guardTopic(entity, values, existing);
     if (entity === 'productPart') refuseCycle(values, existing);
     if (entity === 'productLink') guardLink(values, existing, opts);
   },

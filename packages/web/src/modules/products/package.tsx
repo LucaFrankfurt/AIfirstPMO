@@ -1,7 +1,7 @@
 /** What is in a package, and what each part is worth inside it. */
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { orderKey, priceFor, type BundleValue, type CatalogueEntry, type Product, type ProductPrice } from '@kolibri/shared';
+import { isTopic, orderKey, priceFor, type BundleValue, type CatalogueEntry, type Product, type ProductPrice } from '@kolibri/shared';
 import { billingKey, useCapabilityNames } from './product';
 import { Stat } from '../../kernel/design-system/ui/stat';
 import { asMoney } from '../../kernel/design-system/ui/money';
@@ -27,7 +27,7 @@ export function Package({ product, entry }: { product: Product; entry: Catalogue
   const canWrite = useCanWrite();
   const { confirm, dialog } = useConfirm();
   const parts = useQuery(() => list('productPart', (row) => row.product_id === product.id), [product.id]);
-  const products = useQuery(() => list('product', (row) => row.id !== product.id && !row.archived), [product.id]);
+  const products = useQuery(() => list('product', (row) => row.id !== product.id && !row.archived && !isTopic(row)), [product.id]);
   const prices = useQuery(() => list('productPrice'), []);
   const capabilities = useCapabilityNames();
   const [adding, setAdding] = useState('');

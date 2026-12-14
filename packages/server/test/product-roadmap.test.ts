@@ -16,7 +16,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  byRoadmap, onRoadmap, productLinkId, roadmap, roadmapSignals, salesGuidance, stageOf, targetOf,
+  byRoadmap, catalogue, onRoadmap, productLinkId, roadmap, roadmapSignals, salesGuidance, stageOf, targetOf,
   type Product, type ProductLink, type ProductLinkKind, type RoadmapTask, type RoadmapWorld,
 } from '@kolibri/shared';
 
@@ -186,7 +186,7 @@ describe('signals and health', () => {
 
   it('says so when the catalogue offers what delivery says is not even a pilot', () => {
     const signals = (stage: Product['stage'], status: Product['status']) =>
-      roadmapSignals({ product: { status }, stage: stage ?? null, target: null, overdue: 0, links: 1, today: TODAY });
+      roadmapSignals({ product: { status, kind: 'single' }, stage: stage ?? null, target: null, overdue: 0, links: 1, today: TODAY });
     assert.ok(signals('internal', 'active').includes('offered_not_ready'));
     assert.ok(!signals('pilot', 'active').includes('offered_not_ready'), 'a pilot may be on offer');
     assert.ok(!signals(null, 'active').includes('offered_not_ready'), 'nobody has said, so nobody disagrees');
@@ -231,5 +231,35 @@ describe('the roadmap as a list', () => {
     const w = world({ modules: [{ id: 'm1', name: 'Beta', start_date: '2026-07-01', target_date: '2026-09-30', status: 'planned' }] });
     const entry = only([product({ stage: 'building', target_date: '2027-01-31' })], [link('module', 'm1')], w);
     assert.deepEqual(entry.span, { start: '2026-07-01', end: '2027-01-31' });
+  });
+});
+
+describe('topics', () => {
+  // A row of `products` that is not sold: "domain purchase through us". The
+  // whole design rests on one line in `catalogue()`, so it is pinned here.
+  const topic = product({ id: 't', name: 'Domainkauf über uns', kind: 'topic', status: 'draft', stage: 'planned' });
+  const sold = product({ id: 's', name: 'Buchung' });
+
+  it('are on the roadmap and never in the catalogue', () => {
+    const entries = catalogue({
+      products: [topic, sold], pricesOf: () => [], costsOf: () => [], months: 12, deliveries: 1, today: TODAY,
+    });
+    assert.deepEqual(entries.map((entry) => entry.product.id), ['s'], 'a topic counted in the catalogue is an unpriced product nobody made');
+    assert.deepEqual(roadmap([topic, sold], [], world(), TODAY).map((entry) => entry.product.id), ['t', 's']);
+  });
+
+  it('are never told the catalogue disagrees with them', () => {
+    // An available feature not offered on its own is what a feature is.
+    const signals = (stage: Product['stage'], status: Product['status']) => roadmapSignals({
+      product: { status, kind: 'topic' }, stage: stage ?? null, target: null, overdue: 0, links: 1, today: TODAY,
+    });
+    assert.deepEqual(signals('internal', 'active'), []);
+    assert.deepEqual(signals('available', 'draft'), []);
+  });
+
+  it('keep the signals about the work', () => {
+    const entry = only([product({ kind: 'topic', status: 'draft', stage: 'building' })], [], world());
+    assert.deepEqual(entry.signals, ['no_work']);
+    assert.deepEqual(entry.guidance, { demo: 'no', sell: 'no' });
   });
 });

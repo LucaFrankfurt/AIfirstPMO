@@ -192,6 +192,13 @@ for (const [label, options] of MODES) {
     return (body.products ?? body).find((row) => row.kind === 'bundle')?.id;
   });
   if (!packageId) throw new Error('no package to open — the catalogue fixture built none');
+  /* And a roadmap topic, whose screen stands where a product's would. */
+  const topicId = await page.evaluate(async () => {
+    const workspace = localStorage.getItem('kolibri.workspace');
+    const body = await (await fetch(`/api/workspaces/${workspace}/products`, { credentials: 'include' })).json();
+    return (body.products ?? body).find((row) => row.kind === 'topic')?.id;
+  });
+  if (!topicId) throw new Error('no topic to open — the catalogue fixture built none');
   const { budgetId, kpiId } = await switchOnPlanning(page);
 
   /*
@@ -228,7 +235,7 @@ for (const [label, options] of MODES) {
     // turned it on. The catalogue is the widest table here and the simulation
     // tab the densest form; between them they carry every rule these checks
     // have.
-    '/products', '/products?tab=promotions', '/roadmap', `/products/${packageId}?tab=roadmap`,
+    '/products', '/products?tab=promotions', '/roadmap', `/products/${packageId}?tab=roadmap`, `/roadmap/${topicId}`,
     // Behind the budget, kpi, infrastructure and time switches; see `planning-fixture.mjs`.
     '/budgets', `/budgets/${budgetId}`, '/kpis', `/kpis/${kpiId}`, '/infrastructure', '/timesheet', '/guide', '/design'];
 

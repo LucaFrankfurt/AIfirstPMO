@@ -77,7 +77,9 @@ export async function walkable(page, base) {
   const productId = await page.evaluate(async () => {
     const workspace = localStorage.getItem('kolibri.workspace');
     const body = await (await fetch(`/api/workspaces/${workspace}/products`, { credentials: 'include' })).json();
-    return (body.products ?? body)[0]?.id;
+    // A product rather than the first row: a roadmap topic is a row too, and
+    // has no prices or costs tab to walk.
+    return (body.products ?? body).find((row) => row.kind !== 'topic')?.id;
   });
   if (!productId) throw new Error('no product to open — the catalogue fixture found nothing to walk');
 
@@ -90,6 +92,15 @@ export async function walkable(page, base) {
     return (body.products ?? body).find((row) => row.kind === 'bundle')?.id;
   });
   if (!packageId) throw new Error('no package to open — the catalogue fixture built none');
+
+  /* A roadmap topic, whose screen stands where a product's would and has none
+     of its tabs: a hint, a description, the roadmap and the convert button. */
+  const topicId = await page.evaluate(async () => {
+    const workspace = localStorage.getItem('kolibri.workspace');
+    const body = await (await fetch(`/api/workspaces/${workspace}/products`, { credentials: 'include' })).json();
+    return (body.products ?? body).find((row) => row.kind === 'topic')?.id;
+  });
+  if (!topicId) throw new Error('no topic to open — the catalogue fixture built none');
 
   /*
    * A page to open, because the *detail* is the screen that grew an aside.
@@ -210,6 +221,7 @@ export async function walkable(page, base) {
     // 340px. The package is the product with a target and limitations on it.
     ['roadmap', '/roadmap'],
     ['product: roadmap', `/products/${packageId}?tab=roadmap`],
+    ['roadmap: topic', `/roadmap/${topicId}`],
     ['decisions', '/decisions'],
     // Behind the meetings switch. The detail is the screen worth the width: a
     // numbered point with a title, a status select and a menu on one row, and

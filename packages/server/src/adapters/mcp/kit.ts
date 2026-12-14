@@ -1226,13 +1226,29 @@ export const lastLineOrder = (budgetId: string): string | null =>
 export const productsOf = (workspaceId: string): Row[] =>
   all<Row>(`SELECT * FROM products WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY created_at DESC`, workspaceId);
 
-export function findProduct(ref: string, workspaceId: string): Row {
+/**
+ * A product by id, name or code — and, only where the caller says so, a topic.
+ *
+ * A roadmap topic is a row of `products` that is not sold (`CATALOGUE_KINDS`),
+ * so every tool that prices, costs, packages or simulates must not be handed
+ * one: it would write a commercial half the catalogue never shows, or answer
+ * with figures about something nobody sells. Refused by name, with the way
+ * forward, rather than as "no product" — the row is there, and a model told it
+ * is not would make a second one.
+ */
+export function findProduct(ref: string, workspaceId: string, { topics = false } = {}): Row {
   const wanted = ref.trim().toLowerCase();
   const found = productsOf(workspaceId).find((row) =>
     row.id === ref
     || String(row.name).toLowerCase() === wanted
     || (row.code ? String(row.code).toLowerCase() === wanted : false));
   if (!found) throw new McpError(`No product "${ref}" in this workspace`);
+  if (!topics && found.kind === 'topic') {
+    throw new McpError(
+      `"${found.name}" is a roadmap topic, not a product: it has no prices, costs or parts. `
+      + 'Read it with product_roadmap, or turn it into a product with update_product and kind "single".',
+    );
+  }
   return found;
 }
 

@@ -21,7 +21,7 @@
  * milestone comes next, whether a date has passed — is counted here.
  */
 import {
-  PRODUCT_LINK_KINDS, PRODUCT_STAGES,
+  PRODUCT_LINK_KINDS, PRODUCT_STAGES, isTopic,
   type ID, type ISODate, type Product, type ProductLink, type ProductLinkKind, type ProductStage,
 } from '../../kernel/registry/types.ts';
 import { isDoneGroup } from '../work/risk.ts';
@@ -451,7 +451,7 @@ function byItem(a: RoadmapItem, b: RoadmapItem): number {
  *   member outside a private project that is exactly what it means.
  */
 export function roadmapSignals(input: {
-  product: Pick<Product, 'status'>;
+  product: Pick<Product, 'status' | 'kind'>;
   stage: ProductStage | null;
   target: { stage: ProductStage; date: ISODate | null } | null;
   overdue: number;
@@ -462,8 +462,13 @@ export function roadmapSignals(input: {
   const out: RoadmapSignal[] = [];
   if (target?.date && target.date < today && !reached(stage, target.stage)) out.push('late');
   if (input.overdue > 0) out.push('milestone_overdue');
-  if (product.status === 'active' && stage !== null && !reached(stage, 'pilot')) out.push('offered_not_ready');
-  if (product.status === 'draft' && stage === 'available') out.push('ready_not_offered');
+  // The two that compare the ladder with the catalogue say nothing about a
+  // topic, which the catalogue does not hold: an available feature that is not
+  // offered on its own is what a feature *is*, not money left on the table.
+  if (!isTopic(product)) {
+    if (product.status === 'active' && stage !== null && !reached(stage, 'pilot')) out.push('offered_not_ready');
+    if (product.status === 'draft' && stage === 'available') out.push('ready_not_offered');
+  }
   if ((stage === 'planned' || stage === 'building') && input.links === 0) out.push('no_work');
   return out;
 }

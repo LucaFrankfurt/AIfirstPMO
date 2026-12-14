@@ -1,6 +1,6 @@
 /** The vocabulary products are described in, and the form that adds a word to it. */
 import { useMemo, useState } from 'react';
-import { capabilitiesOf, capabilityKey, orderKey, type Product, type ProductCapability } from '@kolibri/shared';
+import { capabilitiesOf, capabilityKey, isTopic, orderKey, type Product, type ProductCapability } from '@kolibri/shared';
 import { Empty } from '../../kernel/design-system/ui/empty';
 import { Icon } from '../../kernel/design-system/ui/icon';
 import { MenuButton } from '../../kernel/design-system/ui/menu-button';
@@ -38,7 +38,7 @@ export function Capabilities() {
   const { confirm, dialog } = useConfirm();
   const [editing, setEditing] = useState<ProductCapability | null | undefined>(undefined);
   const capabilities = useQuery(() => list('productCapability', (row) => !row.archived), []);
-  const products = useQuery(() => list('product', (row) => !row.archived), []);
+  const products = useQuery(() => list('product', (row) => !row.archived && !isTopic(row)), []);
   const parts = useQuery(() => list('productPart'), []);
 
   /* The same union the product screens and the tools compute, so this table

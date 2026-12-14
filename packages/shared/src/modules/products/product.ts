@@ -21,7 +21,7 @@
  * A product priced in two of them is two answers, never a sum.
  */
 import {
-  COST_RECURRENCES,
+  COST_RECURRENCES, isTopic,
   type Base, type CostBasis, type CostCategory, type CostRecurrence, type ID, type ISODate, type Minor,
   type Product, type ProductAssumptions, type ProductContributor, type ProductCost, type ProductPart,
   type ProductPrice, type Promotion, type PromotionKind, type PromotionStatus,
@@ -1670,7 +1670,10 @@ export function catalogue(input: {
     contributorsOf: input.contributorsOf,
     partsOf: input.partsOf,
   });
-  return input.products.map((product) => {
+  // Only what is sold. A roadmap topic is a row of `products` and not a product
+  // — see `CATALOGUE_KINDS` — and this is the one place that says so for every
+  // figure below: the screen, the totals and MCP all read the catalogue here.
+  return input.products.filter((product) => !isTopic(product)).map((product) => {
     const prices = input.pricesOf(product.id);
     const costs = input.costsOf(product.id);
     const contributors = input.contributorsOf?.(product.id) ?? [];

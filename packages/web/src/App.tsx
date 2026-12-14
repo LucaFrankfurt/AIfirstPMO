@@ -330,6 +330,10 @@ export default function App() {
           <Route path="/products" element={<ProductIndex />} />
           <Route path="/products/:id" element={<ProductDetail />} />
           <Route path="/roadmap" element={<RoadmapPage />} />
+          {/* A topic's own address: it is on the roadmap and not in the
+              catalogue, so its screen is under the one it belongs to. The same
+              component as a product's, which knows which it is holding. */}
+          <Route path="/roadmap/:id" element={<ProductDetail />} />
           <Route path="/pages" element={<PagesIndex />} />
           {/* Above `:id` in the file for a reader; the router ranks the literal
               segment higher either way. This is where a link to a page nobody

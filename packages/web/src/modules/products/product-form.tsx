@@ -1,7 +1,7 @@
 /** Making a product, and changing one. */
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { PRODUCT_KINDS, PRODUCT_STATUS, RENEWALS, capabilityKey, orderKey, type Product, type ProductCapability } from '@kolibri/shared';
+import { CATALOGUE_KINDS, PRODUCT_STATUS, RENEWALS, capabilityKey, orderKey, type Product, type ProductCapability } from '@kolibri/shared';
 import { CURRENCIES, SCOPE_UNITS, UNIT_SUGGESTIONS, renewalKey, statusKey } from './product';
 import { MoneyInput } from '../../kernel/design-system/ui/money';
 import { Sheet, useDirty } from '../../kernel/design-system/ui/sheet';
@@ -138,7 +138,10 @@ export function ProductForm({ product, onClose }: { product?: Product; onClose: 
         <div className={cn(formField, 'flex-1 min-w-0')}>
           <label htmlFor="p-kind">{t('product.kindLabel')}</label>
           <Select id="p-kind" value={form.kind} onChange={(event) => setForm({ ...form, kind: event.target.value as Product['kind'] })}>
-            {PRODUCT_KINDS.map((kind) => (
+            {/* The kinds that are sold. A topic is made from the roadmap and
+                becomes a product from its own screen; offering it here would
+                make a product that no catalogue screen lists. */}
+            {CATALOGUE_KINDS.map((kind) => (
               <option key={kind} value={kind} disabled={kind === 'single' && parts.length > 0}>
                 {t(kind === 'bundle' ? 'product.kindBundle' : 'product.kindSingle')}
               </option>

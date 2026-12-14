@@ -1,6 +1,6 @@
 /** Campaigns: what is being done to the catalogue, and what it costs to do it. */
 import { useMemo, useState } from 'react';
-import { PROMOTION_KINDS, PROMOTION_STATUS, orderKey, promotionPhase, promotionReach, stackedPromotions, type Product, type ProductGroup, type ProductPrice, type Promotion } from '@kolibri/shared';
+import { PROMOTION_KINDS, PROMOTION_STATUS, orderKey, promotionPhase, promotionReach, stackedPromotions, isTopic, type Product, type ProductGroup, type ProductPrice, type Promotion } from '@kolibri/shared';
 import { phaseKey, promoKindKey, useCatalogue } from './product';
 import { MoneyInput, asMoney } from '../../kernel/design-system/ui/money';
 import { Empty } from '../../kernel/design-system/ui/empty';
@@ -27,7 +27,7 @@ export function Promotions() {
   const canWrite = useCanWrite();
   const { confirm, dialog } = useConfirm();
   const promotions = useQuery(() => list('promotion'), []);
-  const products = useQuery(() => list('product'), []);
+  const products = useQuery(() => list('product', (row) => !isTopic(row)), []);
   const groups = useQuery(() => list('productGroup'), []);
   const [editing, setEditing] = useState<Promotion | null | undefined>(undefined);
   const [opened, setOpened] = useState<Promotion | null>(null);

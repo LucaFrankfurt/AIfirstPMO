@@ -134,6 +134,17 @@ export async function switchOnProducts(page) {
         limitations: 'Nur ein Termin pro Quartal buchbar.\nKeine Rechnung auf Kostenstellen.',
       }),
     });
+    // A topic: on the roadmap, not in the catalogue. Its own screen is the one
+    // a product's would be, with a description and the button that converts it.
+    await post(`/api/workspaces/${workspace}/products`, {
+      name: 'Domainkauf über uns',
+      kind: 'topic',
+      status: 'draft',
+      description: 'Kundinnen kaufen ihre Domain direkt bei uns, statt bei einem Registrar.',
+      stage: 'planned',
+      target_stage: 'pilot',
+      target_date: `${new Date().getUTCFullYear() + 1}-06-30`,
+    });
     const projects = await (await fetch(`/api/workspaces/${workspace}/projects`)).json();
     const project = Array.isArray(projects) ? projects.find((row) => !row.is_container) : null;
     if (project) {

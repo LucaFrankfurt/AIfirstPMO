@@ -265,3 +265,84 @@ describe('a link into an open project', () => {
     assert.equal(restored?.deleted_at, null, 'restoring the product brought its links back');
   });
 });
+
+describe('a topic', () => {
+  /*
+   * Something on the roadmap that is not sold — "Domainkauf über uns" — and may
+   * become a product later. A row of `products` with `kind: 'topic'`, kept out
+   * of the catalogue in one place and refused a commercial half at the door.
+   */
+  let topic = '';
+
+  before(async () => {
+    topic = (await ok(`/api/workspaces/${workspace}/products`, {
+      cookie: author.cookie, body: { name: 'Domainkauf über uns', kind: 'topic', status: 'draft', stage: 'planned' },
+    })).id;
+  });
+
+  it('is kept as a topic, on the roadmap and out of the catalogue', async () => {
+    assert.equal((await ok(`/api/products/${topic}`, { cookie: author.cookie })).kind, 'topic');
+    const listed = await tool(author.token, 'list_products');
+    assert.ok(!listed.products.some((row: any) => row.id === topic), 'list_products counted a topic as a product');
+    const roadmap = await tool(author.token, 'product_roadmap', { product: 'Domainkauf über uns' });
+    assert.equal(roadmap.products[0].kind, 'topic');
+    assert.equal(roadmap.products[0].offered, null, 'a topic is not offered or withdrawn — it is not sold');
+  });
+
+  it('refuses a price, a cost, a person and a place in a package', async () => {
+    const refused = async (collection: string, body: Record<string, unknown>) => {
+      const result = await call(`/api/workspaces/${workspace}/${collection}`, { cookie: author.cookie, body });
+      assert.equal(result.status, 422, `${collection} on a topic was accepted`);
+      assert.match(result.body.message, /topic/);
+    };
+    await refused('product-prices', { product_id: topic, name: 'List', kind: 'list', amount: 1000 });
+    await refused('product-costs', { product_id: topic, name: 'Registrar', basis: 'unit', amount: 800 });
+    await refused('product-contributors', { product_id: topic, name: 'Registrar GmbH', fee: 100 });
+    await refused('product-parts', { product_id: product, part_id: topic, quantity: 1 });
+  });
+
+  it('tells a product tool what it is, rather than that it is not there', async () => {
+    await assert.rejects(
+      () => tool(author.token, 'set_product_price', { product: 'Domainkauf über uns', amount: '10' }),
+      /is a roadmap topic, not a product/,
+    );
+  });
+
+  it('becomes a product with its id, its rung and its links, and can go back while it is still bare', async () => {
+    const task = (await ok(`/api/workspaces/${workspace}/tasks`, {
+      cookie: author.cookie, body: { project_id: open, title: 'Registrar-API anbinden' },
+    })).id;
+    assert.equal((await link(author, 'task', task, topic)).status, 200);
+
+    const converted = await tool(author.token, 'update_product', { product: topic, kind: 'single' });
+    assert.deepEqual(converted.changed, ['kind']);
+    const listed = await tool(author.token, 'list_products');
+    assert.ok(listed.products.some((row: any) => row.id === topic), 'the converted topic is not in the catalogue');
+    const roadmap = await tool(author.token, 'product_roadmap', { product: topic });
+    assert.equal(roadmap.products[0].kind, 'product');
+    assert.equal(roadmap.products[0].stage, 'planned', 'the rung survived');
+    assert.equal(roadmap.products[0].work.total, 1, 'the link survived');
+
+    // Bare, so the undo is allowed.
+    await tool(author.token, 'update_product', { product: topic, kind: 'topic' });
+    assert.equal((await ok(`/api/products/${topic}`, { cookie: author.cookie })).kind, 'topic');
+  });
+
+  it('cannot be made of a product that has a commercial half', async () => {
+    await tool(author.token, 'update_product', { product: topic, kind: 'single' });
+    await tool(author.token, 'set_product_price', { product: topic, amount: '12.00' });
+    const result = await call(`/api/products/${topic}`, { cookie: author.cookie, method: 'PATCH', body: { kind: 'topic' } });
+    assert.equal(result.status, 422);
+    assert.match(result.body.message, /has prices, so it stays a product/);
+    assert.equal((await ok(`/api/products/${topic}`, { cookie: author.cookie })).kind, 'single');
+  });
+
+  it('is refused a price when created over MCP, before anything is written', async () => {
+    await assert.rejects(
+      () => tool(author.token, 'create_product', { name: 'Telefonbot', kind: 'topic', price: '9.00' }),
+      /takes no price/,
+    );
+    const rows = await ok(`/api/workspaces/${workspace}/products`, { cookie: author.cookie });
+    assert.ok(!rows.some((row: any) => row.name === 'Telefonbot'), 'the topic was made and the call still failed');
+  });
+});

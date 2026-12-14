@@ -12,7 +12,7 @@ import {
   COST_BASIS, COST_CATEGORIES, COST_RECURRENCES, DEFAULT_ASSUMPTIONS,
   formatMoney, healthOfProduct, orderKey, overlappingPrices, PRICE_KINDS, priceChangeRefusal, priceFor,
   priceHistory,
-  PRODUCT_KINDS, PRODUCT_STAGES, PRODUCT_STATUS, PROMOTION_KINDS, PROMOTION_STATUS, promotionPhase, raisePrice, RENEWALS,
+  CATALOGUE_KINDS, PRODUCT_KINDS, PRODUCT_STAGES, PRODUCT_STATUS, PROMOTION_KINDS, PROMOTION_STATUS, promotionPhase, raisePrice, RENEWALS,
   retentionOf, simulate, unitCosts, type ProductAssumptions,
   type ProductContributor, type ProductCost, type ProductPart, type ProductPrice, type Promotion, type Product,
 } from '@kolibri/shared';
@@ -368,7 +368,7 @@ export const productTools: ToolDef[] = [
       properties: {
         group: { type: 'string', description: 'Product group id or name' },
         status: { type: 'string', enum: [...PRODUCT_STATUS] },
-        kind: { type: 'string', enum: [...PRODUCT_KINDS], description: 'single, or bundle for packages' },
+        kind: { type: 'string', enum: [...CATALOGUE_KINDS], description: 'single, or bundle for packages. Topics are not in the catalogue: see product_roadmap' },
         months: { type: 'number', description: 'Horizon the break-even is over. Defaults to 12' },
         deliveries: { type: 'number', description: 'Deliveries over that horizon. Defaults to 1' },
         include_archived: { type: 'boolean' },
@@ -569,7 +569,10 @@ export const productTools: ToolDef[] = [
         name: { type: 'string' },
         code: { type: 'string', description: 'Short handle, e.g. SEM-PM-2' },
         description: { type: 'string' },
-        kind: { type: 'string', enum: [...PRODUCT_KINDS] },
+        kind: {
+          type: 'string', enum: [...PRODUCT_KINDS],
+          description: 'single; bundle for a package; topic for something on the roadmap that is not sold — a feature, an initiative — and stays out of the catalogue until update_product turns it into a single or a bundle',
+        },
         status: { type: 'string', enum: [...PRODUCT_STATUS] },
         group: { type: 'string', description: 'Product group id or name' },
         currency: { type: 'string', description: 'ISO 4217, e.g. EUR. Defaults to EUR' },
@@ -616,6 +619,11 @@ export const productTools: ToolDef[] = [
        * is sold monthly and yearly at once. Kept as an argument here because
        * this call also makes the first price, and that price needs one.
        */
+      // Asked before anything is written: the price is a second write, and a
+      // topic refuses it — which would leave the topic made and the call failed.
+      if (args.kind === 'topic' && args.price !== undefined) {
+        throw new McpError('A topic is not sold, so it takes no price — make it a product (kind "single") to give it one');
+      }
       const said = String(args.recurrence ?? args.billing);
       const billing = (COST_RECURRENCES as readonly string[]).includes(said) ? said : 'once';
       const { row } = writeEntity('product', uid(), {
@@ -660,7 +668,10 @@ export const productTools: ToolDef[] = [
         }, writeOpts(workspaceId, ctx));
       }
 
-      return { id: row.id, name: row.name, currency: row.currency, url: `${env.publicUrl}/products/${row.id}` };
+      return {
+        id: row.id, name: row.name, currency: row.currency,
+        url: `${env.publicUrl}/${row.kind === 'topic' ? 'roadmap' : 'products'}/${row.id}`,
+      };
     },
   },
   {
@@ -682,7 +693,10 @@ export const productTools: ToolDef[] = [
         code: { type: ['string', 'null'] },
         description: { type: ['string', 'null'] },
         group: { type: ['string', 'null'], description: 'Group id or name, or null to take it out of one' },
-        kind: { type: 'string', enum: [...PRODUCT_KINDS], description: 'Refused back to single while it still holds parts' },
+        kind: {
+          type: 'string', enum: [...PRODUCT_KINDS],
+          description: 'Refused back to single while it still holds parts. topic → single or bundle turns a roadmap topic into a product, keeping its stage, target and links; back to topic is refused while it has prices, costs, people or parts',
+        },
         status: { type: 'string', enum: [...PRODUCT_STATUS] },
         currency: {
           type: 'string',
@@ -705,7 +719,7 @@ export const productTools: ToolDef[] = [
       const workspaceId = workspaceOf(args, ctx);
       requireWrite(ctx, workspaceId);
       requireFeature(workspaceId, 'products');
-      const product = findProduct(String(args.product), workspaceId);
+      const product = findProduct(String(args.product), workspaceId, { topics: true });
 
       /*
        * A product holding parts cannot go back to being a single one.
@@ -794,7 +808,7 @@ export const productTools: ToolDef[] = [
       const workspaceId = workspaceOf(args, ctx);
       requireWrite(ctx, workspaceId);
       requireFeature(workspaceId, 'products');
-      const product = findProduct(String(args.product), workspaceId);
+      const product = findProduct(String(args.product), workspaceId, { topics: true });
 
       /*
        * Counted before the write, because `cascadeProduct` tombstones these in

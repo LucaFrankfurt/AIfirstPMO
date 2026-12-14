@@ -149,8 +149,32 @@ export type BudgetStatus = (typeof BUDGET_STATUS)[number];
  * a package and its parts twice, and where somebody has to remember which of
  * the two reports is the one that does not.
  */
-export const PRODUCT_KINDS = ['single', 'bundle'] as const;
+export const PRODUCT_KINDS = ['single', 'bundle', 'topic'] as const;
 export type ProductKind = (typeof PRODUCT_KINDS)[number];
+
+/**
+ * The kinds that are *sold*: everything the catalogue's arithmetic is about.
+ *
+ * `topic` is the third kind and the one that is not. A topic is something on
+ * the roadmap that is not a product — a feature, an initiative, "domain
+ * purchase through us" — which may become one later. It is a row of `products`
+ * rather than a table of its own for the reason a package is: turning one into
+ * a product is then a change of `kind`, and its id, its rung, its target, its
+ * linked work and its files are simply still there. A second table would have
+ * made that a copy, with every link re-made under a new id — and links have
+ * derived ids, so a phone that was away would write the old one back.
+ *
+ * What it costs is a rule the catalogue keeps in exactly one place:
+ * `catalogue()` reads only these kinds, so no price list, total, break-even or
+ * simulation ever counts a topic. The pickers that offer products to a package,
+ * a campaign or a scenario read this list too, and the write path refuses a
+ * price, a cost, a person or a part on a topic outright — so a topic cannot
+ * quietly grow a commercial half that no screen shows.
+ */
+export const CATALOGUE_KINDS = ['single', 'bundle'] as const satisfies readonly ProductKind[];
+
+/** Whether a row of `products` is a roadmap topic rather than something sold. */
+export const isTopic = (product: { kind?: string | null }): boolean => product.kind === 'topic';
 
 /**
  * Where a product is in its life.

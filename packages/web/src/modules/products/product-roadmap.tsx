@@ -5,7 +5,7 @@
  * The figures come from `useRoadmap`, the same pass the roadmap screen draws
  * from, so a product reads the same here as in its lane.
  */
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
   PRODUCT_LINK_KINDS, PRODUCT_STAGES, isProductStage, productLinkId,
@@ -42,7 +42,13 @@ const hrefOf = (kind: ProductLinkKind, id: string): string => ({
   page: `/pages/${id}`,
 })[kind];
 
-export function ProductRoadmap({ product }: { product: Product }) {
+/**
+ * `actions` is whatever else belongs in the row of buttons: converting a topic,
+ * or turning a bare product back into one. Handed in by whoever renders this —
+ * the route for a product, the topic's own screen for a topic — so this file
+ * does not have to know about either, and nothing imports in a circle.
+ */
+export function ProductRoadmap({ product, actions }: { product: Product; actions?: ReactNode }) {
   const t = useT();
   const canWrite = useCanWrite();
   const entries = useRoadmap();
@@ -105,6 +111,7 @@ export function ProductRoadmap({ product }: { product: Product }) {
         <div className="flex flex-wrap gap-2">
           <Button onClick={() => setEditing(true)}>{t('roadmap.edit')}</Button>
           <Button onClick={() => setLinking(true)}><Icon name="link" size={13} /> {t('roadmap.link')}</Button>
+          {actions}
         </div>
       )}
 
