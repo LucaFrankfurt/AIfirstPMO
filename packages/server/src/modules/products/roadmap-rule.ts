@@ -21,7 +21,7 @@
  * Kept in `workspaces.settings` beside the feature switches, under its own
  * key: a number is not a switch, and `features` is read as a list of them.
  */
-import { AUTO_HIDE_LIMIT, dueForAutoHide, type Product } from '@kolibri/shared';
+import { AUTO_HIDE_LIMIT, dueForAutoHide, timestampOf, type Product } from '@kolibri/shared';
 import { all, get, run, type Row } from '../../kernel/platform/db/index.ts';
 import { hasFeature } from '../../kernel/platform/features.ts';
 import { serverClock } from '../../kernel/write-path/bootstrap.ts';
@@ -110,4 +110,44 @@ export function hideWhatIsDone(now = Date.now(), only?: string): number {
     }
   }
   return hidden;
+}
+
+/**
+ * A date for every rung that has none, read from the stamp of the write that
+ * set it. Returns how many it dated.
+ *
+ * `stage_changed_at` arrived a release after `stage`, so every product moved
+ * in between has a rung and no date — the card cannot say "since when", and
+ * the rule above leaves it alone for ever, because `dueForAutoHide` will not
+ * guess an age. The date was never lost, though: every field carries the HLC
+ * of the write that last set it, in `clocks`, and an HLC is a wall-clock
+ * reading with a counter attached.
+ *
+ * It is the last write *to* the field, not the last *change* of it — a device
+ * that sent the same rung back re-stamps it — so it can only be later than the
+ * truth, never earlier. That is the direction this may err in: a product
+ * dated too late is taken off a little late; one dated too early would be
+ * taken off a rule's worth of days before it had earned it. A stamp from the
+ * future, or none, is left as no date, which is what it was.
+ *
+ * Written as the system and silently, like `backfillWorkCounts`: it is
+ * bookkeeping, and nobody needs telling that a date was found.
+ */
+export function backfillStageStamps(now = Date.now()): number {
+  const undated = all<Row>(
+    `SELECT id, workspace_id, clocks FROM products
+      WHERE stage IS NOT NULL AND stage_changed_at IS NULL AND deleted_at IS NULL`,
+  );
+  let dated = 0;
+  for (const row of undated) {
+    let clocks: Record<string, unknown> = {};
+    try { clocks = JSON.parse(String(row.clocks ?? '{}')) as Record<string, unknown>; } catch { clocks = {}; }
+    const at = typeof clocks.stage === 'string' ? timestampOf(clocks.stage) : 0;
+    if (!at || at > now) continue;
+    writeEntity('product', String(row.id), { stage_changed_at: at }, {
+      workspaceId: String(row.workspace_id), actorId: 'system', hlc: serverClock.now(), system: true,
+    });
+    dated += 1;
+  }
+  return dated;
 }

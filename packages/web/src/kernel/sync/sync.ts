@@ -10,7 +10,7 @@ import {
   Clock, COLLECTIONS, ENTITY_NAMES,
   type ChangeSet, type EntityName, type Mutation, type PullResponse, type PushResponse,
 } from '@kolibri/shared';
-import { api, ApiError } from './api';
+import { api, ApiError, refusalText } from './api';
 import { now } from './clock';
 import { serverUrl, sessionToken } from './server';
 import * as idb from './idb';
@@ -387,8 +387,8 @@ async function push(): Promise<void> {
     // Kept before it leaves the outbox, so a reload in between loses nothing.
     if (declined.length) {
       await keepRejected(batch.flatMap((mutation) => {
-        const reason = declined.find((r) => r.id === mutation.id)?.reason;
-        return reason === undefined ? [] : [{ ...mutation, reason }];
+        const refusal = declined.find((r) => r.id === mutation.id);
+        return refusal === undefined ? [] : [{ ...mutation, reason: refusalText(currentLocale(), refusal) }];
       }), db);
     }
     const done = new Set([...response.accepted, ...declined.map((r) => r.id)]);
@@ -399,7 +399,7 @@ async function push(): Promise<void> {
 
     if (declined.length) {
       console.warn('[sync] server rejected mutations', declined);
-      setStatus({ message: declined[0].reason });
+      setStatus({ message: refusalText(currentLocale(), declined[0]) });
       // The change was already applied locally, and a row the server did not
       // change will not come back in a delta pull — so the rows a rejection
       // touched are re-read by hand. Without this the screen keeps showing an

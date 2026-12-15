@@ -14,6 +14,7 @@
 import { createHash } from 'node:crypto';
 import { chromium } from 'playwright';
 import { switchOnSupport } from './support-fixture.mjs';
+import { switchOnProducts } from './catalogue-fixture.mjs';
 /**
  * The two figures TODO.md quotes about the guide.
  *
@@ -46,6 +47,9 @@ const LABELS = {
     newChannel: 'New channel', createChannel: 'Create channel', send: 'Send',
     findPerson: 'Find somebody', preview: 'Preview', write: 'Write',
     createProject: 'Create project', save: 'Save',
+    ruleSetUp: 'Set up a rule', ruleChange: 'Change the rule', ruleOn: /Available for 90 days/,
+    addToProduct: 'Add to a product', hiddenTitle: 'Hidden from the roadmap', outOfScope: 'Out of scope',
+    showHidden: /^Show \d+ hidden$/, unhide: 'Show on the roadmap again', hideFromRoadmap: 'Hide from the roadmap',
     taskLabels: 'Labels',
     taskParent: 'Parent',
     reviewSection: 'Review', reviewFeature: 'AI assistance',
@@ -74,6 +78,9 @@ const LABELS = {
     newChannel: 'Neuer Kanal', createChannel: 'Kanal anlegen', send: 'Senden',
     findPerson: 'Jemanden suchen', preview: 'Vorschau', write: 'Schreiben',
     createProject: 'Projekt anlegen', save: 'Speichern',
+    ruleSetUp: 'Regel einrichten', ruleChange: 'Regel ändern', ruleOn: /Nach 90 Tagen/,
+    addToProduct: 'Zu Produkt hinzufügen', hiddenTitle: 'Von der Roadmap ausgeblendet', outOfScope: 'Out of Scope',
+    showHidden: /^\d+ ausgeblendete?s? zeigen$/, unhide: 'Wieder auf der Roadmap zeigen', hideFromRoadmap: 'Von der Roadmap ausblenden',
     taskLabels: 'Labels',
     taskParent: 'Übergeordnet',
     reviewSection: 'Review', reviewFeature: 'KI-Unterstützung',
@@ -102,6 +109,9 @@ const LABELS = {
     newChannel: 'Nouveau salon', createChannel: 'Créer le salon', send: 'Envoyer',
     findPerson: 'Trouver quelqu', preview: 'Aperçu', write: 'Écrire',
     createProject: 'Créer le projet', save: 'Enregistrer',
+    ruleSetUp: 'Définir une règle', ruleChange: 'Modifier la règle', ruleOn: /depuis 90 jours/,
+    addToProduct: 'Ajouter à un produit', hiddenTitle: 'Masqués de la feuille de route', outOfScope: 'Hors périmètre',
+    showHidden: /^Afficher \d+ éléments? masqués?$/, unhide: 'Afficher de nouveau sur la feuille de route', hideFromRoadmap: 'Masquer de la feuille de route',
     taskLabels: 'Étiquettes',
     taskParent: 'Tâche parente',
     reviewSection: 'Relecture', reviewFeature: 'Assistance IA',
@@ -3976,6 +3986,90 @@ await step('the port follows the encryption, unless somebody chose the port', as
   if ((await port.inputValue()) !== '10993') throw new Error(`a chosen port was overwritten with ${await port.inputValue()}`);
   if ((await stored()) !== '10993/tls') throw new Error(`the server has ${await stored()}, not 10993/tls`);
   console.log('     993→143 with the switch, and 10993 left where it was put');
+});
+
+/**
+ * The roadmap's decisions are the owner's, and the screen has to say so.
+ *
+ * Three things that all passed the API suite and could still be wrong on the
+ * screen: the rule an admin sets from the line under the board, a member who
+ * reads it and is offered no button that would only be refused, and the picker
+ * that links work to a product offering what is hidden — apart, under its
+ * reason — rather than leaving it out. The fixture's hidden topic is the
+ * "out of scope" case; nothing here waits ninety days, the API suite does that
+ * with its own clock.
+ */
+await step('the roadmap: a rule an admin sets, a member reads, and the picker offers what is hidden', async () => {
+  const workspace = await switchOnProducts(page);
+  const rule = (days) => page.evaluate(async ([id, value]) => (await fetch(`/api/workspaces/${id}/roadmap-rule`, {
+    method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hide_available_after_days: value }),
+  })).json(), [workspace, days]);
+  // From no rule, every run: a rule left by the last run would make the
+  // set-up button absent and this step prove nothing.
+  await rule(null);
+  try {
+    await page.goto(`${base}/roadmap`, { waitUntil: 'networkidle' });
+    await closeTour(page);
+    const setUp = page.getByRole('button', { name: LABELS.ruleSetUp, exact: true });
+    await setUp.waitFor({ timeout: 10000 });
+    await setUp.click();
+    await page.selectOption('#rm-rule-days', '90');
+    await page.locator('.sheet').getByRole('button', { name: LABELS.save, exact: true }).click();
+    await page.getByRole('button', { name: LABELS.ruleChange, exact: true }).waitFor({ timeout: 10000 });
+    if (!(await page.getByText(LABELS.ruleOn).count())) throw new Error('the line under the roadmap does not say the rule that was just set');
+    const stored = await page.evaluate(async (id) => (await (await fetch(`/api/workspaces/${id}/roadmap-rule`)).json()).hide_available_after_days, workspace);
+    if (stored !== 90) throw new Error(`the server kept ${stored}, not 90 days`);
+
+    // The picker on a milestone offers the hidden topic apart, under its reason.
+    const milestone = await page.evaluate(async (id) => {
+      const rows = await (await fetch(`/api/workspaces/${id}/modules`)).json();
+      return (Array.isArray(rows) ? rows : []).find((row) => !row.deleted_at)?.id;
+    }, workspace);
+    if (!milestone) throw new Error('no milestone to open the picker from');
+    await page.goto(`${base}/modules/${milestone}`, { waitUntil: 'networkidle' });
+    await closeTour(page);
+    await page.getByRole('button', { name: LABELS.addToProduct }).first().click();
+    const apart = page.locator('.sheet section', { hasText: LABELS.hiddenTitle });
+    await apart.waitFor({ timeout: 10000 });
+    const offered = (await apart.innerText()).replace(/\s+/g, ' ');
+    if (!offered.includes('Faxanbindung') || !offered.includes(LABELS.outOfScope)) {
+      throw new Error(`the picker's hidden group reads "${offered}", not the hidden topic under its reason`);
+    }
+    await page.keyboard.press('Escape');
+
+    // A member reads the rule, and is offered nothing that would be refused.
+    const second = await browser.newContext({ viewport: { width: 1100, height: 800 }, locale });
+    const member = await second.newPage();
+    try {
+      await member.goto(base, { waitUntil: 'domcontentloaded' });
+      await member.evaluate((value) => localStorage.setItem('kolibri.locale', value), locale);
+      await member.goto(base, { waitUntil: 'networkidle' });
+      await member.fill('#email', 'alan@kolibri.dev');
+      await member.fill('#password', 'kolibri-demo');
+      await member.click('button[type=submit]');
+      await member.waitForSelector('.sidebar', { timeout: 15000 });
+      await closeTour(member);
+      await member.goto(`${base}/roadmap`, { waitUntil: 'networkidle' });
+      await closeTour(member);
+      await member.getByText(LABELS.ruleOn).first().waitFor({ timeout: 10000 });
+      for (const name of [LABELS.ruleSetUp, LABELS.ruleChange]) {
+        if (await member.getByRole('button', { name, exact: true }).count()) throw new Error(`a member is offered "${name}"`);
+      }
+      await member.getByRole('button', { name: LABELS.showHidden }).click();
+      await member.locator('section', { hasText: LABELS.hiddenTitle }).waitFor({ timeout: 10000 });
+      if (await member.getByRole('button', { name: LABELS.unhide }).count()) throw new Error('a member is offered to put back what they may not');
+      const fax = await member.evaluate(async (id) => (await (await fetch(`/api/workspaces/${id}/products`)).json())
+        .find((row) => row.name === 'Faxanbindung')?.id, workspace);
+      const refused = await member.evaluate(async (id) => (await fetch(`/api/products/${id}`, {
+        method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ roadmap_hidden: null }),
+      })).status, fax);
+      if (refused !== 403) throw new Error(`a member putting a product back got ${refused}, not 403`);
+    } finally {
+      await second.close();
+    }
+  } finally {
+    await rule(null);
+  }
 });
 
 await step('interface is in the chosen language', async () => {

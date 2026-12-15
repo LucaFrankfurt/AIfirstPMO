@@ -3204,8 +3204,14 @@ export interface PushRequest {
 export interface PushResponse {
   /** Mutation ids that were applied or already known. */
   accepted: ID[];
-  /** `status` is the HTTP status the error would have had; 5xx is the server failing, not a refusal. */
-  rejected: { id: ID; reason: string; status?: number }[];
+  /**
+   * `status` is the HTTP status the error would have had; 5xx is the server
+   * failing, not a refusal. `code` names a refusal a device can say in its own
+   * language — the reason is the server's English, and a refusal that only
+   * ever happens on the way back from being offline is read by somebody who
+   * was not looking at the screen when they made the change.
+   */
+  rejected: { id: ID; reason: string; status?: number; code?: string }[];
   /** Server-side values for rows the server rewrote (e.g. task identifiers). */
   patched: ChangeSet;
   cursor: number;

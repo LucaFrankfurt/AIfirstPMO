@@ -24,7 +24,7 @@ import { get, type Row } from '../../../kernel/platform/db/index.ts';
 import { env } from '../../../kernel/platform/env.ts';
 import { deleteEntity, serialize, writeEntity } from '../../../kernel/write-path/repo.ts';
 import { roadmapWorldOf } from '../../../modules/products/roadmap-world.ts';
-import { roadmapRuleOf } from '../../../modules/products/roadmap-rule.ts';
+import { hideWhatIsDone, roadmapRuleOf, ruleDays, setRoadmapRule } from '../../../modules/products/roadmap-rule.ts';
 import { todayFor } from '../../../kernel/i18n/i18n.ts';
 import {
   findCycle, findModule, findPage, findProduct, findProject, findTask, McpError, productsOf, requireFeature,
@@ -161,7 +161,7 @@ export const roadmapTools: ToolDef[] = [
       + 'What is off the roadmap — taken off as done, out of scope or on hold, retired, or archived — is left '
       + 'out unless include_hidden asks for it; `hidden.automatic` marks the ones the workspace\'s rule took off '
       + '(`hide_available_after_days`: available that long counts as done). Take one off with update_product '
-      + 'roadmap_hidden — only its owner or a workspace admin may.',
+      + 'roadmap_hidden — only its owner or a workspace admin may — and set the rule with set_roadmap_rule.',
     readOnly: true,
     schema: {
       type: 'object',
@@ -252,6 +252,51 @@ export const roadmapTools: ToolDef[] = [
       if (!before || before.deleted_at) throw new McpError(`${work.name} is not linked to ${product.name}`);
       deleteEntity('productLink', id, writeOpts(workspaceId, ctx));
       return { id, product: product.name, kind, work: work.name, unlinked: true };
+    },
+  },
+  {
+    name: 'set_roadmap_rule',
+    title: 'Set the roadmap rule for what is done',
+    description:
+      'How long a product or topic has to be available before it leaves the roadmap on its own, as done: '
+      + '`hide_available_after_days`, a whole number of days from 1 to 3650, or null for never (the default). '
+      + 'Owners and admins of the workspace only. Applied at once — the answer says how many it took off '
+      + 'now — and then by the hourly sweep. It never takes off a product whose rung has no known date, or '
+      + 'one somebody put back on the same rung; the owner and watchers of each are told. '
+      + 'Read the current rule in product_roadmap.',
+    // Not `required`, though it is: the kit reads a required null as "not
+    // given", and null is the one value that switches the rule off. Asked for
+    // in `run` instead.
+    schema: {
+      type: 'object',
+      properties: {
+        hide_available_after_days: {
+          type: ['integer', 'null'], minimum: 1, maximum: 3650,
+          description: 'Days available before it counts as done, or null for never',
+        },
+        workspace_id: { type: 'string' },
+      },
+    },
+    run: (args, ctx) => {
+      const workspaceId = workspaceOf(args, ctx);
+      requireWrite(ctx, workspaceId);
+      requireFeature(workspaceId, 'products');
+      // The same rank the screen and `PATCH /api/workspaces/:id/roadmap-rule`
+      // ask for: a timer that takes products off a page everybody reads is
+      // only acceptable because somebody who runs the workspace chose it.
+      const role = ctx.auth.memberships.get(workspaceId);
+      if (role !== 'owner' && role !== 'admin') {
+        throw new McpError('Only an owner or admin of the workspace can set the roadmap rule', -32000);
+      }
+      if (!('hide_available_after_days' in args)) {
+        throw new McpError('hide_available_after_days is required — a number of days, or null for never');
+      }
+      const days = args.hide_available_after_days === null ? null : ruleDays(args.hide_available_after_days);
+      if (args.hide_available_after_days !== null && days === null) {
+        throw new McpError('hide_available_after_days must be a whole number of days from 1 to 3650, or null for never');
+      }
+      const rule = setRoadmapRule(workspaceId, { hide_available_after_days: days });
+      return { ...rule, hidden_now: days ? hideWhatIsDone(Date.now(), workspaceId) : 0 };
     },
   },
 ];

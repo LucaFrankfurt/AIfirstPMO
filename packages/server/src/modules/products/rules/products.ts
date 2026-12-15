@@ -412,7 +412,9 @@ function guardRoadmapHide(values: Record<string, unknown>, existing: Row | undef
   const owner = existing ? existing.owner_id : (values.owner_id ?? opts.actorId);
   if (owner && owner === opts.actorId) return;
   if (isWorkspaceAdmin(opts.workspaceId, opts.actorId)) return;
-  throw forbidden('Only the product’s owner or a workspace admin can take it off the roadmap or put it back');
+  // Its own code, so a device that made the change offline can say this in the
+  // reader's language when the push comes back refused (`refusalText`).
+  throw new HttpError(403, 'Only the product’s owner or a workspace admin can take it off the roadmap or put it back', 'roadmap_hide_forbidden');
 }
 
 /**

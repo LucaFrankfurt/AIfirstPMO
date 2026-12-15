@@ -26,15 +26,42 @@ const BY_STATUS: Partial<Record<number, TranslationKey>> = {
   500: 'common.somethingWentWrong',
 };
 
+/**
+ * Refusals with words of their own, by the code the server gave them.
+ *
+ * A status says how a request failed; a code says which rule refused it, and
+ * for the few rules a person can run into without having been looking at the
+ * screen — a change made offline and refused on the way back — "you are not
+ * allowed to do that" leaves them guessing what "that" was.
+ */
+const BY_CODE: Partial<Record<string, TranslationKey>> = {
+  totp_required: 'error.totpRequired',
+  roadmap_hide_forbidden: 'error.roadmapHideForbidden',
+};
+
 /** What a failed request says in the reader's language; the server writes English, so an English reader gets its words. */
 export function errorText(locale: Locale, status: number, code: string, detail: string): string {
   if (status === 0 || code === 'offline') return translate(locale, 'common.networkUnavailable');
   if (locale === 'en' && detail) return detail;
   if (code === 'ai_failed' && detail) return translate(locale, 'error.aiFailed', { detail });
-  const key = code === 'totp_required' ? 'error.totpRequired' : BY_STATUS[status];
+  const key = BY_CODE[code] ?? BY_STATUS[status];
   if (key) return translate(locale, key);
   if (status >= 500) return translate(locale, 'error.unavailable');
   return detail ? translate(locale, 'error.refused', { detail }) : translate(locale, 'common.somethingWentWrong');
+}
+
+/**
+ * Why a change pushed from this device was refused, in the reader's language
+ * where the refusal has words of its own, and in the server's otherwise.
+ *
+ * Not `errorText`, which turns every other 403 into "you are not allowed to do
+ * that": a refused change is listed with its content until somebody dismisses
+ * it, and there the server's specific sentence, even in English, says more
+ * than a translated generic one.
+ */
+export function refusalText(locale: Locale, refusal: { reason: string; code?: string }): string {
+  const key = refusal.code ? BY_CODE[refusal.code] : undefined;
+  return key ? translate(locale, key) : refusal.reason;
 }
 
 export const isOffline = (err: unknown): boolean => err instanceof TypeError || (err instanceof ApiError && err.status === 0);

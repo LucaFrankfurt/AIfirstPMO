@@ -592,7 +592,12 @@ export function registerSyncRoutes(router: Router): void {
       } catch (err) {
         const status = err instanceof HttpError ? err.status : constraintFailure(err) ? 400 : 500;
         // `mutation?.`: one malformed entry is rejected on its own rather than failing the batch.
-        rejected.push({ id: mutation?.id, reason: err instanceof Error ? err.message : 'failed', status });
+        rejected.push({
+          id: mutation?.id,
+          reason: err instanceof Error ? err.message : 'failed',
+          status,
+          ...(err instanceof HttpError && err.code ? { code: err.code } : {}),
+        });
       }
     }
 

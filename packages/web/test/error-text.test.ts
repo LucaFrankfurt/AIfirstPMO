@@ -7,7 +7,7 @@ import { installBrowser } from './browser.ts';
 
 installBrowser();
 
-const { ApiError, api, errorText, isOffline } = await import('../src/kernel/sync/api.ts');
+const { ApiError, api, errorText, isOffline, refusalText } = await import('../src/kernel/sync/api.ts');
 const { loadLocale, translate } = await import('../src/kernel/i18n/i18n.ts');
 
 let answer: () => Response | Promise<Response> = () => new Response('{}');
@@ -70,6 +70,23 @@ describe('a request the server refused', () => {
   it('never shows an empty message', () => {
     assert.equal(errorText('en', 400, 'error', ''), 'Something went wrong');
     assert.equal(errorText('de', 418, 'error', ''), 'Da ist etwas schiefgelaufen');
+  });
+});
+
+describe('a change from this device the server refused', () => {
+  // Made offline, refused on the way back: the reader was not looking at the
+  // screen when they made it, so the sentence has to say what was refused.
+  it('says a refusal with words of its own in the reader’s language', () => {
+    const refusal = { reason: 'Only the product’s owner or a workspace admin can take it off the roadmap or put it back', code: 'roadmap_hide_forbidden' };
+    assert.equal(refusalText('de', refusal), translate('de', 'error.roadmapHideForbidden'));
+    assert.match(refusalText('de', refusal), /Roadmap/);
+    assert.equal(errorText('de', 403, 'roadmap_hide_forbidden', refusal.reason), translate('de', 'error.roadmapHideForbidden'));
+  });
+
+  it('keeps the server’s own sentence for a refusal it has no words for', () => {
+    // More specific than "you are not allowed to do that", even in English.
+    assert.equal(refusalText('de', { reason: 'That project is not yours', code: 'forbidden' }), 'That project is not yours');
+    assert.equal(refusalText('de', { reason: 'That project is not yours' }), 'That project is not yours');
   });
 });
 

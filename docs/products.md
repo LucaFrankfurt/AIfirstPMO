@@ -486,7 +486,11 @@ another one, with a note for what the reason cannot say.
   whoever runs the workspace, and the write path refuses everybody else on every
   door — REST, a sync push, MCP (`guardRoadmapHide`). Moving its rung stays open
   to every member: that is reporting what happened, this is deciding what the
-  roadmap is about. A product without an owner is the admins'.
+  roadmap is about. A product without an owner is the admins'. A change made
+  offline by somebody who may not is refused when the device pushes it, with
+  the code `roadmap_hide_forbidden`: the device puts the row back as the server
+  has it and lists the refused change under the sync status — by the product's
+  name, with the reason in the reader's language (`refusalText`).
 - **Not a one-way door.** The roadmap lists what is hidden on request, each with
   its reason, its note, since when, and *Show on the roadmap again* for whoever
   may. Coming back clears the note and the stamp and records when
@@ -510,14 +514,21 @@ another one, with a note for what the reason cannot say.
 lasts before a product counts as done — 30, 60, 90, 180 or 365 days, or never,
 which is the default — and an hourly pass on the sweep takes those off with the
 reason *done* (`roadmap-rule.ts`, deciding with `dueForAutoHide` in shared). Only
-an admin sets it, from the line under the roadmap or with
-`PATCH /api/workspaces/:id/roadmap-rule`; every member reads it there, so nobody
-wonders where a product went. Setting it applies it at once and says how many it
-took off. What it will not do:
+an admin sets it, from the line under the roadmap, with
+`PATCH /api/workspaces/:id/roadmap-rule`, or over MCP with `set_roadmap_rule`;
+every member reads it under the roadmap, so nobody wonders where a product went.
+The device remembers the rule as the server last said it, so the line is still
+there offline — out of date at worst, and never acted on by the device; the
+server applies it. Setting it applies it at once and says how many it took off.
+What it will not do:
 
-- **Guess an age.** A product that reached *available* before the server stamped
-  `stage_changed_at` has no known age and is left alone — otherwise switching the
-  rule on would empty the lane in one pass.
+- **Guess an age.** `stage_changed_at` arrived a release after `stage`, so a rung
+  set in between had no date. At boot `backfillStageStamps` dates each one from
+  the HLC of the write that last set the field, which every row keeps in
+  `clocks`: the last write *to* the rung rather than the last change of it, so
+  it can only be later than the truth — the direction that takes a product off a
+  little late rather than early. One with no readable stamp keeps no date and is
+  left alone; otherwise switching the rule on could empty the lane in one pass.
 - **Argue with a person.** One that somebody put back is left alone until its
   rung moves again; a new rung is a new question.
 - **Hide anything else.** A pilot that has sat for a year is a problem to look

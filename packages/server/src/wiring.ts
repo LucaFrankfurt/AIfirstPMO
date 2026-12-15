@@ -41,7 +41,7 @@ import { budgetRules } from './modules/budgets/rules/budgets.ts';
 import { productRules } from './modules/products/rules/products.ts';
 import { backfillWorkCounts, workCountRules } from './modules/products/roadmap-world.ts';
 import { installRoadmapNotices } from './modules/products/roadmap-notices.ts';
-import { hideWhatIsDone } from './modules/products/roadmap-rule.ts';
+import { backfillStageStamps, hideWhatIsDone } from './modules/products/roadmap-rule.ts';
 import { onSweep } from './modules/automation/scheduler.ts';
 import { kpiRules } from './modules/kpis/rules/kpis.ts';
 import { decisionRules } from './modules/decisions/rules/decisions.ts';
@@ -123,6 +123,9 @@ export function installEffects(): void {
   // Each product's count over all its linked work — for links made before the
   // server kept one, and as the net under `workCountRules`. Writes only what moved.
   backfillWorkCounts();
+  // A date for the rungs set before the server kept one, from the stamp of the
+  // write that set them — so "since when" and the roadmap's rule can read it.
+  backfillStageStamps();
   // Pages that were given the column's default key instead of a place; see `order.ts`.
   untiePageOrder();
   // A widget's signing key, stored as typed before keys were sealed.

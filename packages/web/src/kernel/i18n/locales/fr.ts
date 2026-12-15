@@ -54,6 +54,7 @@ export const fr: Catalogue = {
   'error.unauthorized': 'Non connecté, ou l’e-mail, le mot de passe ou le code est incorrect',
   'error.totpRequired': 'Un code de votre application d’authentification est nécessaire',
   'error.forbidden': 'Vous n’avez pas le droit de faire cela',
+  'error.roadmapHideForbidden': 'Seuls son responsable ou un administrateur peuvent retirer ce produit de la feuille de route ou l’y remettre — la modification a été annulée',
   'error.notFound': 'Introuvable — peut-être a-t-il été supprimé',
   'error.tooLarge': 'C’est trop volumineux pour le serveur',
   'error.rateLimited': 'Trop de tentatives — patientez un instant et réessayez',

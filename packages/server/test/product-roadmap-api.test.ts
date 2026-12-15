@@ -16,7 +16,7 @@ import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import { after, before, describe, it } from 'node:test';
 import type { AddressInfo } from 'node:net';
-import { productLinkId } from '@kolibri/shared';
+import { Clock, productLinkId, timestampOf } from '@kolibri/shared';
 
 const { server } = await import('../src/index.ts');
 const { resetRateLimits } = await import('../src/kernel/identity/ratelimit.ts');
@@ -738,5 +738,100 @@ describe('the workspace’s rule for what is done', () => {
     await ok(`/api/products/${done}`, { cookie: author.cookie, method: 'PATCH', body: { stage: 'available' } });
     await ok(`/api/workspaces/${workspace}/roadmap-rule`, { cookie: author.cookie, method: 'PATCH', body: { hide_available_after_days: null } });
     assert.equal(rule.hideWhatIsDone(Date.now() + 900 * DAY), 0);
+  });
+});
+
+describe('the rule, over MCP', () => {
+  after(async () => {
+    await ok(`/api/workspaces/${workspace}/roadmap-rule`, {
+      cookie: author.cookie, method: 'PATCH', body: { hide_available_after_days: null },
+    });
+  });
+
+  it('is set by an admin, refused to a member, and read back in the roadmap', async () => {
+    await assert.rejects(() => tool(colleague.token, 'set_roadmap_rule', { hide_available_after_days: 60 }), /owner or admin/);
+    const set = await tool(author.token, 'set_roadmap_rule', { hide_available_after_days: 60 });
+    assert.equal(set.hide_available_after_days, 60);
+    assert.equal(typeof set.hidden_now, 'number');
+    assert.equal((await tool(author.token, 'product_roadmap')).hide_available_after_days, 60);
+    await assert.rejects(() => tool(author.token, 'set_roadmap_rule', { hide_available_after_days: 2.5 }), /whole number|integer/);
+    const off = await tool(author.token, 'set_roadmap_rule', { hide_available_after_days: null });
+    assert.equal(off.hide_available_after_days, null);
+  });
+});
+
+describe('a rung set before the server dated it', () => {
+  const DAY = 86_400_000;
+  let old = '';
+  let db: typeof import('../src/kernel/platform/db/index.ts');
+  let rule: typeof import('../src/modules/products/roadmap-rule.ts');
+
+  before(async () => {
+    db = await import('../src/kernel/platform/db/index.ts');
+    rule = await import('../src/modules/products/roadmap-rule.ts');
+    old = (await ok(`/api/workspaces/${workspace}/products`, {
+      cookie: author.cookie, body: { name: 'Altes Kursangebot', stage: 'available', status: 'active' },
+    })).id;
+    // As a product moved before `stage_changed_at` existed looks: a rung, the
+    // stamp of the write that set it, and no date.
+    db.run(`UPDATE products SET stage_changed_at = NULL WHERE id = ?`, old);
+  });
+
+  after(async () => {
+    await ok(`/api/workspaces/${workspace}/roadmap-rule`, {
+      cookie: author.cookie, method: 'PATCH', body: { hide_available_after_days: null },
+    });
+  });
+
+  it('is left alone by the rule while it has no date', async () => {
+    await ok(`/api/workspaces/${workspace}/roadmap-rule`, { cookie: author.cookie, method: 'PATCH', body: { hide_available_after_days: 30 } });
+    rule.hideWhatIsDone(Date.now() + 400 * DAY, workspace);
+    assert.equal((await ok(`/api/products/${old}`, { cookie: author.cookie })).roadmap_hidden, null, 'an unknown age was guessed');
+  });
+
+  it('is dated from the stamp of the write that set the rung, and then counts', async () => {
+    const stored = db.get<Record<string, unknown>>(`SELECT clocks FROM products WHERE id = ?`, old)!;
+    const setAt = timestampOf(JSON.parse(String(stored.clocks)).stage);
+    assert.ok(rule.backfillStageStamps() >= 1);
+    const dated = await ok(`/api/products/${old}`, { cookie: author.cookie });
+    assert.equal(dated.stage_changed_at, setAt);
+    assert.equal(dated.stage, 'available', 'dating it must not move it');
+    assert.equal(rule.backfillStageStamps(), 0, 'twice is once');
+    const hiddenNow = async () => (await ok(`/api/products/${old}`, { cookie: author.cookie })).roadmap_hidden;
+    rule.hideWhatIsDone(setAt + 29 * DAY, workspace);
+    assert.equal(await hiddenNow(), null, 'taken off before it had earned it');
+    rule.hideWhatIsDone(setAt + 31 * DAY, workspace);
+    assert.equal(await hiddenNow(), 'done');
+  });
+
+  it('leaves a rung without a readable stamp undated', async () => {
+    const other = (await ok(`/api/workspaces/${workspace}/products`, {
+      cookie: author.cookie, body: { name: 'Ohne Stempel', stage: 'pilot', status: 'active' },
+    })).id;
+    db.run(`UPDATE products SET stage_changed_at = NULL, clocks = '{}' WHERE id = ?`, other);
+    rule.backfillStageStamps();
+    assert.equal((await ok(`/api/products/${other}`, { cookie: author.cookie })).stage_changed_at, null);
+  });
+});
+
+describe('a hide made offline by somebody who may not', () => {
+  it('comes back from the push refused, with a code the device can say in its own language', async () => {
+    const theirs = (await ok(`/api/workspaces/${workspace}/products`, {
+      cookie: author.cookie, body: { name: 'Gruppenkalender', stage: 'pilot', status: 'active' },
+    })).id;
+    const clock = new Clock('colleague-phone');
+    const pushed = await ok('/api/sync/push', {
+      cookie: colleague.cookie,
+      body: {
+        workspaceId: workspace,
+        clientId: 'colleague-phone',
+        mutations: [{ id: 'offline-hide-1', entity: 'product', entityId: theirs, op: 'upsert', patch: { roadmap_hidden: 'done' }, hlc: clock.now() }],
+      },
+    });
+    assert.deepEqual(pushed.accepted, []);
+    assert.equal(pushed.rejected.length, 1);
+    assert.equal(pushed.rejected[0].status, 403);
+    assert.equal(pushed.rejected[0].code, 'roadmap_hide_forbidden');
+    assert.equal((await ok(`/api/products/${theirs}`, { cookie: author.cookie })).roadmap_hidden, null);
   });
 });

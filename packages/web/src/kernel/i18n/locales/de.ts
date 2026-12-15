@@ -47,6 +47,7 @@ export const de: Catalogue = {
   'error.unauthorized': 'Nicht angemeldet, oder E-Mail, Passwort bzw. Code stimmen nicht',
   'error.totpRequired': 'Ein Code aus deiner Authenticator-App wird benötigt',
   'error.forbidden': 'Dazu fehlt dir die Berechtigung',
+  'error.roadmapHideForbidden': 'Nur wer für dieses Produkt verantwortlich ist oder Admins können es von der Roadmap nehmen oder zurückholen — die Änderung wurde zurückgenommen',
   'error.notFound': 'Nicht gefunden — vielleicht wurde es gelöscht',
   'error.tooLarge': 'Das ist zu groß für den Server',
   'error.rateLimited': 'Zu viele Versuche — kurz warten und noch einmal versuchen',

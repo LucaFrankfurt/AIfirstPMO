@@ -46,6 +46,7 @@ export const en = {
   'error.unauthorized': 'Not signed in, or the email, password or code is not right',
   'error.totpRequired': 'A code from your authenticator app is needed',
   'error.forbidden': 'You are not allowed to do that',
+  'error.roadmapHideForbidden': 'Only whoever answers for this product, or an admin, can take it off the roadmap or put it back — the change was undone',
   'error.notFound': 'Not found — it may have been deleted',
   'error.tooLarge': 'That is too large for the server',
   'error.rateLimited': 'Too many attempts — wait a moment and try again',

@@ -11,6 +11,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { duration } from '@kolibri/shared';
 import { dismissRejected, pull, subscribeSync, type RejectedChange, type SyncStatus } from '../sync/sync';
+import { byId } from '../sync/store';
 import { clockOffset, NOTICEABLE } from '../sync/clock';
 import { currentLocale, useT, type TranslationKey } from '../i18n/i18n';
 import { chipDot } from './ui/chip';
@@ -111,8 +112,15 @@ function SyncPill() {
   );
 }
 
+/**
+ * What a refused change was about: the words it carried, or — for a change
+ * that carried none, such as taking a product off the roadmap — the name of
+ * the row it was made to. Without that the line read "product" and nothing
+ * else, which is a refusal nobody can act on.
+ */
 const preview = (change: RejectedChange): string => {
-  const text = change.patch.title ?? change.patch.name ?? change.patch.content ?? change.patch.body;
+  const row = byId(change.entity, change.entityId) as Record<string, unknown> | undefined;
+  const text = change.patch.title ?? change.patch.name ?? change.patch.content ?? change.patch.body ?? row?.title ?? row?.name;
   return `${change.entity}${typeof text === 'string' && text ? ` · ${text}` : ''}`;
 };
 

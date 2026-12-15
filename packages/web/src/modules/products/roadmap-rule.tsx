@@ -9,10 +9,14 @@
  * it took off, so the person who set it sees the board change rather than
  * waiting for the next hourly pass.
  *
- * Read over the network, not from the device's copy: it is a setting of the
- * workspace, not a row, and a device that is offline simply does not say what
- * the rule is. That is honest — it does not know — and it never acts on it;
- * the server does.
+ * Read over the network — it is a setting of the workspace, not a row the
+ * mirror keeps — and remembered on the device as the server last said it, so
+ * the roadmap still says what the rule is on a train. The first version said
+ * nothing offline, which read as "there is no rule" to exactly the person
+ * wondering where a product went. A remembered rule can be out of date; it is
+ * never acted on here — the server is what applies it — and the next answer
+ * replaces it. Changing it needs the server, and says so when it cannot reach
+ * it, through the same error every request gives.
  */
 import { useEffect, useState } from 'react';
 import { AUTO_HIDE_DAYS } from '@kolibri/shared';
@@ -26,19 +30,47 @@ import { useToast } from '../../kernel/design-system/ui/toast';
 
 interface Rule { hide_available_after_days: number | null }
 
-/** The rule as the server last said it, or undefined while nobody knows. */
+/** Where this device keeps the rule it last heard, per workspace. */
+const RULE_KEY = (workspaceId: string) => `kolibri.roadmapRule.${workspaceId}`;
+
+const remembered = (workspaceId: string): Rule | undefined => {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(RULE_KEY(workspaceId)) ?? 'null') as Rule | null;
+    // Anything but the one shape is nothing remembered: a corrupt entry must
+    // not say a rule exists that nobody set.
+    const days = parsed?.hide_available_after_days;
+    return parsed && (days === null || (typeof days === 'number' && days > 0)) ? { hide_available_after_days: days } : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+const remember = (workspaceId: string, rule: Rule): void => {
+  try { localStorage.setItem(RULE_KEY(workspaceId), JSON.stringify(rule)); } catch { /* storage refused: it is fetched again next time */ }
+};
+
+/** The rule as the server last said it — remembered, then asked again — or undefined while nobody knows. */
 function useRule(): [Rule | undefined, (rule: Rule) => void] {
   const { workspaceId } = useSession();
-  const [rule, setRule] = useState<Rule | undefined>(undefined);
+  const [rule, setRule] = useState<Rule | undefined>(() => (workspaceId ? remembered(workspaceId) : undefined));
   useEffect(() => {
     let live = true;
     if (!workspaceId) return undefined;
+    setRule(remembered(workspaceId));
     api.get<Rule>(`/api/workspaces/${workspaceId}/roadmap-rule`)
-      .then((found) => { if (live) setRule(found); })
-      .catch(() => { if (live) setRule(undefined); });
+      .then((found) => {
+        remember(workspaceId, found);
+        if (live) setRule(found);
+      })
+      // Unreachable is not "no rule": what was remembered stays on screen.
+      .catch(() => undefined);
     return () => { live = false; };
   }, [workspaceId]);
-  return [rule, setRule];
+  const save = (next: Rule) => {
+    if (workspaceId) remember(workspaceId, next);
+    setRule(next);
+  };
+  return [rule, save];
 }
 
 /**
