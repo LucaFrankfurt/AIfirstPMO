@@ -240,6 +240,23 @@ export const PRODUCT_LINK_KINDS = ['project', 'module', 'cycle', 'task', 'page']
 export type ProductLinkKind = (typeof PRODUCT_LINK_KINDS)[number];
 
 /**
+ * Why a product or a topic was taken off the roadmap.
+ *
+ * Off the roadmap is not off the catalogue, and that is why this is not
+ * `archived` or `status: retired` again. A product that is *done* — available,
+ * nothing more planned — is still sold: archiving it would take it out of the
+ * price list, retiring it would say nobody sells it, and both would be wrong.
+ * What is true is that the roadmap, which is about what is coming, has nothing
+ * left to say about it. The same for a topic somebody decided not to do.
+ *
+ * A reason rather than a flag, because the first question about a product that
+ * is not on the roadmap is why, and "done" and "out of scope" send a
+ * salesperson in opposite directions. `other` takes a note; every reason may.
+ */
+export const ROADMAP_HIDE_REASONS = ['done', 'out_of_scope', 'on_hold', 'other'] as const;
+export type RoadmapHideReason = (typeof ROADMAP_HIDE_REASONS)[number];
+
+/**
  * What a price *is*, when a product has several.
  *
  * Almost every product has more than one, and a model with a single `price`
@@ -2187,6 +2204,16 @@ export interface Product extends Base {
   work_done?: number;
   /** Who is told when it changes rung, besides its owner. */
   watchers?: ID[];
+  /**
+   * Why it is off the roadmap, or null when it is on it. See
+   * `ROADMAP_HIDE_REASONS`. For everybody: the reason is a fact about the
+   * product, not a reader's preference — that is what `archived` is for.
+   */
+  roadmap_hidden?: RoadmapHideReason | null;
+  /** What somebody wrote about why. Cleared when it comes back. */
+  roadmap_hidden_note?: string | null;
+  /** When it was taken off. Stamped by the server. */
+  roadmap_hidden_at?: number | null;
 }
 
 /**

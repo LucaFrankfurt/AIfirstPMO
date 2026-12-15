@@ -8,11 +8,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  PRODUCT_LINK_KINDS, PRODUCT_STAGES, isProductStage, productLinkId,
-  type Activity, type Product, type ProductLinkKind, type ProductStage, type RoadmapItem,
+  PRODUCT_LINK_KINDS, PRODUCT_STAGES, ROADMAP_HIDE_REASONS, hiddenOf, isProductStage, productLinkId,
+  type Activity, type Product, type ProductLinkKind, type ProductStage, type RoadmapHideReason, type RoadmapItem,
 } from '@kolibri/shared';
 import {
-  HealthChip, NextLine, SalesAnswers, Signals, StageChip, StageLadder, WorkLine, kindKey, linkedIds,
+  HealthChip, HiddenNotice, NextLine, SalesAnswers, Signals, StageChip, StageLadder, WorkLine, kindKey, linkedIds,
   stageHintKey, stageKey, targetLine, useRoadmap,
 } from './roadmap';
 import { useT, type TranslationKey } from '../../kernel/i18n/i18n';
@@ -56,6 +56,8 @@ export function ProductRoadmap({ product, actions }: { product: Product; actions
   const entry = entries.find((row) => row.product.id === product.id);
   const [editing, setEditing] = useState(false);
   const [linking, setLinking] = useState(false);
+  const [hiding, setHiding] = useState(false);
+  const hidden = hiddenOf(product);
 
   if (!entry) return null;
   const byKind = PRODUCT_LINK_KINDS
@@ -67,7 +69,11 @@ export function ProductRoadmap({ product, actions }: { product: Product; actions
       {/* Said rather than hidden: the roadmap leaves retired and archived
           products out, and a reader who arrives here from a link should not
           have to wonder why the product is missing from it. */}
-      {(product.status === 'retired' || !!product.archived) && <p className={noticeWarn}>{t('roadmap.notOnRoadmap')}</p>}
+      {/* Taken off on purpose, with a reason: said first, with the way back
+          beside it, because a product that vanished from the roadmap is the
+          question somebody arrives here with. */}
+      {hidden && <HiddenNotice product={product} hidden={hidden} />}
+      {!hidden && (product.status === 'retired' || !!product.archived) && <p className={noticeWarn}>{t('roadmap.notOnRoadmap')}</p>}
 
       <div className="grid gap-2.5 rounded border border-line bg-raised p-3.5">
         <div className="flex flex-wrap items-center gap-2">
@@ -119,6 +125,7 @@ export function ProductRoadmap({ product, actions }: { product: Product; actions
           <Button onClick={() => setLinking(true)}><Icon name="link" size={13} /> {t('roadmap.link')}</Button>
           <WatchButton product={product} />
           {actions}
+          {!hidden && <Button onClick={() => setHiding(true)}>{t('roadmap.hide')}</Button>}
         </div>
       )}
 
@@ -142,6 +149,7 @@ export function ProductRoadmap({ product, actions }: { product: Product; actions
       <Link className="inline-flex min-h-6 w-fit items-center text-label text-accent" to="/roadmap">{t('roadmap.allRoadmap')}</Link>
 
       {editing && <RoadmapForm product={product} onClose={() => setEditing(false)} />}
+      {hiding && <HideSheet product={product} onClose={() => setHiding(false)} />}
       {linking && <LinkPicker product={product} linked={linkedIds(entry)} onClose={() => setLinking(false)} />}
     </div>
   );
@@ -174,8 +182,55 @@ function WatchButton({ product }: { product: Product }) {
   );
 }
 
+/**
+ * Taking a product off the roadmap, and saying why.
+ *
+ * A reason is required and a note is not, because the reason is what the next
+ * reader needs first — "done" and "out of scope" send a salesperson in opposite
+ * directions — and the note is for what the reason cannot say. The sheet says
+ * what does not happen, because the fear is that it disappears: it stays in
+ * the catalogue, keeps its links and its history, and comes back with a click.
+ */
+function HideSheet({ product, onClose }: { product: Product; onClose: () => void }) {
+  const t = useT();
+  const toast = useToast();
+  const [reason, setReason] = useState<RoadmapHideReason>('done');
+  const [note, setNote] = useState('');
+  return (
+    <Sheet
+      title={t('roadmap.hideTitle', { name: product.name })}
+      onClose={onClose}
+      footer={(
+        <Button
+          variant="primary"
+          onClick={() => {
+            update('product', product.id, { roadmap_hidden: reason, roadmap_hidden_note: note.trim() || null });
+            toast(t('roadmap.hiddenDone', { name: product.name }));
+            onClose();
+          }}
+        >
+          {t('roadmap.hide')}
+        </Button>
+      )}
+    >
+      <p className="text-label text-muted">{t('roadmap.hideHint')}</p>
+      <div className={formField}>
+        <label htmlFor="rm-hide-reason">{t('roadmap.hideReason')}</label>
+        <Select id="rm-hide-reason" value={reason} onChange={(event) => setReason(event.target.value as RoadmapHideReason)}>
+          {ROADMAP_HIDE_REASONS.map((each) => <option key={each} value={each}>{t(`roadmap.hidden.${each}` as TranslationKey)}</option>)}
+        </Select>
+      </div>
+      <div className={formField}>
+        <label htmlFor="rm-hide-note">{t('roadmap.hideNote')}</label>
+        <Textarea id="rm-hide-note" rows={3} value={note} placeholder={t('roadmap.hideNotePlaceholder')}
+          onChange={(event) => setNote(event.target.value)} />
+      </div>
+    </Sheet>
+  );
+}
+
 /** The lines of a product's trail that mean something on a roadmap. */
-const HISTORY_FIELDS = new Set(['stage', 'target_stage', 'target_date', 'kind', 'status']);
+const HISTORY_FIELDS = new Set(['stage', 'target_stage', 'target_date', 'kind', 'status', 'roadmap_hidden']);
 
 /**
  * Where it has stood, and when it moved — read from the activity trail.
@@ -225,6 +280,10 @@ function ProductHistory({ product }: { product: Product }) {
         if (row.new_value === 'topic') return t('roadmap.history.toTopic');
         if (row.old_value === 'topic') return t('roadmap.history.toProduct');
         return null;
+      case 'roadmap_hidden':
+        return row.new_value
+          ? t('roadmap.history.hidden', { reason: t(`roadmap.hidden.${(ROADMAP_HIDE_REASONS as readonly string[]).includes(row.new_value) ? row.new_value : 'other'}` as TranslationKey) })
+          : t('roadmap.history.shown');
       default:
         return null;
     }

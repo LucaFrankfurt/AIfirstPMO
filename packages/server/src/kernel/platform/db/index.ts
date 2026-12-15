@@ -294,6 +294,11 @@ for (const [table, column, definition] of [
   ['products', 'work_total', 'INTEGER NOT NULL DEFAULT 0'],
   ['products', 'work_done', 'INTEGER NOT NULL DEFAULT 0'],
   ['products', 'watchers', `TEXT NOT NULL DEFAULT '[]'`],
+  // Off the roadmap, and why. NULL on every product before it, which is what
+  // each of them was: on the roadmap. Read defensively, as the rest here.
+  ['products', 'roadmap_hidden', 'TEXT'],
+  ['products', 'roadmap_hidden_note', 'TEXT'],
+  ['products', 'roadmap_hidden_at', 'INTEGER'],
   // A product's trail, and the product a notification is about. In the same
   // commit as the code that writes them — `decision_id` above says why.
   ['activities', 'product_id', 'TEXT'],

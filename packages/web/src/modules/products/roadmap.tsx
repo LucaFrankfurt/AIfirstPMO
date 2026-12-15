@@ -19,14 +19,18 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  isTopic, onRoadmap, PRODUCT_STAGES, ROADMAP_LANES, byRoadmap, productLinkId, roadmap, stageRank,
-  type ProductLink, type ProductStage, type RoadmapEntry, type RoadmapHealth, type RoadmapItem,
+  hiddenOf, isTopic, onRoadmap, PRODUCT_STAGES, ROADMAP_LANES, byRoadmap, productLinkId, roadmap, stageRank,
+  type Product, type ProductLink, type ProductStage, type RoadmapEntry, type RoadmapHealth, type RoadmapItem,
   type RoadmapSignal, type RoadmapWorld, type SalesGuidance,
 } from '@kolibri/shared';
 import { roadmapHref } from './address';
 import { useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { list, useQuery } from '../../kernel/sync/store';
+import { update } from '../../kernel/sync/mutations';
+import { useCanWrite } from '../../kernel/identity/session';
+import { Button } from '../../kernel/design-system/ui/button';
 import { Chip } from '../../kernel/design-system/ui/chip';
+import { useToast } from '../../kernel/design-system/ui/toast';
 import { Empty } from '../../kernel/design-system/ui/empty';
 import { Progress } from '../../kernel/design-system/ui/progress';
 import { SectionHeading } from '../../kernel/design-system/ui/section';
@@ -236,6 +240,46 @@ export function NextLine({ item }: { item: RoadmapItem | null }) {
   );
 }
 
+/**
+ * Why it is off the roadmap, when, and the way back — all in one box.
+ *
+ * Here rather than beside the product's tab, so the roadmap screen's own list
+ * of what is hidden and the tab show a product the same way — and the tab
+ * already imports from this file, which the other direction would knot.
+ */
+export function HiddenNotice({ product, hidden, compact }: {
+  product: Product;
+  hidden: NonNullable<ReturnType<typeof hiddenOf>>;
+  compact?: boolean;
+}) {
+  const t = useT();
+  const toast = useToast();
+  const canWrite = useCanWrite();
+  return (
+    <div className={cn('grid gap-1.5 rounded border border-line bg-raised p-3', compact && 'p-2.5')}>
+      <div className="flex flex-wrap items-center gap-2">
+        {compact && <Link className="font-semibold leading-6 text-fg hover:text-accent" to={roadmapHref(product)}>{product.name}</Link>}
+        <Chip>{t(`roadmap.hidden.${hidden.reason}` as TranslationKey)}</Chip>
+        {!compact && <span className="text-body">{t('roadmap.hiddenNotice')}</span>}
+        {hidden.since && <span className="text-label text-muted">{t('roadmap.since', { date: shortDate(hidden.since) })}</span>}
+        <span className="flex-1" />
+        {canWrite && (
+          <Button
+            size="sm"
+            onClick={() => {
+              update('product', product.id, { roadmap_hidden: null });
+              toast(t('roadmap.unhiddenDone', { name: product.name }));
+            }}
+          >
+            {t('roadmap.unhide')}
+          </Button>
+        )}
+      </div>
+      {hidden.note && <p className="whitespace-pre-wrap text-label text-soft">{hidden.note}</p>}
+    </div>
+  );
+}
+
 /* --------------------------------------------------------------- the board */
 
 type View = 'lanes' | 'timeline';
@@ -254,16 +298,50 @@ export function RoadmapBoard() {
   const t = useT();
   const all = useRoadmap();
   const [view, setView] = useState<View>('lanes');
+  const [showHidden, setShowHidden] = useState(false);
   const entries = useMemo(() => all.filter((entry) => onRoadmap(entry.product)).sort(byRoadmap), [all]);
+  /*
+   * What somebody took off the roadmap with a reason — not what the catalogue
+   * retired or a reader archived, which have their own way back there. Listed
+   * on request rather than always, because the point of taking a product off
+   * is that it stops being in the way; and listed at all, because a door that
+   * only opens one way is the mistake the catalogue's archive made first.
+   */
+  const hidden = useMemo(() => all
+    .filter((entry) => !entry.product.deleted_at && !Number(entry.product.archived) && entry.product.status !== 'retired')
+    .map((entry) => ({ product: entry.product, hidden: hiddenOf(entry.product) }))
+    .filter((row): row is { product: RoadmapEntry['product']; hidden: NonNullable<ReturnType<typeof hiddenOf>> } => !!row.hidden)
+    .sort((a, b) => (b.hidden.since ?? 0) - (a.hidden.since ?? 0) || a.product.name.localeCompare(b.product.name)), [all]);
+
+  const hiddenList = showHidden && hidden.length > 0 && (
+    <section aria-label={t('roadmap.hiddenTitle')}>
+      <SectionHeading>{t('roadmap.hiddenTitle')} <span className="text-label font-normal text-muted">· {hidden.length}</span></SectionHeading>
+      <p className="mb-2 text-label text-muted">{t('roadmap.hiddenTitleHint')}</p>
+      <div className="grid gap-2">
+        {hidden.map(({ product, hidden: why }) => <HiddenNotice key={product.id} product={product} hidden={why} compact />)}
+      </div>
+    </section>
+  );
+  const hiddenToggle = hidden.length > 0 && (
+    <Button size="sm" variant="ghost" className="w-fit" onClick={() => setShowHidden(!showHidden)}>
+      {showHidden ? t('roadmap.hideHidden') : t('roadmap.showHidden', { count: hidden.length })}
+    </Button>
+  );
 
   if (!entries.length) {
+    // Everything taken off is not nothing there: the way to it is the action.
     return (
-      <Empty
-        emoji="🧭"
-        title={t('roadmap.emptyTitle')}
-        hint={t('roadmap.emptyHint')}
-        action={<Link className="inline-flex min-h-6 items-center text-accent" to="/products">{t('roadmap.toCatalogue')}</Link>}
-      />
+      <div className="grid gap-3.5">
+        <Empty
+          emoji="🧭"
+          title={t('roadmap.emptyTitle')}
+          hint={t('roadmap.emptyHint')}
+          action={hidden.length
+            ? hiddenToggle
+            : <Link className="inline-flex min-h-6 items-center text-accent" to="/products">{t('roadmap.toCatalogue')}</Link>}
+        />
+        {hiddenList}
+      </div>
     );
   }
 
@@ -295,6 +373,9 @@ export function RoadmapBoard() {
       </div>
 
       {view === 'lanes' ? <Lanes entries={entries} /> : <Timeline entries={entries} />}
+
+      {hiddenToggle}
+      {hiddenList}
     </div>
   );
 }

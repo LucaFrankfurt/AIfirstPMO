@@ -469,6 +469,31 @@ The two signals that compare the ladder with the catalogue (`offered_not_ready`,
 not offered on its own is what a feature *is* — and the signals about the work
 apply unchanged.
 
+### Off the roadmap
+
+A product that is done — available, nothing more planned — has nothing left to
+say on a roadmap about what is coming, and is still sold. A topic somebody
+decided not to do is the same case from the other end. Neither is `archived`,
+which is a reader saying "off my screen" and takes it out of the catalogue too,
+nor `status: retired`, which says nobody sells it. So a product or a topic can
+be **taken off the roadmap with a reason**: done, out of scope, on hold, or
+another one, with a note for what the reason cannot say.
+
+- **For everybody.** The reason is a fact about the product, not a reader's
+  preference, and everybody sees it — "done" and "out of scope" send a
+  salesperson in opposite directions.
+- **Not a one-way door.** The roadmap lists what is hidden on request, each with
+  its reason, its note, since when, and *Show on the roadmap again*. Coming back
+  clears the note and the stamp; the trail keeps both moves.
+- **A word an older build does not know reads as `other`**, on the server and on
+  the device (`hiddenOf`): a product somebody took off must not come back on a
+  phone because the phone did not know the word they chose.
+- It stays in the catalogue with its prices, links, history and its work count,
+  and out of the lanes, the timeline, the figures above them and the picker that
+  links work to a product. Over MCP, `product_roadmap` leaves it out unless
+  `include_hidden` asks, and then says why in `hidden`; `update_product` with
+  `roadmap_hidden` takes one off and `null` puts it back.
+
 ### Linked work
 
 A product is linked to the work that is part of it — projects, modules, cycles,

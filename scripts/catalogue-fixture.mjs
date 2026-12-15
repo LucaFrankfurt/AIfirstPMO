@@ -145,6 +145,16 @@ export async function switchOnProducts(page) {
       target_stage: 'pilot',
       target_date: `${new Date().getUTCFullYear() + 1}-06-30`,
     });
+    // A topic taken off the roadmap, so the roadmap draws the button that lists
+    // what is hidden — a control nothing would otherwise put on a screen.
+    await post(`/api/workspaces/${workspace}/products`, {
+      name: 'Faxanbindung',
+      kind: 'topic',
+      status: 'draft',
+      stage: 'idea',
+      roadmap_hidden: 'out_of_scope',
+      roadmap_hidden_note: 'Kein Kunde hat danach gefragt.',
+    });
     const projects = await (await fetch(`/api/workspaces/${workspace}/projects`)).json();
     const project = Array.isArray(projects) ? projects.find((row) => !row.is_container) : null;
     if (project) {

@@ -21,8 +21,8 @@
  * milestone comes next, whether a date has passed — is counted here.
  */
 import {
-  PRODUCT_LINK_KINDS, PRODUCT_STAGES, isDoneGroup, isTopic,
-  type ID, type ISODate, type Product, type ProductLink, type ProductLinkKind, type ProductStage,
+  PRODUCT_LINK_KINDS, PRODUCT_STAGES, ROADMAP_HIDE_REASONS, isDoneGroup, isTopic,
+  type ID, type RoadmapHideReason, type ISODate, type Product, type ProductLink, type ProductLinkKind, type ProductStage,
 } from '../../kernel/registry/types.ts';
 
 /* ------------------------------------------------------------- the ladder */
@@ -521,15 +521,46 @@ export function roadmapHealth(stage: ProductStage | null, signals: readonly Road
 }
 
 /**
+ * Why a product is off the roadmap, or null when it is on it.
+ *
+ * The only reader of `roadmap_hidden`, for the trap in `CLAUDE.md`: a device
+ * that synced its products before the field has none, and that is "on the
+ * roadmap", which is what every one of them was. A reason a newer build added
+ * reads as `other` rather than as nothing — a product somebody took off the
+ * roadmap must not come back on an older phone because the phone did not know
+ * the word.
+ */
+export function hiddenOf(
+  product: Pick<Product, 'roadmap_hidden' | 'roadmap_hidden_note' | 'roadmap_hidden_at'>,
+): { reason: RoadmapHideReason; note: string | null; since: number | null } | null {
+  // Read as a string whatever the type says: a newer build's word, or an empty
+  // one a sync batch left, both arrive here and both have to mean something.
+  const raw: string | null = typeof product.roadmap_hidden === 'string' ? product.roadmap_hidden : null;
+  if (!raw) return null;
+  return {
+    reason: (ROADMAP_HIDE_REASONS as readonly string[]).includes(raw) ? raw as RoadmapHideReason : 'other',
+    note: product.roadmap_hidden_note ?? null,
+    since: typeof product.roadmap_hidden_at === 'number' ? product.roadmap_hidden_at : null,
+  };
+}
+
+/**
  * Which products belong on the roadmap at all.
  *
  * Not the archived ones — archiving is a reader saying "off my screen" — and
  * not the retired ones: the roadmap is about what is coming and what can be
  * sold, and a product nobody sells any more is neither. It keeps its place in
  * the catalogue, where what *happened* is read.
+ *
+ * And not the ones somebody took off it with a reason (`hiddenOf`): done, out
+ * of scope, on hold. Those stay in the catalogue — a product that is done is
+ * still sold — and are listed apart on the roadmap screen, with the reason and
+ * the way back, so taking one off is never a door that only opens one way.
  */
-export const onRoadmap = (product: Pick<Product, 'archived' | 'status' | 'deleted_at'>): boolean =>
-  !product.deleted_at && !Number(product.archived) && product.status !== 'retired';
+export const onRoadmap = (
+  product: Pick<Product, 'archived' | 'status' | 'deleted_at' | 'roadmap_hidden'>,
+): boolean =>
+  !product.deleted_at && !Number(product.archived) && product.status !== 'retired' && !hiddenOf(product);
 
 /**
  * The roadmap's lanes, in the order it is read.

@@ -740,7 +740,7 @@ const TRACKED_FIELDS = new Set([
  * became a pilot.
  */
 const PRODUCT_TRACKED = new Set([
-  'name', 'stage', 'target_stage', 'target_date', 'kind', 'status', 'archived',
+  'name', 'stage', 'target_stage', 'target_date', 'kind', 'status', 'archived', 'roadmap_hidden',
 ]);
 
 function recordActivity(entity: EntityName, row: Row, before: Row | undefined, changed: Record<string, unknown>, opts: WriteOpts): void {

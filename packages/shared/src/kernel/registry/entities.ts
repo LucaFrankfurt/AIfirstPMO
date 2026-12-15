@@ -293,13 +293,14 @@ export const ENTITIES = {
       'capabilities', 'archived', 'sort_order',
       // The roadmap's. Added after the table synced — read through `stageOf`.
       'stage', 'target_stage', 'target_date', 'audience', 'limitations', 'watchers',
+      'roadmap_hidden', 'roadmap_hidden_note',
     ],
     /*
      * The write path's, not a client's: when the rung last moved, and the work
      * total over everything linked, which only the server can count because
      * only the server can see every private project. See `recountWork`.
      */
-    serverOnly: ['stage_changed_at', 'work_total', 'work_done'],
+    serverOnly: ['stage_changed_at', 'work_total', 'work_done', 'roadmap_hidden_at'],
     json: ['capabilities', 'watchers'],
   },
   productGroup: {

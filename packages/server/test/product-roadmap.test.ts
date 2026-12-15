@@ -16,7 +16,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  byRoadmap, catalogue, onRoadmap, productLinkId, roadmap, roadmapSignals, salesGuidance, stageOf, targetOf,
+  byRoadmap, catalogue, hiddenOf, onRoadmap, productLinkId, roadmap, roadmapSignals, salesGuidance, stageOf, targetOf,
   type Product, type ProductLink, type ProductLinkKind, type RoadmapTask, type RoadmapWorld,
 } from '@kolibri/shared';
 
@@ -285,5 +285,25 @@ describe('the shared count', () => {
     const entry = only([product({ stage: 'building', status: 'draft', work_total: 4, work_done: 0 })], [], world());
     assert.ok(!entry.signals.includes('no_work'));
     assert.equal(entry.health, 'on_track');
+  });
+});
+
+describe('taken off the roadmap', () => {
+  it('leaves a product off the roadmap and in the catalogue', () => {
+    const done = product({ stage: 'available', roadmap_hidden: 'done' });
+    assert.equal(onRoadmap(done), false);
+    // Still sold: a product that is done is not retired, and the catalogue counts it.
+    const entries = catalogue({ products: [done], pricesOf: () => [], costsOf: () => [], months: 12, deliveries: 1, today: TODAY });
+    assert.equal(entries.length, 1);
+  });
+
+  it('reads a row with no reason as on the roadmap, and a reason it does not know as other', () => {
+    // A device that synced the product before the field has none, which is
+    // what every product was; a newer build's word must not bring one back.
+    assert.equal(hiddenOf(product()), null);
+    assert.equal(hiddenOf(product({ roadmap_hidden: '' as never })), null);
+    assert.equal(hiddenOf(product({ roadmap_hidden: 'superseded' as never }))?.reason, 'other');
+    assert.deepEqual(hiddenOf(product({ roadmap_hidden: 'out_of_scope', roadmap_hidden_note: 'Kein Markt', roadmap_hidden_at: 5 })),
+      { reason: 'out_of_scope', note: 'Kein Markt', since: 5 });
   });
 });

@@ -513,6 +513,11 @@ CREATE TABLE IF NOT EXISTS products (
   work_done    INTEGER NOT NULL DEFAULT 0,
   -- Who is told when it moves up or down the ladder, besides its owner.
   watchers     TEXT NOT NULL DEFAULT '[]',
+  -- Off the roadmap, and why: done | out_of_scope | on_hold | other. NULL is on
+  -- it. Not `archived` and not `retired`: a product that is done is still sold.
+  roadmap_hidden      TEXT,
+  roadmap_hidden_note TEXT,
+  roadmap_hidden_at   INTEGER,
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL,
   deleted_at   INTEGER,

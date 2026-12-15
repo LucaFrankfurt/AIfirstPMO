@@ -17,7 +17,7 @@
  * agree" can be true for everybody at once.
  */
 import {
-  isProductLinkKind, onRoadmap, PRODUCT_LINK_KINDS, PRODUCT_STAGES, productLinkId, roadmap, byRoadmap,
+  hiddenOf, isProductLinkKind, onRoadmap, PRODUCT_LINK_KINDS, PRODUCT_STAGES, productLinkId, roadmap, byRoadmap,
   type ProductLinkKind, type Product, type RoadmapItem, type RoadmapEntry,
 } from '@kolibri/shared';
 import { get, type Row } from '../../../kernel/platform/db/index.ts';
@@ -29,6 +29,17 @@ import {
   findCycle, findModule, findPage, findProduct, findProject, findTask, McpError, productsOf, requireFeature,
   requireWrite, str, type McpCtx, type ToolDef, workspaceOf, writeOpts,
 } from '../kit.ts';
+
+/** Why a product is not on the roadmap, in one shape whichever reason it is. */
+function hiddenView(product: Product): { reason: string; note: string | null; since: string | null } | null {
+  const hidden = hiddenOf(product);
+  if (hidden) {
+    return { reason: hidden.reason, note: hidden.note, since: hidden.since ? new Date(hidden.since).toISOString() : null };
+  }
+  if (product.status === 'retired') return { reason: 'retired', note: null, since: null };
+  if (Number(product.archived)) return { reason: 'archived', note: null, since: null };
+  return null;
+}
 
 /** One linked thing, as every answer here states it. */
 const itemView = (item: RoadmapItem) => ({
@@ -58,6 +69,9 @@ function entryView(entry: RoadmapEntry): Record<string, unknown> {
     // A topic is on the roadmap without being sold; `offered` says nothing about one.
     kind: product.kind === 'topic' ? 'topic' : 'product',
     offered: product.kind === 'topic' ? null : product.status,
+    // Why it is off the roadmap, when it is: a reason somebody chose, or the
+    // catalogue's own — retired or archived. Null when it is on it.
+    hidden: hiddenView(product),
     stage: entry.stage,
     // When the rung last moved, as the server stamped it; null where nobody knows.
     stage_since: product.stage_changed_at ? new Date(Number(product.stage_changed_at)).toISOString() : null,
@@ -136,15 +150,20 @@ export const roadmapTools: ToolDef[] = [
       + `(${PRODUCT_STAGES.join(' → ')}), what sales may do with it (demo, sell), what it is aiming `
       + 'at and by when, who it is for and what it does not do yet, the work linked to it and how much '
       + 'of that is done, the next milestone, and signals where something needs a second look — late, '
-      + 'a milestone overdue, or the catalogue offering something delivery says is not ready. Counts only '
-      + 'work the caller may see. Retired and archived products are left out unless asked for.',
+      + 'a milestone overdue, or the catalogue offering something delivery says is not ready. '
+      + 'What is off the roadmap — taken off as done, out of scope or on hold, retired, or archived — is left '
+      + 'out unless include_hidden asks for it. Take one off with update_product roadmap_hidden.',
     readOnly: true,
     schema: {
       type: 'object',
       properties: {
         product: { type: 'string', description: 'One product, by id, name or code. Omit for all of them' },
         stage: { type: 'string', enum: [...PRODUCT_STAGES], description: 'Only products on this rung' },
-        include_retired: { type: 'boolean', description: 'Also retired and archived products' },
+        include_hidden: {
+          type: 'boolean',
+          description: 'Also what is off the roadmap: taken off with a reason (done, out of scope, on hold), retired or archived. Each says why in `hidden`',
+        },
+        include_retired: { type: 'boolean', description: 'The older name of include_hidden' },
         workspace_id: { type: 'string' },
       },
     },
@@ -158,7 +177,7 @@ export const roadmapTools: ToolDef[] = [
       const today = todayFor(ctx.auth.userId);
       const products = productsOf(workspaceId)
         .map((row) => serialize('product', row) as unknown as Product)
-        .filter((product) => (one ? product.id === one.id : args.include_retired ? true : onRoadmap(product)));
+        .filter((product) => (one ? product.id === one.id : args.include_hidden || args.include_retired ? true : onRoadmap(product)));
       const { links, world } = roadmapWorldOf(workspaceId, ctx.auth.userId);
       const entries = roadmap(products, links, world, today)
         .filter((entry) => (args.stage ? entry.stage === args.stage : true))

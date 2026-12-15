@@ -4230,6 +4230,35 @@
               "auto"
             ]
           },
+          "roadmap_hidden": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "other",
+              "on_hold",
+              "done",
+              "out_of_scope",
+              null
+            ],
+            "description": "Why it is off the roadmap, or null when it is on it. See `ROADMAP_HIDE_REASONS`. For everybody: the reason is a fact about the product, not a reader's preference — that is what `archived` is for."
+          },
+          "roadmap_hidden_at": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "When it was taken off. Stamped by the server.",
+            "readOnly": true
+          },
+          "roadmap_hidden_note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What somebody wrote about why. Cleared when it comes back."
+          },
           "scope_amount": {
             "type": "number",
             "description": "The Umfang: how much of something one unit contains, and of what. Two fields rather than a sentence, because this is the number people compare products by — two days against three, twelve months against twenty-four — and a sentence cannot be sorted or added up. `scope_amount` is 0 when nobody has said, which is different from a product whose scope is genuinely nothing."

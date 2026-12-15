@@ -490,3 +490,45 @@ describe('being told when a product moves', () => {
     assert.ok(theirs.some((row: any) => /is a product now/.test(row.title)));
   });
 });
+
+describe('taking a product off the roadmap', () => {
+  let off = '';
+
+  before(async () => {
+    off = (await ok(`/api/workspaces/${workspace}/products`, {
+      cookie: author.cookie, body: { name: 'Faxanbindung', stage: 'available', status: 'active' },
+    })).id;
+  });
+
+  it('keeps a reason, stamps when, and reads a word it does not know as other', async () => {
+    const hidden = await ok(`/api/products/${off}`, {
+      cookie: author.cookie, method: 'PATCH', body: { roadmap_hidden: 'superseded', roadmap_hidden_note: 'Durch E-Mail ersetzt' },
+    });
+    assert.equal(hidden.roadmap_hidden, 'other', 'an older build must not bring it back for not knowing the word');
+    assert.ok(hidden.roadmap_hidden_at > 0);
+    assert.equal(hidden.roadmap_hidden_note, 'Durch E-Mail ersetzt');
+    assert.equal(hidden.status, 'active', 'off the roadmap is not off the catalogue');
+  });
+
+  it('is left out of the roadmap over MCP unless asked for, and says why when it is', async () => {
+    const plain = await tool(author.token, 'product_roadmap');
+    assert.ok(!plain.products.some((row: any) => row.id === off));
+    const all = await tool(author.token, 'product_roadmap', { include_hidden: true });
+    const row = all.products.find((entry: any) => entry.id === off);
+    assert.equal(row.hidden.reason, 'other');
+    assert.equal(row.hidden.note, 'Durch E-Mail ersetzt');
+    assert.ok((await tool(author.token, 'list_products')).products.some((entry: any) => entry.id === off), 'and it is still in the catalogue');
+  });
+
+  it('comes back with its note and stamp cleared, and the trail keeps both moves', async () => {
+    await tool(author.token, 'update_product', { product: off, roadmap_hidden: null });
+    const back = await ok(`/api/products/${off}`, { cookie: author.cookie });
+    assert.equal(back.roadmap_hidden, null);
+    assert.equal(back.roadmap_hidden_note, null, 'a note saying why it was off reads as a contradiction once it is on');
+    assert.equal(back.roadmap_hidden_at, null);
+    const trail = await ok(`/api/products/${off}/activity`, { cookie: author.cookie });
+    const moves = trail.filter((entry: any) => entry.field === 'roadmap_hidden').map((entry: any) => entry.new_value ?? null);
+    assert.deepEqual(moves.sort(), ['other', null].sort());
+    await assert.rejects(() => tool(author.token, 'update_product', { product: off, roadmap_hidden: 'gone' }), /roadmap_hidden must be one of/);
+  });
+});

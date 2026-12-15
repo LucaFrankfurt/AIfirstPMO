@@ -12,7 +12,7 @@ import {
   COST_BASIS, COST_CATEGORIES, COST_RECURRENCES, DEFAULT_ASSUMPTIONS,
   formatMoney, healthOfProduct, orderKey, overlappingPrices, PRICE_KINDS, priceChangeRefusal, priceFor,
   priceHistory,
-  CATALOGUE_KINDS, PRODUCT_KINDS, PRODUCT_STAGES, PRODUCT_STATUS, PROMOTION_KINDS, PROMOTION_STATUS, promotionPhase, raisePrice, RENEWALS,
+  CATALOGUE_KINDS, PRODUCT_KINDS, PRODUCT_STAGES, PRODUCT_STATUS, ROADMAP_HIDE_REASONS, PROMOTION_KINDS, PROMOTION_STATUS, promotionPhase, raisePrice, RENEWALS,
   retentionOf, simulate, unitCosts, type ProductAssumptions,
   type ProductContributor, type ProductCost, type ProductPart, type ProductPrice, type Promotion, type Product,
 } from '@kolibri/shared';
@@ -344,6 +344,11 @@ const ROADMAP_FIELDS = {
   target_date: { type: ['string', 'null'], description: 'YYYY-MM-DD the target rung should be reached by' },
   audience: { type: ['string', 'null'], description: 'Who it is for, in sales\' words' },
   limitations: { type: ['string', 'null'], description: 'What it does not do yet — what sales must not promise' },
+  roadmap_hidden: {
+    type: ['string', 'null'], enum: [...ROADMAP_HIDE_REASONS, null],
+    description: 'Take it off the roadmap, and why: done, out_of_scope, on_hold or other. It stays in the catalogue. Null puts it back on',
+  },
+  roadmap_hidden_note: { type: ['string', 'null'], description: 'Why it is off the roadmap, in words — read by everybody' },
 } as const;
 
 const roadmapPatch = (args: Record<string, any>) => patchOf(args, {
@@ -352,6 +357,8 @@ const roadmapPatch = (args: Record<string, any>) => patchOf(args, {
   target_date: (raw) => isoDay(raw, 'target_date'),
   audience: (raw) => str(raw) ?? null,
   limitations: (raw) => str(raw) ?? null,
+  roadmap_hidden: (raw) => (raw === null ? null : oneOf(raw, ROADMAP_HIDE_REASONS, 'roadmap_hidden')),
+  roadmap_hidden_note: (raw) => str(raw) ?? null,
 });
 
 export const productTools: ToolDef[] = [

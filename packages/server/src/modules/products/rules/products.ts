@@ -16,6 +16,7 @@
 import {
   capabilityName, COST_BASIS, COST_CATEGORIES, COST_RECURRENCES, ENTITIES, type EntityName, isProductLinkKind,
   isProductStage, PRICE_KINDS, PRODUCT_KINDS, PRODUCT_STATUS, PROMOTION_KINDS, PROMOTION_STATUS, RENEWALS,
+  ROADMAP_HIDE_REASONS,
 } from '@kolibri/shared';
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
 import { badRequest, forbidden, HttpError } from '../../../kernel/platform/http.ts';
@@ -137,6 +138,30 @@ function applyProductInvariants(
      */
     if (values.stage !== undefined && (values.stage ?? null) !== (existing?.stage ?? null)) {
       settle('stage_changed_at', Date.now());
+    }
+    /*
+     * Off the roadmap, and why. A word that is not a reason becomes `other`
+     * rather than "on the roadmap": a product somebody took off must not come
+     * back because an older build did not know the word they chose. An empty
+     * one is "on the roadmap", which is what clearing the select means.
+     *
+     * Coming back clears the note and the stamp: the note explained why it was
+     * off, and a product on the roadmap carrying "replaced by the new module"
+     * reads as a contradiction. The trail keeps what it said.
+     */
+    if (values.roadmap_hidden !== undefined) {
+      const raw = typeof values.roadmap_hidden === 'string' ? values.roadmap_hidden.trim() : '';
+      const reason = !raw ? null : (ROADMAP_HIDE_REASONS as readonly string[]).includes(raw) ? raw : 'other';
+      if (reason !== values.roadmap_hidden) settle('roadmap_hidden', reason);
+      const was = existing?.roadmap_hidden ?? null;
+      if (reason && !was) settle('roadmap_hidden_at', Date.now());
+      if (!reason && was) {
+        settle('roadmap_hidden_at', null);
+        settle('roadmap_hidden_note', null);
+      }
+    }
+    if (typeof values.roadmap_hidden_note === 'string' && !(values.roadmap_hidden_note as string).trim()) {
+      settle('roadmap_hidden_note', null);
     }
   }
 
