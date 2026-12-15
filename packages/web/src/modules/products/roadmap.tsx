@@ -337,15 +337,18 @@ function Card({ entry }: { entry: RoadmapEntry }) {
         </Link>
         {product.code && <span className="text-caption text-muted">{product.code}</span>}
         {isTopic(product) && <Chip>{t('roadmap.topic')}</Chip>}
-        {entry.stage && product.stage_changed_at && (
-          <span className="text-caption text-muted">{t('roadmap.since', { date: shortDate(product.stage_changed_at) })}</span>
-        )}
         <HealthChip health={entry.health} />
       </div>
       <StageLadder stage={entry.stage} target={entry.target?.stage} />
+      {/* "Since" here rather than in the row above, which does not wrap: the
+          name, the code and the light already fill it on a phone, and a fourth
+          thing pushed the card 30px past the edge of a 340px screen. */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <SalesAnswers guidance={entry.guidance} />
-        <span className="text-label text-muted">{targetLine(t, entry)}</span>
+        <span className="text-label text-muted">
+          {entry.stage && product.stage_changed_at && `${t('roadmap.since', { date: shortDate(product.stage_changed_at) })} · `}
+          {targetLine(t, entry)}
+        </span>
       </div>
       {product.audience && <p className="text-label text-soft">{t('roadmap.forWhom', { audience: product.audience })}</p>}
       <WorkLine entry={entry} />
