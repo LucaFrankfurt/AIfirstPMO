@@ -346,7 +346,7 @@ const ROADMAP_FIELDS = {
   limitations: { type: ['string', 'null'], description: 'What it does not do yet — what sales must not promise' },
   roadmap_hidden: {
     type: ['string', 'null'], enum: [...ROADMAP_HIDE_REASONS, null],
-    description: 'Take it off the roadmap, and why: done, out_of_scope, on_hold or other. It stays in the catalogue. Null puts it back on',
+    description: 'Take it off the roadmap, and why: done, out_of_scope, on_hold or other. It stays in the catalogue. Null puts it back on. Only the product\'s owner or a workspace admin may',
   },
   roadmap_hidden_note: { type: ['string', 'null'], description: 'Why it is off the roadmap, in words — read by everybody' },
 } as const;

@@ -53,6 +53,13 @@ const en = {
   'notify.stage.available': 'Available',
   'notify.stage.sunset': 'Being phased out',
   'notify.stage.unassessed': 'Not assessed',
+  'notify.productHidden': '{name} is off the roadmap: {reason}',
+  'notify.productShown': '{name} is back on the roadmap',
+  'notify.productAutoHidden': '{name} has been available for {days} days and is off the roadmap: Done',
+  'notify.hidden.done': 'Done',
+  'notify.hidden.out_of_scope': 'Out of scope',
+  'notify.hidden.on_hold': 'On hold',
+  'notify.hidden.other': 'Another reason',
 
   /* The minutes of a meeting, when an assistant files them as a page. The
      browser has the same words in its own catalogue; see `MinutesWords`. */
@@ -228,6 +235,13 @@ const de: Catalogue = {
   'notify.stage.available': 'Verfügbar',
   'notify.stage.sunset': 'Läuft aus',
   'notify.stage.unassessed': 'Nicht eingeschätzt',
+  'notify.productHidden': '{name} ist von der Roadmap ausgeblendet: {reason}',
+  'notify.productShown': '{name} ist wieder auf der Roadmap',
+  'notify.productAutoHidden': '{name} ist seit {days} Tagen verfügbar und von der Roadmap ausgeblendet: Fertig',
+  'notify.hidden.done': 'Fertig',
+  'notify.hidden.out_of_scope': 'Out of Scope',
+  'notify.hidden.on_hold': 'Zurückgestellt',
+  'notify.hidden.other': 'Anderer Grund',
 
   'minutes.title': 'Protokoll: {title}',
   'minutes.attendees': 'Teilnehmende',
@@ -395,6 +409,13 @@ const fr: Catalogue = {
   'notify.stage.available': 'Disponible',
   'notify.stage.sunset': 'En fin de vie',
   'notify.stage.unassessed': 'Non évalué',
+  'notify.productHidden': '{name} est masqué de la feuille de route : {reason}',
+  'notify.productShown': '{name} est de retour sur la feuille de route',
+  'notify.productAutoHidden': '{name} est disponible depuis {days} jours et masqué de la feuille de route : terminé',
+  'notify.hidden.done': 'Terminé',
+  'notify.hidden.out_of_scope': 'Hors périmètre',
+  'notify.hidden.on_hold': 'En attente',
+  'notify.hidden.other': 'Autre raison',
 
   'minutes.title': 'Compte rendu : {title}',
   'minutes.attendees': 'Participants',

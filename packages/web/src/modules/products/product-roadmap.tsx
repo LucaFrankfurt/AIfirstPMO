@@ -13,7 +13,7 @@ import {
 } from '@kolibri/shared';
 import {
   HealthChip, HiddenNotice, NextLine, SalesAnswers, Signals, StageChip, StageLadder, WorkLine, kindKey, linkedIds,
-  stageHintKey, stageKey, targetLine, useRoadmap,
+  stageHintKey, stageKey, targetLine, useMayHide, useRoadmap,
 } from './roadmap';
 import { useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { byId, list, useQuery } from '../../kernel/sync/store';
@@ -58,6 +58,7 @@ export function ProductRoadmap({ product, actions }: { product: Product; actions
   const [linking, setLinking] = useState(false);
   const [hiding, setHiding] = useState(false);
   const hidden = hiddenOf(product);
+  const mayHide = useMayHide(product);
 
   if (!entry) return null;
   const byKind = PRODUCT_LINK_KINDS
@@ -125,7 +126,7 @@ export function ProductRoadmap({ product, actions }: { product: Product; actions
           <Button onClick={() => setLinking(true)}><Icon name="link" size={13} /> {t('roadmap.link')}</Button>
           <WatchButton product={product} />
           {actions}
-          {!hidden && <Button onClick={() => setHiding(true)}>{t('roadmap.hide')}</Button>}
+          {!hidden && mayHide && <Button onClick={() => setHiding(true)}>{t('roadmap.hide')}</Button>}
         </div>
       )}
 
@@ -253,7 +254,7 @@ function ProductHistory({ product }: { product: Product }) {
       .then((found) => { if (live) { setRows(found as Activity[]); setFailed(false); } })
       .catch(() => { if (live) setFailed(true); });
     return () => { live = false; };
-  }, [product.id, product.stage, product.target_stage, product.target_date, product.kind, product.status]);
+  }, [product.id, product.stage, product.target_stage, product.target_date, product.kind, product.status, product.roadmap_hidden]);
 
   const stage = (value: string | null) => t(stageKey(isProductStage(value) ? value : null));
   const say = (row: Activity): string | null => {
@@ -304,7 +305,12 @@ function ProductHistory({ product }: { product: Product }) {
           {lines.map(({ row, text }) => (
             <li key={row.id} className="flex flex-wrap items-baseline gap-x-2 text-body">
               <span className="text-label text-muted">{exactTime(row.created_at)}</span>
-              <span className="text-label text-soft">{members.get(String(row.actor_id))?.name ?? t('common.someone')}</span>
+              {/* The workspace's rule writes as `system` (`roadmap-rule.ts` on the
+                  server): said as itself, not as "someone", which would read
+                  as a colleague who has since left. */}
+              <span className="text-label text-soft">
+                {row.actor_id === 'system' ? t('roadmap.history.automatic') : members.get(String(row.actor_id))?.name ?? t('common.someone')}
+              </span>
               <span>{text}</span>
             </li>
           ))}

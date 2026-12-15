@@ -35,6 +35,7 @@ import { registerCalendarRoutes } from './adapters/calendar/routes/calendar.ts';
 import { registerShareRoutes } from './adapters/share/routes/share.ts';
 import { registerSyncRoutes } from './kernel/sync/routes/sync.ts';
 import { registerSupportRoutes } from './modules/support/routes/support.ts';
+import { registerRoadmapRoutes } from './modules/products/routes/roadmap.ts';
 import { registerWidgetRoutes } from './adapters/widget/routes/widget.ts';
 
 // Before any route reads a setting: what an admin stored in the database wins
@@ -84,6 +85,9 @@ registerMcpRoutes(router);
 // Before the generic routes: `/api/widgets/:id/secret` is something handed
 // over, not a row in a collection called `secret`.
 registerSupportRoutes(router);
+// Before the generic routes: `/api/workspaces/:ws/roadmap-rule` is a setting,
+// not a collection called `roadmap-rule`.
+registerRoadmapRoutes(router);
 registerEntityRoutes(router);
 registerShareRoutes(router);
 registerInboundRoutes(router);

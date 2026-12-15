@@ -531,8 +531,8 @@ export function roadmapHealth(stage: ProductStage | null, signals: readonly Road
  * the word.
  */
 export function hiddenOf(
-  product: Pick<Product, 'roadmap_hidden' | 'roadmap_hidden_note' | 'roadmap_hidden_at'>,
-): { reason: RoadmapHideReason; note: string | null; since: number | null } | null {
+  product: Pick<Product, 'roadmap_hidden' | 'roadmap_hidden_note' | 'roadmap_hidden_at' | 'roadmap_hidden_auto'>,
+): RoadmapHidden | null {
   // Read as a string whatever the type says: a newer build's word, or an empty
   // one a sync batch left, both arrive here and both have to mean something.
   const raw: string | null = typeof product.roadmap_hidden === 'string' ? product.roadmap_hidden : null;
@@ -541,7 +541,60 @@ export function hiddenOf(
     reason: (ROADMAP_HIDE_REASONS as readonly string[]).includes(raw) ? raw as RoadmapHideReason : 'other',
     note: product.roadmap_hidden_note ?? null,
     since: typeof product.roadmap_hidden_at === 'number' ? product.roadmap_hidden_at : null,
+    // Missing on a device that synced the row before the column: a person did
+    // it, which is what every hidden product before the rule was.
+    auto: Number(product.roadmap_hidden_auto ?? 0) === 1,
   };
+}
+
+/** Why a product is off the roadmap, as `hiddenOf` reads it. */
+export interface RoadmapHidden {
+  reason: RoadmapHideReason;
+  note: string | null;
+  since: number | null;
+  /** The workspace's rule took it off, not a person. */
+  auto: boolean;
+}
+
+/**
+ * The choices the rule offers, in days. A list rather than a free number,
+ * because the question is "how long is done done" and nobody answers that
+ * with 47; the server takes any whole number in `AUTO_HIDE_LIMIT` all the same,
+ * for a client that asks for one.
+ */
+export const AUTO_HIDE_DAYS = [30, 60, 90, 180, 365] as const;
+export const AUTO_HIDE_LIMIT = { min: 1, max: 3650 } as const;
+
+/**
+ * Whether the workspace's rule takes this product off the roadmap now.
+ *
+ * The rule is "available for *n* days is done", and each condition below is a
+ * way that sentence could be false:
+ *
+ * - **Still on the roadmap.** Off it already, retired or archived, there is
+ *   nothing to take off.
+ * - **Available.** The one rung that means "nothing more is coming"; a pilot
+ *   that has sat for a year is a problem to see, not one to hide.
+ * - **Known since when.** `stage_changed_at` is the server's stamp, and a
+ *   product that reached its rung before the stamp existed has none. Its age is
+ *   unknown, and a rule that guessed would hide everything at once on the day
+ *   somebody switched it on — the opposite of what a person asked for.
+ * - **Not brought back on this rung.** Somebody who put a product back after
+ *   the rule took it off has said "not done yet"; taking it off again an hour
+ *   later would be arguing with them. A new rung is a new question, so a move
+ *   after they brought it back counts again.
+ */
+export function dueForAutoHide(
+  product: Pick<Product, 'archived' | 'status' | 'deleted_at' | 'roadmap_hidden' | 'stage' | 'stage_changed_at' | 'roadmap_shown_at'>,
+  days: number | null | undefined,
+  now: number,
+): boolean {
+  if (!days || !(days > 0) || !onRoadmap(product) || product.stage !== 'available') return false;
+  const since = Number(product.stage_changed_at ?? 0);
+  if (!since) return false;
+  const shown = Number(product.roadmap_shown_at ?? 0);
+  if (shown && shown >= since) return false;
+  return now - since >= days * 86_400_000;
 }
 
 /**

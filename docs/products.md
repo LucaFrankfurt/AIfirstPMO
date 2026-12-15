@@ -479,20 +479,58 @@ nor `status: retired`, which says nobody sells it. So a product or a topic can
 be **taken off the roadmap with a reason**: done, out of scope, on hold, or
 another one, with a note for what the reason cannot say.
 
-- **For everybody.** The reason is a fact about the product, not a reader's
-  preference, and everybody sees it — "done" and "out of scope" send a
-  salesperson in opposite directions.
+- **For everybody to read, for the owner to decide.** The reason is a fact
+  about the product, not a reader's preference, and everybody sees it — "done"
+  and "out of scope" send a salesperson in opposite directions. Taking a product
+  off, changing why, or putting it back is for its owner (`owner_id`) and for
+  whoever runs the workspace, and the write path refuses everybody else on every
+  door — REST, a sync push, MCP (`guardRoadmapHide`). Moving its rung stays open
+  to every member: that is reporting what happened, this is deciding what the
+  roadmap is about. A product without an owner is the admins'.
 - **Not a one-way door.** The roadmap lists what is hidden on request, each with
-  its reason, its note, since when, and *Show on the roadmap again*. Coming back
-  clears the note and the stamp; the trail keeps both moves.
+  its reason, its note, since when, and *Show on the roadmap again* for whoever
+  may. Coming back clears the note and the stamp and records when
+  (`roadmap_shown_at`); the trail keeps both moves.
+- **Told, like a change of rung.** The owner and the watchers hear when it is
+  taken off — with the reason, and the note as the body — when a new reason is
+  chosen, and when it comes back; not when only the note is reworded, which is
+  the reason being explained better rather than a new decision.
 - **A word an older build does not know reads as `other`**, on the server and on
   the device (`hiddenOf`): a product somebody took off must not come back on a
   phone because the phone did not know the word they chose.
 - It stays in the catalogue with its prices, links, history and its work count,
-  and out of the lanes, the timeline, the figures above them and the picker that
-  links work to a product. Over MCP, `product_roadmap` leaves it out unless
-  `include_hidden` asks, and then says why in `hidden`; `update_product` with
-  `roadmap_hidden` takes one off and `null` puts it back.
+  and out of the lanes, the timeline and the figures above them. The picker that
+  links work to a product still offers it, set apart under its reason: the fix
+  for a product that is done is still part of it, and whoever links work to one
+  that is out of scope should see that first. Over MCP, `product_roadmap` leaves
+  it out unless `include_hidden` asks, and then says why in `hidden`;
+  `update_product` with `roadmap_hidden` takes one off and `null` puts it back.
+
+**The rule for what is done.** A workspace can say once how long *available*
+lasts before a product counts as done — 30, 60, 90, 180 or 365 days, or never,
+which is the default — and an hourly pass on the sweep takes those off with the
+reason *done* (`roadmap-rule.ts`, deciding with `dueForAutoHide` in shared). Only
+an admin sets it, from the line under the roadmap or with
+`PATCH /api/workspaces/:id/roadmap-rule`; every member reads it there, so nobody
+wonders where a product went. Setting it applies it at once and says how many it
+took off. What it will not do:
+
+- **Guess an age.** A product that reached *available* before the server stamped
+  `stage_changed_at` has no known age and is left alone — otherwise switching the
+  rule on would empty the lane in one pass.
+- **Argue with a person.** One that somebody put back is left alone until its
+  rung moves again; a new rung is a new question.
+- **Hide anything else.** A pilot that has sat for a year is a problem to look
+  at, not one to tidy away; retired, archived and already-hidden products are
+  not on the roadmap to begin with.
+
+Its write is the system's and says so: `roadmap_hidden_auto` marks it, the screen
+and `hidden.automatic` over MCP say *automatically*, the trail's actor is
+`system` rather than whoever switched the rule on, and the owner and watchers are
+told the same as when a person does it. That needed one thing the write path did
+not have — a system write is normally bookkeeping nobody hears about — so
+`WriteOpts.announce` asks for the trail and the listeners explicitly. A person
+who changes the reason afterwards makes it theirs, and the mark goes.
 
 ### Linked work
 

@@ -30,6 +30,20 @@ export interface WriteOpts {
   origin?: string;
   op?: 'upsert' | 'delete';
   silent?: boolean;
+  /**
+   * A system write that is still news: recorded in the trail and handed to the
+   * listeners, the way a person's write is.
+   *
+   * `system` means two things that are usually wanted together — the guards
+   * written for people do not apply, and nobody hears about it — because most
+   * system writes are bookkeeping: a cascade, a recount, a backfill. One is not.
+   * A workspace's rule taking a product off the roadmap is a decision the
+   * owner should be told about and the trail should show, made by the server
+   * on the authority of whoever switched the rule on. Without this the only
+   * way to say so was to write it as a person, which puts a name to something
+   * nobody did. The actor of such a write is `system`, and the trail says that.
+   */
+  announce?: boolean;
 }
 
 export interface WriteResult {
@@ -378,7 +392,7 @@ function afterWrite(entity: EntityName, row: Row, before: Row | undefined, chang
   // anything — it is a number with no unit, no direction and no owner.
   // A milestone that is gone leaves the promises made against it standing.
   for (const rule of rulesFor(entity)) rule.effects?.(entity, row, before, changed, opts);
-  if (opts.system) return;
+  if (opts.system && !opts.announce) return;
   recordActivity(entity, row, before, changed, opts);
   /*
    * The two effects that leave the process — notifications reach phones and

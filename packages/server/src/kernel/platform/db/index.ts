@@ -299,6 +299,11 @@ for (const [table, column, definition] of [
   ['products', 'roadmap_hidden', 'TEXT'],
   ['products', 'roadmap_hidden_note', 'TEXT'],
   ['products', 'roadmap_hidden_at', 'INTEGER'],
+  // Who took it off — the rule or a person — and when it last came back. Zero
+  // and NULL are the truth for every row before them: nothing was automatic,
+  // and nobody had brought anything back.
+  ['products', 'roadmap_hidden_auto', 'INTEGER NOT NULL DEFAULT 0'],
+  ['products', 'roadmap_shown_at', 'INTEGER'],
   // A product's trail, and the product a notification is about. In the same
   // commit as the code that writes them — `decision_id` above says why.
   ['activities', 'product_id', 'TEXT'],

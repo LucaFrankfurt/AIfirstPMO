@@ -41,6 +41,8 @@ import { budgetRules } from './modules/budgets/rules/budgets.ts';
 import { productRules } from './modules/products/rules/products.ts';
 import { backfillWorkCounts, workCountRules } from './modules/products/roadmap-world.ts';
 import { installRoadmapNotices } from './modules/products/roadmap-notices.ts';
+import { hideWhatIsDone } from './modules/products/roadmap-rule.ts';
+import { onSweep } from './modules/automation/scheduler.ts';
 import { kpiRules } from './modules/kpis/rules/kpis.ts';
 import { decisionRules } from './modules/decisions/rules/decisions.ts';
 import { meetingRules } from './modules/meetings/rules/meetings.ts';
@@ -92,6 +94,10 @@ export function installEffects(): void {
   installWebhookChores();
   installSupportMail();
   installSupportChores();
+  // The roadmap's rule for what is done, on the hourly sweep. Here rather than
+  // in the products module: the sweep is the scheduler's port, and one
+  // capability filling another's is a direct import wearing a costume.
+  onSweep({ name: 'taken off the roadmap', run: (now) => hideWhatIsDone(now) });
   // The two things started at boot on the strength of a setting, told when one
   // changes — a write in Settings → Server, or a restore replacing them all.
   onSettingsChange(() => { stopMailWorker(); startMailWorker(); });

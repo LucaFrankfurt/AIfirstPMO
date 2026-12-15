@@ -16,7 +16,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  byRoadmap, catalogue, hiddenOf, onRoadmap, productLinkId, roadmap, roadmapSignals, salesGuidance, stageOf, targetOf,
+  byRoadmap, catalogue, dueForAutoHide, hiddenOf, onRoadmap, productLinkId, roadmap, roadmapSignals, salesGuidance, stageOf, targetOf,
   type Product, type ProductLink, type ProductLinkKind, type RoadmapTask, type RoadmapWorld,
 } from '@kolibri/shared';
 
@@ -304,6 +304,48 @@ describe('taken off the roadmap', () => {
     assert.equal(hiddenOf(product({ roadmap_hidden: '' as never })), null);
     assert.equal(hiddenOf(product({ roadmap_hidden: 'superseded' as never }))?.reason, 'other');
     assert.deepEqual(hiddenOf(product({ roadmap_hidden: 'out_of_scope', roadmap_hidden_note: 'Kein Markt', roadmap_hidden_at: 5 })),
-      { reason: 'out_of_scope', note: 'Kein Markt', since: 5 });
+      { reason: 'out_of_scope', note: 'Kein Markt', since: 5, auto: false });
+    assert.equal(hiddenOf(product({ roadmap_hidden: 'done', roadmap_hidden_auto: 1 }))?.auto, true);
+  });
+});
+
+describe('the rule for what is done', () => {
+  const DAY = 86_400_000;
+  const NOW = Date.UTC(2026, 11, 15);
+  const available = (days: number, over: Partial<Product> = {}) =>
+    product({ stage: 'available', stage_changed_at: NOW - days * DAY, ...over });
+
+  it('takes off what has been available that long, and nothing before', () => {
+    assert.equal(dueForAutoHide(available(90), 90, NOW), true);
+    assert.equal(dueForAutoHide(available(89), 90, NOW), false);
+  });
+
+  it('does nothing when the workspace has no rule', () => {
+    assert.equal(dueForAutoHide(available(900), null, NOW), false);
+    assert.equal(dueForAutoHide(available(900), 0, NOW), false);
+  });
+
+  it('leaves every other rung alone, however long it has sat there', () => {
+    // A pilot that has not moved for a year is a problem to look at, not one to hide.
+    for (const stage of ['idea', 'planned', 'building', 'internal', 'pilot', 'sunset'] as const) {
+      assert.equal(dueForAutoHide(available(900, { stage }), 90, NOW), false, stage);
+    }
+  });
+
+  it('does not guess the age of a rung set before the server stamped it', () => {
+    // Switching the rule on must not empty the roadmap in one pass.
+    assert.equal(dueForAutoHide(available(0, { stage_changed_at: null }), 90, NOW), false);
+  });
+
+  it('leaves alone what is already off the roadmap, retired or archived', () => {
+    assert.equal(dueForAutoHide(available(900, { roadmap_hidden: 'on_hold' }), 90, NOW), false);
+    assert.equal(dueForAutoHide(available(900, { status: 'retired' }), 90, NOW), false);
+    assert.equal(dueForAutoHide(available(900, { archived: 1 }), 90, NOW), false);
+  });
+
+  it('does not argue with somebody who put it back — until the rung moves again', () => {
+    const since = NOW - 200 * DAY;
+    assert.equal(dueForAutoHide(available(200, { roadmap_shown_at: since + DAY }), 90, NOW), false, 'brought back on this rung');
+    assert.equal(dueForAutoHide(available(200, { roadmap_shown_at: since - DAY }), 90, NOW), true, 'brought back before it reached it');
   });
 });

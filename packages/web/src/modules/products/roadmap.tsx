@@ -24,10 +24,11 @@ import {
   type RoadmapSignal, type RoadmapWorld, type SalesGuidance,
 } from '@kolibri/shared';
 import { roadmapHref } from './address';
+import { RoadmapRule } from './roadmap-rule';
 import { useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { list, useQuery } from '../../kernel/sync/store';
 import { update } from '../../kernel/sync/mutations';
-import { useCanWrite } from '../../kernel/identity/session';
+import { useCanWrite, useMe, useRunsWorkspace } from '../../kernel/identity/session';
 import { Button } from '../../kernel/design-system/ui/button';
 import { Chip } from '../../kernel/design-system/ui/chip';
 import { useToast } from '../../kernel/design-system/ui/toast';
@@ -241,6 +242,21 @@ export function NextLine({ item }: { item: RoadmapItem | null }) {
 }
 
 /**
+ * Whether this person may take a product off the roadmap or put it back:
+ * whoever answers for it, and whoever runs the workspace.
+ *
+ * The client's half of `guardRoadmapHide` on the server, which is the half that
+ * refuses. Asked here so the button is not offered to somebody it would fail
+ * for; a product with no owner is the admins'.
+ */
+export function useMayHide(product: Pick<Product, 'owner_id'>): boolean {
+  const canWrite = useCanWrite();
+  const runs = useRunsWorkspace();
+  const me = useMe();
+  return canWrite && (runs || (!!product.owner_id && product.owner_id === me));
+}
+
+/**
  * Why it is off the roadmap, when, and the way back — all in one box.
  *
  * Here rather than beside the product's tab, so the roadmap screen's own list
@@ -254,16 +270,19 @@ export function HiddenNotice({ product, hidden, compact }: {
 }) {
   const t = useT();
   const toast = useToast();
-  const canWrite = useCanWrite();
+  const mayHide = useMayHide(product);
   return (
     <div className={cn('grid gap-1.5 rounded border border-line bg-raised p-3', compact && 'p-2.5')}>
       <div className="flex flex-wrap items-center gap-2">
         {compact && <Link className="font-semibold leading-6 text-fg hover:text-accent" to={roadmapHref(product)}>{product.name}</Link>}
         <Chip>{t(`roadmap.hidden.${hidden.reason}` as TranslationKey)}</Chip>
         {!compact && <span className="text-body">{t('roadmap.hiddenNotice')}</span>}
+        {/* Said, because "done" chosen by a timer and "done" chosen by the
+            owner are read differently — the first may only mean nobody looked. */}
+        {hidden.auto && <span className="text-label text-muted">{t('roadmap.hiddenAuto')}</span>}
         {hidden.since && <span className="text-label text-muted">{t('roadmap.since', { date: shortDate(hidden.since) })}</span>}
         <span className="flex-1" />
-        {canWrite && (
+        {mayHide && (
           <Button
             size="sm"
             onClick={() => {
@@ -327,6 +346,14 @@ export function RoadmapBoard() {
       {showHidden ? t('roadmap.hideHidden') : t('roadmap.showHidden', { count: hidden.length })}
     </Button>
   );
+  // What is hidden, and the rule that may have hidden it, on one line: the two
+  // answers to "where did that product go?".
+  const footer = (
+    <div className="flex flex-wrap items-center gap-2">
+      {hiddenToggle}
+      <RoadmapRule />
+    </div>
+  );
 
   if (!entries.length) {
     // Everything taken off is not nothing there: the way to it is the action.
@@ -340,6 +367,7 @@ export function RoadmapBoard() {
             ? hiddenToggle
             : <Link className="inline-flex min-h-6 items-center text-accent" to="/products">{t('roadmap.toCatalogue')}</Link>}
         />
+        <RoadmapRule />
         {hiddenList}
       </div>
     );
@@ -374,7 +402,7 @@ export function RoadmapBoard() {
 
       {view === 'lanes' ? <Lanes entries={entries} /> : <Timeline entries={entries} />}
 
-      {hiddenToggle}
+      {footer}
       {hiddenList}
     </div>
   );

@@ -518,6 +518,12 @@ CREATE TABLE IF NOT EXISTS products (
   roadmap_hidden      TEXT,
   roadmap_hidden_note TEXT,
   roadmap_hidden_at   INTEGER,
+  -- 1 when the workspace's rule took it off rather than a person, so it can say
+  -- "automatically" instead of putting somebody's name to it.
+  roadmap_hidden_auto INTEGER NOT NULL DEFAULT 0,
+  -- When somebody last put it back. The rule never takes a product off again
+  -- that somebody brought back on the same rung: see `dueForAutoHide`.
+  roadmap_shown_at    INTEGER,
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL,
   deleted_at   INTEGER,

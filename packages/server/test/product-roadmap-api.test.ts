@@ -532,3 +532,211 @@ describe('taking a product off the roadmap', () => {
     await assert.rejects(() => tool(author.token, 'update_product', { product: off, roadmap_hidden: 'gone' }), /roadmap_hidden must be one of/);
   });
 });
+
+describe('who may take a product off the roadmap', () => {
+  // The author runs the workspace and made `theirs`; the colleague is a member
+  // and made `mine`. The rung stays everybody's to report; leaving the roadmap
+  // is the owner's or an admin's to decide.
+  let theirs = '';
+  let mine = '';
+
+  before(async () => {
+    theirs = (await ok(`/api/workspaces/${workspace}/products`, {
+      cookie: author.cookie, body: { name: 'Terminerinnerung', stage: 'available', status: 'active' },
+    })).id;
+    mine = (await ok(`/api/workspaces/${workspace}/products`, {
+      cookie: colleague.cookie, body: { name: 'Wartelistenplatz', stage: 'pilot', status: 'active' },
+    })).id;
+  });
+
+  it('refuses a member who neither owns it nor runs the workspace, and still lets them move its rung', async () => {
+    const refused = await call(`/api/products/${theirs}`, {
+      cookie: colleague.cookie, method: 'PATCH', body: { roadmap_hidden: 'done' },
+    });
+    assert.equal(refused.status, 403);
+    assert.equal((await ok(`/api/products/${theirs}`, { cookie: author.cookie })).roadmap_hidden, null);
+    const moved = await ok(`/api/products/${theirs}`, { cookie: colleague.cookie, method: 'PATCH', body: { stage: 'sunset' } });
+    assert.equal(moved.stage, 'sunset', 'reporting where it stands is not deciding what the roadmap is about');
+    await assert.rejects(
+      () => tool(colleague.token, 'update_product', { product: theirs, roadmap_hidden: 'done' }),
+      /owner or a workspace admin/,
+      'MCP is the same door',
+    );
+  });
+
+  it('lets the owner take their own off, and an admin put it back', async () => {
+    const off = await ok(`/api/products/${mine}`, {
+      cookie: colleague.cookie, method: 'PATCH', body: { roadmap_hidden: 'on_hold', roadmap_hidden_note: 'Nach dem Relaunch' },
+    });
+    assert.equal(off.roadmap_hidden, 'on_hold');
+    const back = await ok(`/api/products/${mine}`, { cookie: author.cookie, method: 'PATCH', body: { roadmap_hidden: null } });
+    assert.equal(back.roadmap_hidden, null);
+  });
+
+  it('does not ask about a reason or a note sent back unchanged', async () => {
+    // A device sends what it has; a write that decides nothing must not fail
+    // for the parts of the row it did not change.
+    await ok(`/api/products/${theirs}`, { cookie: author.cookie, method: 'PATCH', body: { roadmap_hidden: 'done', roadmap_hidden_note: 'Läuft' } });
+    const same = await ok(`/api/products/${theirs}`, {
+      cookie: colleague.cookie, method: 'PATCH',
+      body: { roadmap_hidden: 'done', roadmap_hidden_note: 'Läuft', audience: 'Praxen' },
+    });
+    assert.equal(same.audience, 'Praxen');
+    const note = await call(`/api/products/${theirs}`, {
+      cookie: colleague.cookie, method: 'PATCH', body: { roadmap_hidden_note: 'Doch nicht' },
+    });
+    assert.equal(note.status, 403, 'the note is part of the decision');
+  });
+
+  it('follows the owner when it changes hands', async () => {
+    await ok(`/api/products/${theirs}`, { cookie: author.cookie, method: 'PATCH', body: { owner_id: colleague.id } });
+    const back = await ok(`/api/products/${theirs}`, { cookie: colleague.cookie, method: 'PATCH', body: { roadmap_hidden: null } });
+    assert.equal(back.roadmap_hidden, null);
+  });
+});
+
+describe('being told it left the roadmap', () => {
+  let leaving = '';
+  const notes = async (person: Person) =>
+    ((await ok(`/api/sync/pull?workspace=${workspace}&since=0`, { cookie: person.cookie })).changes?.notification ?? [])
+      .filter((row: any) => row.product_id === leaving);
+
+  before(async () => {
+    leaving = (await ok(`/api/workspaces/${workspace}/products`, {
+      cookie: author.cookie, body: { name: 'SMS-Versand', stage: 'planned', status: 'draft' },
+    })).id;
+    await ok(`/api/products/${leaving}`, { cookie: colleague.cookie, method: 'PATCH', body: { watchers: [colleague.id] } });
+  });
+
+  it('tells a watcher why, with the note, and not the person who did it', async () => {
+    await ok(`/api/products/${leaving}`, {
+      cookie: author.cookie, method: 'PATCH', body: { roadmap_hidden: 'out_of_scope', roadmap_hidden_note: 'Zu teuer pro Nachricht' },
+    });
+    const theirs = await notes(colleague);
+    assert.equal(theirs.length, 1);
+    assert.match(theirs[0].title, /SMS-Versand is off the roadmap: Out of scope/);
+    assert.equal(theirs[0].body, 'Zu teuer pro Nachricht');
+    assert.equal((await notes(author)).length, 0);
+  });
+
+  it('stays quiet when only the note changes, and says so when a new reason is chosen', async () => {
+    await ok(`/api/products/${leaving}`, { cookie: author.cookie, method: 'PATCH', body: { roadmap_hidden_note: 'Zu teuer, siehe Angebot' } });
+    assert.equal((await notes(colleague)).length, 1, 'explaining the reason better rang the bell');
+    await ok(`/api/products/${leaving}`, { cookie: author.cookie, method: 'PATCH', body: { roadmap_hidden: 'on_hold' } });
+    const theirs = await notes(colleague);
+    assert.equal(theirs.length, 2);
+    assert.ok(theirs.some((row: any) => /off the roadmap: On hold/.test(row.title)));
+  });
+
+  it('tells them when it comes back', async () => {
+    await ok(`/api/products/${leaving}`, { cookie: author.cookie, method: 'PATCH', body: { roadmap_hidden: null } });
+    const theirs = await notes(colleague);
+    assert.equal(theirs.length, 3);
+    assert.ok(theirs.some((row: any) => /SMS-Versand is back on the roadmap/.test(row.title)));
+  });
+});
+
+describe('the workspace’s rule for what is done', () => {
+  const DAY = 86_400_000;
+  let rule: typeof import('../src/modules/products/roadmap-rule.ts');
+  let done = '';
+  let pilot = '';
+  let archived = '';
+  const read = (id: string) => ok(`/api/products/${id}`, { cookie: author.cookie });
+
+  before(async () => {
+    rule = await import('../src/modules/products/roadmap-rule.ts');
+    // The colleague watches it; the author owns it — and neither of them is
+    // the one taking it off, so both hear about it.
+    done = (await ok(`/api/workspaces/${workspace}/products`, {
+      cookie: author.cookie, body: { name: 'Online-Terminbuchung', stage: 'available', status: 'active', watchers: [colleague.id] },
+    })).id;
+    pilot = (await ok(`/api/workspaces/${workspace}/products`, {
+      cookie: author.cookie, body: { name: 'Rezeptbestellung', stage: 'pilot', status: 'active' },
+    })).id;
+    archived = (await ok(`/api/workspaces/${workspace}/products`, {
+      cookie: author.cookie, body: { name: 'Alte Buchung', stage: 'available', status: 'active', archived: 1 },
+    })).id;
+  });
+
+  after(async () => {
+    await ok(`/api/workspaces/${workspace}/roadmap-rule`, {
+      cookie: author.cookie, method: 'PATCH', body: { hide_available_after_days: null },
+    });
+  });
+
+  it('is off until an admin switches it on, and only an admin may', async () => {
+    assert.deepEqual(await ok(`/api/workspaces/${workspace}/roadmap-rule`, { cookie: colleague.cookie }), { hide_available_after_days: null });
+    const member = await call(`/api/workspaces/${workspace}/roadmap-rule`, {
+      cookie: colleague.cookie, method: 'PATCH', body: { hide_available_after_days: 90 },
+    });
+    assert.equal(member.status, 403);
+    for (const wrong of [0, -5, 4000, 1.5, 'soon']) {
+      const refused = await call(`/api/workspaces/${workspace}/roadmap-rule`, {
+        cookie: author.cookie, method: 'PATCH', body: { hide_available_after_days: wrong },
+      });
+      assert.equal(refused.status, 400, `${wrong} days is not a rule anybody meant`);
+    }
+    const set = await ok(`/api/workspaces/${workspace}/roadmap-rule`, {
+      cookie: author.cookie, method: 'PATCH', body: { hide_available_after_days: 90 },
+    });
+    assert.equal(set.hide_available_after_days, 90);
+    assert.equal(set.hidden_now, 0, 'nothing has been available for ninety days yet');
+    assert.equal((await ok(`/api/workspaces/${workspace}/roadmap-rule`, { cookie: colleague.cookie })).hide_available_after_days, 90);
+    // The feature switches live in the same column and must survive it.
+    assert.equal((await ok('/api/session', { cookie: author.cookie })).workspaces[0].features.products, true);
+  });
+
+  it('takes off what has been available that long, as itself, and tells the owner and the watchers', async () => {
+    assert.equal(rule.hideWhatIsDone(Date.now() + 91 * DAY, workspace), 1);
+    const row = await read(done);
+    assert.equal(row.roadmap_hidden, 'done');
+    assert.equal(row.roadmap_hidden_auto, 1);
+    assert.ok(row.roadmap_hidden_at > 0);
+    assert.equal((await read(pilot)).roadmap_hidden, null, 'a pilot is not done, however long');
+    assert.equal((await read(archived)).roadmap_hidden, null, 'archived is already off the roadmap');
+
+    const trail = await ok(`/api/products/${done}/activity`, { cookie: author.cookie });
+    const entry = trail.find((line: any) => line.field === 'roadmap_hidden');
+    assert.equal(entry.actor_id, 'system', 'the trail must not put a person’s name to the rule');
+
+    for (const person of [author, colleague]) {
+      const told = ((await ok(`/api/sync/pull?workspace=${workspace}&since=0`, { cookie: person.cookie })).changes?.notification ?? [])
+        .filter((note: any) => note.product_id === done);
+      assert.equal(told.length, 1);
+      assert.match(told[0].title, /Online-Terminbuchung has been available for \d+ days and is off the roadmap: Done/);
+    }
+
+    const answer = await tool(author.token, 'product_roadmap', { include_hidden: true });
+    assert.equal(answer.hide_available_after_days, 90);
+    assert.equal(answer.products.find((entry: any) => entry.id === done).hidden.automatic, true);
+    assert.equal(rule.hideWhatIsDone(Date.now() + 91 * DAY, workspace), 0, 'twice is once');
+  });
+
+  it('does not take off again what somebody put back, until its rung moves', async () => {
+    const back = await ok(`/api/products/${done}`, { cookie: author.cookie, method: 'PATCH', body: { roadmap_hidden: null } });
+    assert.equal(back.roadmap_hidden_auto, 0);
+    assert.ok(back.roadmap_shown_at > 0);
+    assert.equal(rule.hideWhatIsDone(Date.now() + 400 * DAY, workspace), 0, 'the rule argued with a person');
+
+    await ok(`/api/products/${done}`, { cookie: author.cookie, method: 'PATCH', body: { stage: 'pilot' } });
+    await ok(`/api/products/${done}`, { cookie: author.cookie, method: 'PATCH', body: { stage: 'available' } });
+    assert.equal(rule.hideWhatIsDone(Date.now() + 91 * DAY, workspace), 1, 'a new rung is a new question');
+  });
+
+  it('stops saying automatically once a person changes the reason, and takes no client’s word for the mark', async () => {
+    const changed = await ok(`/api/products/${done}`, { cookie: author.cookie, method: 'PATCH', body: { roadmap_hidden: 'out_of_scope' } });
+    assert.equal(changed.roadmap_hidden_auto, 0);
+    const forged = await ok(`/api/products/${pilot}`, { cookie: author.cookie, method: 'PATCH', body: { roadmap_hidden_auto: 1, roadmap_shown_at: 1 } });
+    assert.equal(forged.roadmap_hidden_auto, 0);
+    assert.equal(forged.roadmap_shown_at, null);
+  });
+
+  it('does nothing once it is switched off', async () => {
+    await ok(`/api/products/${done}`, { cookie: author.cookie, method: 'PATCH', body: { roadmap_hidden: null } });
+    await ok(`/api/products/${done}`, { cookie: author.cookie, method: 'PATCH', body: { stage: 'pilot' } });
+    await ok(`/api/products/${done}`, { cookie: author.cookie, method: 'PATCH', body: { stage: 'available' } });
+    await ok(`/api/workspaces/${workspace}/roadmap-rule`, { cookie: author.cookie, method: 'PATCH', body: { hide_available_after_days: null } });
+    assert.equal(rule.hideWhatIsDone(Date.now() + 900 * DAY), 0);
+  });
+});

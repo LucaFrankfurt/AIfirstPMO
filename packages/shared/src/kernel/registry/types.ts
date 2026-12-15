@@ -2214,6 +2214,14 @@ export interface Product extends Base {
   roadmap_hidden_note?: string | null;
   /** When it was taken off. Stamped by the server. */
   roadmap_hidden_at?: number | null;
+  /**
+   * 1 when the workspace's rule took it off (`dueForAutoHide`), 0 when a
+   * person did. Set by the server only, and back to 0 the moment a person
+   * changes the reason: from then on it is their decision.
+   */
+  roadmap_hidden_auto?: number | null;
+  /** When somebody last put it back on the roadmap. Stamped by the server. */
+  roadmap_shown_at?: number | null;
 }
 
 /**

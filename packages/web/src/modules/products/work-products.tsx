@@ -21,7 +21,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  isTopic, onRoadmap, productLinkId, type Product, type ProductLinkKind, type Task,
+  hiddenOf, isTopic, onRoadmap, productLinkId, type Product, type ProductLinkKind, type Task,
 } from '@kolibri/shared';
 import { roadmapHref } from './address';
 import { useT, type TranslationKey } from '../../kernel/i18n/i18n';
@@ -125,7 +125,18 @@ export function WorkProducts({ kind, id, task, className }: {
   );
 }
 
-/** Products and topics on the roadmap, searchable, with what is already linked left out. */
+/**
+ * Products and topics, searchable, with what is already linked left out — and
+ * the ones taken off the roadmap set apart below, each with its reason.
+ *
+ * Offered at all because "done" is not "finished with": the bug fix for a
+ * product that left the roadmap as done is still part of it, and a picker that
+ * hid it sent people to the product's own tab to link it from there. Set apart
+ * because "out of scope" is the opposite case, and whoever links work to one
+ * should see that before they do. Retired and archived products stay out: the
+ * catalogue has said nobody sells them, and the roadmap is not where that is
+ * argued with.
+ */
 function ProductPicker({ taken, onPick, onClose }: {
   taken: Set<string>;
   onPick: (product: Product) => void;
@@ -133,14 +144,33 @@ function ProductPicker({ taken, onPick, onClose }: {
 }) {
   const t = useT();
   const [query, setQuery] = useState('');
-  const products = useQuery(() => list('product', (row) => onRoadmap(row)), []);
-  const shown = useMemo(() => {
+  const products = useQuery(() => list('product', (row) => !row.deleted_at && !Number(row.archived) && row.status !== 'retired'), []);
+  const [shown, hidden] = useMemo(() => {
     const wanted = query.trim().toLowerCase();
-    return products
+    const found = products
       .filter((product) => !taken.has(product.id))
       .filter((product) => !wanted || product.name.toLowerCase().includes(wanted) || (product.code ?? '').toLowerCase().includes(wanted))
       .sort((a, b) => a.name.localeCompare(b.name));
+    return [found.filter((product) => onRoadmap(product)), found.filter((product) => !onRoadmap(product))];
   }, [products, taken, query]);
+
+  const row = (product: Product) => {
+    const why = hiddenOf(product);
+    return (
+      <li key={product.id}>
+        <button
+          type="button"
+          className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-start hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+          onClick={() => onPick(product)}
+        >
+          <Icon name="plus" size={13} />
+          <span className="min-w-0 flex-1 truncate text-body">{product.name}</span>
+          {isTopic(product) && <span className="text-caption text-muted">{t('roadmap.topic')}</span>}
+          {why && <span className="text-caption text-muted">{t(`roadmap.hidden.${why.reason}` as TranslationKey)}</span>}
+        </button>
+      </li>
+    );
+  };
 
   return (
     <Sheet title={t('roadmap.addToProductTitle')} onClose={onClose}>
@@ -148,22 +178,14 @@ function ProductPicker({ taken, onPick, onClose }: {
         <label htmlFor="wp-search">{t('roadmap.linkSearch')}</label>
         <Input id="wp-search" value={query} autoFocus onChange={(event) => setQuery(event.target.value)} />
       </div>
-      {!shown.length && <p className="text-label text-muted">{t('roadmap.noProducts')}</p>}
-      <ul className="grid gap-1">
-        {shown.map((product) => (
-          <li key={product.id}>
-            <button
-              type="button"
-              className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-start hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
-              onClick={() => onPick(product)}
-            >
-              <Icon name="plus" size={13} />
-              <span className="min-w-0 flex-1 truncate text-body">{product.name}</span>
-              {isTopic(product) && <span className="text-caption text-muted">{t('roadmap.topic')}</span>}
-            </button>
-          </li>
-        ))}
-      </ul>
+      {!shown.length && !hidden.length && <p className="text-label text-muted">{t('roadmap.noProducts')}</p>}
+      <ul className="grid gap-1">{shown.map(row)}</ul>
+      {hidden.length > 0 && (
+        <section aria-label={t('roadmap.hiddenTitle')} className="grid gap-1">
+          <h3 className="px-2 text-label font-semibold text-muted">{t('roadmap.hiddenTitle')}</h3>
+          <ul className="grid gap-1">{hidden.map(row)}</ul>
+        </section>
+      )}
     </Sheet>
   );
 }

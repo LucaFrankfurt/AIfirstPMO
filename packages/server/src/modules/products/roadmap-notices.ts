@@ -28,10 +28,11 @@ type Translator = ReturnType<typeof translatorFor>;
  * A product or a topic that moved up or down the ladder tells its watchers and
  * its owner — and nobody else.
  *
- * It fires on a change of `stage`, and on a topic becoming a product, which is
- * the other day somebody selling it wants to know about. Not on a new target
- * date or a changed text: a bell that rings for every edit teaches people to
- * ignore it, the argument the page watchers in `notify` make.
+ * It fires on a change of `stage`, on a topic becoming a product, and on a
+ * product being taken off the roadmap or put back — the days somebody selling
+ * it wants to know about. Not on a new target date or a changed text: a bell
+ * that rings for every edit teaches people to ignore it, the argument the page
+ * watchers in `notify` make.
  *
  * The owner is in by default — whoever answers for a product hears when
  * somebody else moves it — and the actor is out, as everywhere. A watcher who
@@ -43,30 +44,66 @@ function tellWatchers(row: Row, before: Row | undefined, opts: WriteOpts): void 
   if (!hasFeature(String(row.workspace_id), 'products')) return;
   const moved = (before.stage ?? null) !== (row.stage ?? null);
   const converted = before.kind === 'topic' && row.kind !== 'topic';
-  if (!moved && !converted) return;
+  const hidden = hiddenMove(row, before);
+  if (!moved && !converted && !hidden) return;
 
-  const audience = new Set([...parseIds(row.watchers), row.owner_id ? String(row.owner_id) : ''].filter(Boolean));
-  audience.delete(opts.actorId);
-  for (const userId of audience) {
-    const member = get(
-      `SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ? AND deleted_at IS NULL`,
-      row.workspace_id, userId,
-    );
-    if (!member) continue;
+  for (const userId of audienceOf(row, opts)) {
     const t = translatorFor(userId);
-    const stage = t(`notify.stage.${row.stage ?? 'unassessed'}` as Parameters<Translator>[0]);
-    createNotification({
+    const tell = (title: string, body: string | null = null) => createNotification({
       workspaceId: String(row.workspace_id),
       userId,
       kind: 'product',
-      title: converted
-        ? t('notify.productConverted', { name: String(row.name) })
-        : t('notify.productStage', { name: String(row.name), stage }),
-      body: null,
+      title,
+      body,
       productId: String(row.id),
       actorId: opts.actorId,
     });
+    if (moved || converted) {
+      const stage = t(`notify.stage.${row.stage ?? 'unassessed'}` as Parameters<Translator>[0]);
+      tell(converted
+        ? t('notify.productConverted', { name: String(row.name) })
+        : t('notify.productStage', { name: String(row.name), stage }));
+    }
+    if (hidden === 'shown') tell(t('notify.productShown', { name: String(row.name) }));
+    else if (hidden === 'auto') {
+      const days = Math.max(1, Math.floor((Date.now() - Number(row.stage_changed_at ?? Date.now())) / 86_400_000));
+      tell(t('notify.productAutoHidden', { name: String(row.name), days: String(days) }));
+    } else if (hidden === 'hidden') {
+      const reason = t(`notify.hidden.${String(row.roadmap_hidden)}` as Parameters<Translator>[0]);
+      tell(t('notify.productHidden', { name: String(row.name), reason }), row.roadmap_hidden_note ? String(row.roadmap_hidden_note) : null);
+    }
   }
+}
+
+/**
+ * Whether this write took the product off the roadmap, put it back, or neither.
+ *
+ * A new reason on a product already off counts as being taken off again: "on
+ * hold" becoming "out of scope" is exactly the news a watcher wants, and the
+ * same sentence says it. A note changed on its own is not — it is the reason
+ * being explained better, and the bell is for decisions. The rule's own write
+ * says so (`auto`), because "somebody decided" and "a timer decided" are read
+ * differently.
+ */
+function hiddenMove(row: Row, before: Row): 'hidden' | 'auto' | 'shown' | null {
+  const was = before.roadmap_hidden ?? null;
+  const is = row.roadmap_hidden ?? null;
+  if (was === is) return null;
+  if (!is) return 'shown';
+  return Number(row.roadmap_hidden_auto ?? 0) === 1 ? 'auto' : 'hidden';
+}
+
+/**
+ * The owner and the watchers who are still in the workspace, without whoever
+ * made the change.
+ */
+function audienceOf(row: Row, opts: WriteOpts): string[] {
+  const audience = new Set([...parseIds(row.watchers), row.owner_id ? String(row.owner_id) : ''].filter(Boolean));
+  audience.delete(opts.actorId);
+  return [...audience].filter((userId) => !!get(
+    `SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ? AND deleted_at IS NULL`,
+    row.workspace_id, userId,
+  ));
 }
 
 /**

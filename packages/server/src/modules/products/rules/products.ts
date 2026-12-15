@@ -20,7 +20,7 @@ import {
 } from '@kolibri/shared';
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
 import { badRequest, forbidden, HttpError } from '../../../kernel/platform/http.ts';
-import { canSeeSubject, type EntityRule, writeEntity, type WriteOpts } from '../../../kernel/write-path/repo.ts';
+import { canSeeSubject, type EntityRule, isWorkspaceAdmin, writeEntity, type WriteOpts } from '../../../kernel/write-path/repo.ts';
 
 /** The ten tables the catalogue is made of. */
 const PRODUCT_ENTITIES = new Set<EntityName>([
@@ -45,6 +45,7 @@ const FULL_BPS = 10_000;
 
 function applyProductInvariants(
   entity: EntityName, values: Record<string, unknown>, existing: Row | undefined, forced: Record<string, unknown>,
+  opts: WriteOpts,
 ): void {
   const settle = (field: string, value: unknown) => { values[field] = value; forced[field] = value; };
 
@@ -147,18 +148,27 @@ function applyProductInvariants(
      *
      * Coming back clears the note and the stamp: the note explained why it was
      * off, and a product on the roadmap carrying "replaced by the new module"
-     * reads as a contradiction. The trail keeps what it said.
+     * reads as a contradiction. The trail keeps what it said. It also stamps
+     * `roadmap_shown_at`, which is how the workspace's rule knows somebody
+     * disagreed with it (`dueForAutoHide`).
+     *
+     * `roadmap_hidden_auto` is the rule's mark, and only a system write sets
+     * it. A person who touches the reason afterwards has made it theirs, so any
+     * write of theirs clears it — the screen then stops saying "automatically"
+     * about a decision somebody has since taken.
      */
     if (values.roadmap_hidden !== undefined) {
-      const raw = typeof values.roadmap_hidden === 'string' ? values.roadmap_hidden.trim() : '';
-      const reason = !raw ? null : (ROADMAP_HIDE_REASONS as readonly string[]).includes(raw) ? raw : 'other';
+      const reason = hideReason(values.roadmap_hidden);
       if (reason !== values.roadmap_hidden) settle('roadmap_hidden', reason);
       const was = existing?.roadmap_hidden ?? null;
       if (reason && !was) settle('roadmap_hidden_at', Date.now());
       if (!reason && was) {
         settle('roadmap_hidden_at', null);
         settle('roadmap_hidden_note', null);
+        settle('roadmap_shown_at', Date.now());
       }
+      if (!opts.system && Number(existing?.roadmap_hidden_auto ?? 0)) settle('roadmap_hidden_auto', 0);
+      if (!reason && Number(existing?.roadmap_hidden_auto ?? 0)) settle('roadmap_hidden_auto', 0);
     }
     if (typeof values.roadmap_hidden_note === 'string' && !(values.roadmap_hidden_note as string).trim()) {
       settle('roadmap_hidden_note', null);
@@ -364,6 +374,48 @@ function guardTopic(entity: EntityName, values: Record<string, unknown>, existin
 }
 
 /**
+ * A reason off the roadmap, as it will be stored: null for "on it", `other`
+ * for a word this build does not know. One spelling for the invariant that
+ * stores it and the guard that asks whether it changed — two would come to
+ * disagree about whether `" done "` is a change.
+ */
+function hideReason(value: unknown): string | null {
+  const raw = typeof value === 'string' ? value.trim() : '';
+  return !raw ? null : (ROADMAP_HIDE_REASONS as readonly string[]).includes(raw) ? raw : 'other';
+}
+
+/**
+ * Who may take a product off the roadmap, or put it back: whoever answers for
+ * it, and whoever runs the workspace.
+ *
+ * Not every member, which is what it was first. The roadmap is the page sales
+ * and delivery agree on, and a product vanishing from it is a statement about
+ * the product — "done", "out of scope" — that its owner should be the one to
+ * make. Changing its rung stays open to every member, because that is
+ * reporting what happened; this is deciding what the roadmap is about.
+ *
+ * Asked only when the reason or the note *changes*: a device that sends the
+ * whole row back with the same values has decided nothing. A product without
+ * an owner is the admins' to take off, which is what "nobody answers for it"
+ * comes to. A new product is its creator's unless the write names another
+ * owner, the default `productRules` applies after this runs.
+ *
+ * The workspace's own rule writes as the system and is not asked: a person
+ * who runs the workspace switched it on, which is the permission.
+ */
+function guardRoadmapHide(values: Record<string, unknown>, existing: Row | undefined, opts: WriteOpts): void {
+  const reasonMoves = values.roadmap_hidden !== undefined
+    && hideReason(values.roadmap_hidden) !== hideReason(existing?.roadmap_hidden);
+  const noteMoves = values.roadmap_hidden_note !== undefined
+    && (String(values.roadmap_hidden_note ?? '').trim() || null) !== (existing?.roadmap_hidden_note ?? null);
+  if (!reasonMoves && !noteMoves) return;
+  const owner = existing ? existing.owner_id : (values.owner_id ?? opts.actorId);
+  if (owner && owner === opts.actorId) return;
+  if (isWorkspaceAdmin(opts.workspaceId, opts.actorId)) return;
+  throw forbidden('Only the product’s owner or a workspace admin can take it off the roadmap or put it back');
+}
+
+/**
  * You cannot claim for a product what you cannot open.
  *
  * The attachment's rule (`guardAttachmentWrite` in `work.ts`), for the same
@@ -487,8 +539,8 @@ export const productRules = {
     }
     if (entity === 'productScenario' && !values.name) setForced('name', 'Untitled scenario');
   },
-  invariants(entity, id, values, existing, forced) {
-    applyProductInvariants(entity, values, existing, forced);
+  invariants(entity, id, values, existing, forced, opts) {
+    applyProductInvariants(entity, values, existing, forced, opts);
     if (entity !== 'product' && entity !== 'productGroup' && entity !== 'productCapability'
       && entity !== 'promotion' && entity !== 'productScenario') {
       followProductWorkspace(values, existing);
@@ -496,6 +548,7 @@ export const productRules = {
   },
   guards(entity, id, values, existing, opts) {
     guardTopic(entity, values, existing);
+    if (entity === 'product') guardRoadmapHide(values, existing, opts);
     if (entity === 'productPart') refuseCycle(values, existing);
     if (entity === 'productLink') guardLink(values, existing, opts);
   },

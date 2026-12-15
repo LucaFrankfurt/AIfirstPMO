@@ -24,6 +24,7 @@ import { get, type Row } from '../../../kernel/platform/db/index.ts';
 import { env } from '../../../kernel/platform/env.ts';
 import { deleteEntity, serialize, writeEntity } from '../../../kernel/write-path/repo.ts';
 import { roadmapWorldOf } from '../../../modules/products/roadmap-world.ts';
+import { roadmapRuleOf } from '../../../modules/products/roadmap-rule.ts';
 import { todayFor } from '../../../kernel/i18n/i18n.ts';
 import {
   findCycle, findModule, findPage, findProduct, findProject, findTask, McpError, productsOf, requireFeature,
@@ -31,13 +32,19 @@ import {
 } from '../kit.ts';
 
 /** Why a product is not on the roadmap, in one shape whichever reason it is. */
-function hiddenView(product: Product): { reason: string; note: string | null; since: string | null } | null {
+function hiddenView(product: Product): { reason: string; note: string | null; since: string | null; automatic: boolean } | null {
   const hidden = hiddenOf(product);
   if (hidden) {
-    return { reason: hidden.reason, note: hidden.note, since: hidden.since ? new Date(hidden.since).toISOString() : null };
+    return {
+      reason: hidden.reason,
+      note: hidden.note,
+      since: hidden.since ? new Date(hidden.since).toISOString() : null,
+      // The workspace's rule took it off, not a person — see `roadmap-rule.ts`.
+      automatic: hidden.auto,
+    };
   }
-  if (product.status === 'retired') return { reason: 'retired', note: null, since: null };
-  if (Number(product.archived)) return { reason: 'archived', note: null, since: null };
+  if (product.status === 'retired') return { reason: 'retired', note: null, since: null, automatic: false };
+  if (Number(product.archived)) return { reason: 'archived', note: null, since: null, automatic: false };
   return null;
 }
 
@@ -152,7 +159,9 @@ export const roadmapTools: ToolDef[] = [
       + 'of that is done, the next milestone, and signals where something needs a second look — late, '
       + 'a milestone overdue, or the catalogue offering something delivery says is not ready. '
       + 'What is off the roadmap — taken off as done, out of scope or on hold, retired, or archived — is left '
-      + 'out unless include_hidden asks for it. Take one off with update_product roadmap_hidden.',
+      + 'out unless include_hidden asks for it; `hidden.automatic` marks the ones the workspace\'s rule took off '
+      + '(`hide_available_after_days`: available that long counts as done). Take one off with update_product '
+      + 'roadmap_hidden — only its owner or a workspace admin may.',
     readOnly: true,
     schema: {
       type: 'object',
@@ -182,7 +191,15 @@ export const roadmapTools: ToolDef[] = [
       const entries = roadmap(products, links, world, today)
         .filter((entry) => (args.stage ? entry.stage === args.stage : true))
         .sort(byRoadmap);
-      return { today, stages: PRODUCT_STAGES, products: entries.map(entryView), total: entries.length };
+      return {
+        today,
+        stages: PRODUCT_STAGES,
+        // The workspace's rule, so an answer that leaves a product out can say
+        // it may have been the rule rather than a person. Null is "never".
+        hide_available_after_days: roadmapRuleOf(workspaceId).hide_available_after_days,
+        products: entries.map(entryView),
+        total: entries.length,
+      };
     },
   },
   {

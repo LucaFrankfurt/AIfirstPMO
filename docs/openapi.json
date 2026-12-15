@@ -4252,12 +4252,28 @@
             "description": "When it was taken off. Stamped by the server.",
             "readOnly": true
           },
+          "roadmap_hidden_auto": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "1 when the workspace's rule took it off (`dueForAutoHide`), 0 when a person did. Set by the server only, and back to 0 the moment a person changes the reason: from then on it is their decision.",
+            "readOnly": true
+          },
           "roadmap_hidden_note": {
             "type": [
               "string",
               "null"
             ],
             "description": "What somebody wrote about why. Cleared when it comes back."
+          },
+          "roadmap_shown_at": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "When somebody last put it back on the roadmap. Stamped by the server.",
+            "readOnly": true
           },
           "scope_amount": {
             "type": "number",
@@ -22980,6 +22996,74 @@
           },
           {
             "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workspaces/{id}/roadmap-rule": {
+      "get": {
+        "operationId": "getWorkspacesRoadmapRule",
+        "summary": "GET /api/workspaces/:id/roadmap-rule",
+        "description": "Defined in `packages/server/src/modules/products/routes/roadmap.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "patchWorkspacesRoadmapRule",
+        "summary": "PATCH /api/workspaces/:id/roadmap-rule",
+        "description": "Defined in `packages/server/src/modules/products/routes/roadmap.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "id",
             "in": "path",
             "required": true,
             "schema": {

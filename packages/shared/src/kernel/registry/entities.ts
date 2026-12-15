@@ -300,7 +300,7 @@ export const ENTITIES = {
      * total over everything linked, which only the server can count because
      * only the server can see every private project. See `recountWork`.
      */
-    serverOnly: ['stage_changed_at', 'work_total', 'work_done', 'roadmap_hidden_at'],
+    serverOnly: ['stage_changed_at', 'work_total', 'work_done', 'roadmap_hidden_at', 'roadmap_hidden_auto', 'roadmap_shown_at'],
     json: ['capabilities', 'watchers'],
   },
   productGroup: {
