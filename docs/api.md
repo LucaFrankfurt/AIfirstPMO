@@ -371,12 +371,15 @@ device can draw. The tiles there are, and which area each needs switched on, are
 in shared.
 
 ```
-GET    /api/workspaces/:id/dashboard-default  { tiles, options }  tiles null when none is set
-PUT    /api/workspaces/:id/dashboard-default  { tiles, options }  admin+; tiles null removes it
+GET    /api/workspaces/:id/dashboard-default  { tiles, options, decided_at, decided_by }  tiles null when none is set
+PUT    /api/workspaces/:id/dashboard-default  { tiles, options, decided_at? }  admin+; tiles null removes it
 ```
 
 What somebody's dashboard shows until they arrange their own. It is a setting of the workspace, not
-anybody's row, so a member changing their dashboard never changes it.
+anybody's row, so a member changing their dashboard never changes it. `decided_at` is for a change
+made offline and sent later, as with the roadmap rule: a decision older than the one standing is
+refused with 409 `dashboard_default_newer`, a removal counts as a decision, and a moment from the
+future is read as now.
 
 Roles: `owner` > `admin` > `member` > `guest`. Guests read but cannot write. A workspace always
 keeps at least one owner.

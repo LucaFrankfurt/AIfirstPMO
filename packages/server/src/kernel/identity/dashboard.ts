@@ -9,7 +9,7 @@
  */
 import { dashboardId, readTileIds, readTileOptions, type TileOptions } from '@kolibri/shared';
 import { get, run, type Row } from '../platform/db/index.ts';
-import { badRequest, forbidden } from '../platform/http.ts';
+import { badRequest, forbidden, HttpError } from '../platform/http.ts';
 import type { EntityRule } from '../write-path/repo.ts';
 
 /** More than anybody can read on one screen; the cap is against a runaway client, not a design. */
@@ -50,6 +50,9 @@ export const dashboardRules = {
 export interface DashboardDefault {
   tiles: string[] | null;
   options: Record<string, TileOptions>;
+  /** When the standard standing now was decided — on the device that decided it — and by whom. */
+  decided_at: number | null;
+  decided_by: string | null;
 }
 
 const settingsOf = (workspaceId: string): Record<string, unknown> => {
@@ -72,14 +75,40 @@ const settingsOf = (workspaceId: string): Record<string, unknown> => {
  */
 export function dashboardDefaultOf(workspaceId: string): DashboardDefault {
   const stored = settingsOf(workspaceId).dashboard as Record<string, unknown> | undefined;
-  return { tiles: readTileIds(stored?.tiles), options: readTileOptions(stored?.options) };
+  return {
+    tiles: readTileIds(stored?.tiles),
+    options: readTileOptions(stored?.options),
+    decided_at: typeof stored?.decided_at === 'number' ? stored.decided_at : null,
+    decided_by: typeof stored?.decided_by === 'string' ? stored.decided_by : null,
+  };
 }
 
-export function setDashboardDefault(workspaceId: string, next: { tiles: unknown; options?: unknown }): DashboardDefault {
+/**
+ * Set the standard, or take it away with `tiles: null`.
+ *
+ * A device may have decided this offline and be sending it later, by which
+ * time another admin may have decided otherwise; the later *decision* stands,
+ * not the later arrival — the arrangement `setRoadmapRule` has, for the same
+ * reason. So the moment it was decided is kept, a removal included (a removal
+ * is a decision too, and forgetting when it was made would let an older one
+ * undo it), and an older decision is refused by name for the device to say so.
+ * A moment from the future is read as now: a phone whose clock runs fast must
+ * not lock the standard against everybody else.
+ */
+export function setDashboardDefault(
+  workspaceId: string,
+  next: { tiles: unknown; options?: unknown; at?: unknown; by: string },
+): DashboardDefault {
+  const now = Date.now();
+  const at = typeof next.at === 'number' && Number.isFinite(next.at) ? Math.min(now, Math.round(next.at)) : now;
+  const current = dashboardDefaultOf(workspaceId);
+  if (current.decided_at !== null && at < current.decided_at) {
+    throw new HttpError(409, 'A newer standard dashboard was set after this one was decided', 'dashboard_default_newer');
+  }
   const settings = settingsOf(workspaceId);
   settings.dashboard = next.tiles === null
-    ? undefined
-    : { tiles: readTileIds(next.tiles) ?? [], options: readTileOptions(next.options) };
-  run(`UPDATE workspaces SET settings = ?, updated_at = ? WHERE id = ?`, JSON.stringify(settings), Date.now(), workspaceId);
+    ? { tiles: null, decided_at: at, decided_by: next.by }
+    : { tiles: readTileIds(next.tiles) ?? [], options: readTileOptions(next.options), decided_at: at, decided_by: next.by };
+  run(`UPDATE workspaces SET settings = ?, updated_at = ? WHERE id = ?`, JSON.stringify(settings), now, workspaceId);
   return dashboardDefaultOf(workspaceId);
 }

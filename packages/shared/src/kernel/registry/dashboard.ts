@@ -26,18 +26,28 @@ export interface DashboardTileSpec {
   byProject?: boolean;
   /** The MCP tool that answers the same question. */
   answeredBy: string;
+  /**
+   * The arguments that make `answeredBy` answer exactly what the tile shows,
+   * in its order and with what is set on it — so an assistant asked "what is
+   * on my dashboard" can read each tile rather than a cousin of it. How many
+   * rows the tile shows is not an argument: it is the first that many.
+   */
+  ask: (options: TileOptions) => Record<string, unknown>;
 }
 
+/** A project to narrow to, when one is set. */
+const inProject = (options: TileOptions): Record<string, unknown> => (options.project ? { project: options.project } : {});
+
 export const DASHBOARD_TILES: readonly DashboardTileSpec[] = [
-  { id: 'tasks.mine', standard: true, byProject: true, answeredBy: 'my_work' },
-  { id: 'tasks.overdue', standard: true, byProject: true, answeredBy: 'my_work' },
-  { id: 'roadmap.sellable', feature: 'products', standard: true, answeredBy: 'product_roadmap' },
-  { id: 'roadmap.attention', feature: 'products', standard: true, answeredBy: 'product_roadmap' },
-  { id: 'budgets.health', feature: 'budget', standard: true, answeredBy: 'list_budgets' },
-  { id: 'kpis.health', feature: 'kpi', standard: true, answeredBy: 'list_kpis' },
-  { id: 'incidents.active', feature: 'incidents', standard: true, answeredBy: 'list_incidents' },
-  { id: 'decisions.open', feature: 'decisions', standard: true, answeredBy: 'list_decisions' },
-  { id: 'meetings.mine', feature: 'meetings', standard: true, answeredBy: 'list_meetings' },
+  { id: 'tasks.mine', standard: true, byProject: true, answeredBy: 'my_work', ask: (options) => ({ ...inProject(options), flat: true }) },
+  { id: 'tasks.overdue', standard: true, byProject: true, answeredBy: 'my_work', ask: (options) => ({ ...inProject(options), only: 'overdue' }) },
+  { id: 'roadmap.sellable', feature: 'products', standard: true, answeredBy: 'product_roadmap', ask: () => ({ overview: 'sellable' }) },
+  { id: 'roadmap.attention', feature: 'products', standard: true, answeredBy: 'product_roadmap', ask: () => ({ overview: 'attention' }) },
+  { id: 'budgets.health', feature: 'budget', standard: true, answeredBy: 'list_budgets', ask: () => ({ worst_first: true }) },
+  { id: 'kpis.health', feature: 'kpi', standard: true, answeredBy: 'list_kpis', ask: () => ({}) },
+  { id: 'incidents.active', feature: 'incidents', standard: true, answeredBy: 'list_incidents', ask: () => ({ state: 'active' }) },
+  { id: 'decisions.open', feature: 'decisions', standard: true, answeredBy: 'list_decisions', ask: () => ({ state: 'open', closing_first: true }) },
+  { id: 'meetings.mine', feature: 'meetings', standard: true, answeredBy: 'list_meetings', ask: () => ({ mine: true, upcoming: true }) },
 ];
 
 export const dashboardTileSpec = (id: string): DashboardTileSpec | undefined => DASHBOARD_TILES.find((tile) => tile.id === id);

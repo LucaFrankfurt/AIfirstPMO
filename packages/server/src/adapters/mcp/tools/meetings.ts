@@ -19,7 +19,7 @@
  */
 import {
   AGENDA_STATUS, MEETING_REPEATS, MEETING_STATUS, agendaOf, agendaTally, carryOver, followUp, isMeetingRepeat, isOverdue,
-  meetingsInOrder,
+  isMeetingOf, meetingsInOrder, upcomingMeetings,
   minutesMarkdown, nextAgendaKey, nextMeeting, pageKey,
   type AgendaItem, type AgendaStatus, type Meeting, type MinutesTask,
 } from '@kolibri/shared';
@@ -225,20 +225,28 @@ export const meetingTools: ToolDef[] = [
       'Every meeting in the workspace: still open first, soonest first, then the closed ones, latest '
       + 'first. `agenda` counts the points by state. `unclosed` is true for a meeting whose day is '
       + 'over and that nobody closed — it happened, and nobody wrote down what came of it, which '
-      + 'is worth saying differently from one that is still ahead.',
+      + 'is worth saying differently from one that is still ahead. `mine` keeps the caller\'s: '
+      + 'expected at, or called by them. `upcoming` keeps what is still ahead, soonest first — '
+      + 'together they are the dashboard\'s "my next meetings".',
     readOnly: true,
     schema: {
       type: 'object',
       properties: {
         status: { type: 'string', enum: [...MEETING_STATUS], description: 'Only meetings in this state' },
+        mine: { type: 'boolean', description: 'Only meetings the caller is expected at or called' },
+        upcoming: { type: 'boolean', description: 'Only open meetings with a time that are still ahead, or started within the last half day' },
         workspace_id: { type: 'string' },
       },
     },
     run: (args, ctx) => {
       const workspaceId = enter(args, ctx);
-      const { open, done } = meetingsInOrder(meetingsIn(workspaceId));
+      const everyone = meetingsIn(workspaceId);
+      const meetings = args.mine ? everyone.filter((meeting) => isMeetingOf(meeting, ctx.auth.userId)) : everyone;
+      const { open, done } = meetingsInOrder(meetings);
       const wanted = str(args.status);
-      const rows = wanted === 'planned' ? open : wanted === 'done' ? done : [...open, ...done];
+      const rows = args.upcoming
+        ? upcomingMeetings(meetings)
+        : wanted === 'planned' ? open : wanted === 'done' ? done : [...open, ...done];
       return { meetings: rows.map(meetingSummary), open: open.length };
     },
   },

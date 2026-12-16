@@ -741,6 +741,12 @@ export const fr: Catalogue = {
   'dashboard.savedForAll': 'Quiconque n’a pas son propre tableau de bord voit désormais celui-ci.',
   'dashboard.removedForAll': 'Le standard de l’espace est retiré ; les tuiles intégrées s’appliquent de nouveau.',
   'dashboard.fromDefault': 'C’est le standard de l’espace — modifiez quoi que ce soit et il devient le vôtre.',
+  'dashboard.editStandard': 'Modifier le standard pour tous',
+  'dashboard.editingStandard': 'Modification du standard : ce que voient tous ceux qui n’ont pas leur propre tableau de bord. Le vôtre reste tel quel.',
+  'dashboard.standardTitle': 'Ce que montre le standard',
+  'dashboard.standardWaiting': 'La modification du standard partira à la prochaine connexion.',
+  'dashboard.standardOverruled': 'La modification du standard faite hors ligne n’a pas été retenue : quelqu’un en a fixé un plus récent entre-temps, affiché ici.',
+  'dashboard.standardRefused': 'La modification du standard a été refusée : {reason}',
   'workspace.featureProducts': 'Produits',
   'workspace.featureProductsHint': 'Ce que l’organisation vend : prix, forfaits, coût de livraison de chaque produit, intervenants externes, campagnes, seuil de rentabilité et valeur d’un client. Indépendant des budgets — l’un est l’argent qui sort, l’autre celui qui entre.',
 

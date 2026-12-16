@@ -522,7 +522,8 @@ there offline — out of date at worst, and never acted on by the device; the
 server applies it. Setting it applies it at once and says how many it took off.
 
 It can be changed offline too. The decision waits on the device with the moment
-it was made (`rule-queue.ts`) and goes with the next good sync — not on the
+it was made (`settingQueue` in `kernel/sync`, which the rule was the first user
+of; the standard dashboard is the second) and goes with the next good sync — not on the
 browser's `online`, which says nothing about whether the session still works.
 The rule keeps `decided_at` and `decided_by`, and the server takes the later
 *decision*, not the later arrival: a change made on a train an hour before a

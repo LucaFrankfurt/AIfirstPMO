@@ -5,13 +5,12 @@
  * there.
  */
 import { Link } from 'react-router-dom';
-import { DEFAULT_DASHBOARD_ROWS, healthOf, rollUp, type BudgetHealth } from '@kolibri/shared';
+import { byBudgetHealth, DEFAULT_DASHBOARD_ROWS, healthOf, rollUp } from '@kolibri/shared';
 import { Health } from './budget';
 import { useT } from '../../kernel/i18n/i18n';
 import type { TileProps } from '../../kernel/dashboard/tiles';
 import { list, useQuery } from '../../kernel/sync/store';
 
-const WORST_FIRST: BudgetHealth[] = ['over', 'tight', 'healthy', 'unset'];
 
 export function BudgetHealthTile({ options }: TileProps) {
   const t = useT();
@@ -26,9 +25,9 @@ export function BudgetHealthTile({ options }: TileProps) {
           lines: lines.filter((row) => row.budget_id === budget.id),
           actuals: actuals.filter((row) => row.budget_id === budget.id),
         });
-        return { budget, totals, rank: WORST_FIRST.indexOf(healthOf(totals)) };
+        return { budget, totals, health: healthOf(totals), name: budget.name };
       })
-      .sort((a, b) => a.rank - b.rank || a.budget.name.localeCompare(b.budget.name));
+      .sort(byBudgetHealth);
   }, []);
   if (!rows.length) return <p className="text-label text-muted">{t('dashboard.none')}</p>;
   return (

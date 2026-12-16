@@ -735,6 +735,12 @@ export const de: Catalogue = {
   'dashboard.savedForAll': 'Wer kein eigenes Dashboard hat, sieht jetzt dieses.',
   'dashboard.removedForAll': 'Der Workspace-Standard ist entfernt; es gelten wieder die eingebauten Kacheln.',
   'dashboard.fromDefault': 'Das ist der Standard des Workspace — wer etwas ändert, hat danach ein eigenes.',
+  'dashboard.editStandard': 'Standard für alle bearbeiten',
+  'dashboard.editingStandard': 'Bearbeitet wird der Standard — was alle ohne eigenes Dashboard sehen. Das eigene Dashboard bleibt, wie es ist.',
+  'dashboard.standardTitle': 'Was der Standard zeigt',
+  'dashboard.standardWaiting': 'Die Änderung am Standard wird mit der nächsten Verbindung gesendet.',
+  'dashboard.standardOverruled': 'Die offline gemachte Änderung am Standard wurde nicht übernommen: Inzwischen hat jemand einen neueren festgelegt, hier angezeigt.',
+  'dashboard.standardRefused': 'Die Änderung am Standard wurde abgelehnt: {reason}',
   'workspace.featureProducts': 'Produkte',
   'workspace.featureProductsHint': 'Was die Organisation verkauft: Preise, Pakete, was ein Produkt in der Erbringung kostet, externe Referenten, Werbeaktionen, Break-even und was eine Kundin wert ist. Unabhängig von den Budgets — das eine ist Geld, das hinausgeht, das andere Geld, das hereinkommt.',
 

@@ -1,7 +1,7 @@
 /**
  * What was planned, what has gone, and which projects pay for it.
  */
-import { actualFromPlan, BUDGET_STATUS, type BudgetActual, type BudgetLine, COST_CATEGORIES, COST_CONFIDENCE, COST_KINDS, COST_RECURRENCES, coversProject, formatMoney, healthOf, orderKey, plannedForMonth, type PlannedForMonth, plannedTotal, projectShare, SPEND_STAGES, type SpendStage } from '@kolibri/shared';
+import { actualFromPlan, BUDGET_STATUS, byBudgetHealth, type BudgetActual, type BudgetLine, COST_CATEGORIES, COST_CONFIDENCE, COST_KINDS, COST_RECURRENCES, coversProject, formatMoney, healthOf, orderKey, plannedForMonth, type PlannedForMonth, plannedTotal, projectShare, SPEND_STAGES, type SpendStage } from '@kolibri/shared';
 import { all, type Row } from '../../../kernel/platform/db/index.ts';
 import { env } from '../../../kernel/platform/env.ts';
 import { serialize, writeEntity } from '../../../kernel/write-path/repo.ts';
@@ -16,7 +16,8 @@ export const budgetTools: ToolDef[] = [
     description:
       'Budgets in the workspace with their headline figures: what was approved, what is planned, '
       + 'what has actually gone, the forecast, and whether it is on track. Optionally narrowed to '
-      + 'the budgets covering one project.',
+      + 'the budgets covering one project. `worst_first` orders them the way the dashboard does: '
+      + 'over, tight, healthy, then those with no envelope.',
     readOnly: true,
     schema: {
       type: 'object',
@@ -24,6 +25,7 @@ export const budgetTools: ToolDef[] = [
         project: { type: 'string', description: 'Project key or name; budgets covering it' },
         status: { type: 'string', enum: [...BUDGET_STATUS] },
         include_archived: { type: 'boolean' },
+        worst_first: { type: 'boolean', description: 'Overspent first, then tight, healthy, and those with no envelope; by name within each' },
         workspace_id: { type: 'string' },
       },
     },
@@ -55,7 +57,7 @@ export const budgetTools: ToolDef[] = [
             health: healthOf(rolled),
             url: `${env.publicUrl}/budgets/${row.id}`,
           };
-        }),
+        }).sort((a, b) => (args.worst_first ? byBudgetHealth({ health: a.health, name: String(a.name) }, { health: b.health, name: String(b.name) }) : 0)),
         total: budgets.length,
       };
     },

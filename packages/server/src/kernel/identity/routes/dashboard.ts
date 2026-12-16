@@ -20,10 +20,12 @@ export function registerDashboardRoutes(router: Router): void {
   router.put('/api/workspaces/:id/dashboard-default', async (ctx) => {
     requireWrite(ctx);
     requireWorkspace(ctx, ctx.params.id, 'admin');
-    const body = await readJson<{ tiles?: unknown; options?: unknown }>(ctx);
+    const body = await readJson<{ tiles?: unknown; options?: unknown; decided_at?: unknown }>(ctx);
     if (body.tiles !== null && !Array.isArray(body.tiles)) {
       throw badRequest('tiles must be a list of tile ids, or null to give everybody the standard tiles again');
     }
-    return setDashboardDefault(ctx.params.id, { tiles: body.tiles, options: body.options });
+    // `decided_at` is when a device decided it, which is later than now only
+    // on a wrong clock; without one, the decision is this request.
+    return setDashboardDefault(ctx.params.id, { tiles: body.tiles, options: body.options, at: body.decided_at, by: ctx.auth!.userId });
   });
 }

@@ -744,6 +744,12 @@ export const en = {
   'dashboard.savedForAll': 'Everybody without their own dashboard now sees this one.',
   'dashboard.removedForAll': 'The workspace standard is gone; the built-in tiles apply again.',
   'dashboard.fromDefault': 'This is the workspace’s standard — change anything and it becomes your own.',
+  'dashboard.editStandard': 'Edit the standard for everybody',
+  'dashboard.editingStandard': 'Editing the standard: what everybody without a dashboard of their own sees. Your own dashboard stays as it is.',
+  'dashboard.standardTitle': 'What the standard shows',
+  'dashboard.standardWaiting': 'The change to the standard goes out with the next connection.',
+  'dashboard.standardOverruled': 'The change to the standard made offline was not taken: somebody set a newer one meanwhile, shown here.',
+  'dashboard.standardRefused': 'The change to the standard was refused: {reason}',
   'workspace.featureProducts': 'Products',
   'workspace.featureProductsHint': 'What the organisation sells: prices, packages, what each product costs to deliver, external contributors, campaigns, break-even and what a customer is worth. Independent of budgets — one is money going out, the other money coming in.',
 

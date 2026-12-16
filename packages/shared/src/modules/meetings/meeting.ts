@@ -128,6 +128,33 @@ export const isOverdue = (meeting: Pick<Meeting, 'status' | 'starts_at'>, now: n
   meeting.status !== 'done' && meeting.starts_at !== null && meeting.starts_at < now - 12 * 3_600_000;
 
 /**
+ * Whether a meeting is somebody's: they are expected at it, or they called it.
+ *
+ * The organiser counts without being on the list. The first answer was the
+ * list alone, and the person who had called a meeting for others found it on
+ * nobody's dashboard and in nobody's calendar feed — least of all their own.
+ * One question for the calendar feed, the dashboard and `list_meetings`, so
+ * the three cannot come to disagree about whose meeting it is.
+ *
+ * `attendees` is read defensively: a row from before the field is a meeting
+ * with nobody on it, not a crash.
+ */
+export const isMeetingOf = (meeting: Pick<Meeting, 'attendees' | 'created_by'>, userId: string): boolean =>
+  (Array.isArray(meeting.attendees) && meeting.attendees.includes(userId)) || meeting.created_by === userId;
+
+/**
+ * What is still ahead, soonest first: open, with a time, and not yet the
+ * "nobody closed this" kind. One that started earlier today and is not marked
+ * done still counts — it may be the one somebody is sitting in.
+ */
+export function upcomingMeetings<T extends Pick<Meeting, 'status' | 'starts_at' | 'created_at' | 'deleted_at'>>(
+  meetings: readonly T[],
+  now: number = Date.now(),
+): T[] {
+  return meetingsInOrder(meetings).open.filter((meeting) => meeting.starts_at !== null && !isOverdue(meeting, now));
+}
+
+/**
  * The meeting the unfinished points of `current` would go to.
  *
  * The earliest one still planned that starts after it. Undated meetings are

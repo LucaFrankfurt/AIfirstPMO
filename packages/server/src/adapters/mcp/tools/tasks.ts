@@ -1,7 +1,7 @@
 /**
  * The backlog: reading it, filing into it, and moving things through it.
  */
-import { PRIORITIES, readFieldValue, RELATION_KINDS, type RelationKind } from '@kolibri/shared';
+import { byDueDate, PRIORITIES, readFieldValue, RELATION_KINDS, type RelationKind } from '@kolibri/shared';
 import { all, get, limitOf, type Row, tx } from '../../../kernel/platform/db/index.ts';
 import {
   coversProjectSql, deleteEntity, visibleProjectIds, visibleProjectsSql, withEffectsHeld, writeEntity,
@@ -10,6 +10,9 @@ import { searchWorkspace } from '../../../kernel/search/search.ts';
 import { uid } from '../../../kernel/platform/ids.ts';
 import { todayFor } from '../../../kernel/i18n/i18n.ts';
 import { blockingLoop, fileTask, findMember, findModule, findProject, findTask, INVERSE_RELATION, isoDay, McpError, requireWrite, resolveCycle, resolveLabels, resolveState, resolveUsers, str, taskView, type ToolDef, workspaceOf, writeCustomFields, writeOpts } from '../kit.ts';
+
+/** The four lists `my_work` splits somebody's open work into. */
+const MY_WORK_LISTS = ['overdue', 'today', 'upcoming', 'unscheduled'] as const;
 
 export const taskTools: ToolDef[] = [
   {
@@ -584,27 +587,46 @@ export const taskTools: ToolDef[] = [
   {
     name: 'my_work',
     title: 'My work',
-    description: 'Everything assigned to the token owner across the workspace, split into overdue, today, upcoming and unscheduled.',
+    description:
+      'Everything assigned to the token owner across the workspace, split into overdue, today, upcoming and unscheduled — '
+      + 'soonest due first, then the more urgent. `project` narrows to one project, `only` returns one of the four lists, '
+      + 'and `flat` returns them as one list in that order, which is the dashboard\'s "my open tasks".',
     readOnly: true,
-    schema: { type: 'object', properties: { workspace_id: { type: 'string' } } },
+    schema: {
+      type: 'object',
+      properties: {
+        project: { type: 'string', description: 'Only tasks in this project, by key, id or name' },
+        only: { type: 'string', enum: [...MY_WORK_LISTS], description: 'Only this one of the four lists' },
+        flat: { type: 'boolean', description: 'One list, soonest due first and undated last, instead of four' },
+        workspace_id: { type: 'string' },
+      },
+    },
     run: (args, ctx) => {
       const workspaceId = workspaceOf(args, ctx);
       const visible = visibleProjectIds(ctx.auth.userId, workspaceId);
+      const project = str(args.project) ? String(findProject(String(args.project), workspaceId, ctx).id) : null;
+      const only = str(args.only);
+      if (only && !(MY_WORK_LISTS as readonly string[]).includes(only)) throw new McpError(`only must be one of: ${MY_WORK_LISTS.join(', ')}`);
+      // The query narrows; the order is `byDueDate`, the dashboard's, so a tile
+      // read through this tool comes back in the lines the tile draws.
       const rows = all<Row>(
         `SELECT t.* FROM tasks t JOIN states s ON s.id = t.state_id
           WHERE t.workspace_id = ? AND t.deleted_at IS NULL AND t.archived = 0
             AND s.group_key NOT IN ('completed','cancelled')
-            AND EXISTS (SELECT 1 FROM json_each(t.assignees) WHERE json_each.value = ?)
-          ORDER BY t.due_date IS NULL, t.due_date, t.priority`,
+            AND EXISTS (SELECT 1 FROM json_each(t.assignees) WHERE json_each.value = ?)`,
         workspaceId, ctx.auth.userId,
-      ).filter((t) => visible.has(t.project_id)).map(taskView);
+      ).filter((t) => visible.has(t.project_id) && (!project || t.project_id === project))
+        .sort((a, b) => byDueDate(a as never, b as never))
+        .map(taskView);
+      if (args.flat) return { tasks: rows, total: rows.length };
       const today = todayFor(ctx.auth.userId);
-      return {
+      const lists = {
         overdue: rows.filter((t) => t.due_date && t.due_date < today),
         today: rows.filter((t) => t.due_date === today),
         upcoming: rows.filter((t) => t.due_date && t.due_date > today),
         unscheduled: rows.filter((t) => !t.due_date),
       };
+      return only ? { [only]: lists[only as keyof typeof lists] } : lists;
     },
   },
 

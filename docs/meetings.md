@@ -112,7 +112,13 @@ A carried point keeps who brought it. Whoever pressed the button at the end of t
 ## In a calendar
 
 Every attendee's [calendar feed](calendar.md) carries the meetings they are expected at, as timed
-events of an hour. The feed is the invitation — there is no email and no reply.
+events of an hour, and so does the feed of whoever called the meeting, on the list or not. The feed is
+the invitation — there is no email and no reply.
+
+Whose meeting it is is one question, `isMeetingOf` in shared: expected at it, or called it. The
+calendar feed, the dashboard's "my next meetings" and `list_meetings` with `mine` all ask it. The
+first answer was the list alone, and somebody who called a meeting for others found it in nobody's
+feed — least of all their own.
 
 ## Found by search
 

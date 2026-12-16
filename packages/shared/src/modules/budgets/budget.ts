@@ -792,6 +792,16 @@ export function healthOf(totals: Pick<BudgetTotals, 'approved' | 'planned' | 'fo
 }
 
 /**
+ * The order "which do I look at first" is read in: overspent, then tight, then
+ * fine, then the ones nobody gave an envelope — and by name within each. The
+ * dashboard's tile and `list_budgets` with `worst_first` both sort by it.
+ */
+export const BUDGET_WORST_FIRST: readonly BudgetHealth[] = ['over', 'tight', 'healthy', 'unset'];
+
+export const byBudgetHealth = (a: { health: BudgetHealth; name: string }, b: { health: BudgetHealth; name: string }): number =>
+  BUDGET_WORST_FIRST.indexOf(a.health) - BUDGET_WORST_FIRST.indexOf(b.health) || a.name.localeCompare(b.name);
+
+/**
  * What one project's share of a set of budgets comes to.
  *
  * The other direction from `rollUp`, and the reason allocations exist: a

@@ -87,6 +87,16 @@ export const isOpen = (
 ): boolean =>
   decision.status === 'open' && (decision.closes_at === null || decision.closes_at > now);
 
+/**
+ * The one that closes soonest first, open-ended ones last, and among equals the
+ * newer question first — the dashboard's order, and `list_decisions` with
+ * `closing_first`, so a tile read through the tool keeps its lines.
+ */
+export const byClosingFirst = (
+  a: Pick<Decision, 'closes_at' | 'created_at'>,
+  b: Pick<Decision, 'closes_at' | 'created_at'>,
+): number => (a.closes_at ?? Number.MAX_SAFE_INTEGER) - (b.closes_at ?? Number.MAX_SAFE_INTEGER) || b.created_at - a.created_at;
+
 /** Why a vote is not being taken: because it was closed, or because time ran out. */
 export const closedBecause = (
   decision: Pick<Decision, 'status' | 'closes_at'>,

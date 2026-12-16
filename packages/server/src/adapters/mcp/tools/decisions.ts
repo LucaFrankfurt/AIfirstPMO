@@ -10,7 +10,7 @@
  * tool somebody adds.
  */
 import {
-  DECISION_MODES, DECISION_VISIBILITY, byBallotOrder, closedBecause, isOpen, orderKey, tallyOf, voteId,
+  DECISION_MODES, DECISION_VISIBILITY, byBallotOrder, byClosingFirst, closedBecause, isOpen, orderKey, tallyOf, voteId,
   type Decision, type DecisionOption, type DecisionVote,
 } from '@kolibri/shared';
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
@@ -73,6 +73,9 @@ function decisionReport(row: Row, viewer: string) {
     project_id: decision.project_id,
     task_id: decision.task_id,
     turnout: result.voters,
+    // The caller's own vote is theirs to know even on a secret ballot: what
+    // stays hidden there is who else chose what.
+    you_voted: votes.some((vote) => vote.voter_id === viewer),
     options: result.options.map((count) => ({
       id: count.option.id,
       label: count.option.label,
@@ -96,7 +99,8 @@ export const decisionTools: ToolDef[] = [
       + 'picked, whether the ballot is secret, and who is leading. `state` is the answer — "open" '
       + 'still takes votes, "expired" means the deadline passed and nobody closed it, "closed" '
       + 'means somebody did. An expired vote is not a decision nobody made; it is one nobody '
-      + 'wrote down, which is worth saying differently.',
+      + 'wrote down, which is worth saying differently. `you_voted` says whether the caller has had '
+      + 'their say; `closing_first` puts the one that closes soonest first, as the dashboard does.',
     readOnly: true,
     schema: {
       type: 'object',
@@ -104,6 +108,7 @@ export const decisionTools: ToolDef[] = [
         project: { type: 'string', description: 'Only decisions taken in this project, by key, id or name' },
         task: { type: 'string', description: 'Only decisions about this task, by identifier or id' },
         state: { type: 'string', enum: ['open', 'closed', 'expired'], description: 'Only decisions in this state' },
+        closing_first: { type: 'boolean', description: 'The one that closes soonest first, open-ended ones last' },
         workspace_id: { type: 'string' },
       },
     },
@@ -121,6 +126,7 @@ export const decisionTools: ToolDef[] = [
         rows = rows.filter((row) => String(row.task_id ?? '') === String(task.id));
       }
 
+      if (args.closing_first) rows = [...rows].sort((a, b) => byClosingFirst(asDecision(a), asDecision(b)));
       const reports = rows.map((row) => decisionReport(row, ctx.auth.userId));
       const wanted = str(args.state);
       return {

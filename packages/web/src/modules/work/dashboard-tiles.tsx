@@ -4,14 +4,14 @@
  * draws one — see `install-tiles.ts` beside this for how they are offered.
  */
 import { Link } from 'react-router-dom';
-import { DEFAULT_DASHBOARD_ROWS, isDoneGroup, type Task } from '@kolibri/shared';
+import { DEFAULT_DASHBOARD_ROWS, byDueDate, isDoneGroup, type Task } from '@kolibri/shared';
 import type { TileProps } from '../../kernel/dashboard/tiles';
 import { useT } from '../../kernel/i18n/i18n';
 import { list, useQuery } from '../../kernel/sync/store';
 import { useMe, useSession } from '../../kernel/identity/session';
 import { shortDate, today } from '../../kernel/design-system/format';
 
-/** This person's open tasks — in one project, if the tile is set to one — soonest due first and the undated last. */
+/** This person's open tasks — in one project, if the tile is set to one — in the order `my_work` gives them (`byDueDate`). */
 function useMyOpenTasks(project?: string | null): Task[] {
   const me = useMe();
   const { workspaceId } = useSession();
@@ -20,7 +20,7 @@ function useMyOpenTasks(project?: string | null): Task[] {
     return list('task', (task) => task.workspace_id === workspaceId && !task.archived
       && (!project || task.project_id === project)
       && Array.isArray(task.assignees) && task.assignees.includes(me) && !isDoneGroup(groups.get(task.state_id)))
-      .sort((a, b) => (a.due_date ?? '9999-12-31').localeCompare(b.due_date ?? '9999-12-31') || a.title.localeCompare(b.title));
+      .sort(byDueDate);
   }, [workspaceId, me, project]);
 }
 

@@ -47,6 +47,7 @@ export * from './kernel/search/filters.ts';
 export * from './modules/work/quickadd.ts';
 export * from './modules/work/relocate.ts';
 export * from './modules/work/reactions.ts';
+export * from './modules/work/due.ts';
 export * as crdt from './modules/pages/text-crdt.ts';
 export * as artboard from './modules/pages/artboard.ts';
 export type { ElementInfo, Placed, Placement, SourceElement } from './modules/pages/artboard.ts';

@@ -13,7 +13,7 @@ is a separate feature and is not built.
 
 | URL | What it holds |
 |---|---|
-| `/calendar/<token>.ics` | Everything with a due date that is **on you**, across every workspace you are a member of — and the meetings you are expected at, in workspaces where you are a member and meetings are on |
+| `/calendar/<token>.ics` | Everything with a due date that is **on you**, across every workspace you are a member of — and the meetings you are expected at or called, in workspaces where you are a member and meetings are on |
 | `/calendar/<token>/<view-id>.ics` | One saved view, resolved the same way a shared link resolves it |
 
 | Query | Effect |
@@ -31,7 +31,9 @@ Meetings:
 - from 90 days back onward; undated meetings are left out;
 - never in `?kind=todo`, and never in a saved view's feed;
 - the feed is the invitation: no email, no reply — moving a meeting moves it in every
-  attendee's calendar on the next refresh.
+  attendee's calendar on the next refresh;
+- whoever called a meeting has it in their feed whether or not they put themselves on the list
+  (`isMeetingOf`, the same question the dashboard and `list_meetings` ask).
 
 ## VEVENT or VTODO
 

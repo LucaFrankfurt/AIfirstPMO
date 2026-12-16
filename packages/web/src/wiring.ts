@@ -16,6 +16,7 @@ import { currentLocale, translate } from './kernel/i18n/i18n';
 import { installPresence } from './modules/chat/presence';
 import { installGuideHint } from './modules/guide/hint';
 import { installRoadmapRuleQueue } from './modules/products/rule-queue';
+import { installDashboardStandardQueue } from './kernel/dashboard/standard';
 import { installWorkTiles } from './modules/work/install-tiles';
 import { installRoadmapTiles } from './modules/products/install-tiles';
 import { installBudgetTiles } from './modules/budgets/install-tiles';
@@ -31,8 +32,10 @@ export function installEffects(): void {
   installed = true;
   installPresence();
   installGuideHint();
-  // A roadmap rule changed offline goes with the next good sync. See `rule-queue.ts`.
+  // A roadmap rule, or a standard dashboard, changed offline goes with the next
+  // good sync. See `kernel/sync/setting-queue.ts`.
   installRoadmapRuleQueue();
+  installDashboardStandardQueue();
   // What each area can show on the dashboard. The kernel draws the tiles and
   // knows none of the areas; they say what they have. See `kernel/dashboard/tiles.ts`.
   installWorkTiles();

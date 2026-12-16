@@ -19,7 +19,7 @@
 import {
   filterRoadmap, groupRoadmap, hiddenOf, isProductLinkKind, onRoadmap, PRODUCT_LINK_KINDS, PRODUCT_STAGES, productLinkId,
   readRoadmapView, roadmap, byRoadmap, ROADMAP_GROUPINGS, ROADMAP_HEALTH_ORDER, ROADMAP_KINDS, ROADMAP_LAYOUTS, ROADMAP_SORTS,
-  sortRoadmap,
+  roadmapOverview, sortRoadmap,
   type ProductLinkKind, type Product, type RoadmapItem, type RoadmapEntry, type RoadmapView,
 } from '@kolibri/shared';
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
@@ -186,6 +186,9 @@ function resolveLink(args: Record<string, any>, ctx: McpCtx) {
   return { workspaceId, product, kind, work, id: productLinkId(String(product.id), kind, work.id) };
 }
 
+/** The overview's lists a caller may ask for one of. */
+const OVERVIEW_LISTS = ['sellable', 'upcoming', 'attention', 'moved'] as const;
+
 export const roadmapTools: ToolDef[] = [
   {
     name: 'product_roadmap',
@@ -200,7 +203,9 @@ export const roadmapTools: ToolDef[] = [
       + 'What is off the roadmap — taken off as done, out of scope or on hold, retired, or archived — is left '
       + 'out unless include_hidden asks for it; `hidden.automatic` marks the ones the workspace\'s rule took off '
       + '(`hide_available_after_days`: available that long counts as done). Take one off with update_product '
-      + 'roadmap_hidden — only its owner or a workspace admin may — and set the rule with set_roadmap_rule.',
+      + 'roadmap_hidden — only its owner or a workspace admin may — and set the rule with set_roadmap_rule. '
+      + '`overview` returns one of the roadmap overview\'s lists instead of every product, in that list\'s order: '
+      + 'what sales may sell today, targets coming up, what needs a look, or what moved rung lately.',
     readOnly: true,
     schema: {
       type: 'object',
@@ -215,6 +220,11 @@ export const roadmapTools: ToolDef[] = [
         view: {
           type: 'string',
           description: 'A saved roadmap view, by id or name: its filters and its order are applied, and its grouping is given in `groups`',
+        },
+        overview: {
+          type: 'string',
+          enum: [...OVERVIEW_LISTS],
+          description: 'Only one list of the overview, the one the roadmap screen and the dashboard draw: sellable, upcoming, attention or moved',
         },
         workspace_id: { type: 'string' },
       },
@@ -238,6 +248,11 @@ export const roadmapTools: ToolDef[] = [
       const saved = str(args.view) ? findView(workspaceId, ctx.auth.userId, String(args.view)) : null;
       const view: RoadmapView | null = saved ? readRoadmapView(saved.config) : null;
       if (view) entries = sortRoadmap(filterRoadmap(entries, view.filters, ctx.auth.userId), view.sort);
+      const list = str(args.overview);
+      if (list && !(OVERVIEW_LISTS as readonly string[]).includes(list)) throw new McpError(`overview must be one of: ${OVERVIEW_LISTS.join(', ')}`);
+      // The overview's own reading (`roadmapOverview`), over what is left, so a
+      // dashboard tile asked through here comes back as the tile draws it.
+      if (list) entries = roadmapOverview(entries, today, Date.now())[list as (typeof OVERVIEW_LISTS)[number]];
       return {
         today,
         ...(saved && view ? {

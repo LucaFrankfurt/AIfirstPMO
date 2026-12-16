@@ -18,12 +18,13 @@
  * saving from here keeps the ids it could not draw, so an older laptop does
  * not undo a newer phone's choice.
  */
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useState, useSyncExternalStore } from 'react';
 import { Link } from 'react-router-dom';
 import {
   DASHBOARD_ROWS, DEFAULT_DASHBOARD_ROWS, dashboardId, readTileIds, readTileOptions, type TileOptions,
 } from '@kolibri/shared';
 import { dashboardTiles, type OfferedTile } from '../tiles';
+import { decideStandard, refreshStandard, standards } from '../standard';
 import { Header } from '../../design-system/chrome';
 import { Button } from '../../design-system/ui/button';
 import { Empty } from '../../design-system/ui/empty';
@@ -36,52 +37,30 @@ import { pageBody } from '../../design-system/ui/page';
 import { cn } from '../../design-system/cn';
 import { useT } from '../../i18n/i18n';
 import { useFeatures, useMe, useRunsWorkspace, useSession } from '../../identity/session';
-import { api } from '../../sync/api';
 import { create, remove, update } from '../../sync/mutations';
 import { byId, list, useQuery } from '../../sync/store';
 
 interface Layout { tiles: string[]; options: Record<string, TileOptions> }
 
-/** Where the device keeps the workspace's standard it last heard, for opening on it offline. */
-const DEFAULT_KEY = (workspaceId: string) => `kolibri.dashboard.default.${workspaceId}`;
+/** A number that moves whenever the standard's queue does, so the screen re-reads it. */
+let version = 0;
+standards.onChange(() => { version += 1; });
+const useStandardVersion = (): number => useSyncExternalStore((listener) => standards.onChange(listener), () => version);
 
 /**
- * The workspace's standard dashboard, as the server last said it and as this
- * device remembers it. Null when no admin set one. Unreachable is not "none":
- * what was remembered stands.
+ * The workspace's standard as this device holds it: a change decided here and
+ * not yet taken, else what the server last said — asked again on the way in.
+ * Null when there is none.
  */
-function useWorkspaceDefault(): [Layout | null, (next: Layout | null) => void] {
-  const { workspaceId } = useSession();
-  const read = (): Layout | null => {
-    try {
-      const raw = JSON.parse(localStorage.getItem(DEFAULT_KEY(workspaceId)) ?? 'null') as { tiles?: unknown; options?: unknown } | null;
-      const tiles = readTileIds(raw?.tiles);
-      return tiles ? { tiles, options: readTileOptions(raw?.options) } : null;
-    } catch {
-      return null;
-    }
+function useStandard(workspaceId: string) {
+  useStandardVersion();
+  useEffect(() => { void refreshStandard(workspaceId); }, [workspaceId]);
+  const current = standards.pending(workspaceId) ?? standards.remembered(workspaceId);
+  return {
+    standard: current?.tiles ? { tiles: current.tiles, options: current.options } as Layout : null,
+    waiting: !!standards.pending(workspaceId),
+    outcome: standards.lastOutcome(workspaceId),
   };
-  const [layout, setLayout] = useState<Layout | null>(read);
-  const remember = (next: Layout | null) => {
-    setLayout(next);
-    try {
-      if (next) localStorage.setItem(DEFAULT_KEY(workspaceId), JSON.stringify(next));
-      else localStorage.removeItem(DEFAULT_KEY(workspaceId));
-    } catch { /* storage refused */ }
-  };
-  useEffect(() => {
-    let live = true;
-    setLayout(read());
-    api.get<{ tiles: unknown; options: unknown }>(`/api/workspaces/${workspaceId}/dashboard-default`)
-      .then((found) => {
-        if (!live) return;
-        const tiles = readTileIds(found.tiles);
-        remember(tiles ? { tiles, options: readTileOptions(found.options) } : null);
-      })
-      .catch(() => undefined);
-    return () => { live = false; };
-  }, [workspaceId]);
-  return [layout, remember];
 }
 
 export function Dashboard() {
@@ -93,38 +72,49 @@ export function Dashboard() {
   const features = useFeatures();
   const [choosing, setChoosing] = useState(false);
   const [settingUp, setSettingUp] = useState<OfferedTile | null>(null);
-  const [standard, setStandard] = useWorkspaceDefault();
+  // Editing the standard is a mode of this screen rather than a screen of its
+  // own: the same tiles, the same choosing and the same settings, written to
+  // the workspace instead of to the person's row — so an admin shapes what
+  // everybody sees without first making it their own dashboard.
+  const [editing, setEditing] = useState(false);
+  const { standard, waiting, outcome } = useStandard(workspaceId);
   const id = dashboardId(workspaceId, me);
   const row = useQuery(() => byId('dashboard', id), [id]);
 
+  const editingStandard = editing && runs;
   const offered = dashboardTiles().filter((tile) => !tile.spec.feature || features(tile.spec.feature));
   const builtIn: Layout = { tiles: offered.filter((tile) => tile.spec.standard).map((tile) => tile.id), options: {} };
   const own = row ? { tiles: readTileIds(row.tiles) ?? [], options: readTileOptions(row.options) } : null;
-  const layout = own ?? standard ?? builtIn;
-  const source = own ? 'own' : standard ? 'workspace' : 'standard';
+  const layout = editingStandard ? standard ?? builtIn : own ?? standard ?? builtIn;
+  const source = editingStandard ? 'editing' : own ? 'own' : standard ? 'workspace' : 'standard';
   const chosen = layout.tiles
     .map((tileId) => offered.find((tile) => tile.id === tileId))
     .filter((tile): tile is OfferedTile => !!tile);
 
-  /** Save the person's own, from whatever they were looking at. */
+  /** Say what became of a decision about the standard, once it has gone or not. */
+  const told = (result: Awaited<ReturnType<typeof decideStandard>>, taken: string) => {
+    if (result === 'taken') toast(taken);
+    else if (result === 'waiting') toast(t('dashboard.standardWaiting'));
+  };
+
+  /** Save what is on screen: the person's own row, or the standard while it is being edited. */
   const save = (next: Partial<Layout>) => {
     // What this build cannot draw — a newer tile, an area switched off here —
     // is kept behind what it can, rather than dropped by saving.
     const kept = layout.tiles.filter((tileId) => !offered.some((tile) => tile.id === tileId));
     const tiles = next.tiles ? [...next.tiles, ...kept] : layout.tiles;
     const options = next.options ?? layout.options;
+    if (editingStandard) {
+      void decideStandard(workspaceId, { tiles, options });
+      return;
+    }
     if (row) update('dashboard', id, { ...(next.tiles ? { tiles } : {}), ...(next.options ? { options } : {}) });
     else create('dashboard', { workspace_id: workspaceId, tiles, options }, id);
   };
 
   const shareAsStandard = (next: Layout | null) => {
-    api.post<{ tiles: unknown; options: unknown }>(`/api/workspaces/${workspaceId}/dashboard-default`, next ?? { tiles: null }, { method: 'PUT' })
-      .then((saved) => {
-        const tiles = readTileIds(saved.tiles);
-        setStandard(tiles ? { tiles, options: readTileOptions(saved.options) } : null);
-        toast(next ? t('dashboard.savedForAll') : t('dashboard.removedForAll'));
-      })
-      .catch((error: unknown) => toast(error instanceof Error ? error.message : t('common.somethingWentWrong')));
+    void decideStandard(workspaceId, next ?? { tiles: null, options: {} })
+      .then((result) => told(result, next ? t('dashboard.savedForAll') : t('dashboard.removedForAll')));
   };
 
   return (
@@ -135,10 +125,28 @@ export function Dashboard() {
         </Button>
       </Header>
       <div className={pageBody}>
-        <p className="mb-3.5 text-label text-muted">
-          {t('dashboard.hint')}
-          {source === 'workspace' && <> {t('dashboard.fromDefault')}</>}
-        </p>
+        {editingStandard ? (
+          <div role="status" className="mb-3.5 flex flex-wrap items-center gap-2 rounded border border-accent/40 bg-accent-soft p-3 text-label">
+            <span className="min-w-0 flex-1 basis-60">{t('dashboard.editingStandard')}</span>
+            <Button size="sm" variant="primary" onClick={() => setEditing(false)}>{t('action.done')}</Button>
+          </div>
+        ) : (
+          <p className="mb-3.5 text-label text-muted">
+            {t('dashboard.hint')}
+            {source === 'workspace' && <> {t('dashboard.fromDefault')}</>}
+          </p>
+        )}
+        {/* Only the device that decided holds a waiting change or its fate,
+            and only somebody who runs the workspace decides one. */}
+        {runs && waiting && <p className="mb-3.5 text-label text-muted">{t('dashboard.standardWaiting')}</p>}
+        {runs && outcome && (
+          <div role="status" className="mb-3.5 flex flex-wrap items-center gap-2 rounded border border-line bg-raised p-3 text-label">
+            <span className="min-w-0 flex-1 basis-60">
+              {outcome.kind === 'overruled' ? t('dashboard.standardOverruled') : t('dashboard.standardRefused', { reason: outcome.reason })}
+            </span>
+            <Button size="sm" variant="ghost" onClick={() => standards.forgetOutcome(workspaceId)}>{t('action.close')}</Button>
+          </div>
+        )}
         {!chosen.length ? (
           <Empty
             emoji="🧩"
@@ -190,21 +198,25 @@ export function Dashboard() {
       </div>
       {choosing && (
         <Sheet
-          title={t('dashboard.customizeTitle')}
+          title={editingStandard ? t('dashboard.standardTitle') : t('dashboard.customizeTitle')}
           onClose={() => setChoosing(false)}
           footer={(
             <>
-              {/* Back to the standard is giving up one's own row, not copying
-                  the standard into it: a copy would stop following the next
-                  standard an admin saves. Saving again brings the row back. */}
-              <Button disabled={!row} onClick={() => { if (row) remove('dashboard', id); }}>{t('dashboard.reset')}</Button>
+              {editingStandard ? (
+                <Button disabled={!standard} onClick={() => shareAsStandard(null)}>{t('dashboard.removeForAll')}</Button>
+              ) : (
+                // Back to the standard is giving up one's own row, not copying
+                // the standard into it: a copy would stop following the next
+                // standard an admin saves. Saving again brings the row back.
+                <Button disabled={!row} onClick={() => { if (row) remove('dashboard', id); }}>{t('dashboard.reset')}</Button>
+              )}
               <Button variant="primary" onClick={() => setChoosing(false)}>{t('action.done')}</Button>
             </>
           )}
         >
           <p className="mb-2 text-label text-muted">{t('dashboard.customizeHint')}</p>
           <OrderedTicks
-            label={t('dashboard.title')}
+            label={editingStandard ? t('dashboard.standardTitle') : t('dashboard.title')}
             all={offered.map((tile) => tile.id)}
             chosen={chosen.map((tile) => tile.id)}
             wordOf={(tileId) => {
@@ -213,10 +225,11 @@ export function Dashboard() {
             }}
             onChange={(tiles) => save({ tiles })}
           />
-          {/* Whoever runs the workspace can give this arrangement to everybody
-              who has not made their own — or take that standard back. */}
-          {runs && (
+          {/* Whoever runs the workspace shapes the standard here: directly, or
+              by giving everybody the arrangement on screen — or takes it back. */}
+          {runs && !editingStandard && (
             <div className="flex flex-wrap gap-2 border-t border-line pt-3">
+              <Button size="sm" onClick={() => { setEditing(true); setChoosing(false); }}>{t('dashboard.editStandard')}</Button>
               <Button size="sm" onClick={() => shareAsStandard({ tiles: chosen.map((tile) => tile.id), options: layout.options })}>
                 {t('dashboard.saveForAll')}
               </Button>

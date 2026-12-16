@@ -1059,7 +1059,8 @@ describe('a dashboard’s options, its default, and MCP', () => {
   });
 
   it('gives everybody without their own the default an admin chose', async () => {
-    assert.deepEqual(await ok(`/api/workspaces/${workspace}/dashboard-default`, { cookie: colleague.cookie }), { tiles: null, options: {} });
+    assert.deepEqual(await ok(`/api/workspaces/${workspace}/dashboard-default`, { cookie: colleague.cookie }),
+      { tiles: null, options: {}, decided_at: null, decided_by: null });
     assert.equal((await call(`/api/workspaces/${workspace}/dashboard-default`, {
       cookie: colleague.cookie, method: 'PUT', body: { tiles: ['kpis.health'] },
     })).status, 403, 'a member chose everybody’s dashboard');
@@ -1115,5 +1116,96 @@ describe('a dashboard’s options, its default, and MCP', () => {
     assert.equal(again.source, 'own');
     assert.deepEqual(again.tiles.map((tile: any) => tile.id), ['tasks.mine']);
     await ok(`/api/workspaces/${workspace}/dashboard-default`, { cookie: author.cookie, method: 'PUT', body: { tiles: null } });
+  });
+});
+
+describe('the standard dashboard, decided on a device that was away', () => {
+  const put = (body: Record<string, unknown>) =>
+    call(`/api/workspaces/${workspace}/dashboard-default`, { cookie: author.cookie, method: 'PUT', body });
+
+  it('keeps the later decision, not the later arrival', async () => {
+    const decided = Date.now();
+    assert.equal((await put({ tiles: ['kpis.health'], decided_at: decided })).status, 200);
+    const older = await put({ tiles: ['tasks.mine'], decided_at: decided - 60_000 });
+    assert.equal(older.status, 409);
+    assert.equal(older.body.error, 'dashboard_default_newer');
+    const standing = await ok(`/api/workspaces/${workspace}/dashboard-default`, { cookie: colleague.cookie });
+    assert.deepEqual(standing.tiles, ['kpis.health']);
+    assert.equal(standing.decided_by, author.id);
+  });
+
+  it('counts taking the standard away as a decision, and does not let a fast clock lock it', async () => {
+    const away = await ok(`/api/workspaces/${workspace}/dashboard-default`, {
+      cookie: author.cookie, method: 'PUT', body: { tiles: null, decided_at: Date.now() + 365 * 86_400_000 },
+    });
+    assert.equal(away.tiles, null);
+    assert.ok(away.decided_at <= Date.now(), 'a moment from the future was kept as it came');
+    assert.equal((await put({ tiles: ['kpis.health'], decided_at: away.decided_at - 1 })).status, 409,
+      'an older decision undid a removal');
+    assert.equal((await put({ tiles: null })).status, 200, 'a decision made now is later than both');
+  });
+});
+
+describe('a dashboard read tile by tile over MCP', () => {
+  it('names the call that reads each tile, with what is set on it', async () => {
+    await tool(author.token, 'set_dashboard', {
+      tiles: ['tasks.mine', 'tasks.overdue', 'roadmap.sellable'],
+      options: { 'tasks.mine': { project: open, rows: 3 } },
+    });
+    const { tiles } = await tool(author.token, 'get_dashboard');
+    assert.deepEqual(tiles.map((tile: any) => tile.call), [
+      { tool: 'my_work', arguments: { project: open, flat: true }, first: 3 },
+      { tool: 'my_work', arguments: { only: 'overdue' }, first: 6 },
+      { tool: 'product_roadmap', arguments: { overview: 'sellable' }, first: 6 },
+    ]);
+  });
+
+  it('gets back the tile’s lines in the tile’s order when the call is made', async () => {
+    const task = (project: string, title: string, priority: string, due: string | null) => ok(`/api/workspaces/${workspace}/tasks`, {
+      cookie: author.cookie, body: { project_id: project, title, priority, due_date: due, assignees: [author.id] },
+    });
+    await task(open, 'Alpha, no hurry', 'none', '2030-01-02');
+    await task(open, 'Beta, urgent', 'urgent', '2030-01-02');
+    await task(open, 'Gamma, sooner', 'low', '2030-01-01');
+    await task(open, 'Delta, undated', 'urgent', null);
+    await task(closed, 'Elsewhere', 'urgent', '2029-12-31');
+    const { tiles } = await tool(author.token, 'get_dashboard');
+    const mine = tiles.find((tile: any) => tile.id === 'tasks.mine').call;
+    const answer = await tool(author.token, mine.tool, mine.arguments);
+    assert.deepEqual(answer.tasks.slice(0, mine.first).map((row: any) => row.title), ['Gamma, sooner', 'Beta, urgent', 'Alpha, no hurry'],
+      'soonest first, then the more urgent — and nothing from another project');
+    assert.equal(answer.tasks.at(-1).title, 'Delta, undated');
+    const overdue = await tool(author.token, 'my_work', { only: 'overdue' });
+    assert.deepEqual(Object.keys(overdue), ['overdue']);
+    await assert.rejects(() => tool(author.token, 'my_work', { only: 'someday' }), /only must be one of/);
+  });
+
+  it('answers a roadmap tile with the overview’s own list', async () => {
+    const sellable = await tool(author.token, 'product_roadmap', { overview: 'sellable' });
+    assert.ok(sellable.products.every((row: any) => row.sales?.sell === 'yes'), 'something sales may not sell was listed as sellable');
+    await assert.rejects(() => tool(author.token, 'product_roadmap', { overview: 'everything' }), /overview must be one of/);
+  });
+
+  it('orders budgets, worst first, the way the tile does', async () => {
+    await ok(`/api/workspaces/${workspace}`, { cookie: author.cookie, method: 'PATCH', body: { features: { budget: true, decisions: true } } });
+    await tool(author.token, 'create_budget', { name: 'Aaa, healthy', approved: '10000', period_start: '2026-01-01', period_end: '2026-12-31' });
+    await tool(author.token, 'create_budget', { name: 'Zzz, over', approved: '100', period_start: '2026-01-01', period_end: '2026-12-31' });
+    await tool(author.token, 'record_spend', { budget: 'Zzz, over', description: 'Everything at once', amount: '5000' });
+    const plain = await tool(author.token, 'list_budgets');
+    const worst = await tool(author.token, 'list_budgets', { worst_first: true });
+    assert.deepEqual(worst.budgets.map((row: any) => row.name).slice(0, 2), ['Zzz, over', 'Aaa, healthy']);
+    assert.equal(plain.budgets.length, worst.budgets.length);
+  });
+
+  it('puts the decision closing soonest first, and says whether the caller has voted', async () => {
+    const later = await tool(author.token, 'create_decision', { question: 'Later one?', options: ['Yes', 'No'], closes_at: Date.now() + 9 * 86_400_000 });
+    await tool(author.token, 'create_decision', { question: 'Open-ended?', options: ['Yes', 'No'] });
+    await tool(author.token, 'create_decision', { question: 'Sooner one?', options: ['Yes', 'No'], closes_at: Date.now() + 86_400_000 });
+    await tool(author.token, 'cast_vote', { decision: later.id ?? 'Later one?', option: 'Yes' });
+    const { decisions } = await tool(author.token, 'list_decisions', { state: 'open', closing_first: true });
+    assert.deepEqual(decisions.map((row: any) => row.question), ['Sooner one?', 'Later one?', 'Open-ended?']);
+    assert.deepEqual(decisions.map((row: any) => row.you_voted), [false, true, false]);
+    const { decisions: theirs } = await tool(colleague.token, 'list_decisions', { state: 'open', closing_first: true });
+    assert.ok(theirs.every((row: any) => row.you_voted === false), 'somebody else’s vote was reported as the caller’s');
   });
 });

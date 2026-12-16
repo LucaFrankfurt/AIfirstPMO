@@ -219,9 +219,13 @@ Which tiles exist, which area each needs, which are standard and which take a
 project is one list in shared, `DASHBOARD_TILES`, read by the screen and by
 the MCP tools alike; a port registration for an id not on it throws, so the
 two cannot drift apart. Over MCP, `get_dashboard` says what is on somebody's
-dashboard and names for each tile the tool that answers its question — the
-server does not compute tiles a second time, since a second answer is one
-that can disagree with the screen.
+dashboard and gives for each tile the exact call that reads it — the tool, the
+arguments that carry what is set on the tile, and how many lines of the answer
+the tile shows. The server does not compute tiles a second time, since a
+second answer is one that can disagree with the screen; instead the tools sort
+with the same shared comparators the tiles do (`byDueDate`, `byBudgetHealth`,
+`byClosingFirst`, `upcomingMeetings`, `roadmapOverview`), so the first lines of
+the answer are the tile's lines.
 
 What somebody chose is a `dashboard` row — tile ids in their order, and what
 is set on each: the full width, three, six or twelve rows, and for the task
@@ -234,11 +238,17 @@ undo a newer phone's choice. `options` came after the first rows had synced,
 so it is read defensively: a device holding a row from before has no field,
 and draws every tile at its default.
 
-Somebody who has never arranged one sees the workspace's standard, which an
-admin saves from their own screen, and failing that the standard tiles. The
-standard is a workspace setting, fetched and remembered on the device so it
-opens offline; changing anything from it makes the person's own row, so no
-member's screen ever edits what everybody else sees.
+Somebody who has never arranged one sees the workspace's standard, and failing
+that the standard tiles. An admin shapes the standard in an editing mode of the
+same screen — the same tiles, choosing and settings, written to the workspace
+instead of to their own row — or gives everybody the arrangement they are
+looking at. The standard is a workspace setting rather than a row, so it goes
+through the kernel's `settingQueue` (`kernel/sync/setting-queue.ts`), the queue
+the roadmap's rule was built with and has since been moved down from: decided
+offline, kept with its moment, sent with the next good sync, and refused as
+older when another admin decided later — which the screen then says. Changing
+anything from a standard makes the person's own row, so no member's screen
+ever edits what everybody else sees.
 
 ### The guide
 

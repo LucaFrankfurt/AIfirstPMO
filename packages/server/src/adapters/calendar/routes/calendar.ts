@@ -28,6 +28,7 @@ import { contentDisposition } from '../../../kernel/files/mime.ts';
 import { byAddress, enforce, LIMITS } from '../../../kernel/identity/ratelimit.ts';
 import { readFilters, tasksMatching } from '../../../modules/work/viewquery.ts';
 import { hasFeature } from '../../../kernel/platform/features.ts';
+import { isMeetingOf } from '@kolibri/shared';
 
 /** What a state group means to a calendar client. */
 const STATUS: Record<string, CalendarEntry['status']> = {
@@ -70,8 +71,20 @@ const MEETING_MINUTES = 60;
 /** How far back the feed reaches for meetings: a quarter is enough to look one up, and keeps the file small. */
 const MEETINGS_SINCE_MS = 90 * 86_400_000;
 
+/** The two fields `isMeetingOf` reads, from a row as the database holds it. */
+const whoseMeeting = (row: Row): { attendees: string[]; created_by: string | null } => {
+  let attendees: unknown = [];
+  try { attendees = JSON.parse(String(row.attendees ?? '[]')); } catch { /* a meeting with nobody on it */ }
+  return {
+    attendees: Array.isArray(attendees) ? attendees.filter((id): id is string => typeof id === 'string') : [],
+    created_by: row.created_by ? String(row.created_by) : null,
+  };
+};
+
 /**
- * The meetings this person is expected at, as timed events.
+ * This person's meetings — expected at, or called by them (`isMeetingOf`) —
+ * as timed events. The query narrows; the shared function decides, so the
+ * feed and the dashboard cannot name different meetings.
  *
  * Only in workspaces that have meetings switched on and where they are a
  * member — never a guest, for the reason a guest is not sent meetings at all.
@@ -85,9 +98,9 @@ function meetingsFor(userId: string, origin: string, now = Date.now()): Calendar
   return rooms.flatMap((workspaceId) => all<Row>(
     `SELECT m.* FROM meetings m
       WHERE m.workspace_id = ? AND m.deleted_at IS NULL AND m.starts_at IS NOT NULL AND m.starts_at >= ?
-        AND EXISTS (SELECT 1 FROM json_each(m.attendees) WHERE json_each.value = ?)`,
-    workspaceId, now - MEETINGS_SINCE_MS, userId,
-  )).map((meeting) => ({
+        AND (m.created_by = ? OR EXISTS (SELECT 1 FROM json_each(m.attendees) WHERE json_each.value = ?))`,
+    workspaceId, now - MEETINGS_SINCE_MS, userId, userId,
+  )).filter((meeting) => isMeetingOf(whoseMeeting(meeting), userId)).map((meeting) => ({
     uid: `${meeting.id}@kolibri-meeting`,
     summary: String(meeting.title ?? ''),
     description: [String(meeting.description ?? '').slice(0, 900), `${origin}/meetings/${meeting.id}`].filter(Boolean).join('\n\n'),

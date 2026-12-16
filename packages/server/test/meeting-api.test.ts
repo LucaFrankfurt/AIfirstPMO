@@ -577,6 +577,44 @@ describe('a meeting in a calendar', () => {
     const todos = await (await fetch(`${base}${new URL(url).pathname}?kind=todo`)).text();
     assert.doesNotMatch(todos, /Roadmap/, 'a meeting is not a to-do');
   });
+
+  // The first answer was the list alone: whoever called a meeting for others
+  // found it in nobody's calendar feed — least of all their own.
+  it('is in the feed of whoever called it, on the list or not', async () => {
+    const made = await register('meet-cal-organiser@example.com');
+    const owner = made.person;
+    const workspace = made.workspace;
+    await switchOn(workspace, owner);
+    const lin = await join('meet-cal-organiser-lin@example.com', workspace, owner);
+    await newMeeting(workspace, owner, { title: 'Called for Lin', starts_at: Date.now() + 86_400_000, attendees: [lin.id] });
+    const { url } = await ok('/api/me/calendar', { cookie: owner.cookie, body: {} });
+    const feed = await (await fetch(`${base}${new URL(url).pathname}`)).text();
+    assert.match(feed, /SUMMARY:Called for Lin/);
+  });
+});
+
+describe('somebody’s next meetings, over MCP', () => {
+  it('are the ones they are expected at or called, still ahead, soonest first', async () => {
+    const made = await register('meet-mine@example.com');
+    const owner = made.person;
+    const workspace = made.workspace;
+    await switchOn(workspace, owner);
+    const lin = await join('meet-mine-lin@example.com', workspace, owner);
+    const hour = 3_600_000;
+    await newMeeting(workspace, owner, { title: 'Later, called for Lin', starts_at: Date.now() + 48 * hour, attendees: [lin.id] });
+    await newMeeting(workspace, owner, { title: 'Sooner, with me', starts_at: Date.now() + 2 * hour, attendees: [owner.id] });
+    await newMeeting(workspace, lin, { title: 'Lin’s own', starts_at: Date.now() + 3 * hour, attendees: [lin.id] });
+    await newMeeting(workspace, owner, { title: 'Two days ago', starts_at: Date.now() - 48 * hour, attendees: [owner.id] });
+    await newMeeting(workspace, owner, { title: 'Earlier today', starts_at: Date.now() - 2 * hour, attendees: [owner.id] });
+
+    const mine = await tool(owner.token, 'list_meetings', { mine: true, upcoming: true });
+    assert.deepEqual(mine.meetings.map((one: any) => one.title), ['Earlier today', 'Sooner, with me', 'Later, called for Lin'],
+      'not the organiser’s own, not one long past, and one still going counts');
+    const theirs = await tool(lin.token, 'list_meetings', { mine: true, upcoming: true });
+    assert.deepEqual(theirs.meetings.map((one: any) => one.title), ['Lin’s own', 'Later, called for Lin']);
+    const everyone = await tool(owner.token, 'list_meetings');
+    assert.equal(everyone.meetings.length, 5, 'without the filters, every meeting as before');
+  });
 });
 
 describe('a meeting topic in search', () => {

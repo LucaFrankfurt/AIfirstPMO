@@ -56,7 +56,7 @@ const LABELS = {
     hiddenAuto: 'automatically', historyAutomatic: 'Automatically', layoutCards: 'Cards', layoutTable: 'Table', layoutOverview: 'Overview',
     filters: /^Filter/, topic: 'Topic', done: 'Done', views: 'Saved views', viewSaveNew: 'Save as a new view…', viewLeave: 'Leave the saved view',
     shownOneOf: /^1 of \d+ shown$/,
-    chooseTiles: 'Choose tiles', tileMine: 'My open tasks', tileOverdue: 'My overdue tasks', tilesReset: 'Back to the standard tiles', tileSetUp: 'Set up: ', tileWide: 'Across the full width on a wide screen',
+    chooseTiles: 'Choose tiles', tileMine: 'My open tasks', tileOverdue: 'My overdue tasks', tilesReset: 'Back to the standard tiles', tileSetUp: 'Set up: ', tileWide: 'Across the full width on a wide screen', editStandard: 'Edit the standard for everybody', removeForAll: 'Remove the standard for everybody',
     taskLabels: 'Labels',
     taskParent: 'Parent',
     reviewSection: 'Review', reviewFeature: 'AI assistance',
@@ -91,7 +91,7 @@ const LABELS = {
     hiddenAuto: 'automatisch', historyAutomatic: 'Automatisch', layoutCards: 'Karten', layoutTable: 'Tabelle', layoutOverview: 'Übersicht',
     filters: /^Filter/, topic: 'Thema', done: 'Fertig', views: 'Gespeicherte Ansichten', viewSaveNew: 'Als neue Ansicht speichern…', viewLeave: 'Gespeicherte Ansicht verlassen',
     shownOneOf: /^1 von \d+ angezeigt$/,
-    chooseTiles: 'Kacheln wählen', tileMine: 'Meine offenen Aufgaben', tileOverdue: 'Meine überfälligen Aufgaben', tilesReset: 'Zurück zu den Standardkacheln', tileSetUp: 'Einstellen: ', tileWide: 'Auf breiten Bildschirmen über die ganze Breite',
+    chooseTiles: 'Kacheln wählen', tileMine: 'Meine offenen Aufgaben', tileOverdue: 'Meine überfälligen Aufgaben', tilesReset: 'Zurück zu den Standardkacheln', tileSetUp: 'Einstellen: ', tileWide: 'Auf breiten Bildschirmen über die ganze Breite', editStandard: 'Standard für alle bearbeiten', removeForAll: 'Standard für alle entfernen',
     taskLabels: 'Labels',
     taskParent: 'Übergeordnet',
     reviewSection: 'Review', reviewFeature: 'KI-Unterstützung',
@@ -126,7 +126,7 @@ const LABELS = {
     hiddenAuto: 'automatiquement', historyAutomatic: 'Automatiquement', layoutCards: 'Cartes', layoutTable: 'Tableau', layoutOverview: 'Vue d’ensemble',
     filters: /^Filtrer/, topic: 'Sujet', done: 'Terminé', views: 'Vues enregistrées', viewSaveNew: 'Enregistrer comme nouvelle vue…', viewLeave: 'Quitter la vue enregistrée',
     shownOneOf: /^1 sur \d+ affichés$/,
-    chooseTiles: 'Choisir les tuiles', tileMine: 'Mes tâches ouvertes', tileOverdue: 'Mes tâches en retard', tilesReset: 'Revenir aux tuiles standard', tileSetUp: 'Régler : ', tileWide: 'Sur toute la largeur d’un grand écran',
+    chooseTiles: 'Choisir les tuiles', tileMine: 'Mes tâches ouvertes', tileOverdue: 'Mes tâches en retard', tilesReset: 'Revenir aux tuiles standard', tileSetUp: 'Régler : ', tileWide: 'Sur toute la largeur d’un grand écran', editStandard: 'Modifier le standard pour tous', removeForAll: 'Retirer le standard pour tous',
     taskLabels: 'Étiquettes',
     taskParent: 'Tâche parente',
     reviewSection: 'Relecture', reviewFeature: 'Assistance IA',
@@ -4182,7 +4182,7 @@ await step('the roadmap: a table, an overview, a filter and a saved view', async
  * answer is whether choosing changes what is drawn and survives a reload; what
  * each tile counts is the area's own and tested there.
  */
-await step('the dashboard: standard tiles, one taken away, one set up, and the choice kept', async () => {
+await step('the dashboard: standard tiles, one taken away, one set up, the choice kept, and the standard edited', async () => {
   const workspace = await page.evaluate(async () => (await (await fetch('/api/session')).json()).workspaces[0].id);
   await page.goto(`${base}/dashboard`, { waitUntil: 'networkidle' });
   await closeTour(page);
@@ -4236,6 +4236,33 @@ await step('the dashboard: standard tiles, one taken away, one set up, and the c
     await page.waitForTimeout(500);
   }
   if (left !== 0) throw new Error(`going back to the standard left ${left} dashboard row(s) standing`);
+
+  // Whoever runs the workspace edits the standard itself: what is chosen there
+  // reaches the workspace and not their own dashboard, and can be taken away.
+  const standing = () => page.evaluate(async (id) => (await (await fetch(`/api/workspaces/${id}/dashboard-default`)).json()).tiles, workspace);
+  await page.getByRole('button', { name: LABELS.chooseTiles }).first().click();
+  await page.locator('.sheet').getByRole('button', { name: LABELS.editStandard }).click();
+  await page.getByRole('button', { name: LABELS.chooseTiles }).first().click();
+  await page.locator('.sheet').getByRole('checkbox', { name: new RegExp(`^${LABELS.tileOverdue}`) }).uncheck();
+  await page.locator('.sheet').getByRole('button', { name: LABELS.done, exact: true }).click();
+  let decided;
+  for (let tries = 0; tries < 20; tries += 1) {
+    decided = await standing();
+    if (Array.isArray(decided) && !decided.includes('tasks.overdue')) break;
+    await page.waitForTimeout(500);
+  }
+  if (!Array.isArray(decided) || decided.includes('tasks.overdue') || !decided.includes('tasks.mine')) {
+    throw new Error(`the standard was kept as ${JSON.stringify(decided)}`);
+  }
+  const own = await page.evaluate(async (id) => (await (await fetch(`/api/workspaces/${id}/dashboards`)).json()).length, workspace);
+  if (own !== 0) throw new Error('editing the standard made the editor a dashboard of their own');
+  await page.getByRole('button', { name: LABELS.chooseTiles }).first().click();
+  await page.locator('.sheet').getByRole('button', { name: LABELS.removeForAll }).click();
+  await page.locator('.sheet').getByRole('button', { name: LABELS.done, exact: true }).click();
+  for (let tries = 0; tries < 20 && (decided = await standing()) !== null; tries += 1) await page.waitForTimeout(500);
+  if (decided !== null) throw new Error(`taking the standard away left ${JSON.stringify(decided)}`);
+  await page.getByRole('status').getByRole('button', { name: LABELS.done, exact: true }).click();
+  await tile(LABELS.tileOverdue).waitFor({ timeout: 10000 });
 });
 
 await step('interface is in the chosen language', async () => {
