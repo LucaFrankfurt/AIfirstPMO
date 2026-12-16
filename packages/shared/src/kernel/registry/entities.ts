@@ -31,6 +31,7 @@ export type EntityName =
   | 'productScenario'
   | 'productLink'
   | 'roadmapView'
+  | 'dashboard'
   | 'rate'
   | 'vendor'
   | 'component'
@@ -94,6 +95,18 @@ export interface EntityDef {
   readOnly?: boolean;
   /** Rows belong to a single user and are not shared with the workspace. */
   private?: boolean;
+  /**
+   * Fields only the row's owner reads while the row is not shared: `owner`
+   * names the column holding the owner, `shared` the 0/1 column saying whether
+   * it is shared, `fields` what the others are sent blank.
+   *
+   * Blanked rather than left out of the pull. A row the pull stops sending is
+   * a row every other device keeps as it last was — so a view somebody made
+   * private would stay on their colleagues' devices, name and filters
+   * included, for ever. Sent blank, the same update that made it private
+   * overwrites what they held. `serializeFor` applies it, on every door.
+   */
+  ownerOnlyUnlessShared?: { owner: string; shared: string; fields: readonly string[] };
   /**
    * Writable by a guest, who may otherwise write nothing at all.
    *
@@ -373,11 +386,34 @@ export const ENTITIES = {
    * task's filters, layouts and grouping in columns of their own, and a roadmap
    * view put there would need a column to say which kind it is — a column on a
    * table every device has already synced, which is the trap in `CLAUDE.md`.
+   *
+   * A private one reaches the other devices in the workspace as a husk — its
+   * name and its filters blank (`ownerOnlyUnlessShared`) — so that making a
+   * view private takes it off the devices that had it while it was shared.
    */
+  /**
+   * What somebody keeps on their dashboard, in their order: one row per person
+   * per workspace, under an id both derive (`dashboardId`), so two devices
+   * setting it up at once make one row rather than two that disagree.
+   *
+   * Only ids of tiles: what a tile *is* lives in the build that draws it, and
+   * an id this build does not know is kept and skipped rather than thrown
+   * away — a newer phone's choice must survive an older laptop saving.
+   */
+  dashboard: {
+    table: 'dashboards',
+    fields: ['workspace_id', 'tiles'],
+    serverOnly: ['user_id'],
+    json: ['tiles'],
+    private: true,
+    // What a guest keeps an eye on is about them and read by nobody else.
+    guestWritable: true,
+  },
   roadmapView: {
     table: 'roadmap_views',
     fields: ['workspace_id', 'name', 'owner_id', 'shared', 'config', 'sort_order'],
     json: ['config'],
+    ownerOnlyUnlessShared: { owner: 'owner_id', shared: 'shared', fields: ['name', 'config'] },
   },
   /**
    * A link that lets somebody outside the workspace read one thing.
@@ -1015,6 +1051,7 @@ export const COLLECTIONS: Record<EntityName, string> = {
   productScenario: 'product-scenarios',
   productLink: 'product-links',
   roadmapView: 'roadmap-views',
+  dashboard: 'dashboards',
   rate: 'rates',
   vendor: 'vendors',
   component: 'components',

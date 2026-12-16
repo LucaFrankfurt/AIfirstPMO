@@ -43,6 +43,9 @@ export interface Destination {
  * icons that are already on screen.
  */
 export const WORKSPACE_DESTINATIONS: readonly Destination[] = [
+  // First, because it is the one screen that answers "what needs me" across
+  // every area at once — what each person put on it, in their order.
+  { to: '/dashboard', icon: 'board', label: 'nav.dashboard' },
   { to: '/chat', icon: 'chat', label: 'nav.chat' },
   { to: '/pages', icon: 'page', label: 'nav.pages' },
   { to: '/teams', icon: 'users', label: 'nav.teams' },

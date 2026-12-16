@@ -204,6 +204,23 @@ Mobile-first CSS with a token palette in `styles/app.css`, dark mode from `prefe
 with a manual override, bottom navigation and bottom sheets below 900px, sidebar above. No CSS
 framework: the whole stylesheet is ~35 kB and there is no build-time class generation.
 
+### The dashboard
+
+`/dashboard` is a screen of tiles each person chooses and orders — their open
+and overdue tasks, what can be sold today, what on the roadmap needs a look,
+budgets and KPIs worst first. It is the kernel's (`kernel/dashboard`), and it
+knows none of the areas it draws from: each area offers its tiles through a
+port, `onDashboardTile`, from an installer the shell's wiring calls, and a
+tile's body loads only when a dashboard first draws it. A tile from an area the
+workspace has switched off is not offered.
+
+What somebody chose is a `dashboard` row — tile ids in their order, nothing
+else — under one id their devices all derive (`dashboardId`), so the phone and
+the laptop show the same arrangement and two devices setting it up at once
+make one row. It reaches only its owner's devices, and a guest may keep one:
+it is about them and read by nobody else. Ids a build cannot draw are kept
+when it saves, so an older laptop does not undo a newer phone's choice.
+
 ### The guide
 
 `routes/help.tsx` is the manual, and it is built the same way as the rest of the app rather than as

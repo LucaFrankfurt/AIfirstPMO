@@ -85,6 +85,8 @@ function visibleRow(userId: string, entity: EntityName, row: Row): boolean {
    * refused rather than waved through; that fall-through is what cost the two
    * disclosures in `TODO.md`.
    */
+  // Somebody's dashboard is theirs, at this door as in the pull.
+  if (entity === 'dashboard') return row.user_id === userId;
   if (entity === 'attachment') {
     const subject = attachmentSubject(row);
     if (!subject) return !row.subject_kind && !row.subject_id;
@@ -718,7 +720,7 @@ export function registerEntityRoutes(router: Router): void {
       }
     }
     if (!flag(ctx.query, 'include_deleted')) filters.push('deleted_at IS NULL');
-    if (entity === 'notification' || entity === 'channelRead') {
+    if (entity === 'notification' || entity === 'channelRead' || entity === 'dashboard') {
       filters.push('user_id = ?');
       params.push(auth.userId);
     }

@@ -760,6 +760,21 @@ CREATE TABLE IF NOT EXISTS roadmap_views (
   clocks       TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS roadmap_views_seq ON roadmap_views (workspace_id, seq);
+-- Somebody's dashboard in a workspace: the tiles they chose, in their order.
+-- One row per person per workspace, under an id both sides derive; it reaches
+-- only its owner's devices. See `dashboard` in the registry.
+CREATE TABLE IF NOT EXISTS dashboards (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  user_id      TEXT NOT NULL,
+  tiles        TEXT NOT NULL DEFAULT '[]',
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL,
+  deleted_at   INTEGER,
+  seq          INTEGER NOT NULL DEFAULT 0,
+  clocks       TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS dashboards_seq ON dashboards (workspace_id, seq);
 CREATE INDEX IF NOT EXISTS product_links_subject ON product_links (subject_kind, subject_id);
 
 -- Read-only links to one page or one filtered task list. The token is the whole

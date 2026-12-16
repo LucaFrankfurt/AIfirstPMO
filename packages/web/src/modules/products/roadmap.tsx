@@ -367,7 +367,16 @@ const MAX_QUARTERS = 8;
  * target. Things outside the window are clipped to its edge rather than
  * dropped, so a product whose work began last year still shows that it has.
  */
-export function Timeline({ entries }: { entries: RoadmapEntry[] }) {
+export function Timeline({ entries, sections }: {
+  entries: RoadmapEntry[];
+  /**
+   * The same products under headings, when the view groups them. One scale for
+   * all of them, drawn once: a timeline per group would put "Q3" in a
+   * different place in each, and the point of a timeline is that a column is
+   * the same quarter all the way down.
+   */
+  sections?: { key: string; heading: string; entries: RoadmapEntry[] }[];
+}) {
   const t = useT();
   const now = today();
   const dated = entries.filter((entry) => entry.span.end);
@@ -396,60 +405,17 @@ export function Timeline({ entries }: { entries: RoadmapEntry[] }) {
             ))}
           </div>
         </div>
-        {dated.map((entry) => {
-          const start = entry.span.start ?? entry.span.end!;
-          const left = at(start);
-          const width = Math.max(1, at(entry.span.end!) - left);
-          const milestones = entry.items.filter((item) => (item.kind === 'module' || item.kind === 'project') && item.end);
+        {(sections ?? [{ key: 'all', heading: '', entries }]).map((section) => {
+          const rows = section.entries.filter((entry) => entry.span.end);
+          if (!rows.length) return null;
           return (
-            <div key={entry.product.id} className="grid grid-cols-[200px_1fr] border-b border-line last:border-b-0">
-              {/* The rung under the name rather than beside it: beside it, the
-                  two shared one narrow column and the name — the thing the row
-                  is read by — was the one that got cut. */}
-              <Link
-                className="flex min-w-0 flex-col justify-center px-3 py-1.5 text-fg hover:text-accent"
-                to={roadmapHref(entry.product)}
-              >
-                <span className="truncate text-body">{entry.product.name}</span>
-                <span className="truncate text-caption text-muted">
-                  {isTopic(entry.product) ? `${t('roadmap.topic')} · ${t(stageKey(entry.stage))}` : t(stageKey(entry.stage))}
-                </span>
-              </Link>
-              <div className="relative h-12">
-                {quarters.map((quarter) => (
-                  <span key={quarter} aria-hidden="true" className="absolute inset-y-0 border-l border-line" style={{ insetInlineStart: `${at(quarter)}%` }} />
-                ))}
-                <span aria-hidden="true" className="absolute inset-y-0 border-l-2 border-accent" style={{ insetInlineStart: `${at(now)}%` }} />
-                <span
-                  className={cn('absolute top-[18px] h-3 rounded-full', entry.health === 'late' ? 'bg-danger/40' : 'bg-accent/30')}
-                  style={{ insetInlineStart: `${left}%`, width: `${width}%` }}
-                  title={`${shortDate(start)} – ${shortDate(entry.span.end)}`}
-                />
-                {milestones.map((item) => (
-                  <span
-                    key={`${item.kind}.${item.id}`}
-                    className={cn(
-                      'absolute top-4 size-3.5 -translate-x-1/2 rotate-45 rounded-xs border-2',
-                      item.finished ? 'border-ok bg-ok' : item.end! < now ? 'border-danger bg-raised' : 'border-accent bg-raised',
-                    )}
-                    style={{ insetInlineStart: `${at(item.end!)}%` }}
-                    title={`${item.name} · ${shortDate(item.end)}`}
-                    role="img"
-                    aria-label={`${item.name} · ${shortDate(item.end)}`}
-                  />
-                ))}
-                {entry.target?.date && (
-                  <span
-                    className="absolute top-1 -translate-x-1/2 text-caption"
-                    style={{ insetInlineStart: `${at(entry.target.date)}%` }}
-                    title={targetLine(t, entry)}
-                    role="img"
-                    aria-label={targetLine(t, entry)}
-                  >
-                    🏁
-                  </span>
-                )}
-              </div>
+            <div key={section.key} role="rowgroup" aria-label={section.heading || undefined}>
+              {section.heading && (
+                <div className="border-b border-line bg-bg px-3 py-1.5 text-label font-semibold text-soft">
+                  {section.heading} <span className="font-normal text-muted">· {rows.length}</span>
+                </div>
+              )}
+              {rows.map((entry) => timelineRow(entry))}
             </div>
           );
         })}
@@ -457,4 +423,62 @@ export function Timeline({ entries }: { entries: RoadmapEntry[] }) {
       {undated > 0 && <p className="px-3 py-2 text-label text-muted">{t('roadmap.undated', { count: undated })}</p>}
     </div>
   );
+
+  function timelineRow(entry: RoadmapEntry) {
+    const start = entry.span.start ?? entry.span.end!;
+    const left = at(start);
+    const width = Math.max(1, at(entry.span.end!) - left);
+    const milestones = entry.items.filter((item) => (item.kind === 'module' || item.kind === 'project') && item.end);
+    return (
+      <div key={entry.product.id} className="grid grid-cols-[200px_1fr] border-b border-line last:border-b-0">
+        {/* The rung under the name rather than beside it: beside it, the
+            two shared one narrow column and the name — the thing the row
+            is read by — was the one that got cut. */}
+        <Link
+          className="flex min-w-0 flex-col justify-center px-3 py-1.5 text-fg hover:text-accent"
+          to={roadmapHref(entry.product)}
+        >
+          <span className="truncate text-body">{entry.product.name}</span>
+          <span className="truncate text-caption text-muted">
+            {isTopic(entry.product) ? `${t('roadmap.topic')} · ${t(stageKey(entry.stage))}` : t(stageKey(entry.stage))}
+          </span>
+        </Link>
+        <div className="relative h-12">
+          {quarters.map((quarter) => (
+            <span key={quarter} aria-hidden="true" className="absolute inset-y-0 border-l border-line" style={{ insetInlineStart: `${at(quarter)}%` }} />
+          ))}
+          <span aria-hidden="true" className="absolute inset-y-0 border-l-2 border-accent" style={{ insetInlineStart: `${at(now)}%` }} />
+          <span
+            className={cn('absolute top-[18px] h-3 rounded-full', entry.health === 'late' ? 'bg-danger/40' : 'bg-accent/30')}
+            style={{ insetInlineStart: `${left}%`, width: `${width}%` }}
+            title={`${shortDate(start)} – ${shortDate(entry.span.end)}`}
+          />
+          {milestones.map((item) => (
+            <span
+              key={`${item.kind}.${item.id}`}
+              className={cn(
+                'absolute top-4 size-3.5 -translate-x-1/2 rotate-45 rounded-xs border-2',
+                item.finished ? 'border-ok bg-ok' : item.end! < now ? 'border-danger bg-raised' : 'border-accent bg-raised',
+              )}
+              style={{ insetInlineStart: `${at(item.end!)}%` }}
+              title={`${item.name} · ${shortDate(item.end)}`}
+              role="img"
+              aria-label={`${item.name} · ${shortDate(item.end)}`}
+            />
+          ))}
+          {entry.target?.date && (
+            <span
+              className="absolute top-1 -translate-x-1/2 text-caption"
+              style={{ insetInlineStart: `${at(entry.target.date)}%` }}
+              title={targetLine(t, entry)}
+              role="img"
+              aria-label={targetLine(t, entry)}
+            >
+              🏁
+            </span>
+          )}
+        </div>
+      </div>
+    );
+  }
 }

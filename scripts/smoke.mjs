@@ -56,6 +56,7 @@ const LABELS = {
     hiddenAuto: 'automatically', historyAutomatic: 'Automatically', layoutCards: 'Cards', layoutTable: 'Table', layoutOverview: 'Overview',
     filters: /^Filter/, topic: 'Topic', done: 'Done', views: 'Saved views', viewSaveNew: 'Save as a new view…', viewLeave: 'Leave the saved view',
     shownOneOf: /^1 of \d+ shown$/,
+    chooseTiles: 'Choose tiles', tileMine: 'My open tasks', tileOverdue: 'My overdue tasks', tilesReset: 'Back to the standard tiles',
     taskLabels: 'Labels',
     taskParent: 'Parent',
     reviewSection: 'Review', reviewFeature: 'AI assistance',
@@ -90,6 +91,7 @@ const LABELS = {
     hiddenAuto: 'automatisch', historyAutomatic: 'Automatisch', layoutCards: 'Karten', layoutTable: 'Tabelle', layoutOverview: 'Übersicht',
     filters: /^Filter/, topic: 'Thema', done: 'Fertig', views: 'Gespeicherte Ansichten', viewSaveNew: 'Als neue Ansicht speichern…', viewLeave: 'Gespeicherte Ansicht verlassen',
     shownOneOf: /^1 von \d+ angezeigt$/,
+    chooseTiles: 'Kacheln wählen', tileMine: 'Meine offenen Aufgaben', tileOverdue: 'Meine überfälligen Aufgaben', tilesReset: 'Zurück zu den Standardkacheln',
     taskLabels: 'Labels',
     taskParent: 'Übergeordnet',
     reviewSection: 'Review', reviewFeature: 'KI-Unterstützung',
@@ -124,6 +126,7 @@ const LABELS = {
     hiddenAuto: 'automatiquement', historyAutomatic: 'Automatiquement', layoutCards: 'Cartes', layoutTable: 'Tableau', layoutOverview: 'Vue d’ensemble',
     filters: /^Filtrer/, topic: 'Sujet', done: 'Terminé', views: 'Vues enregistrées', viewSaveNew: 'Enregistrer comme nouvelle vue…', viewLeave: 'Quitter la vue enregistrée',
     shownOneOf: /^1 sur \d+ affichés$/,
+    chooseTiles: 'Choisir les tuiles', tileMine: 'Mes tâches ouvertes', tileOverdue: 'Mes tâches en retard', tilesReset: 'Revenir aux tuiles standard',
     taskLabels: 'Étiquettes',
     taskParent: 'Tâche parente',
     reviewSection: 'Relecture', reviewFeature: 'Assistance IA',
@@ -4171,6 +4174,47 @@ await step('the roadmap: a table, an overview, a filter and a saved view', async
   await page.getByRole('button', { name: /Smoke: topics/ }).click();
   await page.getByRole('menuitem', { name: LABELS.viewLeave }).click();
   await page.evaluate(async (id) => fetch(`/api/roadmap-views/${id}`, { method: 'DELETE' }), saved.id);
+});
+
+/**
+ * The dashboard: a tile from each area, chosen and ordered by the person, and
+ * kept with them rather than with the device. The question only a browser can
+ * answer is whether choosing changes what is drawn and survives a reload; what
+ * each tile counts is the area's own and tested there.
+ */
+await step('the dashboard: standard tiles, one taken away, and the choice kept', async () => {
+  const workspace = await page.evaluate(async () => (await (await fetch('/api/session')).json()).workspaces[0].id);
+  await page.goto(`${base}/dashboard`, { waitUntil: 'networkidle' });
+  await closeTour(page);
+  const tile = (name) => page.locator('main section', { has: page.getByRole('heading', { name, exact: true }) });
+  await tile(LABELS.tileMine).waitFor({ timeout: 10000 });
+  if (!(await tile(LABELS.tileOverdue).count())) throw new Error('the standard dashboard has no overdue tile');
+
+  await page.getByRole('button', { name: LABELS.chooseTiles }).first().click();
+  await page.locator('.sheet').getByRole('checkbox', { name: new RegExp(`^${LABELS.tileOverdue}`) }).uncheck();
+  await page.locator('.sheet').getByRole('button', { name: LABELS.done, exact: true }).click();
+  await page.waitForTimeout(400);
+  if (await tile(LABELS.tileOverdue).count()) throw new Error('the tile taken away is still drawn');
+
+  // Kept with the person: on the server, and back after a reload.
+  let stored;
+  for (let tries = 0; tries < 20; tries += 1) {
+    stored = await page.evaluate(async (id) => (await (await fetch(`/api/workspaces/${id}/dashboards`)).json())[0]?.tiles, workspace);
+    if (Array.isArray(stored) && !stored.includes('tasks.overdue')) break;
+    await page.waitForTimeout(500);
+  }
+  if (!Array.isArray(stored) || stored.includes('tasks.overdue') || !stored.includes('tasks.mine')) {
+    throw new Error(`the server kept ${JSON.stringify(stored)}`);
+  }
+  await page.reload({ waitUntil: 'networkidle' });
+  await tile(LABELS.tileMine).waitFor({ timeout: 10000 });
+  if (await tile(LABELS.tileOverdue).count()) throw new Error('the choice did not survive a reload');
+
+  // Back to the standard tiles, so a walk after this one starts where this did.
+  await page.getByRole('button', { name: LABELS.chooseTiles }).first().click();
+  await page.locator('.sheet').getByRole('button', { name: LABELS.tilesReset }).click();
+  await page.locator('.sheet').getByRole('button', { name: LABELS.done, exact: true }).click();
+  await tile(LABELS.tileOverdue).waitFor({ timeout: 10000 });
 });
 
 await step('interface is in the chosen language', async () => {

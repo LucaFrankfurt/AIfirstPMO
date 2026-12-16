@@ -566,10 +566,12 @@ choice can be kept. A *view* (`roadmap-view.ts` in shared) is:
 
 - **a layout** — cards under headings, the quarters' timeline, a table, or an
   overview of tiles;
-- **a grouping** for the cards — by rung (with the sentence saying what the rung
-  means for sales), by schedule worst first, by product group, by owner, product
-  or topic, target quarter, or none — and **an order**: the roadmap's own, name,
-  target date, progress, furthest along, or moved most recently;
+- **a grouping** for the cards and the timeline — by rung (with the sentence
+  saying what the rung means for sales), by schedule worst first, by product
+  group, by owner, product or topic, target quarter, or none; the timeline keeps
+  one scale of quarters for every group, so a column is the same quarter all the
+  way down — and **an order**: the roadmap's own, name, target date, progress,
+  furthest along, or moved most recently;
 - **filters** — product or topic, rungs, schedule, groups, owners, only what the
   reader owns or watches, only what has a signal, and words in the name, code,
   audience or limitations. An empty list is no restriction, never "none";
@@ -585,11 +587,22 @@ The last view used is remembered per workspace on the device. A view can be
 saved by name as a `roadmapView` row — privately, or for the team — and opened
 from a link (`/roadmap?view=…`), which is how "the sales view" becomes one
 thing everybody means. Only its owner changes a saved view; a shared one may
-also be deleted by whoever runs the workspace (`guardRoadmapView`). A view is a
-set of filters, not data, so the rows reach every device in the workspace and
-the menu is what keeps a private one private — the reason the task views give
-too, and the one that spares a view made private from lingering on every device
-that had it.
+also be deleted by whoever runs the workspace (`guardRoadmapView`).
+
+Whoever runs the workspace can make a shared view **everybody's default**
+(`PUT /api/workspaces/:id/roadmap-default`, or `save_roadmap_view` with
+`make_default`): it is what somebody who has never chosen a view opens on, and
+what leaving a saved view returns to. Kept in the workspace's settings rather
+than as a flag on the view, so two admins choosing at once leave one answer;
+and read through the view every time, so one since made private or deleted is
+no default at all. Devices remember it, to open on it offline.
+
+**A private view stays private on the wire.** It still reaches every device in
+the workspace — but as a husk, its name and its filters blank for anybody but
+its owner (`ownerOnlyUnlessShared` in the registry, applied by `serializeFor`
+on every door). Blank rather than absent on purpose: a row the pull stopped
+sending would stay on the devices that had it while it was shared, so the same
+update that makes a view private is what takes it off them.
 
 **A stored view is read, not trusted.** `readRoadmapView` drops words it does
 not know and fills in what is missing, on the server when the row is written and
@@ -702,7 +715,7 @@ switch, so the work screens do not carry the catalogue into the first load.
 
 ## Over MCP
 
-The catalogue's tools and the roadmap's four. Every read answers with the *derived* figures rather than the rows,
+The catalogue's tools and the roadmap's seven. Every read answers with the *derived* figures rather than the rows,
 because an assistant handed four price rows and eleven cost rows will do the
 arithmetic itself and get a different answer from the screen. The arithmetic
 lives in `@kolibri/shared` and both sides call it.
@@ -724,6 +737,7 @@ lives in `@kolibri/shared` and both sides call it.
 | `product_roadmap` | Every product's rung, what sales may do, the target, the work and how much is done, the next milestone and the signals — counted from what the caller may see |
 | `link_product_work` / `unlink_product_work` | Say that a project, module, cycle, task or page is part of a product, or take it back |
 | `set_roadmap_rule` | How long *available* lasts before a product counts as done and leaves the roadmap — owners and admins only, applied at once |
+| `list_roadmap_views` / `save_roadmap_view` / `delete_roadmap_view` | The saved ways of looking at the roadmap: listed with which is the default, saved or changed (only by their owner; `make_default` by an admin), deleted. `product_roadmap` takes one as `view` and answers in its filters and order, with its groups |
 
 `create_product` and `update_product` take the roadmap's five fields as well —
 `stage`, `target_stage`, `target_date`, `audience`, `limitations` — with the
@@ -745,7 +759,7 @@ and a tool that takes `500` for the same 5% and no way to tell from the schema.
 | `server/test/product.test.ts` | The arithmetic, including every case where a plausible answer is the wrong one |
 | `server/test/product-api.test.ts` | The switch, the invariants, the cascades and the cycle |
 | `shared/src/modules/products/roadmap.ts` | The ladder, what each rung allows, and everything the roadmap counts |
-| `server/src/adapters/mcp/tools/roadmap.ts` | `product_roadmap`, `link_product_work`, `unlink_product_work`, `set_roadmap_rule` |
+| `server/src/adapters/mcp/tools/roadmap.ts` | `product_roadmap`, `link_product_work`, `unlink_product_work`, `set_roadmap_rule`, `list_roadmap_views`, `save_roadmap_view`, `delete_roadmap_view` |
 | `web/src/modules/products/roadmap.tsx`, `product-roadmap.tsx` | The roadmap screen, the product's tab, and the two sheets |
 | `web/src/modules/products/topic.tsx` | A topic's screen, its form, and converting in both directions |
 | `web/src/modules/products/work-products.tsx` | Which products a task, module, cycle or project is part of, on the work's own screen |

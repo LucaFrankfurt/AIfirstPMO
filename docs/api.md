@@ -351,7 +351,20 @@ is refused with 409 `roadmap_rule_newer`, and one from the future is read as now
 
 Saved ways of looking at the roadmap are ordinary entities, `roadmap-views`, with `name`, `shared`
 and `config` — the view as JSON, stored as `readRoadmapView` reads it. Only the owner may change one;
-a shared one may also be deleted by an admin.
+a shared one may also be deleted by an admin. A private one is sent to anybody but its owner with
+`name` and `config` blank.
+
+```
+GET    /api/workspaces/:id/roadmap-default  { view_id }
+PUT    /api/workspaces/:id/roadmap-default  { view_id } admin+; a shared view, or null for none
+```
+
+The view everybody opens the roadmap on until they choose another. One since made private or
+deleted reads as null.
+
+A person's dashboard is the entity `dashboards`: one row per person per workspace, under the id
+`dashboardId(workspace, user)`, holding `tiles`, a list of tile ids in order. Only its owner reads
+or writes it; a guest may keep one.
 
 Roles: `owner` > `admin` > `member` > `guest`. Guests read but cannot write. A workspace always
 keeps at least one owner.

@@ -919,3 +919,130 @@ describe('a saved way of looking at the roadmap', () => {
     assert.ok((await call(`/api/roadmap-views/${saved}`, { cookie: author.cookie, method: 'DELETE' })).status < 300);
   });
 });
+
+describe('a private saved view', () => {
+  const pulled = async (person: Person, since = 0) => {
+    const answer = await ok(`/api/sync/pull?workspace=${workspace}&since=${since}`, { cookie: person.cookie });
+    return { rows: (answer.changes?.roadmapView ?? []) as any[], cursor: answer.cursor as number };
+  };
+
+  it('reaches the others as a husk, and making it private takes it off their devices', async () => {
+    const made = await ok(`/api/workspaces/${workspace}/roadmap-views`, {
+      cookie: colleague.cookie, body: { name: 'Meine Liste', shared: 0, config: { layout: 'table' } },
+    });
+    const husk = (await pulled(author)).rows.find((row) => row.id === made.id);
+    assert.ok(husk, 'the row itself still travels, so a later change can overwrite it');
+    assert.equal(husk.name, '');
+    assert.deepEqual(husk.config, {});
+    const own = (await pulled(colleague)).rows.find((row) => row.id === made.id);
+    assert.equal(own.name, 'Meine Liste', 'its owner reads it whole');
+    assert.equal((await ok(`/api/roadmap-views/${made.id}`, { cookie: author.cookie })).name, '', 'REST is the same door');
+
+    const { cursor } = await pulled(author);
+    await ok(`/api/roadmap-views/${made.id}`, { cookie: colleague.cookie, method: 'PATCH', body: { shared: 1 } });
+    const shared = (await pulled(author, cursor)).rows.find((row) => row.id === made.id);
+    assert.equal(shared.name, 'Meine Liste');
+    assert.equal(shared.config.layout, 'table');
+
+    const { cursor: later } = await pulled(author);
+    await ok(`/api/roadmap-views/${made.id}`, { cookie: colleague.cookie, method: 'PATCH', body: { shared: 0 } });
+    const again = (await pulled(author, later)).rows.find((row) => row.id === made.id);
+    assert.ok(again, 'the change that made it private reached the device that had it');
+    assert.equal(again.name, '');
+    assert.deepEqual(again.config, {});
+  });
+});
+
+describe('the view everybody opens the roadmap on', () => {
+  it('is chosen by an admin, from views shared with the team, and read by everybody', async () => {
+    const shared = await ok(`/api/workspaces/${workspace}/roadmap-views`, {
+      cookie: author.cookie, body: { name: 'Vertriebssicht', shared: 1, config: { filters: { stages: ['available', 'pilot'] } } },
+    });
+    const own = await ok(`/api/workspaces/${workspace}/roadmap-views`, {
+      cookie: author.cookie, body: { name: 'Nur für mich', shared: 0, config: {} },
+    });
+    assert.deepEqual(await ok(`/api/workspaces/${workspace}/roadmap-default`, { cookie: colleague.cookie }), { view_id: null });
+    assert.equal((await call(`/api/workspaces/${workspace}/roadmap-default`, {
+      cookie: colleague.cookie, method: 'PUT', body: { view_id: shared.id },
+    })).status, 403, 'a member chose everybody’s screen');
+    assert.equal((await call(`/api/workspaces/${workspace}/roadmap-default`, {
+      cookie: author.cookie, method: 'PUT', body: { view_id: own.id },
+    })).status, 422, 'a view most people cannot read became the one they all open on');
+    await ok(`/api/workspaces/${workspace}/roadmap-default`, { cookie: author.cookie, method: 'PUT', body: { view_id: shared.id } });
+    assert.deepEqual(await ok(`/api/workspaces/${workspace}/roadmap-default`, { cookie: colleague.cookie }), { view_id: shared.id });
+  });
+
+  it('is no default once its view is made private or deleted', async () => {
+    const pinned = (await ok(`/api/workspaces/${workspace}/roadmap-default`, { cookie: author.cookie })).view_id;
+    await ok(`/api/roadmap-views/${pinned}`, { cookie: author.cookie, method: 'PATCH', body: { shared: 0 } });
+    assert.equal((await ok(`/api/workspaces/${workspace}/roadmap-default`, { cookie: colleague.cookie })).view_id, null);
+    await ok(`/api/roadmap-views/${pinned}`, { cookie: author.cookie, method: 'PATCH', body: { shared: 1 } });
+    assert.equal((await ok(`/api/workspaces/${workspace}/roadmap-default`, { cookie: colleague.cookie })).view_id, pinned);
+    await call(`/api/roadmap-views/${pinned}`, { cookie: author.cookie, method: 'DELETE' });
+    assert.equal((await ok(`/api/workspaces/${workspace}/roadmap-default`, { cookie: colleague.cookie })).view_id, null);
+    assert.deepEqual(await ok(`/api/workspaces/${workspace}/roadmap-default`, {
+      cookie: author.cookie, method: 'PUT', body: { view_id: null },
+    }), { view_id: null });
+  });
+});
+
+describe('roadmap views over MCP', () => {
+  it('saves a view as every device reads it, and only its owner changes it', async () => {
+    const saved = await tool(colleague.token, 'save_roadmap_view', {
+      name: 'Späte Themen', shared: true, layout: 'table', filters: { kinds: ['topic'], health: ['late'] },
+    });
+    assert.equal(saved.view.layout, 'table');
+    assert.deepEqual(saved.view.filters.kinds, ['topic']);
+    assert.equal(saved.shared, true);
+    const listed = await tool(author.token, 'list_roadmap_views');
+    assert.ok(listed.views.some((row: any) => row.id === saved.id), 'shared with the team, so the author can open it');
+    await assert.rejects(() => tool(author.token, 'save_roadmap_view', { view: saved.id, sort: 'name' }), /Only whoever saved/);
+    const changed = await tool(colleague.token, 'save_roadmap_view', { view: 'Späte Themen', sort: 'target' });
+    assert.equal(changed.view.sort, 'target');
+    assert.deepEqual(changed.view.filters.kinds, ['topic'], 'what was not given stayed');
+  });
+
+  it('answers the roadmap the way a saved view draws it', async () => {
+    await ok(`/api/workspaces/${workspace}/products`, {
+      cookie: author.cookie, body: { name: 'Terminassistent', kind: 'topic', status: 'draft', stage: 'idea' },
+    });
+    await tool(author.token, 'save_roadmap_view', { name: 'Nur Themen', shared: false, group_by: 'stage', filters: { kinds: ['topic'] } });
+    const answer = await tool(author.token, 'product_roadmap', { view: 'Nur Themen' });
+    assert.equal(answer.view.name, 'Nur Themen');
+    assert.ok(answer.products.length > 0);
+    assert.ok(answer.products.every((row: any) => row.kind === 'topic'), 'a product got through a topics-only view');
+    assert.ok(Array.isArray(answer.groups));
+    await assert.rejects(() => tool(colleague.token, 'product_roadmap', { view: 'Nur Themen' }), /No saved roadmap view/,
+      'a private view of somebody else is not there to be used');
+  });
+
+  it('lets an admin make a shared view everybody’s default, and nobody else', async () => {
+    await assert.rejects(() => tool(colleague.token, 'save_roadmap_view', { view: 'Späte Themen', make_default: true }), /owner or admin/);
+    const pinned = await tool(author.token, 'save_roadmap_view', { name: 'Für alle', shared: true, make_default: true });
+    assert.equal(pinned.default, true);
+    assert.equal((await ok(`/api/workspaces/${workspace}/roadmap-default`, { cookie: colleague.cookie })).view_id, pinned.id);
+    await tool(author.token, 'delete_roadmap_view', { view: 'Für alle' });
+    assert.equal((await ok(`/api/workspaces/${workspace}/roadmap-default`, { cookie: colleague.cookie })).view_id, null);
+  });
+});
+
+describe('somebody’s dashboard', () => {
+  it('is kept under its owner’s id, for its owner only', async () => {
+    const { dashboardId } = await import('@kolibri/shared');
+    const mine = dashboardId(workspace, colleague.id);
+    const made = await ok(`/api/workspaces/${workspace}/dashboards`, {
+      cookie: colleague.cookie, body: { id: mine, tiles: ['tasks.mine', 'roadmap.attention', 'tasks.mine', 42] },
+    });
+    assert.equal(made.user_id, colleague.id);
+    assert.deepEqual(made.tiles, ['tasks.mine', 'roadmap.attention'], 'each tile once, and only words');
+    const elsewhere = await call(`/api/workspaces/${workspace}/dashboards`, {
+      cookie: colleague.cookie, body: { id: dashboardId(workspace, author.id), tiles: [] },
+    });
+    assert.equal(elsewhere.status, 400, 'a dashboard was made under somebody else’s id');
+    const theirs = (await ok(`/api/sync/pull?workspace=${workspace}&since=0`, { cookie: author.cookie })).changes?.dashboard ?? [];
+    assert.ok(!theirs.some((row: any) => row.id === mine), 'somebody else’s dashboard reached the author’s device');
+    assert.equal((await call(`/api/dashboards/${mine}`, { cookie: author.cookie, method: 'PATCH', body: { tiles: [] } })).status >= 400, true);
+    const own = (await ok(`/api/sync/pull?workspace=${workspace}&since=0`, { cookie: colleague.cookie })).changes?.dashboard ?? [];
+    assert.ok(own.some((row: any) => row.id === mine));
+  });
+});

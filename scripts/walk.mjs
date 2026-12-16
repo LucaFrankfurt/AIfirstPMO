@@ -222,6 +222,9 @@ export async function walkable(page, base) {
     ['roadmap', '/roadmap'],
     ['product: roadmap', `/products/${packageId}?tab=roadmap`],
     ['roadmap: topic', `/roadmap/${topicId}`],
+    // The dashboard: a tile from each area that is switched on, two to a row on
+    // a laptop, one on a phone, each with a heading, an area and a link.
+    ['dashboard', '/dashboard'],
     ['decisions', '/decisions'],
     // Behind the meetings switch. The detail is the screen worth the width: a
     // numbered point with a title, a status select and a menu on one row, and

@@ -81,6 +81,18 @@ function headingOf(t: Words, groupBy: RoadmapGrouping, key: string, groups: Grou
 }
 
 /**
+ * The products under their headings, with the headings in words — what the
+ * timeline draws its groups from, so its headings are the cards' headings.
+ */
+export function useGroupSections(entries: RoadmapEntry[], view: RoadmapView, groups: GroupNames) {
+  const t = useT();
+  const members = useMemberMap();
+  if (view.groupBy === 'none') return undefined;
+  const nameOf = (key: string) => headingOf(t, view.groupBy, key, groups, members);
+  return groupRoadmap(entries, view.groupBy, nameOf).map((group) => ({ ...group, heading: nameOf(group.key) }));
+}
+
+/**
  * The cards under their headings. Grouped by rung, each heading keeps the
  * sentence saying what the rung means for sales — the one thing the lanes had
  * that a plain heading would lose.

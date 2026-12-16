@@ -13,7 +13,7 @@ import {
   filterRoadmap, hiddenOf, onRoadmap, sortRoadmap, EMPTY_ROADMAP_FILTERS, type RoadmapEntry,
 } from '@kolibri/shared';
 import { HiddenNotice, Timeline, useRoadmap } from './roadmap';
-import { FiguresRow, GroupedCards, RoadmapOverviewTiles, RoadmapTable, type GroupNames } from './roadmap-layouts';
+import { FiguresRow, GroupedCards, RoadmapOverviewTiles, RoadmapTable, useGroupSections, type GroupNames } from './roadmap-layouts';
 import { RoadmapToolbar, useRoadmapViewState } from './roadmap-views';
 import { RoadmapRule } from './roadmap-rule';
 import { useT } from '../../kernel/i18n/i18n';
@@ -37,6 +37,7 @@ export function RoadmapBoard() {
   );
   const groupRows = useQuery(() => list('productGroup', (row) => !row.deleted_at).sort((a, b) => a.name.localeCompare(b.name)), []);
   const groups: GroupNames = useMemo(() => new Map(groupRows.map((row) => [row.id, row.name])), [groupRows]);
+  const sections = useGroupSections(shown, view, groups);
 
   /*
    * What somebody took off the roadmap with a reason — not what the catalogue
@@ -100,7 +101,7 @@ export function RoadmapBoard() {
         <Button size="sm" onClick={() => setView({ ...view, filters: { ...EMPTY_ROADMAP_FILTERS } })}>{t('roadmap.filter.clear')}</Button>
       </div>
     )
-    : view.layout === 'timeline' ? <Timeline entries={shown} />
+    : view.layout === 'timeline' ? <Timeline entries={shown} sections={sections} />
       : view.layout === 'table' ? <RoadmapTable entries={shown} view={view} groups={groups} onSort={(sort) => setView({ ...view, sort })} />
         : view.layout === 'overview' ? <RoadmapOverviewTiles entries={shown} view={view} />
           : <GroupedCards entries={shown} view={view} groups={groups} />;

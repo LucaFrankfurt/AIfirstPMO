@@ -389,6 +389,9 @@ function filterFor(entity: EntityName, table: string = ENTITIES[entity].table): 
                    AND (c.is_private = 0
                         OR EXISTS (SELECT 1 FROM json_each(c.members) WHERE json_each.value = ?2)))`;
     case 'channelRead':
+    // Somebody's dashboard is theirs: nobody else's device needs to know what
+    // they keep an eye on.
+    case 'dashboard':
       return `AND ${table}.user_id = ?2`;
     // A support message inherits its conversation's answer, `deleted_at`
     // included — the lesson `message` above learned the hard way.

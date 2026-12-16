@@ -1816,3 +1816,15 @@ CREATE TABLE roadmap_views (
   seq          INTEGER NOT NULL DEFAULT 0,
   clocks       TEXT NOT NULL DEFAULT '{}'
 );
+
+CREATE TABLE dashboards (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  user_id      TEXT NOT NULL,
+  tiles        TEXT NOT NULL DEFAULT '[]',
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL,
+  deleted_at   INTEGER,
+  seq          INTEGER NOT NULL DEFAULT 0,
+  clocks       TEXT NOT NULL DEFAULT '{}'
+);

@@ -237,7 +237,10 @@ for (const [label, options] of MODES) {
     // have.
     '/products', '/products?tab=promotions', '/roadmap', `/products/${packageId}?tab=roadmap`, `/roadmap/${topicId}`,
     // Behind the budget, kpi, infrastructure and time switches; see `planning-fixture.mjs`.
-    '/budgets', `/budgets/${budgetId}`, '/kpis', `/kpis/${kpiId}`, '/infrastructure', '/timesheet', '/guide', '/design'];
+    '/budgets', `/budgets/${budgetId}`, '/kpis', `/kpis/${kpiId}`, '/infrastructure', '/timesheet', '/guide', '/design',
+    // Last of the screens on purpose: its tiles come from the areas above, so it
+    // is visited once those switches are on and have something to show.
+    '/dashboard'];
 
   const found = new Map();
   for (const screen of SCREENS) {

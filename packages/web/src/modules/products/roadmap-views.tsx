@@ -25,6 +25,7 @@ import {
 import { healthKey, stageKey } from './roadmap';
 import { useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { byOrder, create, remove, update } from '../../kernel/sync/mutations';
+import { api } from '../../kernel/sync/api';
 import { list, useQuery } from '../../kernel/sync/store';
 import { useCanWrite, useMe, useMemberMap, useRunsWorkspace, useSession } from '../../kernel/identity/session';
 import { Button } from '../../kernel/design-system/ui/button';
@@ -33,6 +34,7 @@ import { Input, Select, checkRow, formField } from '../../kernel/design-system/u
 import { MenuButton, type MenuItem } from '../../kernel/design-system/ui/menu-button';
 import { Segmented, SegmentedItem } from '../../kernel/design-system/ui/segmented';
 import { Sheet, useConfirm } from '../../kernel/design-system/ui/sheet';
+import { OrderedTicks } from '../../kernel/design-system/ui/ordered-ticks';
 import { useToast } from '../../kernel/design-system/ui/toast';
 import { cn } from '../../kernel/design-system/cn';
 
@@ -61,19 +63,52 @@ export interface RoadmapViewState {
   /** The saved views this person can open: their own and the shared ones. */
   saved: RoadmapViewRow[];
   active: RoadmapViewRow | undefined;
-  /** Open a saved view, or leave it (null) for the standard one. */
+  /** The view everybody opens on until they choose another, if an admin set one. */
+  pinned: RoadmapViewRow | undefined;
+  /** Make a shared view everybody's default, or none (admins). */
+  pin: (row: RoadmapViewRow | null) => Promise<void>;
+  /** Open a saved view, or leave it (null) — for the default, or the standard one. */
   open: (row: RoadmapViewRow | null) => void;
   /** A link named a saved view this device cannot open. */
   missing: boolean;
 }
 
+/** Where the device keeps the default it last heard of, per workspace — for opening on it offline. */
+const DEFAULT_KEY = (workspaceId: string) => `kolibri.roadmapView.default.${workspaceId}`;
+
+/**
+ * The workspace's default view, as the server last said it and remembered.
+ * Unreachable is not "no default": what was remembered stands.
+ */
+function useDefaultViewId(): [string | null, (id: string | null) => void] {
+  const { workspaceId } = useSession();
+  const [id, setId] = useState<string | null>(() => localStorage.getItem(DEFAULT_KEY(workspaceId)) || null);
+  const remember = (next: string | null) => {
+    setId(next);
+    try {
+      if (next) localStorage.setItem(DEFAULT_KEY(workspaceId), next);
+      else localStorage.removeItem(DEFAULT_KEY(workspaceId));
+    } catch { /* storage refused */ }
+  };
+  useEffect(() => {
+    let live = true;
+    setId(localStorage.getItem(DEFAULT_KEY(workspaceId)) || null);
+    api.get<{ view_id: string | null }>(`/api/workspaces/${workspaceId}/roadmap-default`)
+      .then((found) => { if (live) remember(found.view_id); })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, [workspaceId]);
+  return [id, remember];
+}
+
 /**
  * The view on screen, remembered, and the saved ones beside it.
  *
- * A `?view=` in the address wins over what was remembered: it is somebody
- * handing over a way of looking, and the person who followed the link asked
- * for that. One that names nothing this device holds says so rather than
- * quietly opening something else.
+ * In this order: a `?view=` in the address — somebody handing over a way of
+ * looking, and the person who followed the link asked for that; then what this
+ * device last showed; then, for somebody who has never chosen anything here,
+ * the workspace's default; then the standard view. A link that names nothing
+ * this device holds says so rather than quietly opening something else.
  */
 export function useRoadmapViewState(): RoadmapViewState {
   const { workspaceId } = useSession();
@@ -81,14 +116,19 @@ export function useRoadmapViewState(): RoadmapViewState {
   const [params, setParams] = useSearchParams();
   const linked = params.get('view');
   const [state, setState] = useState<Remembered>(() => rememberedView(workspaceId));
+  const [fresh, setFresh] = useState(() => !localStorage.getItem(LAST_KEY(workspaceId)));
+  const [defaultId, setDefaultId] = useDefaultViewId();
 
   const saved = useQuery(
     () => list('roadmapView', (row) => row.workspace_id === workspaceId && (Number(row.shared) === 1 || row.owner_id === me)).sort(byOrder),
     [workspaceId, me],
   );
+  // Only a shared view is anybody's default: one made private since is none.
+  const pinned = defaultId ? saved.find((row) => row.id === defaultId && Number(row.shared) === 1) : undefined;
 
   const keep = (next: Remembered) => {
     setState(next);
+    setFresh(false);
     try { localStorage.setItem(LAST_KEY(workspaceId), JSON.stringify(next)); } catch { /* storage refused */ }
   };
 
@@ -98,23 +138,40 @@ export function useRoadmapViewState(): RoadmapViewState {
     if (fromLink && state.activeId !== fromLink.id) keep({ view: readRoadmapView(fromLink.config), activeId: fromLink.id });
   }, [fromLink?.id]);
 
+  // Somebody who has never chosen a view here opens on the workspace's default.
+  useEffect(() => {
+    if (fresh && !linked && pinned) keep({ view: readRoadmapView(pinned.config), activeId: pinned.id });
+  }, [fresh, linked, pinned?.id]);
+
   // Another workspace is another roadmap.
-  useEffect(() => { setState(rememberedView(workspaceId)); }, [workspaceId]);
+  useEffect(() => {
+    setState(rememberedView(workspaceId));
+    setFresh(!localStorage.getItem(LAST_KEY(workspaceId)));
+  }, [workspaceId]);
 
   const active = state.activeId ? saved.find((row) => row.id === state.activeId) : undefined;
+
+  const open = (row: RoadmapViewRow | null) => {
+    // Leaving a view goes back to where everybody starts: the default, if there is one.
+    const target = row ?? (pinned && pinned.id !== active?.id ? pinned : null);
+    keep({ view: target ? readRoadmapView(target.config) : DEFAULT_ROADMAP_VIEW, activeId: target?.id ?? null });
+    const next = new URLSearchParams(params);
+    if (row) next.set('view', row.id);
+    else next.delete('view');
+    setParams(next, { replace: true });
+  };
 
   return {
     view: state.view,
     setView: (view) => keep({ view, activeId: state.activeId }),
     saved,
     active,
-    open: (row) => {
-      keep({ view: row ? readRoadmapView(row.config) : DEFAULT_ROADMAP_VIEW, activeId: row?.id ?? null });
-      const next = new URLSearchParams(params);
-      if (row) next.set('view', row.id);
-      else next.delete('view');
-      setParams(next, { replace: true });
+    pinned,
+    pin: async (row) => {
+      const answer = await api.post<{ view_id: string | null }>(`/api/workspaces/${workspaceId}/roadmap-default`, { view_id: row?.id ?? null }, { method: 'PUT' });
+      setDefaultId(answer.view_id);
     },
+    open,
     missing: !!linked && !fromLink,
   };
 }
@@ -168,7 +225,7 @@ export function RoadmapToolbar({ state, shown, total, groups }: {
           value={view.filters.query}
           onChange={(event) => set({ filters: { ...view.filters, query: event.target.value } })}
         />
-        {view.layout === 'cards' && (
+        {(view.layout === 'cards' || view.layout === 'timeline') && (
           <Select
             aria-label={t('roadmap.groupBy')}
             className="w-auto min-w-0 max-w-full"
@@ -311,61 +368,6 @@ function FilterSheet({ view, onChange, groups, onClose }: {
 
 /* ----------------------------------------------------------------- display */
 
-/**
- * Ticks with an order: what is shown first, in the order chosen, then what is
- * not shown. The arrows move a shown one up or down; a column's place in the
- * table is a decision, not an accident of the order it was ticked in.
- */
-function OrderedTicks<T extends string>({ label, all, chosen, wordOf, onChange }: {
-  label: string;
-  all: readonly T[];
-  chosen: T[];
-  wordOf: (value: T) => string;
-  onChange: (next: T[]) => void;
-}) {
-  const t = useT();
-  const rows = [...chosen, ...all.filter((value) => !chosen.includes(value))];
-  const move = (value: T, by: number) => {
-    const index = chosen.indexOf(value);
-    const next = [...chosen];
-    next.splice(index, 1);
-    next.splice(index + by, 0, value);
-    onChange(next);
-  };
-  return (
-    <fieldset className="mb-3">
-      <legend className="mb-1 text-label font-[550] text-soft">{label}</legend>
-      <ul className="grid">
-        {rows.map((value) => {
-          const index = chosen.indexOf(value);
-          return (
-            <li key={value} className="flex items-center gap-1">
-              <label className={cn(checkRow, 'flex-1')}>
-                <input
-                  type="checkbox"
-                  checked={index >= 0}
-                  onChange={(event) => onChange(event.target.checked ? [...chosen, value] : chosen.filter((other) => other !== value))}
-                />
-                <span>{wordOf(value)}</span>
-              </label>
-              {index >= 0 && (
-                <>
-                  <Button size="iconSm" variant="ghost" disabled={index === 0} aria-label={t('roadmap.moveUp', { name: wordOf(value) })} onClick={() => move(value, -1)}>
-                    <Icon name="chevronUp" size={13} />
-                  </Button>
-                  <Button size="iconSm" variant="ghost" disabled={index === chosen.length - 1} aria-label={t('roadmap.moveDown', { name: wordOf(value) })} onClick={() => move(value, 1)}>
-                    <Icon name="chevronDown" size={13} />
-                  </Button>
-                </>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </fieldset>
-  );
-}
-
 function DisplaySheet({ view, onChange, onClose }: { view: RoadmapView; onChange: (next: RoadmapView) => void; onClose: () => void }) {
   const t = useT();
   const set = (patch: Partial<RoadmapView>) => onChange({ ...view, ...patch });
@@ -453,8 +455,9 @@ function SavedRoadmapViews({ state }: { state: RoadmapViewState }) {
       section: t('roadmap.views'),
       label: row.name,
       selected: row.id === active?.id,
-      hint: Number(row.shared) !== 1 ? t('roadmap.viewPrivate')
-        : row.owner_id !== me ? t('roadmap.viewBy', { name: members.get(row.owner_id)?.name ?? t('common.someone') }) : undefined,
+      hint: row.id === state.pinned?.id ? t('roadmap.viewIsDefault')
+        : Number(row.shared) !== 1 ? t('roadmap.viewPrivate')
+          : row.owner_id !== me ? t('roadmap.viewBy', { name: members.get(row.owner_id)?.name ?? t('common.someone') }) : undefined,
       onSelect: () => state.open(row),
     })),
     ...(active && mine && modified && canWrite ? [{
@@ -481,6 +484,19 @@ function SavedRoadmapViews({ state }: { state: RoadmapViewState }) {
         onSelect: () => update('roadmapView', active.id, { shared: Number(active.shared) === 1 ? 0 : 1 }),
       },
     ] : []),
+    // Everybody's default: chosen by whoever runs the workspace, from a view
+    // the team can read — the server refuses anything else.
+    ...(active && runs && canWrite && Number(active.shared) === 1 ? [{
+      id: 'pin',
+      section: t('view.savedActions'),
+      label: active.id === state.pinned?.id ? t('roadmap.viewUnpin') : t('roadmap.viewPin'),
+      onSelect: () => {
+        const unpin = active.id === state.pinned?.id;
+        state.pin(unpin ? null : active)
+          .then(() => toast(unpin ? t('roadmap.viewUnpinned') : t('roadmap.viewPinned', { name: active.name })))
+          .catch((error: unknown) => toast(error instanceof Error ? error.message : t('common.somethingWentWrong')));
+      },
+    }] : []),
     ...(active ? [{
       id: 'link',
       section: t('view.savedActions'),
@@ -502,7 +518,9 @@ function SavedRoadmapViews({ state }: { state: RoadmapViewState }) {
         toast(t('roadmap.viewDeleted', { name: active.name }));
       },
     }] : []),
-    ...(active ? [{ id: 'leave', section: t('view.savedActions'), label: t('roadmap.viewLeave'), onSelect: () => state.open(null) }] : []),
+    ...(active && active.id !== state.pinned?.id
+      ? [{ id: 'leave', section: t('view.savedActions'), label: t('roadmap.viewLeave'), onSelect: () => state.open(null) }]
+      : []),
   ];
 
   const save = (name: string, shared: boolean, id?: string) => {

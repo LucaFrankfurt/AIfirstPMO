@@ -89,6 +89,13 @@ export function serialize(entity: EntityName, row: Row | undefined): Row | undef
 export function serializeFor(entity: EntityName, row: Row | undefined, userId: string): Row | undefined {
   const out = serialize(entity, row);
   if (out && entity === 'share' && out.created_by !== userId) out.token = null;
+  // What only the owner reads while a row is not shared — see the registry's
+  // `ownerOnlyUnlessShared` for why blank and not absent.
+  const own = (ENTITIES[entity] as { ownerOnlyUnlessShared?: { owner: string; shared: string; fields: readonly string[] } })
+    .ownerOnlyUnlessShared;
+  if (out && own && out[own.owner] !== userId && !Number(out[own.shared])) {
+    for (const field of own.fields) out[field] = isJsonField(entity, field) ? {} : '';
+  }
   return out;
 }
 

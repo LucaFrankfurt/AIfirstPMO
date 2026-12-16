@@ -36,6 +36,7 @@ import { Teams } from './modules/work/routes/teams';
  */
 const TimesheetPage = lazy(() => import('./modules/time/routes/timesheet').then((m) => ({ default: m.TimesheetPage })));
 const DesignCatalog = lazy(() => import('./kernel/design-system/routes/catalog').then((m) => ({ default: m.DesignCatalog })));
+const Dashboard = lazy(() => import('./kernel/dashboard/routes/dashboard').then((m) => ({ default: m.Dashboard })));
 const Infrastructure = lazy(() => import('./modules/infrastructure/routes/infrastructure').then((m) => ({ default: m.Infrastructure })));
 const MailScreen = lazy(() => import('./modules/mail/routes/mail').then((m) => ({ default: m.MailScreen })));
 const SupportInbox = lazy(() => import('./modules/support/routes/support').then((m) => ({ default: m.SupportInbox })));
@@ -302,6 +303,7 @@ export default function App() {
           <Route path="/inbox" element={<Inbox />} />
           <Route path="/search" element={<Search />} />
           <Route path="/more" element={<More />} />
+          <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/portfolio" element={<Portfolio />} />
           <Route path="/planner" element={<Planner />} />
           <Route path="/projects" element={<ProjectList />} />

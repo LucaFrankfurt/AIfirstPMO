@@ -10,10 +10,13 @@
  * Changing it applies it at once, and says how many it took off: a rule that
  * waited for the next hourly sweep would leave whoever set it looking at an
  * unchanged screen and wondering whether it saved.
+ *
+ * And the view the roadmap opens on for everybody, which is the same kind of
+ * thing — a setting of the workspace's roadmap that an admin chooses.
  */
 import { requireWorkspace, requireWrite } from '../../../kernel/identity/auth.ts';
 import { badRequest, readJson, type Router } from '../../../kernel/platform/http.ts';
-import { hideWhatIsDone, roadmapRuleOf, ruleDays, setRoadmapRule } from '../roadmap-rule.ts';
+import { defaultRoadmapViewOf, hideWhatIsDone, roadmapRuleOf, ruleDays, setDefaultRoadmapView, setRoadmapRule } from '../roadmap-rule.ts';
 
 export function registerRoadmapRoutes(router: Router): void {
   router.get('/api/workspaces/:id/roadmap-rule', (ctx) => {
@@ -39,5 +42,23 @@ export function registerRoadmapRoutes(router: Router): void {
       by: auth.userId,
     });
     return { ...rule, hidden_now: days ? hideWhatIsDone(Date.now(), ctx.params.id) : 0 };
+  });
+
+  /*
+   * The saved view everybody opens the roadmap on until they choose another.
+   * Read by every member, chosen by whoever runs the workspace, and only ever a
+   * view shared with the team — see `defaultRoadmapViewOf`.
+   */
+  router.get('/api/workspaces/:id/roadmap-default', (ctx) => {
+    requireWorkspace(ctx, ctx.params.id);
+    return { view_id: defaultRoadmapViewOf(ctx.params.id) };
+  });
+
+  router.put('/api/workspaces/:id/roadmap-default', async (ctx) => {
+    requireWrite(ctx);
+    requireWorkspace(ctx, ctx.params.id, 'admin');
+    const body = await readJson<{ view_id?: unknown }>(ctx);
+    if (body.view_id !== null && typeof body.view_id !== 'string') throw badRequest('view_id must be a saved view id, or null for none');
+    return { view_id: setDefaultRoadmapView(ctx.params.id, body.view_id) };
   });
 }

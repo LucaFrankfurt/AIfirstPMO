@@ -16,6 +16,10 @@ import { currentLocale, translate } from './kernel/i18n/i18n';
 import { installPresence } from './modules/chat/presence';
 import { installGuideHint } from './modules/guide/hint';
 import { installRoadmapRuleQueue } from './modules/products/rule-queue';
+import { installWorkTiles } from './modules/work/install-tiles';
+import { installRoadmapTiles } from './modules/products/install-tiles';
+import { installBudgetTiles } from './modules/budgets/install-tiles';
+import { installKpiTiles } from './modules/kpis/install-tiles';
 
 let installed = false;
 
@@ -26,6 +30,12 @@ export function installEffects(): void {
   installGuideHint();
   // A roadmap rule changed offline goes with the next good sync. See `rule-queue.ts`.
   installRoadmapRuleQueue();
+  // What each area can show on the dashboard. The kernel draws the tiles and
+  // knows none of the areas; they say what they have. See `kernel/dashboard/tiles.ts`.
+  installWorkTiles();
+  installRoadmapTiles();
+  installBudgetTiles();
+  installKpiTiles();
   installNativeFiles();
   // The channel's name is read when it is made, in whatever language is current then.
   installAppPush(() => translate(currentLocale(), 'push.channel'));

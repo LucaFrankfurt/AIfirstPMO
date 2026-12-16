@@ -198,3 +198,40 @@ export function backfillStageStamps(now = Date.now()): number {
   }
   return dated;
 }
+
+/* ------------------------------------------------------------ default view */
+
+/**
+ * The saved view the roadmap opens on for everybody who has not chosen one,
+ * or null.
+ *
+ * Kept beside the rule in the workspace's settings rather than as a flag on
+ * the view, for the reason the task views pin theirs on the project: two
+ * admins choosing two views at once leave one answer, not two rows each
+ * claiming to be the default. Read through the view itself every time — one
+ * that has since been deleted or made private is no default at all, because a
+ * screen everybody opens on cannot be a view most of them may not read.
+ */
+export function defaultRoadmapViewOf(workspaceId: string): string | null {
+  const id = (settingsOf(workspaceId).roadmap as Record<string, unknown> | undefined)?.default_view_id;
+  if (typeof id !== 'string' || !id) return null;
+  const view = get<Row>(
+    `SELECT id FROM roadmap_views WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL AND shared = 1`,
+    id, workspaceId,
+  );
+  return view ? id : null;
+}
+
+/** Choose the default, or clear it with null. Refuses a view nobody else could open. */
+export function setDefaultRoadmapView(workspaceId: string, viewId: string | null): string | null {
+  if (viewId) {
+    const view = get<Row>(`SELECT shared, deleted_at FROM roadmap_views WHERE id = ? AND workspace_id = ?`, viewId, workspaceId);
+    if (!view || view.deleted_at) throw new HttpError(404, `There is no saved roadmap view ${viewId} in this workspace`, 'not_found');
+    if (!Number(view.shared)) throw new HttpError(422, 'Only a view shared with the team can be everybody’s default', 'roadmap_view_private');
+  }
+  const settings = settingsOf(workspaceId);
+  const roadmap = (settings.roadmap && typeof settings.roadmap === 'object' ? settings.roadmap : {}) as Record<string, unknown>;
+  settings.roadmap = { ...roadmap, default_view_id: viewId };
+  run(`UPDATE workspaces SET settings = ?, updated_at = ? WHERE id = ?`, JSON.stringify(settings), Date.now(), workspaceId);
+  return defaultRoadmapViewOf(workspaceId);
+}

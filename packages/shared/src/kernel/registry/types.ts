@@ -2254,6 +2254,18 @@ export interface ProductLink extends Base {
   subject_id: ID;
 }
 
+/** Somebody's dashboard in one workspace: the tiles they chose, in their order. */
+export interface Dashboard extends Base {
+  workspace_id: ID;
+  /** Whose it is. Set by the server from who wrote it, never from the row. */
+  user_id: ID;
+  /** Tile ids, in the order they are drawn. Read defensively: it may be missing or hold ids this build does not know. */
+  tiles: string[];
+}
+
+/** The one id a person's dashboard in a workspace has, on every device. */
+export const dashboardId = (workspaceId: ID, userId: ID): ID => `${workspaceId}.${userId}.dashboard`;
+
 /**
  * A saved way of looking at the roadmap. See `roadmapView` in the registry,
  * and `RoadmapView` in `modules/products/roadmap-view.ts` for what `config`
@@ -3015,6 +3027,7 @@ export interface EntityMap {
   productScenario: ProductScenario;
   productLink: ProductLink;
   roadmapView: RoadmapViewRow;
+  dashboard: Dashboard;
   rate: Rate;
   vendor: Vendor;
   component: Component;
