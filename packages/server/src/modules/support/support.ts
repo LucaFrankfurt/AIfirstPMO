@@ -88,9 +88,11 @@ export function sealWidgetSecrets(): void {
 /**
  * Kept beside the conversation, never on a device: the column is a `secret`
  * one, written here with a plain UPDATE, so no `seq` moves and no pull carries
- * it. Overwritten by every token, because the host is the authority on it.
+ * it. Overwritten by every token, because the host is the authority on it —
+ * the one that opens a session, and the fresh one the window sends before a
+ * line (`POST /w/:widget/context`).
  */
-function keepContext(conversationId: string, visitor: Visitor): void {
+export function keepContext(conversationId: string, visitor: Visitor): void {
   const context = visitor.verified && visitor.context && Object.keys(visitor.context).length
     ? JSON.stringify(visitor.context)
     : null;

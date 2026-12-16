@@ -606,7 +606,7 @@ host signs, the server keeps, the model only words — it can never choose whose
 | A value | a string up to 200 characters, a number or a yes/no; longer, nested or empty is dropped, not cut |
 | A long field | `key: Label [long]` (`long: true` over MCP), at most 2: a string up to 8,000 characters — a summary the host writes for the model, such as an account's last weeks; longer is dropped, not cut |
 | Kept | `conversations.visitor_context`, a registry `secret` field: never synced, never on a device |
-| Fresh | overwritten by every token — as old as the token the visitor's window asked for |
+| Fresh | overwritten by every token, and the window asks the host for one before each line the visitor writes (`POST /w/:widget/context`): waits a few seconds for it (`FRESH_TOKEN_WAIT_MS` in `visitor.tsx`), then sends the line with what the conversation had. Only a token for the conversation's own visitor (`sub`) is taken |
 | Given to the model | only for a visitor the host signed in, only the fields allowed *now*, in a `CUSTOMER DATA` block after the knowledge and before the conversation — fenced by a word derived from the facts and the server's secret, with every `<` inside written `\u003c` (below) |
 | Anonymous widget | never: there is nobody to vouch for the visitor |
 | Told to the visitor | in the window: an AI answers first, and the labels of the facts it sees |
@@ -618,6 +618,13 @@ customer data the prompt is word for word what it was.
 
 `try_assistant` takes a sample `ctx` as `customer_data`, kept to the widget's fields as a real
 token is.
+
+Why before each line and not once: the window asked for its token when it opened, and that token's
+facts were all the model knew for the twelve hours a session lasts. A host app that moves between
+its own screens without reloading keeps one window for all of them, so a merchant who finished a
+setup step and then asked what was left was told the list from before. The host needs nothing new
+for this: the window asks through the same `token` function, which a host already answers with a
+fresh token each time. What it costs is one call to the host's token endpoint per line.
 
 **The same facts are the same bytes**, so a provider caches them with the pages and a visitor's
 second question reads them from the cache. Their fence was a word drawn fresh for every request,

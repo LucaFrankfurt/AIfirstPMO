@@ -27,7 +27,7 @@ import * as storage from '../../../kernel/files/storage.ts';
 import { storeFile } from '../../../kernel/files/uploads.ts';
 import { displayName } from '../../../kernel/write-path/repo.ts';
 import {
-  contextFieldsOf, contextOf, conversationFor, conversationsOfVisitor, liveWidget, markVisitorRead, messagesOf,
+  contextFieldsOf, contextOf, conversationFor, conversationsOfVisitor, keepContext, liveWidget, markVisitorRead, messagesOf,
   newConversation, onTyping, parseFiles, postVisitorMessage, resolveByVisitor, setTyping, typingIn, unreadByVisitor,
   visitorsOwn, widgetSecret, type Visitor,
 } from '../../../modules/support/support.ts';
@@ -310,6 +310,35 @@ export function registerWidgetRoutes(router: Router): void {
     const message = postVisitorMessage(conversation, String(body.body ?? ''), storedFiles(conversation, body.files));
     respondTo(conversation, message);
     return { message: messageView(message) };
+  });
+
+  /**
+   * The host's newest word on a signed visitor, for the conversation they are in.
+   *
+   * The window asked the host for a token once, when it opened, and the facts
+   * in it (`ctx`) were then all the model knew for the twelve hours a session
+   * lasts. A host app that moves between its own screens without reloading
+   * keeps one window, so a merchant who finished a setup step and asked what
+   * was left was told the list from before. The window now sends a fresh token
+   * before each line, and this keeps its facts.
+   *
+   * Only a token for the person the conversation belongs to: a token for
+   * anyone else would rewrite what the model believes about this visitor. Its
+   * own limit, so a line written never waits on another's budget.
+   */
+  router.post('/w/:widget/context', async (ctx: Ctx) => {
+    enforce(ctx, byAddress(ctx, LIMITS.widgetMessage, 'widget-context'));
+    const { widget, conversation } = visitorOf(ctx);
+    if (widget.identity === 'anonymous') throw badRequest('An anonymous widget takes no token');
+    // Room for two long fields, as on `/session`.
+    const body = await readJson<{ token?: string }>(ctx, 128 * 1024);
+    const claims = verifyHostToken(widgetSecret(widget), String(body.token ?? ''));
+    if (claims.sub !== String(conversation.visitor_id)) {
+      throw new HttpError(403, 'The token names somebody other than this conversation\'s visitor', 'other_visitor');
+    }
+    const context = pickContext(claims.ctx, contextFieldsOf(widget));
+    keepContext(String(conversation.id), { id: claims.sub, name: claims.name, email: claims.email, verified: true, context });
+    return { ok: true };
   });
 
   /** The visitor has seen the thread: say so, and withdraw the email an answer was waiting behind. */
