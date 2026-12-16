@@ -225,7 +225,10 @@ the tile shows. The server does not compute tiles a second time, since a
 second answer is one that can disagree with the screen; instead the tools sort
 with the same shared comparators the tiles do (`byDueDate`, `byBudgetHealth`,
 `byClosingFirst`, `upcomingMeetings`, `roadmapOverview`), so the first lines of
-the answer are the tile's lines.
+the answer are the tile's lines. That is a claim about two programs agreeing,
+and the smoke walkthrough holds it to account: it reads every tile's lines off
+the screen, makes each call with a token, and fails on the first line that
+names something else.
 
 What somebody chose is a `dashboard` row — tile ids in their order, and what
 is set on each: the full width, three, six or twelve rows, and for the task
@@ -240,9 +243,11 @@ and draws every tile at its default.
 
 Somebody who has never arranged one sees the workspace's standard, and failing
 that the standard tiles. An admin shapes the standard in an editing mode of the
-same screen — the same tiles, choosing and settings, written to the workspace
-instead of to their own row — or gives everybody the arrangement they are
-looking at. The standard is a workspace setting rather than a row, so it goes
+same screen — the same tiles, choosing and settings, written to a draft on
+their device instead of to their own row — and publishes it as one decision,
+or throws it away; or gives everybody the arrangement they are looking at.
+The first editor wrote every tick to the workspace as it was made, and
+everybody watched an admin think. The standard is a workspace setting rather than a row, so it goes
 through the kernel's `settingQueue` (`kernel/sync/setting-queue.ts`), the queue
 the roadmap's rule was built with and has since been moved down from: decided
 offline, kept with its moment, sent with the next good sync, and refused as

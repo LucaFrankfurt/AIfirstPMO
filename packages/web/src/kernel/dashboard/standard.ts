@@ -77,3 +77,33 @@ export async function decideStandard(workspaceId: string, layout: StandardLayout
 
 /** Hung off the sync layer by the shell's wiring. */
 export const installDashboardStandardQueue = standards.install;
+
+/* ----------------------------------------------------------------- the draft */
+
+const DRAFT_KEY = (workspaceId: string) => `kolibri.dashboard.draft.${workspaceId}`;
+
+/**
+ * A standard being worked on and not yet given to anybody.
+ *
+ * Only on this device, and only until it is published or thrown away: the
+ * first editor wrote every tick to the workspace as it was made, so everybody
+ * watched an admin think. Kept across a reload, because "I'll finish this
+ * after lunch" is how a standard for a whole team gets made.
+ */
+export function readDraft(workspaceId: string): { tiles: string[]; options: Record<string, TileOptions> } | null {
+  try {
+    const layout = readLayout(JSON.parse(localStorage.getItem(DRAFT_KEY(workspaceId)) ?? 'null'));
+    return layout?.tiles ? { tiles: layout.tiles, options: layout.options } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeDraft(workspaceId: string, draft: { tiles: string[]; options: Record<string, TileOptions> } | null): void {
+  try {
+    if (draft) localStorage.setItem(DRAFT_KEY(workspaceId), JSON.stringify(draft));
+    else localStorage.removeItem(DRAFT_KEY(workspaceId));
+  } catch {
+    /* storage refused: the draft lives as long as the screen does */
+  }
+}

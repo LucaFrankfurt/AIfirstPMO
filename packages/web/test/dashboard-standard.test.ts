@@ -4,7 +4,7 @@
 // hold for it as they do for the roadmap's rule.
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
-import { installBrowser } from './browser.ts';
+import { installBrowser, settle } from './browser.ts';
 
 installBrowser();
 
@@ -12,7 +12,7 @@ const standard = await import('../src/kernel/dashboard/standard.ts');
 const { standards, decideStandard } = standard;
 
 const WS = 'ws-standard';
-let answers: (() => Response)[] = [];
+let answers: (() => Response | Promise<Response>)[] = [];
 let sent: { method: string; url: string; body: unknown }[] = [];
 Object.defineProperty(globalThis, 'fetch', {
   configurable: true,
@@ -89,6 +89,33 @@ describe('a standard dashboard decided offline', () => {
     assert.equal(outcome?.kind, 'refused');
     standards.forgetOutcome(WS);
     assert.equal(standards.lastOutcome(WS), undefined);
+  });
+
+  // A decision queued while the one before it was still on its way used to be
+  // lost: the pass cleared the key after sending, whatever it held by then.
+  it('takes a decision made while the one before was on its way, in the same go', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((done) => { release = done; });
+    answers = [
+      async () => { await gate; return json(200, { tiles: ['tasks.mine'], options: {}, decided_at: 1, decided_by: 'u1' }); },
+      () => json(200, { tiles: ['kpis.health'], options: {}, decided_at: 2, decided_by: 'u1' }),
+    ];
+    const first = decideStandard(WS, { tiles: ['tasks.mine'], options: {} });
+    await settle(10);
+    const second = decideStandard(WS, { tiles: ['kpis.health'], options: {} });
+    release();
+    assert.equal(await second, 'taken', 'the later decision was left waiting for the next sync');
+    await first;
+    assert.equal(sent.length, 2);
+    assert.deepEqual((sent[1]?.body as { tiles: string[] }).tiles, ['kpis.health']);
+    assert.equal(standards.pending(WS), undefined);
+    assert.deepEqual(standards.remembered(WS)?.tiles, ['kpis.health']);
+  });
+
+  it('keeps two decisions in one millisecond in their order', () => {
+    const one = standards.queue(WS, { tiles: ['tasks.mine'], options: {} });
+    const two = standards.queue(WS, { tiles: ['kpis.health'], options: {} });
+    assert.ok(two.decided_at > one.decided_at);
   });
 
   it('reads a corrupt entry as nothing remembered, and a stored one through the readers', () => {

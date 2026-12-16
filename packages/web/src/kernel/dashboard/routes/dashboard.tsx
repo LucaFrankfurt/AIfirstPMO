@@ -24,7 +24,7 @@ import {
   DASHBOARD_ROWS, DEFAULT_DASHBOARD_ROWS, dashboardId, readTileIds, readTileOptions, type TileOptions,
 } from '@kolibri/shared';
 import { dashboardTiles, type OfferedTile } from '../tiles';
-import { decideStandard, refreshStandard, standards } from '../standard';
+import { decideStandard, readDraft, refreshStandard, standards, writeDraft } from '../standard';
 import { Header } from '../../design-system/chrome';
 import { Button } from '../../design-system/ui/button';
 import { Empty } from '../../design-system/ui/empty';
@@ -73,10 +73,13 @@ export function Dashboard() {
   const [choosing, setChoosing] = useState(false);
   const [settingUp, setSettingUp] = useState<OfferedTile | null>(null);
   // Editing the standard is a mode of this screen rather than a screen of its
-  // own: the same tiles, the same choosing and the same settings, written to
-  // the workspace instead of to the person's row — so an admin shapes what
-  // everybody sees without first making it their own dashboard.
+  // own: the same tiles, the same choosing and the same settings, written to a
+  // draft of the workspace's standard instead of to the person's row — so an
+  // admin shapes what everybody sees without first making it their own, and
+  // nobody sees it until it is published.
   const [editing, setEditing] = useState(false);
+  const [draft, setDraftState] = useState(() => readDraft(workspaceId));
+  const setDraft = (next: Layout | null) => { setDraftState(next); writeDraft(workspaceId, next); };
   const { standard, waiting, outcome } = useStandard(workspaceId);
   const id = dashboardId(workspaceId, me);
   const row = useQuery(() => byId('dashboard', id), [id]);
@@ -85,7 +88,7 @@ export function Dashboard() {
   const offered = dashboardTiles().filter((tile) => !tile.spec.feature || features(tile.spec.feature));
   const builtIn: Layout = { tiles: offered.filter((tile) => tile.spec.standard).map((tile) => tile.id), options: {} };
   const own = row ? { tiles: readTileIds(row.tiles) ?? [], options: readTileOptions(row.options) } : null;
-  const layout = editingStandard ? standard ?? builtIn : own ?? standard ?? builtIn;
+  const layout = editingStandard ? draft ?? standard ?? builtIn : own ?? standard ?? builtIn;
   const source = editingStandard ? 'editing' : own ? 'own' : standard ? 'workspace' : 'standard';
   const chosen = layout.tiles
     .map((tileId) => offered.find((tile) => tile.id === tileId))
@@ -105,7 +108,7 @@ export function Dashboard() {
     const tiles = next.tiles ? [...next.tiles, ...kept] : layout.tiles;
     const options = next.options ?? layout.options;
     if (editingStandard) {
-      void decideStandard(workspaceId, { tiles, options });
+      setDraft({ tiles, options });
       return;
     }
     if (row) update('dashboard', id, { ...(next.tiles ? { tiles } : {}), ...(next.options ? { options } : {}) });
@@ -115,6 +118,14 @@ export function Dashboard() {
   const shareAsStandard = (next: Layout | null) => {
     void decideStandard(workspaceId, next ?? { tiles: null, options: {} })
       .then((result) => told(result, next ? t('dashboard.savedForAll') : t('dashboard.removedForAll')));
+  };
+
+  /** The draft goes to everybody: one decision, however many ticks made it. */
+  const publish = () => {
+    if (!draft) return;
+    shareAsStandard(draft);
+    setDraft(null);
+    setEditing(false);
   };
 
   return (
@@ -127,8 +138,16 @@ export function Dashboard() {
       <div className={pageBody}>
         {editingStandard ? (
           <div role="status" className="mb-3.5 flex flex-wrap items-center gap-2 rounded border border-accent/40 bg-accent-soft p-3 text-label">
-            <span className="min-w-0 flex-1 basis-60">{t('dashboard.editingStandard')}</span>
-            <Button size="sm" variant="primary" onClick={() => setEditing(false)}>{t('action.done')}</Button>
+            <span className="min-w-0 flex-1 basis-60">{t(draft ? 'dashboard.draftStandard' : 'dashboard.editingStandard')}</span>
+            {draft ? (
+              <>
+                <Button size="sm" variant="primary" onClick={publish}>{t('dashboard.publishStandard')}</Button>
+                <Button size="sm" onClick={() => setDraft(null)}>{t('dashboard.discardDraft')}</Button>
+                <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>{t('dashboard.keepDraft')}</Button>
+              </>
+            ) : (
+              <Button size="sm" variant="primary" onClick={() => setEditing(false)}>{t('action.done')}</Button>
+            )}
           </div>
         ) : (
           <p className="mb-3.5 text-label text-muted">
@@ -139,6 +158,12 @@ export function Dashboard() {
         {/* Only the device that decided holds a waiting change or its fate,
             and only somebody who runs the workspace decides one. */}
         {runs && waiting && <p className="mb-3.5 text-label text-muted">{t('dashboard.standardWaiting')}</p>}
+        {runs && draft && !editingStandard && (
+          <div className="mb-3.5 flex flex-wrap items-center gap-2 text-label text-muted">
+            <span>{t('dashboard.draftLeft')}</span>
+            <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>{t('dashboard.continueDraft')}</Button>
+          </div>
+        )}
         {runs && outcome && (
           <div role="status" className="mb-3.5 flex flex-wrap items-center gap-2 rounded border border-line bg-raised p-3 text-label">
             <span className="min-w-0 flex-1 basis-60">
@@ -203,7 +228,9 @@ export function Dashboard() {
           footer={(
             <>
               {editingStandard ? (
-                <Button disabled={!standard} onClick={() => shareAsStandard(null)}>{t('dashboard.removeForAll')}</Button>
+                // Taking the standard away is its own act, at once — not a
+                // draft of no tiles — and whatever was drafted goes with it.
+                <Button disabled={!standard} onClick={() => { setDraft(null); shareAsStandard(null); }}>{t('dashboard.removeForAll')}</Button>
               ) : (
                 // Back to the standard is giving up one's own row, not copying
                 // the standard into it: a copy would stop following the next

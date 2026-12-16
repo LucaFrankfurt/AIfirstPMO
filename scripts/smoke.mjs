@@ -55,8 +55,8 @@ const LABELS = {
     showHidden: /^Show \d+ hidden$/, unhide: 'Show on the roadmap again', hideFromRoadmap: 'Hide from the roadmap',
     hiddenAuto: 'automatically', historyAutomatic: 'Automatically', layoutCards: 'Cards', layoutTable: 'Table', layoutOverview: 'Overview',
     filters: /^Filter/, topic: 'Topic', done: 'Done', views: 'Saved views', viewSaveNew: 'Save as a new view…', viewLeave: 'Leave the saved view',
-    shownOneOf: /^1 of \d+ shown$/,
-    chooseTiles: 'Choose tiles', tileMine: 'My open tasks', tileOverdue: 'My overdue tasks', tilesReset: 'Back to the standard tiles', tileSetUp: 'Set up: ', tileWide: 'Across the full width on a wide screen', editStandard: 'Edit the standard for everybody', removeForAll: 'Remove the standard for everybody',
+    shownOf: /^(\d+) of (\d+) shown$/,
+    chooseTiles: 'Choose tiles', tileMine: 'My open tasks', tileOverdue: 'My overdue tasks', tilesReset: 'Back to the standard tiles', tileSetUp: 'Set up: ', tileWide: 'Across the full width on a wide screen', editStandard: 'Edit the standard for everybody', removeForAll: 'Remove the standard for everybody', publishStandard: 'Publish for everybody',
     taskLabels: 'Labels',
     taskParent: 'Parent',
     reviewSection: 'Review', reviewFeature: 'AI assistance',
@@ -90,8 +90,8 @@ const LABELS = {
     showHidden: /^\d+ ausgeblendete?s? zeigen$/, unhide: 'Wieder auf der Roadmap zeigen', hideFromRoadmap: 'Von der Roadmap ausblenden',
     hiddenAuto: 'automatisch', historyAutomatic: 'Automatisch', layoutCards: 'Karten', layoutTable: 'Tabelle', layoutOverview: 'Übersicht',
     filters: /^Filter/, topic: 'Thema', done: 'Fertig', views: 'Gespeicherte Ansichten', viewSaveNew: 'Als neue Ansicht speichern…', viewLeave: 'Gespeicherte Ansicht verlassen',
-    shownOneOf: /^1 von \d+ angezeigt$/,
-    chooseTiles: 'Kacheln wählen', tileMine: 'Meine offenen Aufgaben', tileOverdue: 'Meine überfälligen Aufgaben', tilesReset: 'Zurück zu den Standardkacheln', tileSetUp: 'Einstellen: ', tileWide: 'Auf breiten Bildschirmen über die ganze Breite', editStandard: 'Standard für alle bearbeiten', removeForAll: 'Standard für alle entfernen',
+    shownOf: /^(\d+) von (\d+) angezeigt$/,
+    chooseTiles: 'Kacheln wählen', tileMine: 'Meine offenen Aufgaben', tileOverdue: 'Meine überfälligen Aufgaben', tilesReset: 'Zurück zu den Standardkacheln', tileSetUp: 'Einstellen: ', tileWide: 'Auf breiten Bildschirmen über die ganze Breite', editStandard: 'Standard für alle bearbeiten', removeForAll: 'Standard für alle entfernen', publishStandard: 'Für alle veröffentlichen',
     taskLabels: 'Labels',
     taskParent: 'Übergeordnet',
     reviewSection: 'Review', reviewFeature: 'KI-Unterstützung',
@@ -125,8 +125,8 @@ const LABELS = {
     showHidden: /^Afficher \d+ éléments? masqués?$/, unhide: 'Afficher de nouveau sur la feuille de route', hideFromRoadmap: 'Masquer de la feuille de route',
     hiddenAuto: 'automatiquement', historyAutomatic: 'Automatiquement', layoutCards: 'Cartes', layoutTable: 'Tableau', layoutOverview: 'Vue d’ensemble',
     filters: /^Filtrer/, topic: 'Sujet', done: 'Terminé', views: 'Vues enregistrées', viewSaveNew: 'Enregistrer comme nouvelle vue…', viewLeave: 'Quitter la vue enregistrée',
-    shownOneOf: /^1 sur \d+ affichés$/,
-    chooseTiles: 'Choisir les tuiles', tileMine: 'Mes tâches ouvertes', tileOverdue: 'Mes tâches en retard', tilesReset: 'Revenir aux tuiles standard', tileSetUp: 'Régler : ', tileWide: 'Sur toute la largeur d’un grand écran', editStandard: 'Modifier le standard pour tous', removeForAll: 'Retirer le standard pour tous',
+    shownOf: /^(\d+) sur (\d+) affichés$/,
+    chooseTiles: 'Choisir les tuiles', tileMine: 'Mes tâches ouvertes', tileOverdue: 'Mes tâches en retard', tilesReset: 'Revenir aux tuiles standard', tileSetUp: 'Régler : ', tileWide: 'Sur toute la largeur d’un grand écran', editStandard: 'Modifier le standard pour tous', removeForAll: 'Retirer le standard pour tous', publishStandard: 'Publier pour tous',
     taskLabels: 'Étiquettes',
     taskParent: 'Tâche parente',
     reviewSection: 'Relecture', reviewFeature: 'Assistance IA',
@@ -4149,7 +4149,18 @@ await step('the roadmap: a table, an overview, a filter and a saved view', async
   await page.getByRole('button', { name: LABELS.filters }).click();
   await page.locator('.sheet').getByRole('checkbox', { name: LABELS.topic, exact: true }).check();
   await page.locator('.sheet').getByRole('button', { name: LABELS.done, exact: true }).click();
-  await page.getByText(LABELS.shownOneOf).waitFor({ timeout: 10000 });
+  // Some of the roadmap and not all of it, and every card left a topic. It
+  // asked for exactly one once, and broke the day the fixture gained a second
+  // topic — the count is the fixture's business, the filter is this step's.
+  const shownLine = page.getByText(LABELS.shownOf);
+  await shownLine.waitFor({ timeout: 10000 });
+  const [, shown, total] = (await shownLine.innerText()).trim().match(LABELS.shownOf).map(Number);
+  if (!(shown >= 1 && shown < total)) throw new Error(`the topic filter shows ${shown} of ${total}`);
+  const cards = page.locator('main article');
+  if ((await cards.count()) !== shown) throw new Error(`the line says ${shown} shown, the screen draws ${await cards.count()} cards`);
+  for (const card of await cards.all()) {
+    if (!(await card.getByText(LABELS.topic, { exact: true }).count())) throw new Error('a card that is not a topic got through the topic filter');
+  }
 
   await page.getByRole('button', { name: LABELS.views }).click();
   await page.getByRole('menuitem', { name: LABELS.viewSaveNew }).click();
@@ -4182,7 +4193,7 @@ await step('the roadmap: a table, an overview, a filter and a saved view', async
  * answer is whether choosing changes what is drawn and survives a reload; what
  * each tile counts is the area's own and tested there.
  */
-await step('the dashboard: standard tiles, one taken away, one set up, the choice kept, and the standard edited', async () => {
+await step('the dashboard: standard tiles, one taken away, one set up, the choice kept, and the standard drafted and published', async () => {
   const workspace = await page.evaluate(async () => (await (await fetch('/api/session')).json()).workspaces[0].id);
   await page.goto(`${base}/dashboard`, { waitUntil: 'networkidle' });
   await closeTour(page);
@@ -4238,13 +4249,17 @@ await step('the dashboard: standard tiles, one taken away, one set up, the choic
   if (left !== 0) throw new Error(`going back to the standard left ${left} dashboard row(s) standing`);
 
   // Whoever runs the workspace edits the standard itself: what is chosen there
-  // reaches the workspace and not their own dashboard, and can be taken away.
+  // is a draft nobody sees, until it is published — then it reaches the
+  // workspace and not their own dashboard, and can be taken away.
   const standing = () => page.evaluate(async (id) => (await (await fetch(`/api/workspaces/${id}/dashboard-default`)).json()).tiles, workspace);
   await page.getByRole('button', { name: LABELS.chooseTiles }).first().click();
   await page.locator('.sheet').getByRole('button', { name: LABELS.editStandard }).click();
   await page.getByRole('button', { name: LABELS.chooseTiles }).first().click();
   await page.locator('.sheet').getByRole('checkbox', { name: new RegExp(`^${LABELS.tileOverdue}`) }).uncheck();
   await page.locator('.sheet').getByRole('button', { name: LABELS.done, exact: true }).click();
+  await page.waitForTimeout(1500);
+  if ((await standing()) !== null) throw new Error('a draft of the standard reached the workspace before it was published');
+  await page.getByRole('status').getByRole('button', { name: LABELS.publishStandard }).click();
   let decided;
   for (let tries = 0; tries < 20; tries += 1) {
     decided = await standing();
@@ -4261,8 +4276,102 @@ await step('the dashboard: standard tiles, one taken away, one set up, the choic
   await page.locator('.sheet').getByRole('button', { name: LABELS.done, exact: true }).click();
   for (let tries = 0; tries < 20 && (decided = await standing()) !== null; tries += 1) await page.waitForTimeout(500);
   if (decided !== null) throw new Error(`taking the standard away left ${JSON.stringify(decided)}`);
-  await page.getByRole('status').getByRole('button', { name: LABELS.done, exact: true }).click();
   await tile(LABELS.tileOverdue).waitFor({ timeout: 10000 });
+});
+
+/**
+ * Each tile against its MCP call, line for line.
+ *
+ * `get_dashboard` says, for each tile, the call that reads it here: a tool,
+ * arguments and how many lines of the answer the tile shows. That is a claim
+ * about two programs agreeing — the tile drawn on the device from its mirror,
+ * the tool answered on the server from the database — and only a browser
+ * holds both. So the tile's lines are read off the screen and the call is made
+ * with a token, and every line has to name the same thing in the same place.
+ */
+await step('every dashboard tile shows the lines its MCP call answers, in its order', async () => {
+  const workspace = await page.evaluate(async () => (await (await fetch('/api/session')).json()).workspaces[0].id);
+  // Every area on and something in each, so no tile is compared while empty:
+  // an overspent budget beside a healthy one, a KPI with a reading, an
+  // incident, two decisions closing at different times, and a meeting this
+  // person called without putting themselves on the list.
+  const token = await page.evaluate(async (id) => {
+    await fetch(`/api/workspaces/${id}`, {
+      method: 'PATCH', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ features: { budget: true, kpi: true, incidents: true, decisions: true, meetings: true } }),
+    });
+    const made = await (await fetch('/api/tokens', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'smoke-dashboard', workspaceId: id }),
+    })).json();
+    return made.token;
+  }, workspace);
+  const tool = (name, args) => page.evaluate(async ([bearer, toolName, toolArgs]) => {
+    const response = await (await fetch('/mcp', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${bearer}` },
+      body: JSON.stringify({ jsonrpc: '2.0', id: Date.now(), method: 'tools/call', params: { name: toolName, arguments: toolArgs } }),
+    })).json();
+    if (response.error || response.result?.isError) throw new Error(`${toolName}: ${response.error?.message ?? response.result.content?.[0]?.text}`);
+    return response.result.structuredContent;
+  }, [token, name, args]);
+  const year = new Date().getUTCFullYear();
+  await tool('create_budget', { name: 'Smoke budget, healthy', approved: '100000', period_start: `${year}-01-01`, period_end: `${year}-12-31` });
+  await tool('create_budget', { name: 'Smoke budget, over', approved: '100', period_start: `${year}-01-01`, period_end: `${year}-12-31` });
+  await tool('record_spend', { budget: 'Smoke budget, over', description: 'All of it at once', amount: '5000' });
+  await tool('create_kpi', { name: 'Smoke uptime', unit: 'percent', decimals: 1 });
+  await tool('record_measurement', { kpi: 'Smoke uptime', value: '99.5' });
+  await tool('create_incident', { summary: 'Smoke: sign-in is slow' });
+  await tool('create_decision', { question: 'Smoke: which day for the offsite?', options: ['Monday', 'Friday'], closes_at: Date.now() + 2 * 86_400_000 });
+  await tool('create_decision', { question: 'Smoke: open-ended question?', options: ['Yes', 'No'] });
+  await tool('create_meeting', { title: 'Smoke: called, not attending', starts_at: new Date(Date.now() + 3 * 3_600_000).toISOString() });
+
+  // What names each row, per tool: the line a tile links.
+  const names = {
+    my_work: (answer) => (answer.tasks ?? answer.overdue ?? []).map((row) => row.title),
+    product_roadmap: (answer) => answer.products.map((row) => row.name),
+    list_budgets: (answer) => answer.budgets.map((row) => row.name),
+    list_kpis: (answer) => answer.kpis.map((row) => row.name),
+    list_incidents: (answer) => answer.incidents.map((row) => row.summary),
+    list_decisions: (answer) => answer.decisions.map((row) => row.question),
+    list_meetings: (answer) => answer.meetings.map((row) => row.title),
+  };
+  const compare = async () => {
+    const { tiles } = await tool('get_dashboard', {});
+    const drawn = await page.evaluate(() => [...document.querySelectorAll('main section')]
+      .map((section) => [...section.querySelectorAll('ul > li')].map((li) => li.textContent ?? '')));
+    const problems = [];
+    let lines = 0;
+    if (drawn.length !== tiles.length) problems.push(`the screen draws ${drawn.length} tiles, get_dashboard names ${tiles.length}`);
+    for (const [index, tile] of tiles.entries()) {
+      const read = names[tile.call.tool];
+      if (!read) { problems.push(`${tile.id}: no reading for ${tile.call.tool}`); continue; }
+      const expected = read(await tool(tile.call.tool, tile.call.arguments)).slice(0, tile.call.first);
+      const shown = drawn[index] ?? [];
+      lines += expected.length;
+      if (shown.length !== expected.length) problems.push(`${tile.id}: the tile shows ${shown.length} lines, the call answers ${expected.length}`);
+      expected.forEach((name, at) => {
+        if (!(shown[at] ?? '').includes(name)) problems.push(`${tile.id}, line ${at + 1}: the call says "${name}", the tile "${(shown[at] ?? '').slice(0, 60)}"`);
+      });
+    }
+    return { tiles: tiles.map((tile) => tile.id), lines, problems };
+  };
+  // The device learns of the new rows on its next pull: give it a few.
+  let result;
+  for (let tries = 0; tries < 8; tries += 1) {
+    await page.goto(`${base}/dashboard`, { waitUntil: 'networkidle' });
+    await closeTour(page);
+    await page.waitForTimeout(1500);
+    result = await compare();
+    if (!result.problems.length) break;
+  }
+  await page.evaluate(async () => {
+    const list = await (await fetch('/api/tokens')).json();
+    const made = (Array.isArray(list) ? list : list.tokens ?? []).find((row) => row.name === 'smoke-dashboard');
+    if (made) await fetch(`/api/tokens/${made.id}`, { method: 'DELETE' });
+  }).catch(() => undefined);
+  if (result.problems.length) throw new Error(`tile and call disagree:\n  ${result.problems.join('\n  ')}`);
+  if (result.tiles.length < 9) throw new Error(`only ${result.tiles.length} tiles were compared: ${result.tiles.join(', ')}`);
+  console.log(`     ${result.tiles.length} tiles, ${result.lines} lines, each the same as its MCP call`);
 });
 
 await step('interface is in the chosen language', async () => {

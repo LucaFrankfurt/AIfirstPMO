@@ -135,10 +135,36 @@ export function settingQueue<V extends object, T extends object, A>(setting: {
     }
   }
 
-  let flushing = false;
-  async function flush(): Promise<void> {
-    if (flushing) return;
-    flushing = true;
+  /*
+   * One pass at a time, and another pass when something was queued during it.
+   *
+   * The first version returned at once when a pass was already running: a
+   * decision queued in the middle of one was not among the keys that pass had
+   * collected, so it waited for the next good sync — and the screen, asked
+   * straight after, said "waiting" about a change made online. Now a call
+   * during a pass asks for one more, and resolves when that one is done.
+   */
+  let running: Promise<void> | null = null;
+  let again = false;
+  function flush(): Promise<void> {
+    if (running) {
+      again = true;
+      return running;
+    }
+    running = (async () => {
+      try {
+        do {
+          again = false;
+          await flushOnce();
+        } while (again);
+      } finally {
+        running = null;
+      }
+    })();
+    return running;
+  }
+
+  async function flushOnce(): Promise<void> {
     try {
       const keys: string[] = [];
       for (let index = 0; index < localStorage.length; index += 1) {
@@ -149,18 +175,24 @@ export function settingQueue<V extends object, T extends object, A>(setting: {
         const workspaceId = key.slice(PENDING.length);
         const decision = pending(workspaceId);
         if (!decision) { write(key, undefined); continue; }
+        // Only what was sent is done with. A decision made on this device
+        // while this one was on its way is later, waits under the same key,
+        // and goes on the next pass — the first version cleared the key
+        // whatever was in it by then, and lost it.
+        const settled = () => {
+          if ((pending(workspaceId)?.decided_at ?? -Infinity) <= decision.decided_at) write(key, undefined);
+        };
         try {
           const sent = await send(workspaceId, decision);
-          write(key, undefined);
+          settled();
           if ('overruled' in sent) write(OUTCOME + workspaceId, { kind: 'overruled', standing: sent.overruled } satisfies SettingOutcome<T>);
         } catch (error) {
           if (isOffline(error) || !(error instanceof ApiError) || error.status === 401 || error.status >= 500) break;
-          write(key, undefined);
+          settled();
           write(OUTCOME + workspaceId, { kind: 'refused', reason: error.message } satisfies SettingOutcome<T>);
         }
       }
     } finally {
-      flushing = false;
       tell();
     }
   }
@@ -183,7 +215,9 @@ export function settingQueue<V extends object, T extends object, A>(setting: {
       return () => { listeners.delete(listener); };
     },
     queue: (workspaceId, value) => {
-      const decision = { ...value, decided_at: now() };
+      // Strictly after the one waiting: two clicks in one millisecond are two
+      // decisions in an order, and the later must not count as already sent.
+      const decision = { ...value, decided_at: Math.max(now(), (pending(workspaceId)?.decided_at ?? 0) + 1) };
       write(PENDING + workspaceId, decision);
       write(OUTCOME + workspaceId, undefined);
       tell();

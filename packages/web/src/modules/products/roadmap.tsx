@@ -306,11 +306,21 @@ export function Card({ entry, fields = ROADMAP_CARD_FIELDS }: { entry: RoadmapEn
   const { product } = entry;
   const show = (field: RoadmapCardField) => fields.includes(field);
   return (
-    <article className="grid gap-2.5 rounded border border-line bg-raised p-3.5">
+    // `grid-cols-1`, which is `minmax(0, 1fr)`. Without it the card's one
+    // column was `auto`, sized to the least its rows would take — and a name
+    // that truncates takes its whole length, since `truncate` cannot wrap. The
+    // card kept its border at the screen's width while the name, the ladder and
+    // the line beside the sales chips ran 139px past it on a 340px phone: a
+    // topic called "Exclusive Leistungen auf Anfrage, per Telefon" on the first
+    // real instance. The dashboard's tiles had the same fault, 127px of it.
+    <article className="grid grid-cols-1 gap-2.5 rounded border border-line bg-raised p-3.5">
       <div className="flex items-center gap-2">
         {/* `leading-6` is the 24px a target needs (WCAG 2.2 AA); the name was a
-            20px line, and `check:a11y` measured every card's at that. */}
-        <Link className="min-w-0 flex-1 truncate font-semibold leading-6 text-fg hover:text-accent" to={roadmapHref(product)}>
+            20px line, and `check:a11y` measured every card's at that. It wraps
+            rather than truncates: a card is where somebody in sales reads what
+            a thing is called, and "Exclusive Leistungen auf…" is not that.
+            `wrap-anywhere` lets a compound with no space in it break too. */}
+        <Link className="min-w-0 flex-1 font-semibold leading-6 text-fg wrap-anywhere hover:text-accent" to={roadmapHref(product)}>
           {product.name}
         </Link>
         {product.code && <span className="text-caption text-muted">{product.code}</span>}

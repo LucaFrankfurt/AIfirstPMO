@@ -145,6 +145,26 @@ export async function switchOnProducts(page) {
       target_stage: 'pilot',
       target_date: `${new Date().getUTCFullYear() + 1}-06-30`,
     });
+    /*
+     * A topic with a long name, and a compound in it with no space to wrap at.
+     *
+     * Every name here was short, so every width check passed while a card on
+     * the first real instance — "Exclusive Leistungen auf Anfrage, per
+     * Telefon" — ran 139px past a 340px phone: the card's column was `auto`
+     * and sized itself to the whole of a name that could not wrap. A screen is
+     * only checked against the data it was walked with, and real names are
+     * long. With a description and a target, so that whichever topic a check
+     * opens first draws every part of the topic screen.
+     */
+    await post(`/api/workspaces/${workspace}/products`, {
+      name: 'Datenschutzgrundverordnungskonformitätsprüfung für Großkunden, auf Anfrage per Telefon',
+      kind: 'topic',
+      status: 'draft',
+      description: 'Eine Prüfung auf Anfrage, für Kunden mit eigener Rechtsabteilung.',
+      stage: 'planned',
+      target_stage: 'pilot',
+      target_date: `${new Date().getUTCFullYear() + 1}-09-30`,
+    });
     // A topic taken off the roadmap, so the roadmap draws the button that lists
     // what is hidden — a control nothing would otherwise put on a screen.
     await post(`/api/workspaces/${workspace}/products`, {

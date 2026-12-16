@@ -144,7 +144,10 @@ function progressText(t: Words, entry: RoadmapEntry): string {
 function CompactList({ entries }: { entries: RoadmapEntry[] }) {
   const t = useT();
   return (
-    <ul className="mb-3 grid gap-1.5">
+    // `grid-cols-1` for the reason the card has it: a truncated name sizes an
+    // `auto` column to its whole length, and the compact list pushed the whole
+    // roadmap, toolbar and all, 144px past a 340px screen.
+    <ul className="mb-3 grid grid-cols-1 gap-1.5">
       {entries.map((entry) => (
         <li key={entry.product.id} className="flex flex-wrap items-center gap-2 rounded border border-line bg-raised px-3 py-1.5">
           <Link className="min-w-0 flex-1 truncate font-semibold leading-6 text-fg hover:text-accent" to={roadmapHref(entry.product)}>
@@ -249,7 +252,10 @@ export function RoadmapTable({ entries, view, groups, onSort }: {
 function Line({ entry, children }: { entry: RoadmapEntry; children?: ReactNode }) {
   return (
     <li className="flex flex-wrap items-center gap-x-2 gap-y-1">
-      <Link className="inline-flex min-h-6 items-center font-semibold text-fg hover:text-accent" to={roadmapHref(entry.product)}>
+      {/* `wrap-anywhere`: a name wraps at its spaces, and a German compound with
+          none — "Datenschutzgrundverordnungskonformitätsprüfung" — has to be
+          allowed to break inside the word rather than widen the tile. */}
+      <Link className="inline-flex min-h-6 min-w-0 items-center font-semibold text-fg wrap-anywhere hover:text-accent" to={roadmapHref(entry.product)}>
         {entry.product.name}
       </Link>
       {children}
@@ -321,7 +327,7 @@ export function RoadmapOverviewTiles({ entries, view }: { entries: RoadmapEntry[
             <ul className="grid gap-2.5">
               {overview.attention.map((entry) => (
                 <li key={entry.product.id} className="grid gap-1.5">
-                  <Link className="inline-flex min-h-6 w-fit items-center font-semibold text-fg hover:text-accent" to={roadmapHref(entry.product)}>
+                  <Link className="inline-flex min-h-6 w-fit max-w-full items-center font-semibold text-fg wrap-anywhere hover:text-accent" to={roadmapHref(entry.product)}>
                     {entry.product.name}
                   </Link>
                   <Signals entry={entry} />
@@ -354,7 +360,7 @@ export function RoadmapOverviewTiles({ entries, view }: { entries: RoadmapEntry[
         <section
           key={tile}
           aria-label={tileWord(t, tile)}
-          className={cn('grid content-start gap-2 rounded border border-line bg-raised p-3.5', tile === 'figures' && 'lg:col-span-2')}
+          className={cn('grid grid-cols-1 content-start gap-2 rounded border border-line bg-raised p-3.5', tile === 'figures' && 'lg:col-span-2')}
         >
           <h3 className="text-body font-semibold">
             {tileWord(t, tile)}
