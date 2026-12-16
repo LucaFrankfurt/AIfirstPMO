@@ -5,6 +5,7 @@ import { isPackaged, serverOrigin, useServer, useSessionToken } from '../../sync
 import { useSession } from '../session';
 import { useI18n } from '../../i18n/i18n';
 import { AuthLayout } from '../AuthLayout';
+import { returnPath, ssoStartHref } from '../return-to';
 import { Button, buttonVariants } from '../../design-system/ui/button';
 import { Input, Label } from '../../design-system/ui/field';
 import { cn } from '../../design-system/cn';
@@ -71,13 +72,10 @@ export function Login() {
         });
       if (code && mode === 'login') await api.acceptInvite(code);
       await signIn(session);
-      // A server-rendered page can send somebody here to sign in and ask to be
-      // returned — the OAuth consent screen does, because a connector's popup
-      // has no session yet. Only a path on this instance is honoured, and it
-      // leaves the app rather than routing inside it, because the page waiting
-      // at the other end is not part of the app.
-      const next = new URLSearchParams(window.location.search).get('next');
-      if (next?.startsWith('/oauth/')) window.location.assign(next);
+      // Leaves the app rather than routing inside it, because the page waiting
+      // at the other end is not part of the app. See `return-to.ts`.
+      const next = returnPath(window.location.search);
+      if (next) window.location.assign(next);
       else navigate('/');
     } catch (err) {
       setError(err instanceof Error ? err.message : t('common.somethingWentWrong'));
@@ -101,9 +99,9 @@ export function Login() {
 
   const first = config && !config.hasUsers;
   const sso = config?.sso ?? null;
-  // Only a path on this instance is ever handed back — the server refuses
-  // anything else, and there is no reason to send it something it will drop.
-  const ssoHref = `/api/auth/oidc/start?next=${encodeURIComponent(code ? `/invite/${code}` : '/')}`;
+  // The same return path the password form honours, or the consent screen
+  // that sent somebody here is lost on the way back from the provider.
+  const ssoHref = ssoStartHref(window.location.search, code);
 
   return (
     <AuthLayout>

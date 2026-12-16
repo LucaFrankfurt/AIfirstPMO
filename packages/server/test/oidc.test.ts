@@ -259,6 +259,15 @@ describe('the state parameter', () => {
     assert.equal(oidc.startFlow('/\t/evil.example').next, '/', 'nor one with a tab the browser drops');
   });
 
+  it('brings somebody back to the consent screen they were sent from, query and all', async () => {
+    // The connector's popup is waiting on that page; landing in the app instead
+    // leaves it waiting. The sign-in screen's button now asks for this.
+    const consent = '/oauth/authorize?response_type=code&client_id=kc_1&redirect_uri=https%3A%2F%2Fclaude.ai%2Fcb&state=s';
+    const result = await signIn(consent);
+    assert.equal(result.location, consent);
+    assert.ok(result.cookie.startsWith('kolibri_session='), 'with the session the consent screen asks for');
+  });
+
   it('lands on a backslash path at home rather than off-site (SEC-14)', async () => {
     assert.equal((await signIn('/\\evil.example')).location, '/');
     assert.equal((await signIn('/projects/abc')).location, '/projects/abc');
