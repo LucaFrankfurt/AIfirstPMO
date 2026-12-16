@@ -1067,6 +1067,22 @@ describe('names on the screen in the visitor\'s language', () => {
     assert.doesNotMatch(asked.at(-1)!.system, /except where TERMS/);
   });
 
+  it('gives the name of a screen it may link even where no page read writes it', async () => {
+    // "Billing" is in the terms but on none of the pages; as a screen the model
+    // may link it, and its link stayed English for want of the German name.
+    await ok(`/api/widgets/${termed.id}`, { app_screens: [{ name: 'Billing', path: '/dashboard/billing' }] }, 'PATCH');
+    try {
+      reply = () => JSON.stringify({ answer: 'Öffne **Mitarbeiter**.', sources: ['Adding staff'], handover: false, person: false });
+      resetRateLimits();
+      const opened = (await visit(`/w/${termed.id}/session`, { name: 'Uwe' })).json;
+      await visit(`/w/${termed.id}/messages`, { body: 'Wie kann ich einen neuen Mitarbeiter anlegen und was muss ich dafür tun?' }, opened.session);
+      await settled();
+      assert.match(asked.at(-1)!.user, /In German:\n- Add Staff → Mitarbeiter hinzufügen\n- Billing → Abrechnung\n- Staff → Mitarbeiter\n\n/);
+    } finally {
+      await ok(`/api/widgets/${termed.id}`, { app_screens: [] }, 'PATCH');
+    }
+  });
+
   it('gives every language\'s names when the visitor\'s words do not say which', async () => {
     resetRateLimits();
     const opened = (await visit(`/w/${termed.id}/session`, { name: 'Kai' })).json;

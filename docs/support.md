@@ -257,6 +257,11 @@ not say, every language the widget has names for, and the model takes the list o
 answers in. A visitor writing in the knowledge's own language is given none. A draft for a member is
 given the same names: it is sent to the same visitor.
 
+The names of the app's screens count as names the pages use, bold. A screen is in front of the model
+whichever pages were chosen, and a link to one that none of them named stayed in English in a German
+answer — a "Shop Details" form linked from a setup checklist — though its term was in the list. A
+draft for a member has no screens, so this changes nothing there.
+
 Case does not count because a help centre is not consistent about it — **All Staff** on one page,
 **All staff** on another — and a list that needed both spellings could not always be sent: one MCP
 connector refuses two keys that differ only in case, even inside a string, and the first real list
