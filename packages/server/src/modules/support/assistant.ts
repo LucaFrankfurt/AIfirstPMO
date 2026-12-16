@@ -491,9 +491,15 @@ async function choose(
  * are the same bytes, so a second question about them reads these from the
  * cache too. The admin's words, not the visitor's, so not fenced — like the
  * widget's style.
+ *
+ * The screens' names count as names the pages write. A screen is in front of
+ * the model whichever pages were chosen, and its name is on the visitor's
+ * screen as much as a button's: a link to a screen the chosen pages never
+ * named stayed in English in a German answer, though its term was right there
+ * in the list. Bold, because a screen is written as a bold link.
  */
-function termsBlock(pages: KnowledgePage[], terms: WidgetTerms, language: WrittenLanguage | null): string {
-  const text = pages.map((page) => page.text).join('\n');
+function termsBlock(pages: KnowledgePage[], terms: WidgetTerms, language: WrittenLanguage | null, screens: WidgetAppScreen[] = []): string {
+  const text = [...pages.map((page) => page.text), ...screens.map((screen) => `**${screen.name}**`)].join('\n');
   const languages = language ? (terms[language] ? [language] : []) : Object.keys(terms) as WrittenLanguage[];
   const lists = languages
     .map((one) => ({ one, found: termsFor(text, terms[one]) }))
@@ -549,7 +555,7 @@ async function ask(
   // the list's order, so a second question about them finds them), the
   // visitor's facts (the same for every question they ask), the conversation
   // (new each time).
-  const terms = termsBlock(pages, cleanTerms(parseJson(widget.terms)), language);
+  const terms = termsBlock(pages, cleanTerms(parseJson(widget.terms)), language, screens);
   const read = `${knowledgeText(pages)}\n\n${terms ? `${terms}\n\n` : ''}`;
   const customer = facts.length ? `${customerText(facts)}\n\n` : '';
   const reply = await model.ask({
