@@ -190,6 +190,15 @@ claim an existing Kolibri account. Turning `KOLIBRI_OIDC_ONLY` on closes the
 password door for accounts that still carry one from before the switch, so make
 sure the provider can actually let you back in before you set it.
 
+An invite link works through the provider too. Somebody without an account who
+opens one and continues with the provider gets an account from the invite —
+its workspace and its role — whether or not `KOLIBRI_OIDC_AUTO_CREATE` is on,
+and lands in the app with the invite already accepted. That is how people are
+added once `KOLIBRI_OIDC_ONLY` has closed the form that used to take the invite.
+The domain list and the group gate still apply: an invite does not let in an
+address the provider path would otherwise refuse. Somebody who already has an
+account is taken on to the invite and joins by pressing *Join*, as before.
+
 #### A provider anybody has an account at
 
 A company directory only holds the company, so "whoever the provider vouches

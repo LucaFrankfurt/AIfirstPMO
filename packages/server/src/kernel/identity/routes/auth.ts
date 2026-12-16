@@ -18,7 +18,7 @@ import {
   createSession, destroySession, hashPassword, hashToken, requireAuth, requireWorkspace, requireWrite,
   secretEquals, sessionInfo, SESSION_COOKIE, verifyPassword,
 } from '../auth.ts';
-import { acceptInvite } from './workspaces.ts';
+import { acceptInvite, openInvite } from './workspaces.ts';
 import { addMember, createProject, createWorkspace, serverClock } from '../../write-path/bootstrap.ts';
 import { generateRecoveryCodes, generateSecret, otpauthUri, verifyCode } from '../totp.ts';
 import {
@@ -185,6 +185,13 @@ function createAccount(input: {
   });
 }
 
+/**
+ * The invite code in the return path the sign-in screen gives the provider —
+ * `/invite/<code>`, which is where an invite link opens. Codes are lower-case
+ * letters and digits (`shortCode`), so anything else is not one.
+ */
+const inviteIn = (path: string): string | null => /^\/invite\/([0-9a-z]+)$/.exec(path)?.[1] ?? null;
+
 /** Password sign-in is off when the instance is configured for SSO only. */
 const ssoOnly = (): boolean => oidcEnabled() && env.oidc.only;
 
@@ -347,10 +354,31 @@ export function registerAuthRoutes(router: Router): void {
       const role = asked ?? (map.size ? env.oidc.defaultRole : 'member');
 
       let user = get<Row>(`SELECT * FROM users WHERE email = ? AND deleted_at IS NULL`, email);
-      if (!user) {
+      let next = flow.next;
+      // No password on either account made here: it can only ever be signed
+      // into through the provider, which is the point.
+      const invite = user ? null : inviteIn(flow.next);
+      if (!user && invite) {
+        /*
+         * Somebody who arrives from an invite link is let in by the invite,
+         * exactly as the password form lets them in — whether or not the
+         * provider may make accounts on its own. Without this, an instance with
+         * `KOLIBRI_OIDC_ONLY` on and auto-creation off had no way to add anybody
+         * at all: the form that takes an invite was closed, and the provider
+         * turned away everybody it had no account for. The invite decides the
+         * workspace and the role, as it does from the form; the domain list
+         * and the group gate above have already had their say.
+         *
+         * The guessing limit is the one accepting an invite pays, so this is
+         * not a cheaper way to try codes.
+         */
+        enforce(ctx, byAddress(ctx, LIMITS.invite, 'invite'));
+        openInvite(invite);
+        user = createAccount({ email, name: nameFrom(claims), password: null, locale: null, invite });
+        // Accepted on the way in; the page the link names would only say so.
+        next = '/';
+      } else if (!user) {
         if (!env.oidc.autoCreate) return fail('There is no account for that address here');
-        // No password: this account can only ever be signed into through the
-        // provider, which is the point.
         user = createAccount({
           email, name: nameFrom(claims), password: null, locale: null,
           joinWorkspace: ssoWorkspace() ?? undefined,
@@ -360,7 +388,7 @@ export function registerAuthRoutes(router: Router): void {
       applyProviderRole(String(user.id), role, map.size > 0);
 
       setSessionCookie(ctx, createSession(user.id, ctx.req.headers['user-agent']));
-      ctx.res.writeHead(302, { location: flow.next });
+      ctx.res.writeHead(302, { location: next });
       ctx.res.end();
       return undefined;
     } catch (problem) {

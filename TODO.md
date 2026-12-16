@@ -52,6 +52,11 @@ would close them in — is in [`docs/comparison.md`](docs/comparison.md).
       `KOLIBRI_OIDC_DOMAIN_CLAIM` for providers that say which organisation an account belongs to
       apart from its address (Google's `hd`). `kolibri rename-email` moves an account onto the
       address the provider vouches for without losing its history, and refuses to merge two.
+      `KOLIBRI_OIDC_AUTO_CREATE=false` was documented as "admit only people invited first", and
+      through the provider it admitted nobody new at all: the callback never looked at the invite
+      the sign-in screen had carried through. With `KOLIBRI_OIDC_ONLY` on as well, an instance had
+      no way left to add a person. An invite in the return path now makes the account, at the
+      invite's workspace and role, under the same guessing limit as accepting one.
       **SAML and LDAP are deliberate non-goals, not a to-do.** SAML means verifying XML digital
       signatures, which means XML canonicalisation — a specification with a long history of
       signature-wrapping bugs in libraries written by people who work on nothing else. LDAP means an

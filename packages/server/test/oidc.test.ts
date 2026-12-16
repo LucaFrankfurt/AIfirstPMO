@@ -554,3 +554,89 @@ describe('moving an account to the address the provider vouches for', () => {
     assert.equal(kolibri('rename-email', 'lin@work.test').status, 1, 'and says how, given half a command');
   });
 });
+
+describe('joining from an invite link through the provider', () => {
+  const settings = async () => (await import('../src/kernel/platform/env.ts')).env.oidc;
+  const db = async () => import('../src/kernel/platform/db/index.ts');
+  let owner = '';
+  let workspaceId = '';
+
+  /** An invite from Ada, who owns the instance's first workspace. */
+  const invite = async (role: string): Promise<string> => {
+    const response = await fetch(`${base}/api/workspaces/${workspaceId}/invites`, {
+      method: 'POST', headers: { 'content-type': 'application/json', cookie: owner }, body: JSON.stringify({ role }),
+    });
+    assert.equal(response.status, 200);
+    return ((await response.json()) as any).code;
+  };
+  const membershipsOf = async (email: string) => (await db()).all<any>(
+    `SELECT m.workspace_id, m.role FROM workspace_members m JOIN users u ON u.id = m.user_id
+      WHERE u.email = ? AND m.deleted_at IS NULL`, email,
+  ).map((row) => ({ ...row })); // plain objects: a row has no prototype, and deepEqual counts that
+
+  before(async () => {
+    identity = { sub: 'user-1', email: 'ada@example.com', email_verified: true, name: 'Ada Lovelace' };
+    owner = (await signIn()).cookie;
+    const session: any = await (await fetch(`${base}/api/session`, { headers: { cookie: owner } })).json();
+    workspaceId = session.workspaces.find((w: any) => w.role === 'owner').id;
+  });
+
+  after(async () => {
+    const oidc_ = await settings();
+    oidc_.autoCreate = true;
+    oidc_.only = false;
+    identity = { sub: 'user-1', email: 'ada@example.com', email_verified: true, name: 'Ada Lovelace' };
+  });
+
+  it('lets an invited person in with password sign-in closed and auto-creation off, at the invite\'s workspace and role', async () => {
+    const oidc_ = await settings();
+    oidc_.only = true;
+    oidc_.autoCreate = false;
+    const code = await invite('guest');
+
+    identity = { sub: 'kim', email: 'kim@example.org', email_verified: true, name: 'Kim' };
+    const result = await signIn(`/invite/${code}`);
+    assert.equal(result.location, '/', 'into the app — the invite is already accepted, so its page would only say so');
+    assert.ok(result.cookie.startsWith('kolibri_session='));
+    assert.deepEqual(await membershipsOf('kim@example.org'), [{ workspace_id: workspaceId, role: 'guest' }]);
+    const used = (await db()).get<any>(`SELECT accepted_at, accepted_by FROM invites WHERE code = ?`, code);
+    assert.ok(used.accepted_at, 'and the invite is spent');
+  });
+
+  it('still turns away somebody with no invite, when auto-creation is off', async () => {
+    identity = { sub: 'nobody', email: 'nobody@example.org', email_verified: true, name: 'Nobody' };
+    const result = await signIn('/');
+    assert.match(result.location, /sso_error/);
+    assert.deepEqual(await membershipsOf('nobody@example.org'), []);
+  });
+
+  it('refuses a spent invite and an expired one, and makes no account for either', async () => {
+    const spent = (await db()).get<any>(`SELECT code FROM invites WHERE accepted_by IS NOT NULL LIMIT 1`).code;
+    identity = { sub: 'late', email: 'late@example.org', email_verified: true, name: 'Late' };
+    assert.match(decodeURIComponent((await signIn(`/invite/${spent}`)).location), /already been used/);
+
+    const stale = await invite('member');
+    (await db()).run(`UPDATE invites SET expires_at = 1 WHERE code = ?`, stale);
+    assert.match(decodeURIComponent((await signIn(`/invite/${stale}`)).location), /expired/);
+    assert.equal((await db()).get(`SELECT id FROM users WHERE email = 'late@example.org'`), undefined);
+  });
+
+  it('follows the invite rather than the automatic membership when auto-creation is on', async () => {
+    const oidc_ = await settings();
+    oidc_.only = false;
+    oidc_.autoCreate = true;
+    const code = await invite('admin');
+    identity = { sub: 'pat', email: 'pat@example.org', email_verified: true, name: 'Pat' };
+    assert.equal((await signIn(`/invite/${code}`)).location, '/');
+    assert.deepEqual(await membershipsOf('pat@example.org'), [{ workspace_id: workspaceId, role: 'admin' }],
+      'one membership, the invited one, at the invited role — not a workspace of their own as well');
+  });
+
+  it('sends somebody who already has an account on to the invite, to accept it themselves', async () => {
+    const code = await invite('member');
+    identity = { sub: 'kim', email: 'kim@example.org', email_verified: true, name: 'Kim' };
+    assert.equal((await signIn(`/invite/${code}`)).location, `/invite/${code}`);
+    assert.equal((await db()).get<any>(`SELECT accepted_at FROM invites WHERE code = ?`, code).accepted_at, null,
+      'an existing account is not moved into a workspace without pressing Join');
+  });
+});

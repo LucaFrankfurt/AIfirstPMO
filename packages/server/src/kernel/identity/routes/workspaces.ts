@@ -212,11 +212,23 @@ export function registerWorkspaceRoutes(router: Router): void {
   });
 }
 
-export function acceptInvite(code: string, userId: string): string {
+/**
+ * The invite behind a code, if it can still be used, or the reason it cannot.
+ *
+ * One definition for the two ways of using one: accepting it from a session,
+ * and signing in through a provider for the first time from its link — where
+ * the account is only made at all because the invite is good.
+ */
+export function openInvite(code: string): Row {
   const invite = get<Row>(`SELECT * FROM invites WHERE code = ?`, code);
   if (!invite) throw notFound('Invite not found');
   if (invite.accepted_at) throw conflict('This invite has already been used');
   if (invite.expires_at && invite.expires_at < Date.now()) throw conflict('This invite has expired');
+  return invite;
+}
+
+export function acceptInvite(code: string, userId: string): string {
+  const invite = openInvite(code);
   addMember(invite.workspace_id, userId, invite.role);
   run(`UPDATE invites SET accepted_at = ?, accepted_by = ? WHERE id = ?`, Date.now(), userId, invite.id);
   return invite.workspace_id;
