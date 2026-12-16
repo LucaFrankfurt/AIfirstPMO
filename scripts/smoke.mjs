@@ -4153,8 +4153,16 @@ await step('the roadmap: a table, an overview, a filter and a saved view', async
   await page.fill('#rm-view-name', 'Smoke: topics');
   await page.locator('.sheet').getByRole('button', { name: LABELS.save, exact: true }).click();
   await page.getByRole('button', { name: /Smoke: topics/ }).waitFor({ timeout: 10000 });
-  const saved = await page.evaluate(async (id) => (await (await fetch(`/api/workspaces/${id}/roadmap-views`)).json())
-    .find((row) => row.name === 'Smoke: topics' && !row.deleted_at), workspace);
+  // Asked until it is there: the row is written on the device first and goes
+  // up with the next push, so the server may not have it the moment the
+  // button says the view is open.
+  let saved;
+  for (let tries = 0; tries < 20 && !saved; tries += 1) {
+    saved = await page.evaluate(async (id) => (await (await fetch(`/api/workspaces/${id}/roadmap-views`)).json())
+      .find((row) => row.name === 'Smoke: topics' && !row.deleted_at), workspace);
+    if (!saved) await page.waitForTimeout(500);
+  }
+  if (!saved) throw new Error('the saved view never reached the server');
   const config = typeof saved?.config === 'string' ? JSON.parse(saved.config) : saved?.config;
   if (!config || JSON.stringify(config.filters?.kinds) !== '["topic"]') throw new Error(`the saved view kept ${JSON.stringify(config?.filters)}`);
   if (!new URL(page.url()).searchParams.get('view')) throw new Error('the address does not name the open view, so it cannot be handed on');

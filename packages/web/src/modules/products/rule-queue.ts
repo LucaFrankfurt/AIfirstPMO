@@ -71,7 +71,16 @@ export function rememberedRule(workspaceId: string): Rule | undefined {
   return rule && validDays(rule.hide_available_after_days) ? rule : undefined;
 }
 
-export const rememberRule = (workspaceId: string, rule: Rule): void => write(RULE + workspaceId, rule);
+/**
+ * Keep the rule as the server said it, and tell whoever draws it. The telling
+ * is the point: the line under the roadmap read the remembered rule only when
+ * something else redrew the screen, and on a screen nothing else redrew it
+ * never appeared at all — the walkthrough found that, a person could have.
+ */
+export const rememberRule = (workspaceId: string, rule: Rule): void => {
+  write(RULE + workspaceId, rule);
+  tell();
+};
 
 export function pendingRule(workspaceId: string): Pending | undefined {
   const pending = read<Pending>(PENDING + workspaceId);

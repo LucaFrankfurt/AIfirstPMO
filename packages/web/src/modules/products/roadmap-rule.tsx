@@ -52,7 +52,7 @@ function useRule(): Rule | undefined {
     if (!workspaceId) return undefined;
     let live = true;
     api.get<Rule>(`/api/workspaces/${workspaceId}/roadmap-rule`)
-      .then((found) => { if (live) rememberRule(workspaceId, found); bump(); })
+      .then((found) => { if (live) rememberRule(workspaceId, found); })
       // Unreachable is not "no rule": what was remembered stays on screen.
       .catch(() => undefined);
     return () => { live = false; };
