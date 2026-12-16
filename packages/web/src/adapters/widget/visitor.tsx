@@ -90,15 +90,23 @@ async function call<T>(path: string, session = '', init: RequestInit = {}): Prom
   return response.json() as Promise<T>;
 }
 
+/**
+ * How long a line waits for the host's fresh token before it goes with the
+ * facts the conversation already has. A guess, not a measurement: long enough
+ * for a host that looks a few things up to sign it, short enough that a slow
+ * or silent host costs a visitor a moment rather than their line.
+ */
+const FRESH_TOKEN_WAIT_MS = 3000;
+
 /** The host page's token: asked for, and given up on after a while rather than waited for for ever. */
-function askToken(): Promise<string | null> {
+function askToken(wait = 15_000): Promise<string | null> {
   return new Promise((resolve) => {
     if (!framed) return resolve(null);
     const heard = (event: MessageEvent) => {
       if (event.source !== window.parent || event.data?.type !== 'kolibri-chat:token') return;
       done(typeof event.data.token === 'string' && event.data.token ? event.data.token : null);
     };
-    const timer = window.setTimeout(() => done(null), 15_000);
+    const timer = window.setTimeout(() => done(null), wait);
     const done = (token: string | null) => {
       window.clearTimeout(timer);
       window.removeEventListener('message', heard);
@@ -433,6 +441,21 @@ export function VisitorChat() {
     return () => window.removeEventListener('keydown', key);
   }, [full]);
 
+  /**
+   * What the host knows about a signed visitor now, before the line that may
+   * be answered from it: the token that opened the window is hours old by
+   * then, on a host app that changes screens without reloading. Best effort —
+   * no token in time, or one refused, and the line goes with what the
+   * conversation had; whether the session itself still holds is for the line's
+   * own post to find out.
+   */
+  const freshenContext = async () => {
+    if (config?.identity === 'anonymous' || !session) return;
+    const token = await askToken(FRESH_TOKEN_WAIT_MS);
+    if (!token) return;
+    await call('/context', session, { method: 'POST', body: JSON.stringify({ token }) }).catch(() => undefined);
+  };
+
   const send = async (body: string, files = attached, replacing?: string) => {
     setAttached([]);
     setNotice('');
@@ -440,6 +463,7 @@ export function VisitorChat() {
     setResolved(false);
     const temp = replacing ?? `local-${Date.now()}`;
     setLines((now) => merge(now, { id: temp, author: 'visitor', agent: null, body, files, created_at: Date.now(), seq: 0, pending: true }));
+    await freshenContext();
     // Taken before the post: the echo can arrive before the post has answered.
     const sentAt = Date.now();
     try {
