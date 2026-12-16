@@ -423,6 +423,7 @@ GET  /w/:widget/config                    name, greeting, colour, identity
 POST /w/:widget/session                   { token } signed, or { name, email } anonymous → { session, expiresAt }
 GET  /w/:widget/messages                  the thread, and assistant: { answers, sees } — whether an AI answers first, the labels of the facts it is given
 POST /w/:widget/messages                  { body, files }
+POST /w/:widget/context                   { token } signed only: a fresh token's ctx for this conversation, sent before each line; 403 if it names another visitor
 POST /w/:widget/read                      the visitor has seen it; withdraws a pending email
 POST /w/:widget/handover                  "talk to a person": the team is told, and of each later line; the assistant answers on until a member writes
 POST /w/:widget/resolve                   the visitor is done; writing again reopens it

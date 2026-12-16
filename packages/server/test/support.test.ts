@@ -22,7 +22,7 @@ writeFileSync(`${process.env.KOLIBRI_WEB_DIR}/widget.html`, '<!doctype html><tit
 
 const { server } = await import('../src/index.ts');
 const { all, get, run } = await import('../src/kernel/platform/db/index.ts');
-const { pruneEmptyConversations, sealWidgetSecrets } = await import('../src/modules/support/support.ts');
+const { contextOf, pruneEmptyConversations, sealWidgetSecrets } = await import('../src/modules/support/support.ts');
 const { resetRateLimits } = await import('../src/kernel/identity/ratelimit.ts');
 const { replyTag, replyText, takeReply } = await import('../src/adapters/widget/mail.ts');
 const { writeEntity } = await import('../src/kernel/write-path/repo.ts');
@@ -294,6 +294,36 @@ describe('a signed visitor', () => {
       JSON.parse(get<any>(`SELECT visitor_context FROM conversations WHERE id = ?`, row.id).visitor_context),
       { plan: 'Team' }, 'every token overwrites it, and a value too long is dropped rather than cut',
     );
+    await ok(`/api/widgets/${widget.id}`, { context_fields: [] }, 'PATCH');
+  });
+
+  it('takes a fresh token\'s facts for the visitor in the conversation, and nobody else\'s', async () => {
+    resetRateLimits();
+    await ok(`/api/widgets/${widget.id}`, { context_fields: 'setup: Setup card' }, 'PATCH');
+    const opened = await visit(`/w/${widget.id}/session`, {
+      token: hostToken(secret, { sub: 'merchant-fresh', exp: inAnHour(), ctx: { setup: '60% complete' } }),
+    });
+    const id = opened.json.conversation.id;
+    const facts = () => JSON.parse(get<any>(`SELECT visitor_context FROM conversations WHERE id = ?`, id).visitor_context);
+    const fresh = (claims: Record<string, unknown>, key = secret) => hostToken(key, { exp: inAnHour(), ...claims });
+
+    const later = await visit(`/w/${widget.id}/context`, { token: fresh({ sub: 'merchant-fresh', ctx: { setup: '100% complete' } }) }, opened.json.session);
+    assert.equal(later.status, 200);
+    assert.deepEqual(facts(), { setup: '100% complete' }, 'the newest word the host gave');
+
+    const other = await visit(`/w/${widget.id}/context`, { token: fresh({ sub: 'someone-else', ctx: { setup: '0% complete' } }) }, opened.json.session);
+    assert.equal(other.status, 403, 'a token for another person does not rewrite this one');
+    const forged = await visit(`/w/${widget.id}/context`, { token: fresh({ sub: 'merchant-fresh', ctx: { setup: '1%' } }, 'not-the-secret') }, opened.json.session);
+    assert.equal(forged.status, 401);
+    const sessionless = await visit(`/w/${widget.id}/context`, { token: fresh({ sub: 'merchant-fresh', ctx: { setup: '2%' } }) });
+    assert.equal(sessionless.status, 401, 'only from inside the conversation');
+    assert.deepEqual(facts(), { setup: '100% complete' }, 'none of those changed it');
+
+    // The line after it is answered from what the host said last.
+    await visit(`/w/${widget.id}/messages`, { body: 'What is left?' }, opened.json.session);
+    const conversation = get<any>(`SELECT * FROM conversations WHERE id = ?`, id);
+    const row = get<any>(`SELECT * FROM widgets WHERE id = ?`, widget.id);
+    assert.deepEqual(contextOf(row, conversation).map((fact: any) => fact.value), ['100% complete']);
     await ok(`/api/widgets/${widget.id}`, { context_fields: [] }, 'PATCH');
   });
 
