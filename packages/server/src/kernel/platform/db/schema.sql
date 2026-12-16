@@ -741,6 +741,25 @@ CREATE TABLE IF NOT EXISTS product_links (
 );
 CREATE INDEX IF NOT EXISTS product_links_seq ON product_links (workspace_id, seq);
 CREATE INDEX IF NOT EXISTS product_links_product ON product_links (product_id);
+-- A saved way of looking at the roadmap: filters, grouping, layout, what shows.
+-- `config` is JSON read through `readRoadmapView`, so a newer build can add to
+-- it without an older one refusing the row. Synced to the whole workspace,
+-- private ones included — the menu hides those; see `roadmapViewRules`.
+CREATE TABLE IF NOT EXISTS roadmap_views (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  name         TEXT NOT NULL,
+  owner_id     TEXT NOT NULL,
+  shared       INTEGER NOT NULL DEFAULT 0,
+  config       TEXT NOT NULL DEFAULT '{}',
+  sort_order   TEXT NOT NULL DEFAULT 'V',
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL,
+  deleted_at   INTEGER,
+  seq          INTEGER NOT NULL DEFAULT 0,
+  clocks       TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS roadmap_views_seq ON roadmap_views (workspace_id, seq);
 CREATE INDEX IF NOT EXISTS product_links_subject ON product_links (subject_kind, subject_id);
 
 -- Read-only links to one page or one filtered task list. The token is the whole

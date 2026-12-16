@@ -30,6 +30,7 @@ export type EntityName =
   | 'promotion'
   | 'productScenario'
   | 'productLink'
+  | 'roadmapView'
   | 'rate'
   | 'vendor'
   | 'component'
@@ -361,6 +362,22 @@ export const ENTITIES = {
   productLink: {
     table: 'product_links',
     fields: ['workspace_id', 'product_id', 'subject_kind', 'subject_id'],
+  },
+  /**
+   * A way of looking at the roadmap, saved by name — "what sales may sell", "my
+   * products", "late this quarter". `config` is the whole view, read through
+   * `readRoadmapView` on every device, which is what lets a newer build add a
+   * column without an older one choking on it.
+   *
+   * Its own table rather than a `view` row: those are views of *tasks*, with a
+   * task's filters, layouts and grouping in columns of their own, and a roadmap
+   * view put there would need a column to say which kind it is — a column on a
+   * table every device has already synced, which is the trap in `CLAUDE.md`.
+   */
+  roadmapView: {
+    table: 'roadmap_views',
+    fields: ['workspace_id', 'name', 'owner_id', 'shared', 'config', 'sort_order'],
+    json: ['config'],
   },
   /**
    * A link that lets somebody outside the workspace read one thing.
@@ -997,6 +1014,7 @@ export const COLLECTIONS: Record<EntityName, string> = {
   promotion: 'promotions',
   productScenario: 'product-scenarios',
   productLink: 'product-links',
+  roadmapView: 'roadmap-views',
   rate: 'rates',
   vendor: 'vendors',
   component: 'components',

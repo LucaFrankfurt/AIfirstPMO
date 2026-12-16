@@ -16,7 +16,7 @@ import { shortDate, today } from '../../kernel/design-system/format';
 import { useI18n, useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { byId, list, useQuery } from '../../kernel/sync/store';
 import { useFeature, useSession } from '../../kernel/identity/session';
-import { Bars } from './insights';
+import { Bars } from '../../kernel/design-system/ui/bars';
 import { Stat } from '../../kernel/design-system/ui/stat';
 import { Table } from '../../kernel/design-system/ui/table';
 import { Empty } from '../../kernel/design-system/ui/empty';

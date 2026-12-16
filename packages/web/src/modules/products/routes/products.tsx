@@ -43,7 +43,7 @@ import { Prices } from '../prices';
 import { ProductForm } from '../product-form';
 import { Promotions } from '../promotions';
 import { Scenarios, SimulationTab } from '../scenarios';
-import { RoadmapBoard } from '../roadmap';
+import { RoadmapBoard } from '../roadmap-board';
 import { ProductRoadmap } from '../product-roadmap';
 import { BackToTopic, TopicDetail, TopicForm } from '../topic';
 

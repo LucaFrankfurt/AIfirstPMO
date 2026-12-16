@@ -666,7 +666,9 @@ describe('the workspace’s rule for what is done', () => {
   });
 
   it('is off until an admin switches it on, and only an admin may', async () => {
-    assert.deepEqual(await ok(`/api/workspaces/${workspace}/roadmap-rule`, { cookie: colleague.cookie }), { hide_available_after_days: null });
+    const before = await ok(`/api/workspaces/${workspace}/roadmap-rule`, { cookie: colleague.cookie });
+    assert.equal(before.hide_available_after_days, null);
+    assert.equal(before.decided_at, null, 'nobody has decided anything yet');
     const member = await call(`/api/workspaces/${workspace}/roadmap-rule`, {
       cookie: colleague.cookie, method: 'PATCH', body: { hide_available_after_days: 90 },
     });
@@ -685,6 +687,25 @@ describe('the workspace’s rule for what is done', () => {
     assert.equal((await ok(`/api/workspaces/${workspace}/roadmap-rule`, { cookie: colleague.cookie })).hide_available_after_days, 90);
     // The feature switches live in the same column and must survive it.
     assert.equal((await ok('/api/session', { cookie: author.cookie })).workspaces[0].features.products, true);
+  });
+
+  it('keeps who decided it and when, and refuses a decision older than the one standing', async () => {
+    const standing = await ok(`/api/workspaces/${workspace}/roadmap-rule`, { cookie: author.cookie });
+    assert.equal(standing.decided_by, author.id);
+    assert.ok(standing.decided_at > 0);
+    // Decided on a train an hour before somebody set the rule that stands, and
+    // sent when the train came out of the tunnel: the later decision wins.
+    const late = await call(`/api/workspaces/${workspace}/roadmap-rule`, {
+      cookie: author.cookie, method: 'PATCH', body: { hide_available_after_days: 30, decided_at: standing.decided_at - 3_600_000 },
+    });
+    assert.equal(late.status, 409);
+    assert.equal(late.body.error ?? late.body.code, 'roadmap_rule_newer');
+    assert.equal((await ok(`/api/workspaces/${workspace}/roadmap-rule`, { cookie: author.cookie })).hide_available_after_days, 90);
+    // A clock from the future is read as now rather than winning every argument.
+    const future = await ok(`/api/workspaces/${workspace}/roadmap-rule`, {
+      cookie: author.cookie, method: 'PATCH', body: { hide_available_after_days: 90, decided_at: Date.now() + 86_400_000 },
+    });
+    assert.ok(future.decided_at <= Date.now());
   });
 
   it('takes off what has been available that long, as itself, and tells the owner and the watchers', async () => {
@@ -804,6 +825,25 @@ describe('a rung set before the server dated it', () => {
     assert.equal(await hiddenNow(), 'done');
   });
 
+  it('reads a device’s stamp a day later than it says, and the server’s as it is', async () => {
+    // A device's clock is right to within what it measured; the server's is
+    // the timeline. Ten days ago, as each of them wrote it.
+    const at = Date.now() - 10 * DAY;
+    const stampOf = (node: string) => `${at.toString(36).padStart(11, '0')}-0000-${node}`;
+    const make = async (name: string, node: string) => {
+      const id = (await ok(`/api/workspaces/${workspace}/products`, {
+        cookie: author.cookie, body: { name, stage: 'pilot', status: 'active' },
+      })).id;
+      db.run(`UPDATE products SET stage_changed_at = NULL, clocks = ? WHERE id = ?`, JSON.stringify({ stage: stampOf(node) }), id);
+      return id;
+    };
+    const fromPhone = await make('Vom Telefon gesetzt', 'phone-7f3a');
+    const fromServer = await make('Vom Server gesetzt', 'server');
+    rule.backfillStageStamps();
+    assert.equal((await ok(`/api/products/${fromPhone}`, { cookie: author.cookie })).stage_changed_at, at + DAY);
+    assert.equal((await ok(`/api/products/${fromServer}`, { cookie: author.cookie })).stage_changed_at, at);
+  });
+
   it('leaves a rung without a readable stamp undated', async () => {
     const other = (await ok(`/api/workspaces/${workspace}/products`, {
       cookie: author.cookie, body: { name: 'Ohne Stempel', stage: 'pilot', status: 'active' },
@@ -833,5 +873,49 @@ describe('a hide made offline by somebody who may not', () => {
     assert.equal(pushed.rejected[0].status, 403);
     assert.equal(pushed.rejected[0].code, 'roadmap_hide_forbidden');
     assert.equal((await ok(`/api/products/${theirs}`, { cookie: author.cookie })).roadmap_hidden, null);
+  });
+});
+
+describe('a saved way of looking at the roadmap', () => {
+  let saved = '';
+
+  it('belongs to whoever saved it, and is stored as every device can read it', async () => {
+    const made = await ok(`/api/workspaces/${workspace}/roadmap-views`, {
+      cookie: colleague.cookie,
+      body: {
+        name: '  Vertrieb  ',
+        owner_id: author.id,
+        shared: 1,
+        // A layout an older build has never heard of, a column that does not
+        // exist, and a filter list that is not a list.
+        config: { layout: 'kanban3d', columns: ['stage', 'astrology', 'owner'], filters: { health: 'late', mine: true } },
+      },
+    });
+    saved = made.id;
+    assert.equal(made.owner_id, colleague.id, 'a view was handed to somebody who never asked for it');
+    assert.equal(made.name, 'Vertrieb');
+    const config = typeof made.config === 'string' ? JSON.parse(made.config) : made.config;
+    assert.equal(config.layout, 'cards');
+    assert.deepEqual(config.columns, ['stage', 'owner']);
+    assert.deepEqual(config.filters.health, []);
+    assert.equal(config.filters.mine, true);
+  });
+
+  it('reaches the whole workspace, and only its owner may change it', async () => {
+    const theirs = await ok(`/api/workspaces/${workspace}/roadmap-views`, { cookie: author.cookie });
+    assert.ok(theirs.some((row: any) => row.id === saved));
+    const refused = await call(`/api/roadmap-views/${saved}`, { cookie: author.cookie, method: 'PATCH', body: { name: 'Meins' } });
+    assert.equal(refused.status, 403);
+    const renamed = await ok(`/api/roadmap-views/${saved}`, { cookie: colleague.cookie, method: 'PATCH', body: { name: 'Vertrieb heute', owner_id: author.id } });
+    assert.equal(renamed.name, 'Vertrieb heute');
+    assert.equal(renamed.owner_id, colleague.id);
+  });
+
+  it('may be tidied away by an admin when it is shared, and not when it is private', async () => {
+    const own = await ok(`/api/workspaces/${workspace}/roadmap-views`, {
+      cookie: colleague.cookie, body: { name: 'Nur meins', shared: 0, config: {} },
+    });
+    assert.equal((await call(`/api/roadmap-views/${own.id}`, { cookie: author.cookie, method: 'DELETE' })).status, 403);
+    assert.ok((await call(`/api/roadmap-views/${saved}`, { cookie: author.cookie, method: 'DELETE' })).status < 300);
   });
 });

@@ -12,6 +12,9 @@
  * Run: node scripts/smoke.mjs
  */
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { switchOnSupport } from './support-fixture.mjs';
 import { switchOnProducts } from './catalogue-fixture.mjs';
@@ -50,6 +53,9 @@ const LABELS = {
     ruleSetUp: 'Set up a rule', ruleChange: 'Change the rule', ruleOn: /Available for 90 days/,
     addToProduct: 'Add to a product', hiddenTitle: 'Hidden from the roadmap', outOfScope: 'Out of scope',
     showHidden: /^Show \d+ hidden$/, unhide: 'Show on the roadmap again', hideFromRoadmap: 'Hide from the roadmap',
+    hiddenAuto: 'automatically', historyAutomatic: 'Automatically', layoutCards: 'Cards', layoutTable: 'Table', layoutOverview: 'Overview',
+    filters: /^Filter/, topic: 'Topic', done: 'Done', views: 'Saved views', viewSaveNew: 'Save as a new view…', viewLeave: 'Leave the saved view',
+    shownOneOf: /^1 of \d+ shown$/,
     taskLabels: 'Labels',
     taskParent: 'Parent',
     reviewSection: 'Review', reviewFeature: 'AI assistance',
@@ -81,6 +87,9 @@ const LABELS = {
     ruleSetUp: 'Regel einrichten', ruleChange: 'Regel ändern', ruleOn: /Nach 90 Tagen/,
     addToProduct: 'Zu Produkt hinzufügen', hiddenTitle: 'Von der Roadmap ausgeblendet', outOfScope: 'Out of Scope',
     showHidden: /^\d+ ausgeblendete?s? zeigen$/, unhide: 'Wieder auf der Roadmap zeigen', hideFromRoadmap: 'Von der Roadmap ausblenden',
+    hiddenAuto: 'automatisch', historyAutomatic: 'Automatisch', layoutCards: 'Karten', layoutTable: 'Tabelle', layoutOverview: 'Übersicht',
+    filters: /^Filter/, topic: 'Thema', done: 'Fertig', views: 'Gespeicherte Ansichten', viewSaveNew: 'Als neue Ansicht speichern…', viewLeave: 'Gespeicherte Ansicht verlassen',
+    shownOneOf: /^1 von \d+ angezeigt$/,
     taskLabels: 'Labels',
     taskParent: 'Übergeordnet',
     reviewSection: 'Review', reviewFeature: 'KI-Unterstützung',
@@ -112,6 +121,9 @@ const LABELS = {
     ruleSetUp: 'Définir une règle', ruleChange: 'Modifier la règle', ruleOn: /depuis 90 jours/,
     addToProduct: 'Ajouter à un produit', hiddenTitle: 'Masqués de la feuille de route', outOfScope: 'Hors périmètre',
     showHidden: /^Afficher \d+ éléments? masqués?$/, unhide: 'Afficher de nouveau sur la feuille de route', hideFromRoadmap: 'Masquer de la feuille de route',
+    hiddenAuto: 'automatiquement', historyAutomatic: 'Automatiquement', layoutCards: 'Cartes', layoutTable: 'Tableau', layoutOverview: 'Vue d’ensemble',
+    filters: /^Filtrer/, topic: 'Sujet', done: 'Terminé', views: 'Vues enregistrées', viewSaveNew: 'Enregistrer comme nouvelle vue…', viewLeave: 'Quitter la vue enregistrée',
+    shownOneOf: /^1 sur \d+ affichés$/,
     taskLabels: 'Étiquettes',
     taskParent: 'Tâche parente',
     reviewSection: 'Relecture', reviewFeature: 'Assistance IA',
@@ -4007,6 +4019,24 @@ await step('the roadmap: a rule an admin sets, a member reads, and the picker of
   // From no rule, every run: a rule left by the last run would make the
   // set-up button absent and this step prove nothing.
   await rule(null);
+  const seminar = await page.evaluate(async (id) => (await (await fetch(`/api/workspaces/${id}/products`)).json())
+    .find((row) => row.name === 'Projektmanagement-Seminar')?.id, workspace);
+  if (!seminar) throw new Error('the catalogue fixture has no seminar to age');
+  /*
+   * The seminar has been available for a hundred days, as the server's own
+   * stamp says — written into the instance's database, because nothing a
+   * browser can do moves a server-kept date, and waiting ninety days is not a
+   * walkthrough. The same file the server reads (`env.ts`): `KOLIBRI_DB`, or
+   * `kolibri.sqlite` in `KOLIBRI_DATA_DIR`, or in `data/` beside the repo.
+   */
+  const dbFile = process.env.KOLIBRI_DB
+    ?? join(process.env.KOLIBRI_DATA_DIR ?? join(dirname(fileURLToPath(import.meta.url)), '..', 'data'), 'kolibri.sqlite');
+  if (!existsSync(dbFile)) throw new Error(`no database at ${dbFile} — point KOLIBRI_DATA_DIR at the instance this walks`);
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(dbFile);
+  db.prepare(`UPDATE products SET stage = 'available', stage_changed_at = ?, roadmap_hidden = NULL, roadmap_hidden_note = NULL,
+    roadmap_hidden_at = NULL, roadmap_hidden_auto = 0, roadmap_shown_at = NULL WHERE id = ?`).run(Date.now() - 100 * 86_400_000, seminar);
+  db.close();
   try {
     await page.goto(`${base}/roadmap`, { waitUntil: 'networkidle' });
     await closeTour(page);
@@ -4019,6 +4049,23 @@ await step('the roadmap: a rule an admin sets, a member reads, and the picker of
     if (!(await page.getByText(LABELS.ruleOn).count())) throw new Error('the line under the roadmap does not say the rule that was just set');
     const stored = await page.evaluate(async (id) => (await (await fetch(`/api/workspaces/${id}/roadmap-rule`)).json()).hide_available_after_days, workspace);
     if (stored !== 90) throw new Error(`the server kept ${stored}, not 90 days`);
+
+    // Setting the rule applied it: the seminar is off the roadmap as done, by the rule.
+    const aged = await page.evaluate(async (id) => (await (await fetch(`/api/products/${id}`)).json()), seminar);
+    if (aged.roadmap_hidden !== 'done' || aged.roadmap_hidden_auto !== 1) {
+      throw new Error(`a product available for a hundred days was not taken off by a ninety-day rule (${aged.roadmap_hidden}, auto ${aged.roadmap_hidden_auto})`);
+    }
+    await page.getByRole('button', { name: LABELS.showHidden }).click();
+    const offRow = page.locator('section', { hasText: LABELS.hiddenTitle }).locator('div.grid', { hasText: 'Projektmanagement-Seminar' }).last();
+    await offRow.waitFor({ timeout: 10000 });
+    if (!(await offRow.innerText()).includes(LABELS.hiddenAuto)) throw new Error('the hidden list does not say the rule took the seminar off');
+    await page.goto(`${base}/products/${seminar}?tab=roadmap`, { waitUntil: 'networkidle' });
+    await closeTour(page);
+    await page.getByText(LABELS.historyAutomatic, { exact: true }).first().waitFor({ timeout: 10000 });
+    // Its owner is told, as when a person does it — whoever switched the rule on.
+    const told = await page.evaluate(async ([id, product]) => ((await (await fetch(`/api/sync/pull?workspace=${id}&since=0`)).json())
+      .changes?.notification ?? []).filter((row) => row.product_id === product).length, [workspace, seminar]);
+    if (!told) throw new Error('the seminar’s owner was not told the rule took it off');
 
     // The picker on a milestone offers the hidden topic apart, under its reason.
     const milestone = await page.evaluate(async (id) => {
@@ -4069,7 +4116,53 @@ await step('the roadmap: a rule an admin sets, a member reads, and the picker of
     }
   } finally {
     await rule(null);
+    // Back on the roadmap, so a walk after this one starts where this one did.
+    await page.evaluate(async (id) => fetch(`/api/products/${id}`, {
+      method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ roadmap_hidden: null }),
+    }), seminar);
   }
+});
+
+/**
+ * Ways of looking at the roadmap: the table, the overview, a filter, and a
+ * view saved by name. The arithmetic behind each is in the API suite; this is
+ * the half that only a browser can say — that the controls are there, named,
+ * and change what is drawn.
+ */
+await step('the roadmap: a table, an overview, a filter and a saved view', async () => {
+  const workspace = await switchOnProducts(page);
+  await page.goto(`${base}/roadmap`, { waitUntil: 'networkidle' });
+  await closeTour(page);
+  const layouts = page.getByRole('group', { name: /./ }).filter({ has: page.getByRole('button', { name: LABELS.layoutTable, exact: true }) });
+  await layouts.getByRole('button', { name: LABELS.layoutTable, exact: true }).click();
+  const rows = await page.locator('main table tbody tr').count();
+  if (rows < 2) throw new Error(`the table shows ${rows} products`);
+  await layouts.getByRole('button', { name: LABELS.layoutOverview, exact: true }).click();
+  await page.locator('main section h3').first().waitFor({ timeout: 10000 });
+  const tiles = await page.locator('main section h3').count();
+  if (tiles < 5) throw new Error(`the overview draws ${tiles} tiles`);
+  await layouts.getByRole('button', { name: LABELS.layoutCards, exact: true }).click();
+
+  await page.getByRole('button', { name: LABELS.filters }).click();
+  await page.locator('.sheet').getByRole('checkbox', { name: LABELS.topic, exact: true }).check();
+  await page.locator('.sheet').getByRole('button', { name: LABELS.done, exact: true }).click();
+  await page.getByText(LABELS.shownOneOf).waitFor({ timeout: 10000 });
+
+  await page.getByRole('button', { name: LABELS.views }).click();
+  await page.getByRole('menuitem', { name: LABELS.viewSaveNew }).click();
+  await page.fill('#rm-view-name', 'Smoke: topics');
+  await page.locator('.sheet').getByRole('button', { name: LABELS.save, exact: true }).click();
+  await page.getByRole('button', { name: /Smoke: topics/ }).waitFor({ timeout: 10000 });
+  const saved = await page.evaluate(async (id) => (await (await fetch(`/api/workspaces/${id}/roadmap-views`)).json())
+    .find((row) => row.name === 'Smoke: topics' && !row.deleted_at), workspace);
+  const config = typeof saved?.config === 'string' ? JSON.parse(saved.config) : saved?.config;
+  if (!config || JSON.stringify(config.filters?.kinds) !== '["topic"]') throw new Error(`the saved view kept ${JSON.stringify(config?.filters)}`);
+  if (!new URL(page.url()).searchParams.get('view')) throw new Error('the address does not name the open view, so it cannot be handed on');
+
+  // Left, and removed, so the next walk starts from the standard view.
+  await page.getByRole('button', { name: /Smoke: topics/ }).click();
+  await page.getByRole('menuitem', { name: LABELS.viewLeave }).click();
+  await page.evaluate(async (id) => fetch(`/api/roadmap-views/${id}`, { method: 'DELETE' }), saved.id);
 });
 
 await step('interface is in the chosen language', async () => {

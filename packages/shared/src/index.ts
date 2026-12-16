@@ -13,6 +13,7 @@ export * from './modules/work/fields.ts';
 export * from './modules/budgets/budget.ts';
 export * from './modules/products/product.ts';
 export * from './modules/products/roadmap.ts';
+export * from './modules/products/roadmap-view.ts';
 export * from './modules/time/rates.ts';
 export * from './modules/infrastructure/landscape.ts';
 export * from './modules/kpis/kpi.ts';

@@ -1,5 +1,5 @@
 /**
- * The rules the catalogue's ten tables live by.
+ * The rules the catalogue's ten tables live by, and the roadmap's saved views.
  *
  * Shaped like `budgets.ts` and for the same reasons — a write path that knew
  * what a price kind was would be a write path that knows about selling — and
@@ -15,17 +15,17 @@
 
 import {
   capabilityName, COST_BASIS, COST_CATEGORIES, COST_RECURRENCES, ENTITIES, type EntityName, isProductLinkKind,
-  isProductStage, PRICE_KINDS, PRODUCT_KINDS, PRODUCT_STATUS, PROMOTION_KINDS, PROMOTION_STATUS, RENEWALS,
+  isProductStage, PRICE_KINDS, PRODUCT_KINDS, PRODUCT_STATUS, PROMOTION_KINDS, PROMOTION_STATUS, readRoadmapView, RENEWALS,
   ROADMAP_HIDE_REASONS,
 } from '@kolibri/shared';
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
 import { badRequest, forbidden, HttpError } from '../../../kernel/platform/http.ts';
 import { canSeeSubject, type EntityRule, isWorkspaceAdmin, writeEntity, type WriteOpts } from '../../../kernel/write-path/repo.ts';
 
-/** The ten tables the catalogue is made of. */
+/** The ten tables the catalogue is made of, and the roadmap's saved views beside them. */
 const PRODUCT_ENTITIES = new Set<EntityName>([
   'product', 'productGroup', 'productPrice', 'productCost', 'productContributor',
-  'productCapability', 'productPart', 'promotion', 'productScenario', 'productLink',
+  'productCapability', 'productPart', 'promotion', 'productScenario', 'productLink', 'roadmapView',
 ]);
 
 /** The rows that hang off one product and die with it. */
@@ -374,6 +374,46 @@ function guardTopic(entity: EntityName, values: Record<string, unknown>, existin
 }
 
 /**
+ * A saved roadmap view, kept to the shape every device can read.
+ *
+ * `config` is stored as `readRoadmapView` reads it — unknown words dropped,
+ * missing ones the default — so the row on the server is never a view some
+ * device cannot draw. The owner is whoever made it and stays so: a view that
+ * could be handed to somebody else could be handed to somebody who never asked
+ * for it.
+ */
+function applyRoadmapViewInvariants(values: Record<string, unknown>, existing: Row | undefined, forced: Record<string, unknown>): void {
+  const settle = (field: string, value: unknown) => { values[field] = value; forced[field] = value; };
+  if (values.config !== undefined) {
+    const config = JSON.stringify(readRoadmapView(values.config));
+    if (config !== values.config) settle('config', config);
+  }
+  if (values.name !== undefined) {
+    const name = String(values.name ?? '').trim().slice(0, 120) || 'Untitled view';
+    if (name !== values.name) settle('name', name);
+  }
+  if (values.shared !== undefined) {
+    const shared = Number(values.shared) ? 1 : 0;
+    if (shared !== values.shared) settle('shared', shared);
+  }
+  if (existing && values.owner_id !== undefined && values.owner_id !== existing.owner_id) settle('owner_id', existing.owner_id);
+}
+
+/**
+ * Only its owner changes a saved view; a shared one may also be deleted by
+ * whoever runs the workspace, who is the person asked to tidy a menu everybody
+ * reads. A private view is its owner's alone, even to delete — it reaches the
+ * other devices only because a view is a set of filters, not data, and the
+ * menu is what keeps it private (see the registry).
+ */
+function guardRoadmapView(values: Record<string, unknown>, existing: Row | undefined, opts: WriteOpts): void {
+  if (!existing) return;
+  if (existing.owner_id === opts.actorId) return;
+  if (values.deleted_at && Number(existing.shared) && isWorkspaceAdmin(opts.workspaceId, opts.actorId)) return;
+  throw forbidden('Only whoever saved this view can change it');
+}
+
+/**
  * A reason off the roadmap, as it will be stored: null for "on it", `other`
  * for a word this build does not know. One spelling for the invariant that
  * stores it and the guard that asks whether it changed — two would come to
@@ -527,6 +567,11 @@ function detachProductsOf(group: Row, opts: WriteOpts): void {
 export const productRules = {
   entities: [...PRODUCT_ENTITIES],
   defaults(entity, id, values, opts, setForced) {
+    // Whoever saves a view owns it, whatever the request said.
+    if (entity === 'roadmapView') {
+      setForced('owner_id', opts.actorId);
+      if (!values.name) setForced('name', 'Untitled view');
+    }
     if (entity === 'product') {
       // Whoever made it owns it until somebody says otherwise. A product with
       // no owner is a product nobody is asked about when the margin goes red.
@@ -542,6 +587,10 @@ export const productRules = {
     if (entity === 'productScenario' && !values.name) setForced('name', 'Untitled scenario');
   },
   invariants(entity, id, values, existing, forced, opts) {
+    if (entity === 'roadmapView') {
+      applyRoadmapViewInvariants(values, existing, forced);
+      return;
+    }
     applyProductInvariants(entity, values, existing, forced, opts);
     if (entity !== 'product' && entity !== 'productGroup' && entity !== 'productCapability'
       && entity !== 'promotion' && entity !== 'productScenario') {
@@ -551,6 +600,7 @@ export const productRules = {
   guards(entity, id, values, existing, opts) {
     guardTopic(entity, values, existing);
     if (entity === 'product') guardRoadmapHide(values, existing, opts);
+    if (entity === 'roadmapView') guardRoadmapView(values, existing, opts);
     if (entity === 'productPart') refuseCycle(values, existing);
     if (entity === 'productLink') guardLink(values, existing, opts);
   },

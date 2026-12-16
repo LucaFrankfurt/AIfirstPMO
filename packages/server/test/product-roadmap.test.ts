@@ -16,7 +16,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  byRoadmap, catalogue, dueForAutoHide, hiddenOf, onRoadmap, productLinkId, roadmap, roadmapSignals, salesGuidance, stageOf, targetOf,
+  activeFilterCount, byRoadmap, catalogue, DEFAULT_ROADMAP_VIEW, dueForAutoHide, EMPTY_ROADMAP_FILTERS, filterRoadmap,
+  groupRoadmap, hiddenOf, onRoadmap, productLinkId, readRoadmapView, roadmapOverview, roadmapProgressOf, sameRoadmapView,
+  sortRoadmap, roadmap, roadmapSignals, salesGuidance, stageOf, targetOf,
   type Product, type ProductLink, type ProductLinkKind, type RoadmapTask, type RoadmapWorld,
 } from '@kolibri/shared';
 
@@ -347,5 +349,77 @@ describe('the rule for what is done', () => {
     const since = NOW - 200 * DAY;
     assert.equal(dueForAutoHide(available(200, { roadmap_shown_at: since + DAY }), 90, NOW), false, 'brought back on this rung');
     assert.equal(dueForAutoHide(available(200, { roadmap_shown_at: since - DAY }), 90, NOW), true, 'brought back before it reached it');
+  });
+});
+
+describe('a way of looking at the roadmap', () => {
+  const NOW = Date.parse(`${TODAY}T12:00:00Z`);
+  const DAY = 86_400_000;
+  const entries = roadmap([
+    product({ id: 'a', name: 'Anmeldung', stage: 'available', owner_id: 'me', group_id: 'g1', stage_changed_at: NOW - 5 * DAY }),
+    product({ id: 'b', name: 'Buchung', stage: 'pilot', target_stage: 'available', target_date: '2026-07-31', owner_id: 'you', watchers: JSON.stringify(['me']) as never }),
+    product({ id: 'c', name: 'Chat', kind: 'topic', stage: 'idea', target_date: '2026-05-01', audience: 'Praxen' }),
+    product({ id: 'd', name: 'Domains', stage: null, group_id: 'g2', stage_changed_at: NOW - 90 * DAY }),
+  ], [], world(), TODAY);
+  const ids = (list: { product: { id: string } }[]) => list.map((entry) => entry.product.id);
+
+  it('reads a stored view it does not fully understand as the nearest one it can draw', () => {
+    const read = readRoadmapView(JSON.stringify({
+      layout: 'kanban3d', groupBy: 'health', columns: ['owner', 'astrology', 'owner'], tiles: [],
+      filters: { stages: ['pilot', 'warp'], kinds: 'product', query: 42 },
+    }));
+    assert.equal(read.layout, 'cards', 'a layout an older build does not know');
+    assert.equal(read.groupBy, 'health');
+    assert.deepEqual(read.columns, ['owner'], 'unknown words dropped, each once, in the order given');
+    assert.deepEqual(read.tiles, [], 'an empty list is what somebody chose');
+    assert.deepEqual(read.filters.stages, ['pilot']);
+    assert.deepEqual(read.filters.kinds, []);
+    assert.equal(read.filters.query, '');
+    assert.deepEqual(readRoadmapView('not json'), DEFAULT_ROADMAP_VIEW);
+    assert.deepEqual(readRoadmapView(null), DEFAULT_ROADMAP_VIEW);
+  });
+
+  it('lets through what every filter allows, with an empty list meaning no restriction', () => {
+    const none = { ...EMPTY_ROADMAP_FILTERS };
+    assert.deepEqual(ids(filterRoadmap(entries, none, 'me')), ['a', 'b', 'c', 'd']);
+    assert.deepEqual(ids(filterRoadmap(entries, { ...none, kinds: ['topic'] }, 'me')), ['c']);
+    assert.deepEqual(ids(filterRoadmap(entries, { ...none, stages: ['unassessed', 'pilot'] }, 'me')), ['b', 'd']);
+    assert.deepEqual(ids(filterRoadmap(entries, { ...none, groups: [''] }, 'me')), ['b', 'c'], '"in no group" is a group');
+    assert.deepEqual(ids(filterRoadmap(entries, { ...none, mine: true }, 'me')), ['a', 'b'], 'owned, or watched — watchers as JSON too');
+    assert.deepEqual(ids(filterRoadmap(entries, { ...none, query: 'praxen' }, 'me')), ['c'], 'the audience is searched');
+    assert.equal(activeFilterCount({ ...none, mine: true, kinds: ['topic'], query: '  ' }), 2);
+  });
+
+  it('groups in an order that means something, leftovers last', () => {
+    assert.deepEqual(groupRoadmap(entries, 'stage').map((group) => group.key), ['available', 'pilot', 'idea', 'unassessed']);
+    assert.deepEqual(groupRoadmap(entries, 'kind').map((group) => group.key), ['product', 'topic']);
+    assert.deepEqual(groupRoadmap(entries, 'quarter').map((group) => group.key), ['2026-Q2', '2026-Q3', ''], 'no target last');
+    const names: Record<string, string> = { g1: 'Zahlung', g2: 'Anfragen' };
+    assert.deepEqual(groupRoadmap(entries, 'group', (key) => names[key] ?? key).map((group) => group.key), ['g2', 'g1', '']);
+    assert.deepEqual(groupRoadmap(entries, 'none').map((group) => group.entries.length), [4]);
+  });
+
+  it('sorts with the undated and the unlinked last, whichever way the rest goes', () => {
+    assert.deepEqual(ids(sortRoadmap(entries, 'target')), ['c', 'b', 'a', 'd']);
+    assert.deepEqual(ids(sortRoadmap(entries, 'name')), ['a', 'b', 'c', 'd']);
+    assert.deepEqual(ids(sortRoadmap(entries, 'since')).slice(0, 2), ['a', 'd'], 'moved most recently first');
+    assert.equal(roadmapProgressOf(entries[0]!), null, 'nothing linked is not zero done');
+  });
+
+  it('counts the overview from the products the view lets through', () => {
+    const overview = roadmapOverview(entries, TODAY, NOW);
+    assert.equal(overview.total, 4);
+    assert.deepEqual(overview.byStage.map((row) => [row.stage, row.count]), [['idea', 1], ['pilot', 1], ['available', 1], [null, 1]]);
+    assert.deepEqual(ids(overview.sellable), ['a']);
+    assert.equal(entries.find((entry) => entry.product.id === 'c')?.health, 'late');
+    assert.deepEqual(ids(overview.upcoming), ['c', 'b'], 'a target passed and missed leads; then what is due within ninety days');
+    assert.deepEqual(ids(overview.moved), ['a'], 'moved in the last thirty days only');
+  });
+
+  it('tells a saved view from one changed since, whatever order a list was ticked in', () => {
+    const one = { ...DEFAULT_ROADMAP_VIEW, filters: { ...EMPTY_ROADMAP_FILTERS, stages: ['pilot', 'idea'] as never } };
+    const two = { ...DEFAULT_ROADMAP_VIEW, filters: { ...EMPTY_ROADMAP_FILTERS, stages: ['idea', 'pilot'] as never } };
+    assert.ok(sameRoadmapView(one, two));
+    assert.ok(!sameRoadmapView(one, { ...one, layout: 'table' }));
   });
 });

@@ -339,13 +339,19 @@ GET    /api/workspaces/:id/invites                                   admin+
 POST   /api/workspaces/:id/invites          { role, expiresInDays } admin+
 GET    /api/invites/:code                   public preview
 POST   /api/invites/:code/accept
-GET    /api/workspaces/:id/roadmap-rule     { hide_available_after_days }
-PATCH  /api/workspaces/:id/roadmap-rule     { hide_available_after_days } admin+; days or null for never
+GET    /api/workspaces/:id/roadmap-rule     { hide_available_after_days, decided_at, decided_by }
+PATCH  /api/workspaces/:id/roadmap-rule     { hide_available_after_days, decided_at? } admin+; days or null for never
 ```
 
 The roadmap rule is the one setting of the roadmap: how long a product has to be *available* before
 it leaves the roadmap as done. A change applies at once and answers `hidden_now`, how many it took
-off. See `docs/products.md`, *Off the roadmap*.
+off. `decided_at` is for a change made offline and sent later: a decision older than the one standing
+is refused with 409 `roadmap_rule_newer`, and one from the future is read as now. See
+`docs/products.md`, *Off the roadmap*.
+
+Saved ways of looking at the roadmap are ordinary entities, `roadmap-views`, with `name`, `shared`
+and `config` — the view as JSON, stored as `readRoadmapView` reads it. Only the owner may change one;
+a shared one may also be deleted by an admin.
 
 Roles: `owner` > `admin` > `member` > `guest`. Guests read but cannot write. A workspace always
 keeps at least one owner.

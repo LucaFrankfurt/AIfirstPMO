@@ -23,6 +23,7 @@ import { useFeature, useMemberMap, useSeesMoney } from '../../kernel/identity/se
 import { Empty } from '../../kernel/design-system/ui/empty';
 import { asMoney } from '../../kernel/design-system/ui/money';
 import { Table } from '../../kernel/design-system/ui/table';
+import { Bars, type Column } from '../../kernel/design-system/ui/bars';
 import { pageBody } from '../../kernel/design-system/ui/page';
 import { Stat, statRow } from '../../kernel/design-system/ui/stat';
 
@@ -31,11 +32,6 @@ const isDone = (task: Task): boolean => isDoneGroup(byId('state', task.state_id)
 
 /* ------------------------------------------------------------- primitives */
 
-export interface Column {
-  key: string;
-  label: string;
-  value: number;
-}
 
 /**
  * Columns for a count over time. One series, so no legend — the heading says
@@ -191,30 +187,6 @@ function Lines({ series, labels, caption }: { series: Series[]; labels: string[]
         head={[t('insights.day'), ...series.map((line) => line.name)]}
         rows={labels.map((label, index) => [label, ...series.map((line) => String(line.points[index]))])}
       />
-    </figure>
-  );
-}
-
-/** Horizontal bars for a nominal breakdown — one hue, because length is the encoding. */
-export function Bars({ data, caption }: { data: Column[]; caption: string }) {
-  const t = useT();
-  const max = Math.max(1, ...data.map((row) => row.value));
-  return (
-    <figure className="chart">
-      <div className="bars">
-        {data.map((row) => (
-          <div className="bar-row" key={row.key}>
-            <span className="bar-label truncate" title={row.label}>{row.label}</span>
-            <span className="bar-track">
-              <span className="bar-fill" style={{ width: `${(row.value / max) * 100}%`, background: 'var(--chart-1)' }} />
-            </span>
-            <span className="bar-value">{row.value}</span>
-          </div>
-        ))}
-      </div>
-      <figcaption>{caption}</figcaption>
-      <Table caption={t('insights.tableView')} head={[caption, t('insights.tasks')]}
-        rows={data.map((row) => [row.label, String(row.value)])} />
     </figure>
   );
 }

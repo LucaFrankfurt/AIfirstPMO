@@ -21,15 +21,27 @@
  * Kept in `workspaces.settings` beside the feature switches, under its own
  * key: a number is not a switch, and `features` is read as a list of them.
  */
-import { AUTO_HIDE_LIMIT, dueForAutoHide, timestampOf, type Product } from '@kolibri/shared';
+import { AUTO_HIDE_LIMIT, dueForAutoHide, parseHLC, type Product } from '@kolibri/shared';
 import { all, get, run, type Row } from '../../kernel/platform/db/index.ts';
 import { hasFeature } from '../../kernel/platform/features.ts';
+import { HttpError } from '../../kernel/platform/http.ts';
 import { serverClock } from '../../kernel/write-path/bootstrap.ts';
 import { writeEntity } from '../../kernel/write-path/repo.ts';
 
 /** What a workspace has said about done. Null days is "never", the default. */
 export interface RoadmapRule {
   hide_available_after_days: number | null;
+  /**
+   * When it was decided, by the decider's clock as the server reads it, and by
+   * whom. Null on a rule stored before either was kept.
+   *
+   * Kept because the rule can now be decided offline and sent later: an
+   * admin on a train who switches it on, while a colleague at a desk switches
+   * it off, must not win by arriving second. The later *decision* wins, which
+   * is the same answer the rows give with their per-field clocks.
+   */
+  decided_at: number | null;
+  decided_by: string | null;
 }
 
 const settingsOf = (workspaceId: string): Record<string, unknown> => {
@@ -56,19 +68,42 @@ export function ruleDays(value: unknown): number | null {
 
 export function roadmapRuleOf(workspaceId: string): RoadmapRule {
   const roadmap = settingsOf(workspaceId).roadmap as Record<string, unknown> | undefined;
-  return { hide_available_after_days: ruleDays(roadmap?.hide_available_after_days) };
+  return {
+    hide_available_after_days: ruleDays(roadmap?.hide_available_after_days),
+    decided_at: typeof roadmap?.decided_at === 'number' ? roadmap.decided_at : null,
+    decided_by: typeof roadmap?.decided_by === 'string' ? roadmap.decided_by : null,
+  };
+}
+
+/** Somebody's decision about the rule: the days, and when and by whom. */
+export interface RuleDecision {
+  days: number | null;
+  /** When it was decided. Defaults to now; never later than now. */
+  at?: number;
+  by: string | null;
 }
 
 /**
  * Store the rule, merged into the settings rather than replacing them — the
  * feature switches live in the same column, and the workspace route merges for
  * the same reason.
+ *
+ * Refused with `roadmap_rule_newer` when a later decision is already stored:
+ * one made offline and sent when the device came back is still a decision of
+ * that moment, and the rule somebody set since is the one that stands. A time
+ * in the future is read as now, so a fast clock cannot win every argument.
  */
-export function setRoadmapRule(workspaceId: string, rule: RoadmapRule): RoadmapRule {
+export function setRoadmapRule(workspaceId: string, decision: RuleDecision): RoadmapRule {
+  const now = Date.now();
+  const at = typeof decision.at === 'number' && Number.isFinite(decision.at) ? Math.min(now, Math.round(decision.at)) : now;
+  const current = roadmapRuleOf(workspaceId);
+  if (current.decided_at !== null && at < current.decided_at) {
+    throw new HttpError(409, 'A newer roadmap rule was set after this one was decided', 'roadmap_rule_newer');
+  }
   const settings = settingsOf(workspaceId);
   const roadmap = (settings.roadmap && typeof settings.roadmap === 'object' ? settings.roadmap : {}) as Record<string, unknown>;
-  settings.roadmap = { ...roadmap, hide_available_after_days: ruleDays(rule.hide_available_after_days) };
-  run(`UPDATE workspaces SET settings = ?, updated_at = ? WHERE id = ?`, JSON.stringify(settings), Date.now(), workspaceId);
+  settings.roadmap = { ...roadmap, hide_available_after_days: ruleDays(decision.days), decided_at: at, decided_by: decision.by };
+  run(`UPDATE workspaces SET settings = ?, updated_at = ? WHERE id = ?`, JSON.stringify(settings), now, workspaceId);
   return roadmapRuleOf(workspaceId);
 }
 
@@ -112,6 +147,9 @@ export function hideWhatIsDone(now = Date.now(), only?: string): number {
   return hidden;
 }
 
+/** How much later a device's stamp is read than it says. See `backfillStageStamps`. */
+const DEVICE_MARGIN = 86_400_000;
+
 /**
  * A date for every rung that has none, read from the stamp of the write that
  * set it. Returns how many it dated.
@@ -130,6 +168,14 @@ export function hideWhatIsDone(now = Date.now(), only?: string): number {
  * taken off a rule's worth of days before it had earned it. A stamp from the
  * future, or none, is left as no date, which is what it was.
  *
+ * Except for one way a stamp can be early: it is the clock of whoever wrote
+ * it. The server's is the timeline; a device's is its own clock corrected by
+ * the offset it measured, which is right to within a round trip and wrong by
+ * however far it drifted since. So a stamp from anything but the server is
+ * moved a day later (`DEVICE_MARGIN`, never past now). The rule counts whole
+ * days from thirty up, so a day of margin costs at most a day's delay and
+ * covers any clock that could still have synced.
+ *
  * Written as the system and silently, like `backfillWorkCounts`: it is
  * bookkeeping, and nobody needs telling that a date was found.
  */
@@ -142,8 +188,9 @@ export function backfillStageStamps(now = Date.now()): number {
   for (const row of undated) {
     let clocks: Record<string, unknown> = {};
     try { clocks = JSON.parse(String(row.clocks ?? '{}')) as Record<string, unknown>; } catch { clocks = {}; }
-    const at = typeof clocks.stage === 'string' ? timestampOf(clocks.stage) : 0;
-    if (!at || at > now) continue;
+    const stamp = typeof clocks.stage === 'string' ? parseHLC(clocks.stage) : null;
+    if (!stamp?.millis || stamp.millis > now) continue;
+    const at = stamp.nodeId === serverClock.nodeId ? stamp.millis : Math.min(now, stamp.millis + DEVICE_MARGIN);
     writeEntity('product', String(row.id), { stage_changed_at: at }, {
       workspaceId: String(row.workspace_id), actorId: 'system', hlc: serverClock.now(), system: true,
     });

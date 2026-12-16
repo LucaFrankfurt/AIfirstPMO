@@ -295,7 +295,7 @@ export const roadmapTools: ToolDef[] = [
       if (args.hide_available_after_days !== null && days === null) {
         throw new McpError('hide_available_after_days must be a whole number of days from 1 to 3650, or null for never');
       }
-      const rule = setRoadmapRule(workspaceId, { hide_available_after_days: days });
+      const rule = setRoadmapRule(workspaceId, { days, by: ctx.auth.userId });
       return { ...rule, hidden_now: days ? hideWhatIsDone(Date.now(), workspaceId) : 0 };
     },
   },

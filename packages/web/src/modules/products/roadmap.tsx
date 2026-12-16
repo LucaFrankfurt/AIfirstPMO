@@ -16,15 +16,13 @@
  * layout: the lanes show no dates and the timeline shows no guidance, because
  * each one is read for one thing.
  */
-import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  hiddenOf, isTopic, onRoadmap, PRODUCT_STAGES, ROADMAP_LANES, byRoadmap, productLinkId, roadmap, stageRank,
-  type Product, type ProductLink, type ProductStage, type RoadmapEntry, type RoadmapHealth, type RoadmapItem,
-  type RoadmapSignal, type RoadmapWorld, type SalesGuidance,
+  hiddenOf, isTopic, PRODUCT_STAGES, productLinkId, roadmap, ROADMAP_CARD_FIELDS, stageRank,
+  type Product, type ProductLink, type ProductStage, type RoadmapCardField, type RoadmapEntry, type RoadmapHealth,
+  type RoadmapItem, type RoadmapSignal, type RoadmapWorld, type SalesGuidance,
 } from '@kolibri/shared';
 import { roadmapHref } from './address';
-import { RoadmapRule } from './roadmap-rule';
 import { useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { list, useQuery } from '../../kernel/sync/store';
 import { update } from '../../kernel/sync/mutations';
@@ -32,11 +30,7 @@ import { useCanWrite, useMe, useRunsWorkspace } from '../../kernel/identity/sess
 import { Button } from '../../kernel/design-system/ui/button';
 import { Chip } from '../../kernel/design-system/ui/chip';
 import { useToast } from '../../kernel/design-system/ui/toast';
-import { Empty } from '../../kernel/design-system/ui/empty';
 import { Progress } from '../../kernel/design-system/ui/progress';
-import { SectionHeading } from '../../kernel/design-system/ui/section';
-import { Segmented, SegmentedItem } from '../../kernel/design-system/ui/segmented';
-import { Stat, statRow } from '../../kernel/design-system/ui/stat';
 import { noticeWarn } from '../../kernel/design-system/ui/notice';
 import { shortDate, today } from '../../kernel/design-system/format';
 import { cn } from '../../kernel/design-system/cn';
@@ -48,7 +42,7 @@ export const stageKey = (stage: ProductStage | null): TranslationKey =>
 export const stageHintKey = (stage: ProductStage | null): TranslationKey =>
   `roadmap.stageHint.${stage ?? 'unassessed'}` as TranslationKey;
 export const kindKey = (kind: string): TranslationKey => `roadmap.kind.${kind}` as TranslationKey;
-const healthKey = (health: RoadmapHealth): TranslationKey => `roadmap.health.${health}` as TranslationKey;
+export const healthKey = (health: RoadmapHealth): TranslationKey => `roadmap.health.${health}` as TranslationKey;
 
 /**
  * The traffic light, in the three colours the budget and catalogue screens
@@ -299,143 +293,18 @@ export function HiddenNotice({ product, hidden, compact }: {
   );
 }
 
-/* --------------------------------------------------------------- the board */
-
-type View = 'lanes' | 'timeline';
+/* ---------------------------------------------------------------- the card */
 
 /**
- * The whole roadmap: a row of counts, then the products in lanes or on a
- * timeline.
- *
- * The counts are the ones a meeting opens with — what can be sold, what can
- * be piloted, what is coming, what needs somebody to look, and what nobody has
- * assessed — and each one is a number of *products*, never a sum of progress
- * across them, because 40% of one product and 90% of another is not 65% of
- * anything.
+ * One product, as much of it as somebody deciding whether to mention it needs —
+ * or as much of that as their view asks for (`fields`). The name, the light and
+ * the ladder always show: they are what makes it a card about a product rather
+ * than a line of text.
  */
-export function RoadmapBoard() {
-  const t = useT();
-  const all = useRoadmap();
-  const [view, setView] = useState<View>('lanes');
-  const [showHidden, setShowHidden] = useState(false);
-  const entries = useMemo(() => all.filter((entry) => onRoadmap(entry.product)).sort(byRoadmap), [all]);
-  /*
-   * What somebody took off the roadmap with a reason — not what the catalogue
-   * retired or a reader archived, which have their own way back there. Listed
-   * on request rather than always, because the point of taking a product off
-   * is that it stops being in the way; and listed at all, because a door that
-   * only opens one way is the mistake the catalogue's archive made first.
-   */
-  const hidden = useMemo(() => all
-    .filter((entry) => !entry.product.deleted_at && !Number(entry.product.archived) && entry.product.status !== 'retired')
-    .map((entry) => ({ product: entry.product, hidden: hiddenOf(entry.product) }))
-    .filter((row): row is { product: RoadmapEntry['product']; hidden: NonNullable<ReturnType<typeof hiddenOf>> } => !!row.hidden)
-    .sort((a, b) => (b.hidden.since ?? 0) - (a.hidden.since ?? 0) || a.product.name.localeCompare(b.product.name)), [all]);
-
-  const hiddenList = showHidden && hidden.length > 0 && (
-    <section aria-label={t('roadmap.hiddenTitle')}>
-      <SectionHeading>{t('roadmap.hiddenTitle')} <span className="text-label font-normal text-muted">· {hidden.length}</span></SectionHeading>
-      <p className="mb-2 text-label text-muted">{t('roadmap.hiddenTitleHint')}</p>
-      <div className="grid gap-2">
-        {hidden.map(({ product, hidden: why }) => <HiddenNotice key={product.id} product={product} hidden={why} compact />)}
-      </div>
-    </section>
-  );
-  const hiddenToggle = hidden.length > 0 && (
-    <Button size="sm" variant="ghost" className="w-fit" onClick={() => setShowHidden(!showHidden)}>
-      {showHidden ? t('roadmap.hideHidden') : t('roadmap.showHidden', { count: hidden.length })}
-    </Button>
-  );
-  // What is hidden, and the rule that may have hidden it, on one line: the two
-  // answers to "where did that product go?".
-  const footer = (
-    <div className="flex flex-wrap items-center gap-2">
-      {hiddenToggle}
-      <RoadmapRule />
-    </div>
-  );
-
-  if (!entries.length) {
-    // Everything taken off is not nothing there: the way to it is the action.
-    return (
-      <div className="grid gap-3.5">
-        <Empty
-          emoji="🧭"
-          title={t('roadmap.emptyTitle')}
-          hint={t('roadmap.emptyHint')}
-          action={hidden.length
-            ? hiddenToggle
-            : <Link className="inline-flex min-h-6 items-center text-accent" to="/products">{t('roadmap.toCatalogue')}</Link>}
-        />
-        <RoadmapRule />
-        {hiddenList}
-      </div>
-    );
-  }
-
-  const count = (test: (entry: RoadmapEntry) => boolean) => String(entries.filter(test).length);
-  return (
-    <div className="grid gap-3.5">
-      <div className={statRow}>
-        <Stat label={t('roadmap.stats.sellable')} value={count((entry) => entry.guidance?.sell === 'yes')} hint={t('roadmap.stats.sellableHint')} />
-        <Stat label={t('roadmap.stats.pilot')} value={count((entry) => entry.stage === 'pilot')} hint={t('roadmap.stats.pilotHint')} />
-        <Stat
-          label={t('roadmap.stats.coming')}
-          value={count((entry) => entry.stage !== null && stageRank(entry.stage) < stageRank('pilot'))}
-          hint={t('roadmap.stats.comingHint')}
-        />
-        <Stat
-          label={t('roadmap.stats.attention')}
-          value={count((entry) => entry.health === 'late' || entry.health === 'at_risk')}
-          hint={t('roadmap.stats.attentionHint')}
-        />
-        <Stat label={t('roadmap.stats.unassessed')} value={count((entry) => entry.stage === null)} hint={t('roadmap.stats.unassessedHint')} />
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        <Segmented aria-label={t('roadmap.viewLabel')}>
-          <SegmentedItem pressed={view === 'lanes'} onClick={() => setView('lanes')}>{t('roadmap.viewLanes')}</SegmentedItem>
-          <SegmentedItem pressed={view === 'timeline'} onClick={() => setView('timeline')}>{t('roadmap.viewTimeline')}</SegmentedItem>
-        </Segmented>
-        <span className="text-label text-muted">{t('roadmap.progressNote')}</span>
-      </div>
-
-      {view === 'lanes' ? <Lanes entries={entries} /> : <Timeline entries={entries} />}
-
-      {footer}
-      {hiddenList}
-    </div>
-  );
-}
-
-/** One lane per rung that has anything on it, in the order the roadmap is read. */
-function Lanes({ entries }: { entries: RoadmapEntry[] }) {
-  const t = useT();
-  return (
-    <div>
-      {ROADMAP_LANES.map((stage) => {
-        const inLane = entries.filter((entry) => entry.stage === stage);
-        if (!inLane.length) return null;
-        return (
-          <section key={stage ?? 'none'} aria-label={t(stageKey(stage))}>
-            <SectionHeading>
-              {t(stageKey(stage))} <span className="text-label font-normal text-muted">· {inLane.length}</span>
-            </SectionHeading>
-            <p className="mb-2 text-label text-muted">{t(stageHintKey(stage))}</p>
-            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-              {inLane.map((entry) => <Card key={entry.product.id} entry={entry} />)}
-            </div>
-          </section>
-        );
-      })}
-    </div>
-  );
-}
-
-/** One product, as much of it as somebody deciding whether to mention it needs. */
-function Card({ entry }: { entry: RoadmapEntry }) {
+export function Card({ entry, fields = ROADMAP_CARD_FIELDS }: { entry: RoadmapEntry; fields?: readonly RoadmapCardField[] }) {
   const t = useT();
   const { product } = entry;
+  const show = (field: RoadmapCardField) => fields.includes(field);
   return (
     <article className="grid gap-2.5 rounded border border-line bg-raised p-3.5">
       <div className="flex items-center gap-2">
@@ -452,17 +321,21 @@ function Card({ entry }: { entry: RoadmapEntry }) {
       {/* "Since" here rather than in the row above, which does not wrap: the
           name, the code and the light already fill it on a phone, and a fourth
           thing pushed the card 30px past the edge of a 340px screen. */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <SalesAnswers guidance={entry.guidance} />
-        <span className="text-label text-muted">
-          {entry.stage && product.stage_changed_at && `${t('roadmap.since', { date: shortDate(product.stage_changed_at) })} · `}
-          {targetLine(t, entry)}
-        </span>
-      </div>
-      {product.audience && <p className="text-label text-soft">{t('roadmap.forWhom', { audience: product.audience })}</p>}
-      <WorkLine entry={entry} />
-      <NextLine item={entry.next} />
-      <Signals entry={entry} />
+      {(show('sales') || show('target')) && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {show('sales') && <SalesAnswers guidance={entry.guidance} />}
+          {show('target') && (
+            <span className="text-label text-muted">
+              {entry.stage && product.stage_changed_at && `${t('roadmap.since', { date: shortDate(product.stage_changed_at) })} · `}
+              {targetLine(t, entry)}
+            </span>
+          )}
+        </div>
+      )}
+      {show('audience') && product.audience && <p className="text-label text-soft">{t('roadmap.forWhom', { audience: product.audience })}</p>}
+      {show('work') && <WorkLine entry={entry} />}
+      {show('next') && <NextLine item={entry.next} />}
+      {show('signals') && <Signals entry={entry} />}
     </article>
   );
 }
@@ -494,7 +367,7 @@ const MAX_QUARTERS = 8;
  * target. Things outside the window are clipped to its edge rather than
  * dropped, so a product whose work began last year still shows that it has.
  */
-function Timeline({ entries }: { entries: RoadmapEntry[] }) {
+export function Timeline({ entries }: { entries: RoadmapEntry[] }) {
   const t = useT();
   const now = today();
   const dated = entries.filter((entry) => entry.span.end);

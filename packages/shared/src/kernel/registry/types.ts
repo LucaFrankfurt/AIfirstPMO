@@ -2255,6 +2255,23 @@ export interface ProductLink extends Base {
 }
 
 /**
+ * A saved way of looking at the roadmap. See `roadmapView` in the registry,
+ * and `RoadmapView` in `modules/products/roadmap-view.ts` for what `config`
+ * holds once it has been read.
+ */
+export interface RoadmapViewRow extends Base {
+  workspace_id: ID;
+  name: string;
+  /** Who made it, and the only person who may change it. */
+  owner_id: ID;
+  /** 1 offers it to everybody in the workspace; 0 keeps it to its owner's menu. */
+  shared: number;
+  /** As stored: read it with `readRoadmapView`, never as it is. */
+  config: unknown;
+  sort_order: string;
+}
+
+/**
  * A family of products, for the reports that ask about a line of business.
  *
  * Flat, with no parent. A tree is what a catalogue grows into over five years
@@ -2997,6 +3014,7 @@ export interface EntityMap {
   promotion: Promotion;
   productScenario: ProductScenario;
   productLink: ProductLink;
+  roadmapView: RoadmapViewRow;
   rate: Rate;
   vendor: Vendor;
   component: Component;

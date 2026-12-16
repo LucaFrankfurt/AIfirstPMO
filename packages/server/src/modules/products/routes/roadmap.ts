@@ -22,15 +22,22 @@ export function registerRoadmapRoutes(router: Router): void {
   });
 
   router.patch('/api/workspaces/:id/roadmap-rule', async (ctx) => {
-    requireWrite(ctx);
+    const auth = requireWrite(ctx);
     requireWorkspace(ctx, ctx.params.id, 'admin');
-    const body = await readJson<{ hide_available_after_days?: unknown }>(ctx);
+    // `decided_at` is for a change made offline and sent later: when it was
+    // decided, so a rule somebody set in the meantime is not overwritten by a
+    // decision that only arrived after it. See `setRoadmapRule`.
+    const body = await readJson<{ hide_available_after_days?: unknown; decided_at?: unknown }>(ctx);
     if (body.hide_available_after_days === undefined) throw badRequest('hide_available_after_days is required — a number of days, or null for never');
     const days = body.hide_available_after_days === null ? null : ruleDays(body.hide_available_after_days);
     if (body.hide_available_after_days !== null && days === null) {
       throw badRequest('hide_available_after_days must be a whole number of days from 1 to 3650, or null for never');
     }
-    const rule = setRoadmapRule(ctx.params.id, { hide_available_after_days: days });
+    const rule = setRoadmapRule(ctx.params.id, {
+      days,
+      at: typeof body.decided_at === 'number' ? body.decided_at : undefined,
+      by: auth.userId,
+    });
     return { ...rule, hidden_now: days ? hideWhatIsDone(Date.now(), ctx.params.id) : 0 };
   });
 }

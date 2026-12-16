@@ -520,6 +520,16 @@ every member reads it under the roadmap, so nobody wonders where a product went.
 The device remembers the rule as the server last said it, so the line is still
 there offline — out of date at worst, and never acted on by the device; the
 server applies it. Setting it applies it at once and says how many it took off.
+
+It can be changed offline too. The decision waits on the device with the moment
+it was made (`rule-queue.ts`) and goes with the next good sync — not on the
+browser's `online`, which says nothing about whether the session still works.
+The rule keeps `decided_at` and `decided_by`, and the server takes the later
+*decision*, not the later arrival: a change made on a train an hour before a
+colleague set the rule at a desk is refused as older (`roadmap_rule_newer`),
+and the line says it was not taken, beside what stands instead. The sheet says
+who set the rule standing, and when.
+
 What it will not do:
 
 - **Guess an age.** `stage_changed_at` arrived a release after `stage`, so a rung
@@ -527,8 +537,12 @@ What it will not do:
   the HLC of the write that last set the field, which every row keeps in
   `clocks`: the last write *to* the rung rather than the last change of it, so
   it can only be later than the truth — the direction that takes a product off a
-  little late rather than early. One with no readable stamp keeps no date and is
-  left alone; otherwise switching the rule on could empty the lane in one pass.
+  little late rather than early. A stamp is its writer's clock, though, and a
+  device's is only as right as the offset it measured, so a stamp from anything
+  but the server is read a day later (`DEVICE_MARGIN`): the rule counts whole
+  days from thirty up, and a day's delay covers any clock that could still have
+  synced. One with no readable stamp keeps no date and is left alone; otherwise
+  switching the rule on could empty the lane in one pass.
 - **Argue with a person.** One that somebody put back is left alone until its
   rung moves again; a new rung is a new question.
 - **Hide anything else.** A pilot that has sat for a year is a problem to look
@@ -542,6 +556,45 @@ told the same as when a person does it. That needed one thing the write path did
 not have — a system write is normally bookkeeping nobody hears about — so
 `WriteOpts.announce` asks for the trail and the listeners explicitly. A person
 who changes the reason afterwards makes it theirs, and the mark goes.
+
+### Ways of looking at it
+
+The roadmap is read by people asking different questions of the same rows —
+sales wants what can be sold today, delivery what is late, an owner their own,
+a meeting what needs somebody to look — so how it is drawn is a choice, and a
+choice can be kept. A *view* (`roadmap-view.ts` in shared) is:
+
+- **a layout** — cards under headings, the quarters' timeline, a table, or an
+  overview of tiles;
+- **a grouping** for the cards — by rung (with the sentence saying what the rung
+  means for sales), by schedule worst first, by product group, by owner, product
+  or topic, target quarter, or none — and **an order**: the roadmap's own, name,
+  target date, progress, furthest along, or moved most recently;
+- **filters** — product or topic, rungs, schedule, groups, owners, only what the
+  reader owns or watches, only what has a signal, and words in the name, code,
+  audience or limitations. An empty list is no restriction, never "none";
+- **what shows** — detailed or compact cards, which parts of a card, the
+  table's columns and their order, the overview's tiles and theirs, and whether
+  the figures sit above the roadmap.
+
+Every figure on any of them is a count of products, never a sum of progress
+across them; the overview's bars carry their numbers at the end of each bar
+and as a table beside, because length is never the only way a number is said.
+
+The last view used is remembered per workspace on the device. A view can be
+saved by name as a `roadmapView` row — privately, or for the team — and opened
+from a link (`/roadmap?view=…`), which is how "the sales view" becomes one
+thing everybody means. Only its owner changes a saved view; a shared one may
+also be deleted by whoever runs the workspace (`guardRoadmapView`). A view is a
+set of filters, not data, so the rows reach every device in the workspace and
+the menu is what keeps a private one private — the reason the task views give
+too, and the one that spares a view made private from lingering on every device
+that had it.
+
+**A stored view is read, not trusted.** `readRoadmapView` drops words it does
+not know and fills in what is missing, on the server when the row is written and
+on every device when it is drawn: a phone running last month's build opens a
+view with a column it has never heard of as the nearest view it can draw.
 
 ### Linked work
 
@@ -649,7 +702,7 @@ switch, so the work screens do not carry the catalogue into the first load.
 
 ## Over MCP
 
-The catalogue's tools and the roadmap's three. Every read answers with the *derived* figures rather than the rows,
+The catalogue's tools and the roadmap's four. Every read answers with the *derived* figures rather than the rows,
 because an assistant handed four price rows and eleven cost rows will do the
 arithmetic itself and get a different answer from the screen. The arithmetic
 lives in `@kolibri/shared` and both sides call it.
@@ -670,6 +723,7 @@ lives in `@kolibri/shared` and both sides call it.
 | `retention_outlook` | Lifetime value and payback, with what is missing named |
 | `product_roadmap` | Every product's rung, what sales may do, the target, the work and how much is done, the next milestone and the signals — counted from what the caller may see |
 | `link_product_work` / `unlink_product_work` | Say that a project, module, cycle, task or page is part of a product, or take it back |
+| `set_roadmap_rule` | How long *available* lasts before a product counts as done and leaves the roadmap — owners and admins only, applied at once |
 
 `create_product` and `update_product` take the roadmap's five fields as well —
 `stage`, `target_stage`, `target_date`, `audience`, `limitations` — with the
@@ -691,7 +745,7 @@ and a tool that takes `500` for the same 5% and no way to tell from the schema.
 | `server/test/product.test.ts` | The arithmetic, including every case where a plausible answer is the wrong one |
 | `server/test/product-api.test.ts` | The switch, the invariants, the cascades and the cycle |
 | `shared/src/modules/products/roadmap.ts` | The ladder, what each rung allows, and everything the roadmap counts |
-| `server/src/adapters/mcp/tools/roadmap.ts` | `product_roadmap`, `link_product_work`, `unlink_product_work` |
+| `server/src/adapters/mcp/tools/roadmap.ts` | `product_roadmap`, `link_product_work`, `unlink_product_work`, `set_roadmap_rule` |
 | `web/src/modules/products/roadmap.tsx`, `product-roadmap.tsx` | The roadmap screen, the product's tab, and the two sheets |
 | `web/src/modules/products/topic.tsx` | A topic's screen, its form, and converting in both directions |
 | `web/src/modules/products/work-products.tsx` | Which products a task, module, cycle or project is part of, on the work's own screen |
