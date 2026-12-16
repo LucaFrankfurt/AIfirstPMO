@@ -208,18 +208,37 @@ framework: the whole stylesheet is ~35 kB and there is no build-time class gener
 
 `/dashboard` is a screen of tiles each person chooses and orders — their open
 and overdue tasks, what can be sold today, what on the roadmap needs a look,
-budgets and KPIs worst first. It is the kernel's (`kernel/dashboard`), and it
-knows none of the areas it draws from: each area offers its tiles through a
-port, `onDashboardTile`, from an installer the shell's wiring calls, and a
-tile's body loads only when a dashboard first draws it. A tile from an area the
-workspace has switched off is not offered.
+budgets and KPIs worst first, the incidents still going, the decisions still
+open with whether they have voted, and their next meetings. It is the kernel's
+(`kernel/dashboard`), and it knows none of the areas it draws from: each area
+offers its tiles through a port, `onDashboardTile`, from an installer the
+shell's wiring calls, and a tile's body loads only when a dashboard first
+draws it. A tile from an area the workspace has switched off is not offered.
 
-What somebody chose is a `dashboard` row — tile ids in their order, nothing
-else — under one id their devices all derive (`dashboardId`), so the phone and
-the laptop show the same arrangement and two devices setting it up at once
-make one row. It reaches only its owner's devices, and a guest may keep one:
-it is about them and read by nobody else. Ids a build cannot draw are kept
-when it saves, so an older laptop does not undo a newer phone's choice.
+Which tiles exist, which area each needs, which are standard and which take a
+project is one list in shared, `DASHBOARD_TILES`, read by the screen and by
+the MCP tools alike; a port registration for an id not on it throws, so the
+two cannot drift apart. Over MCP, `get_dashboard` says what is on somebody's
+dashboard and names for each tile the tool that answers its question — the
+server does not compute tiles a second time, since a second answer is one
+that can disagree with the screen.
+
+What somebody chose is a `dashboard` row — tile ids in their order, and what
+is set on each: the full width, three, six or twelve rows, and for the task
+tiles a single project — under one id their devices all derive
+(`dashboardId`), so the phone and the laptop show the same arrangement and
+two devices setting it up at once make one row. It reaches only its owner's
+devices, and a guest may keep one: it is about them and read by nobody else.
+Ids a build cannot draw are kept when it saves, so an older laptop does not
+undo a newer phone's choice. `options` came after the first rows had synced,
+so it is read defensively: a device holding a row from before has no field,
+and draws every tile at its default.
+
+Somebody who has never arranged one sees the workspace's standard, which an
+admin saves from their own screen, and failing that the standard tiles. The
+standard is a workspace setting, fetched and remembered on the device so it
+opens offline; changing anything from it makes the person's own row, so no
+member's screen ever edits what everybody else sees.
 
 ### The guide
 

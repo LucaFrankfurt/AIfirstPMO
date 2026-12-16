@@ -1046,3 +1046,74 @@ describe('somebody’s dashboard', () => {
     assert.ok(own.some((row: any) => row.id === mine));
   });
 });
+
+describe('a dashboard’s options, its default, and MCP', () => {
+  it('keeps what is set on each tile as every device reads it', async () => {
+    const { dashboardId } = await import('@kolibri/shared');
+    const id = dashboardId(workspace, colleague.id);
+    const saved = await ok(`/api/dashboards/${id}`, {
+      cookie: colleague.cookie, method: 'PATCH',
+      body: { options: { 'tasks.mine': { wide: true, rows: 12, project: 'p1', colour: 'red' }, 'kpis.health': { rows: 7 } } },
+    });
+    assert.deepEqual(saved.options, { 'tasks.mine': { wide: true, rows: 12, project: 'p1' } }, 'unknown keys and a row count off the list dropped');
+  });
+
+  it('gives everybody without their own the default an admin chose', async () => {
+    assert.deepEqual(await ok(`/api/workspaces/${workspace}/dashboard-default`, { cookie: colleague.cookie }), { tiles: null, options: {} });
+    assert.equal((await call(`/api/workspaces/${workspace}/dashboard-default`, {
+      cookie: colleague.cookie, method: 'PUT', body: { tiles: ['kpis.health'] },
+    })).status, 403, 'a member chose everybody’s dashboard');
+    await ok(`/api/workspaces/${workspace}/dashboard-default`, {
+      cookie: author.cookie, method: 'PUT', body: { tiles: ['roadmap.attention', 'tasks.mine'], options: { 'tasks.mine': { wide: true } } },
+    });
+    // The author has no row of their own: their dashboard is the default.
+    const mine = await tool(author.token, 'get_dashboard');
+    assert.equal(mine.source, 'workspace_default');
+    assert.deepEqual(mine.tiles.map((tile: any) => tile.id), ['roadmap.attention', 'tasks.mine']);
+    assert.deepEqual(mine.tiles[1].options, { wide: true });
+    assert.equal(mine.tiles[0].answered_by, 'product_roadmap');
+    // The colleague has their own, which wins.
+    assert.equal((await tool(colleague.token, 'get_dashboard')).source, 'own');
+    await ok(`/api/workspaces/${workspace}/dashboard-default`, { cookie: author.cookie, method: 'PUT', body: { tiles: null } });
+    assert.equal((await tool(author.token, 'get_dashboard')).source, 'standard');
+  });
+
+  it('is arranged over MCP, and refuses a tile nobody draws', async () => {
+    await assert.rejects(() => tool(author.token, 'set_dashboard', { tiles: ['tasks.mine', 'weather.today'] }), /No such tile: weather.today/);
+    const set = await tool(author.token, 'set_dashboard', { tiles: ['tasks.overdue', 'tasks.mine'], options: { 'tasks.overdue': { rows: 3 } } });
+    assert.deepEqual(set.tiles, ['tasks.overdue', 'tasks.mine']);
+    const read = await tool(author.token, 'get_dashboard');
+    assert.equal(read.source, 'own');
+    assert.deepEqual(read.tiles.map((tile: any) => tile.id), ['tasks.overdue', 'tasks.mine']);
+    assert.deepEqual(read.tiles[0].options, { rows: 3 });
+  });
+
+  // "Back to the standard" on the screen gives the row up rather than copying
+  // the standard into it, so the person follows the next standard an admin
+  // saves — and arranging again afterwards has to bring the same id back.
+  it('is given up by its owner alone, and comes back when they arrange it again', async () => {
+    const { dashboardId } = await import('@kolibri/shared');
+    const id = dashboardId(workspace, author.id);
+    const clock = new Clock('author-laptop');
+    const push = (cookie: string, op: 'upsert' | 'delete', patch: Record<string, unknown>) => ok('/api/sync/push', {
+      cookie,
+      body: { workspaceId: workspace, clientId: 'author-laptop', mutations: [{ id: crypto.randomUUID(), entity: 'dashboard', entityId: id, op, patch, hlc: clock.now() }] },
+    });
+
+    const refused = await push(colleague.cookie, 'delete', {});
+    assert.equal(refused.rejected.length, 1, 'somebody else gave up the author’s dashboard');
+    assert.equal((await tool(author.token, 'get_dashboard')).source, 'own');
+
+    assert.equal((await push(author.cookie, 'delete', {})).accepted.length, 1);
+    await ok(`/api/workspaces/${workspace}/dashboard-default`, { cookie: author.cookie, method: 'PUT', body: { tiles: ['kpis.health'] } });
+    const following = await tool(author.token, 'get_dashboard');
+    assert.equal(following.source, 'workspace_default', 'the given-up row still stood in front of the standard');
+
+    const back = await push(author.cookie, 'upsert', { workspace_id: workspace, tiles: ['tasks.mine'], options: {}, deleted_at: null });
+    assert.equal(back.accepted.length, 1, JSON.stringify(back.rejected));
+    const again = await tool(author.token, 'get_dashboard');
+    assert.equal(again.source, 'own');
+    assert.deepEqual(again.tiles.map((tile: any) => tile.id), ['tasks.mine']);
+    await ok(`/api/workspaces/${workspace}/dashboard-default`, { cookie: author.cookie, method: 'PUT', body: { tiles: null } });
+  });
+});

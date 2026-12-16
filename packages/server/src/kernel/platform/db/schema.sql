@@ -768,6 +768,8 @@ CREATE TABLE IF NOT EXISTS dashboards (
   workspace_id TEXT NOT NULL,
   user_id      TEXT NOT NULL,
   tiles        TEXT NOT NULL DEFAULT '[]',
+  -- What is set on each tile, by id: width, rows, a project. `readTileOptions`.
+  options      TEXT NOT NULL DEFAULT '{}',
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL,
   deleted_at   INTEGER,

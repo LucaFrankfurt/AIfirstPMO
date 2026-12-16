@@ -56,7 +56,7 @@ const LABELS = {
     hiddenAuto: 'automatically', historyAutomatic: 'Automatically', layoutCards: 'Cards', layoutTable: 'Table', layoutOverview: 'Overview',
     filters: /^Filter/, topic: 'Topic', done: 'Done', views: 'Saved views', viewSaveNew: 'Save as a new view…', viewLeave: 'Leave the saved view',
     shownOneOf: /^1 of \d+ shown$/,
-    chooseTiles: 'Choose tiles', tileMine: 'My open tasks', tileOverdue: 'My overdue tasks', tilesReset: 'Back to the standard tiles',
+    chooseTiles: 'Choose tiles', tileMine: 'My open tasks', tileOverdue: 'My overdue tasks', tilesReset: 'Back to the standard tiles', tileSetUp: 'Set up: ', tileWide: 'Across the full width on a wide screen',
     taskLabels: 'Labels',
     taskParent: 'Parent',
     reviewSection: 'Review', reviewFeature: 'AI assistance',
@@ -91,7 +91,7 @@ const LABELS = {
     hiddenAuto: 'automatisch', historyAutomatic: 'Automatisch', layoutCards: 'Karten', layoutTable: 'Tabelle', layoutOverview: 'Übersicht',
     filters: /^Filter/, topic: 'Thema', done: 'Fertig', views: 'Gespeicherte Ansichten', viewSaveNew: 'Als neue Ansicht speichern…', viewLeave: 'Gespeicherte Ansicht verlassen',
     shownOneOf: /^1 von \d+ angezeigt$/,
-    chooseTiles: 'Kacheln wählen', tileMine: 'Meine offenen Aufgaben', tileOverdue: 'Meine überfälligen Aufgaben', tilesReset: 'Zurück zu den Standardkacheln',
+    chooseTiles: 'Kacheln wählen', tileMine: 'Meine offenen Aufgaben', tileOverdue: 'Meine überfälligen Aufgaben', tilesReset: 'Zurück zu den Standardkacheln', tileSetUp: 'Einstellen: ', tileWide: 'Auf breiten Bildschirmen über die ganze Breite',
     taskLabels: 'Labels',
     taskParent: 'Übergeordnet',
     reviewSection: 'Review', reviewFeature: 'KI-Unterstützung',
@@ -126,7 +126,7 @@ const LABELS = {
     hiddenAuto: 'automatiquement', historyAutomatic: 'Automatiquement', layoutCards: 'Cartes', layoutTable: 'Tableau', layoutOverview: 'Vue d’ensemble',
     filters: /^Filtrer/, topic: 'Sujet', done: 'Terminé', views: 'Vues enregistrées', viewSaveNew: 'Enregistrer comme nouvelle vue…', viewLeave: 'Quitter la vue enregistrée',
     shownOneOf: /^1 sur \d+ affichés$/,
-    chooseTiles: 'Choisir les tuiles', tileMine: 'Mes tâches ouvertes', tileOverdue: 'Mes tâches en retard', tilesReset: 'Revenir aux tuiles standard',
+    chooseTiles: 'Choisir les tuiles', tileMine: 'Mes tâches ouvertes', tileOverdue: 'Mes tâches en retard', tilesReset: 'Revenir aux tuiles standard', tileSetUp: 'Régler : ', tileWide: 'Sur toute la largeur d’un grand écran',
     taskLabels: 'Étiquettes',
     taskParent: 'Tâche parente',
     reviewSection: 'Relecture', reviewFeature: 'Assistance IA',
@@ -4182,7 +4182,7 @@ await step('the roadmap: a table, an overview, a filter and a saved view', async
  * answer is whether choosing changes what is drawn and survives a reload; what
  * each tile counts is the area's own and tested there.
  */
-await step('the dashboard: standard tiles, one taken away, and the choice kept', async () => {
+await step('the dashboard: standard tiles, one taken away, one set up, and the choice kept', async () => {
   const workspace = await page.evaluate(async () => (await (await fetch('/api/session')).json()).workspaces[0].id);
   await page.goto(`${base}/dashboard`, { waitUntil: 'networkidle' });
   await closeTour(page);
@@ -4210,11 +4210,32 @@ await step('the dashboard: standard tiles, one taken away, and the choice kept',
   await tile(LABELS.tileMine).waitFor({ timeout: 10000 });
   if (await tile(LABELS.tileOverdue).count()) throw new Error('the choice did not survive a reload');
 
+  // One tile set up on its own — across the full width — kept with the rest.
+  await page.getByRole('button', { name: `${LABELS.tileSetUp}${LABELS.tileMine}`, exact: true }).click();
+  await page.locator('.sheet').getByRole('checkbox', { name: LABELS.tileWide }).check();
+  await page.locator('.sheet').getByRole('button', { name: LABELS.done, exact: true }).click();
+  let options;
+  for (let tries = 0; tries < 20; tries += 1) {
+    options = await page.evaluate(async (id) => (await (await fetch(`/api/workspaces/${id}/dashboards`)).json())[0]?.options, workspace);
+    if (options?.['tasks.mine']?.wide === true) break;
+    await page.waitForTimeout(500);
+  }
+  if (options?.['tasks.mine']?.wide !== true) throw new Error(`the tile's setting was kept as ${JSON.stringify(options)}`);
+
   // Back to the standard tiles, so a walk after this one starts where this did.
+  // That gives the person's own row up rather than copying the standard into
+  // it: a copy would stop following the next standard an admin saves.
   await page.getByRole('button', { name: LABELS.chooseTiles }).first().click();
   await page.locator('.sheet').getByRole('button', { name: LABELS.tilesReset }).click();
   await page.locator('.sheet').getByRole('button', { name: LABELS.done, exact: true }).click();
   await tile(LABELS.tileOverdue).waitFor({ timeout: 10000 });
+  let left;
+  for (let tries = 0; tries < 20; tries += 1) {
+    left = await page.evaluate(async (id) => (await (await fetch(`/api/workspaces/${id}/dashboards`)).json()).length, workspace);
+    if (left === 0) break;
+    await page.waitForTimeout(500);
+  }
+  if (left !== 0) throw new Error(`going back to the standard left ${left} dashboard row(s) standing`);
 });
 
 await step('interface is in the chosen language', async () => {

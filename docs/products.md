@@ -604,6 +604,14 @@ on every door). Blank rather than absent on purpose: a row the pull stopped
 sending would stay on the devices that had it while it was shared, so the same
 update that makes a view private is what takes it off them.
 
+What it cannot do is reach a device that is not there. A colleague's phone that
+was offline when the view went private still holds it as it was shared — name
+and filters — until it next syncs, and nothing a server does reaches a device
+it cannot talk to. That is not a gap in this feature but the shape of an
+offline mirror: a task moved into a private project, or a page deleted, stays
+on that phone for exactly as long. Making a view private narrows who sees what
+comes next; it does not take back what was already shared.
+
 **A stored view is read, not trusted.** `readRoadmapView` drops words it does
 not know and fills in what is missing, on the server when the row is written and
 on every device when it is drawn: a phone running last month's build opens a

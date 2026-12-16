@@ -363,8 +363,20 @@ The view everybody opens the roadmap on until they choose another. One since mad
 deleted reads as null.
 
 A person's dashboard is the entity `dashboards`: one row per person per workspace, under the id
-`dashboardId(workspace, user)`, holding `tiles`, a list of tile ids in order. Only its owner reads
-or writes it; a guest may keep one.
+`dashboardId(workspace, user)`, holding `tiles`, a list of tile ids in order, and `options`, what is
+set on each tile by id — `{ "wide": true, "rows": 3 | 6 | 12, "project": "<id>" }`, the project only
+on the task tiles. Only its owner reads or writes it; a guest may keep one. Both fields are read
+through `readTileIds` and `readTileOptions` on the way in, so what is stored is something every
+device can draw. The tiles there are, and which area each needs switched on, are `DASHBOARD_TILES`
+in shared.
+
+```
+GET    /api/workspaces/:id/dashboard-default  { tiles, options }  tiles null when none is set
+PUT    /api/workspaces/:id/dashboard-default  { tiles, options }  admin+; tiles null removes it
+```
+
+What somebody's dashboard shows until they arrange their own. It is a setting of the workspace, not
+anybody's row, so a member changing their dashboard never changes it.
 
 Roles: `owner` > `admin` > `member` > `guest`. Guests read but cannot write. A workspace always
 keeps at least one owner.

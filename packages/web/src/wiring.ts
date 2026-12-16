@@ -20,6 +20,9 @@ import { installWorkTiles } from './modules/work/install-tiles';
 import { installRoadmapTiles } from './modules/products/install-tiles';
 import { installBudgetTiles } from './modules/budgets/install-tiles';
 import { installKpiTiles } from './modules/kpis/install-tiles';
+import { installIncidentTiles } from './modules/incidents/install-tiles';
+import { installDecisionTiles } from './modules/decisions/install-tiles';
+import { installMeetingTiles } from './modules/meetings/install-tiles';
 
 let installed = false;
 
@@ -36,6 +39,9 @@ export function installEffects(): void {
   installRoadmapTiles();
   installBudgetTiles();
   installKpiTiles();
+  installIncidentTiles();
+  installDecisionTiles();
+  installMeetingTiles();
   installNativeFiles();
   // The channel's name is read when it is made, in whatever language is current then.
   installAppPush(() => translate(currentLocale(), 'push.channel'));

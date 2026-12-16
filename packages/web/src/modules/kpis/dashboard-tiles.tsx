@@ -4,15 +4,16 @@
  * dashboard and one that opens the KPIs start at the same line.
  */
 import { Link } from 'react-router-dom';
-import { summarise } from '@kolibri/shared';
+import { DEFAULT_DASHBOARD_ROWS, summarise } from '@kolibri/shared';
 import { Health } from './kpi';
 import { useT } from '../../kernel/i18n/i18n';
+import type { TileProps } from '../../kernel/dashboard/tiles';
 import { list, useQuery } from '../../kernel/sync/store';
 
-const SHOWN = 6;
 
-export function KpiHealthTile() {
+export function KpiHealthTile({ options }: TileProps) {
   const t = useT();
+  const shown = options.rows ?? DEFAULT_DASHBOARD_ROWS;
   const rows = useQuery(() => summarise({
     kpis: list('kpi', (row) => !row.archived),
     readings: list('kpiReading'),
@@ -23,7 +24,7 @@ export function KpiHealthTile() {
   return (
     <>
       <ul className="grid grid-cols-1 gap-0.5">
-        {rows.slice(0, SHOWN).map(({ kpi, progress }) => (
+        {rows.slice(0, shown).map(({ kpi, progress }) => (
           <li key={kpi.id} className="flex flex-wrap items-center gap-2">
             <Link className="inline-flex min-h-6 min-w-0 flex-1 items-center truncate text-body text-fg hover:text-accent" to={`/kpis/${kpi.id}`}>
               {kpi.name}
@@ -32,7 +33,7 @@ export function KpiHealthTile() {
           </li>
         ))}
       </ul>
-      {rows.length > SHOWN && <p className="text-label text-muted">{t('dashboard.more', { n: String(rows.length - SHOWN) })}</p>}
+      {rows.length > shown && <p className="text-label text-muted">{t('dashboard.more', { n: String(rows.length - shown) })}</p>}
     </>
   );
 }

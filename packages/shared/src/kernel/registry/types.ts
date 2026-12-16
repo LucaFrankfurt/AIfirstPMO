@@ -2261,6 +2261,12 @@ export interface Dashboard extends Base {
   user_id: ID;
   /** Tile ids, in the order they are drawn. Read defensively: it may be missing or hold ids this build does not know. */
   tiles: string[];
+  /**
+   * What is set on each tile, by id — width, rows, a project. Added after the
+   * table had synced, so missing on rows a device already held: read it with
+   * `readTileOptions`, which reads nothing as no options.
+   */
+  options?: Record<string, { wide?: boolean; rows?: number; project?: string | null }>;
 }
 
 /** The one id a person's dashboard in a workspace has, on every device. */

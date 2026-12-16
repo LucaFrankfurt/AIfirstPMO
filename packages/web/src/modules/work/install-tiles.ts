@@ -7,11 +7,11 @@ import { onDashboardTile } from '../../kernel/dashboard/tiles';
 
 export function installWorkTiles(): void {
   onDashboardTile({
-    id: 'tasks.mine', title: 'dashboard.tile.tasksMine', area: 'dashboard.area.work', href: '/', standard: true,
+    id: 'tasks.mine', title: 'dashboard.tile.tasksMine', area: 'dashboard.area.work', href: '/',
     Body: lazy(() => import('./dashboard-tiles').then((m) => ({ default: m.MyTasksTile }))),
   });
   onDashboardTile({
-    id: 'tasks.overdue', title: 'dashboard.tile.tasksOverdue', area: 'dashboard.area.work', href: '/', standard: true,
+    id: 'tasks.overdue', title: 'dashboard.tile.tasksOverdue', area: 'dashboard.area.work', href: '/',
     Body: lazy(() => import('./dashboard-tiles').then((m) => ({ default: m.OverdueTile }))),
   });
 }

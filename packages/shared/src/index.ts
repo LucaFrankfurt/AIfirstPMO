@@ -1,4 +1,5 @@
 export * from './kernel/registry/types.ts';
+export * from './kernel/registry/dashboard.ts';
 export * from './kernel/registry/entities.ts';
 export * from './kernel/registry/order.ts';
 export * from './kernel/registry/labels.ts';

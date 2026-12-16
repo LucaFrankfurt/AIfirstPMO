@@ -5,16 +5,17 @@
  * there.
  */
 import { Link } from 'react-router-dom';
-import { healthOf, rollUp, type BudgetHealth } from '@kolibri/shared';
+import { DEFAULT_DASHBOARD_ROWS, healthOf, rollUp, type BudgetHealth } from '@kolibri/shared';
 import { Health } from './budget';
 import { useT } from '../../kernel/i18n/i18n';
+import type { TileProps } from '../../kernel/dashboard/tiles';
 import { list, useQuery } from '../../kernel/sync/store';
 
-const SHOWN = 6;
 const WORST_FIRST: BudgetHealth[] = ['over', 'tight', 'healthy', 'unset'];
 
-export function BudgetHealthTile() {
+export function BudgetHealthTile({ options }: TileProps) {
   const t = useT();
+  const shown = options.rows ?? DEFAULT_DASHBOARD_ROWS;
   const rows = useQuery(() => {
     const lines = list('budgetLine');
     const actuals = list('budgetActual');
@@ -33,7 +34,7 @@ export function BudgetHealthTile() {
   return (
     <>
       <ul className="grid grid-cols-1 gap-0.5">
-        {rows.slice(0, SHOWN).map(({ budget, totals }) => (
+        {rows.slice(0, shown).map(({ budget, totals }) => (
           <li key={budget.id} className="flex flex-wrap items-center gap-2">
             <Link className="inline-flex min-h-6 min-w-0 flex-1 items-center truncate text-body text-fg hover:text-accent" to={`/budgets/${budget.id}`}>
               {budget.name}
@@ -42,7 +43,7 @@ export function BudgetHealthTile() {
           </li>
         ))}
       </ul>
-      {rows.length > SHOWN && <p className="text-label text-muted">{t('dashboard.more', { n: String(rows.length - SHOWN) })}</p>}
+      {rows.length > shown && <p className="text-label text-muted">{t('dashboard.more', { n: String(rows.length - shown) })}</p>}
     </>
   );
 }

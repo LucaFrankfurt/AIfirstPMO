@@ -304,6 +304,9 @@ for (const [table, column, definition] of [
   // and nobody had brought anything back.
   ['products', 'roadmap_hidden_auto', 'INTEGER NOT NULL DEFAULT 0'],
   ['products', 'roadmap_shown_at', 'INTEGER'],
+  // A dashboard's tile options, a release after the table. `{}` is what every
+  // row before it meant: no tile set to anything.
+  ['dashboards', 'options', `TEXT NOT NULL DEFAULT '{}'`],
   // A product's trail, and the product a notification is about. In the same
   // commit as the code that writes them — `decision_id` above says why.
   ['activities', 'product_id', 'TEXT'],

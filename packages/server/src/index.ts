@@ -36,6 +36,7 @@ import { registerShareRoutes } from './adapters/share/routes/share.ts';
 import { registerSyncRoutes } from './kernel/sync/routes/sync.ts';
 import { registerSupportRoutes } from './modules/support/routes/support.ts';
 import { registerRoadmapRoutes } from './modules/products/routes/roadmap.ts';
+import { registerDashboardRoutes } from './kernel/identity/routes/dashboard.ts';
 import { registerWidgetRoutes } from './adapters/widget/routes/widget.ts';
 
 // Before any route reads a setting: what an admin stored in the database wins
@@ -88,6 +89,9 @@ registerSupportRoutes(router);
 // Before the generic routes: `/api/workspaces/:ws/roadmap-rule` is a setting,
 // not a collection called `roadmap-rule`.
 registerRoadmapRoutes(router);
+// Before the generic routes as well: `/api/workspaces/:ws/dashboard-default` is
+// a setting, not a collection called `dashboard-default`.
+registerDashboardRoutes(router);
 registerEntityRoutes(router);
 registerShareRoutes(router);
 registerInboundRoutes(router);

@@ -2075,6 +2075,36 @@
             "type": "string",
             "readOnly": true
           },
+          "options": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "wide": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "rows": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "project": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "What is set on each tile, by id — width, rows, a project. Added after the table had synced, so missing on rows a device already held: read it with `readTileOptions`, which reads nothing as no options."
+          },
           "seq": {
             "type": "number",
             "description": "Server-assigned, workspace-monotonic sync cursor.",
@@ -23251,6 +23281,74 @@
         "operationId": "getWorkspacesAiUsage",
         "summary": "GET /api/workspaces/:id/ai-usage",
         "description": "Defined in `packages/server/src/modules/ai-review/routes/ai.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workspaces/{id}/dashboard-default": {
+      "get": {
+        "operationId": "getWorkspacesDashboardDefault",
+        "summary": "GET /api/workspaces/:id/dashboard-default",
+        "description": "Defined in `packages/server/src/kernel/identity/routes/dashboard.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "putWorkspacesDashboardDefault",
+        "summary": "PUT /api/workspaces/:id/dashboard-default",
+        "description": "Defined in `packages/server/src/kernel/identity/routes/dashboard.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
         "tags": [
           "hand-written"
         ],

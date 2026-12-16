@@ -402,9 +402,9 @@ export const ENTITIES = {
    */
   dashboard: {
     table: 'dashboards',
-    fields: ['workspace_id', 'tiles'],
+    fields: ['workspace_id', 'tiles', 'options'],
     serverOnly: ['user_id'],
-    json: ['tiles'],
+    json: ['tiles', 'options'],
     private: true,
     // What a guest keeps an eye on is about them and read by nobody else.
     guestWritable: true,

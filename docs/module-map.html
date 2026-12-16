@@ -354,13 +354,13 @@ footer {
 
   <div class="tally">
 <!-- generated: tally -->
-    <div><span class="v num">504</span><span class="k">source files</span></div>
+    <div><span class="v num">513</span><span class="k">source files</span></div>
     <div><span class="v num">54</span><span class="k">modules</span></div>
-    <div><span class="v num">150 414</span><span class="k">lines</span></div>
+    <div><span class="v num">151 091</span><span class="k">lines</span></div>
 <!-- end -->
     <div><span class="v num">71</span><span class="k">entities</span></div>
-    <div><span class="v num">178</span><span class="k">endpoints</span></div>
-    <div><span class="v num">168</span><span class="k">MCP tools</span></div>
+    <div><span class="v num">180</span><span class="k">endpoints</span></div>
+    <div><span class="v num">170</span><span class="k">MCP tools</span></div>
   </div>
 
   <p class="provenance">
@@ -428,7 +428,7 @@ footer {
 <!-- ══════════════════════════════════════════════ 02 inventory ══ -->
 <section id="inventory">
 <!-- generated: files -->
-  <span class="eyebrow">02 — All 504 files, sorted</span>
+  <span class="eyebrow">02 — All 513 files, sorted</span>
 <!-- end -->
   <h2>The inventory</h2>
   <div class="stack">
@@ -441,10 +441,10 @@ footer {
 
     <div class="legend" role="list">
 <!-- generated: legend -->
-      <span role="listitem"><i style="background: var(--kernel)"></i> Kernel — 40 065 lines, 27%</span>
-      <span role="listitem"><i style="background: var(--capability)"></i> Capability — 75 784 lines, 50%</span>
-      <span role="listitem"><i style="background: var(--adapter)"></i> Adapter — 31 671 lines, 21%</span>
-      <span role="listitem"><i style="background: var(--shell)"></i> Shell — 2 894 lines, 2%</span>
+      <span role="listitem"><i style="background: var(--kernel)"></i> Kernel — 40 478 lines, 27%</span>
+      <span role="listitem"><i style="background: var(--capability)"></i> Capability — 75 948 lines, 50%</span>
+      <span role="listitem"><i style="background: var(--adapter)"></i> Adapter — 31 760 lines, 21%</span>
+      <span role="listitem"><i style="background: var(--shell)"></i> Shell — 2 905 lines, 2%</span>
 <!-- end -->
     </div>
 
@@ -457,7 +457,7 @@ footer {
       into five adapters. It is <strong>563 lines</strong> now, and the growth is the fix: the
       meaning came home when <code>repo</code> started offering <code>onCommitted</code>, and the
       delivery stayed in the adapters but through a port they register with. And
-      <code>adapter/mcp</code> is <strong>13 446</strong>: the assistant's view of the product is
+      <code>adapter/mcp</code> is <strong>13 535</strong>: the assistant's view of the product is
       larger than the largest thing the product actually does. Fifteen files rather than three, now,
       which makes it readable — not smaller. Finding 7 is why.
     </p>
@@ -508,7 +508,7 @@ footer {
           route and the MCP tool are equal callers of one implementation. There are now no layering
           exceptions at all, which is worth more than two — nothing is left to cite as precedent.
         </p>
-        <p class="fix"><strong>Remaining.</strong> The <strong>nineteen</strong> files sit under the
+        <p class="fix"><strong>Remaining.</strong> The <strong>twenty</strong> files sit under the
           adapter rather than beside the capability whose product they expose, and the module map
           says so. This note used to call moving <code>tools/budgets.ts</code> next to
           <code>budgets</code> step 10's job; step 10 came and went, put every file under
@@ -948,7 +948,7 @@ footer {
     <div class="step done">
       <span class="i num">6</span>
       <span class="what">Split <code>lib/mcp.ts</code> into eleven tool files
-        <em>The adapter is 22 files now, the largest 2 212 lines, and a group is a file</em></span>
+        <em>The adapter is 23 files now, the largest 2 212 lines, and a group is a file</em></span>
       <span class="risk" data-r="none">Shipped</span>
     </div>
     <div class="step done">
@@ -1028,8 +1028,8 @@ footer {
       <code>architecture.md</code> accepts is still accepted.
     </li>
     <li>
-      <strong><code>i18n</code> stays the largest kernel module.</strong> 13 887 lines is three
-      catalogues of 4 201 keys. Step 2 stops shipping the two nobody asked for; it does not make the
+      <strong><code>i18n</code> stays the largest kernel module.</strong> 13 956 lines is three
+      catalogues of 4 224 keys. Step 2 stops shipping the two nobody asked for; it does not make the
       catalogues smaller, and it should not — a compile error on a missing key is worth more than the
       file size.
     </li>
@@ -1167,7 +1167,7 @@ footer {
         <thead><tr><th>Asked by</th><th>For</th><th>Filled by</th></tr></thead>
         <tbody>
 <!-- generated: ports -->
-          <tr><td><code>kernel/dashboard</code></td><td>a tile for the dashboard <span class="dim"><code>onDashboardTile</code></span></td><td><code>capability/budgets</code>, <code>capability/kpis</code>, <code>capability/products</code>, <code>capability/work</code></td></tr>
+          <tr><td><code>kernel/dashboard</code></td><td>a tile for the dashboard <span class="dim"><code>onDashboardTile</code></span></td><td><code>capability/budgets</code>, <code>capability/decisions</code>, <code>capability/incidents</code>, <code>capability/kpis</code>, <code>capability/meetings</code>, <code>capability/products</code>, <code>capability/work</code></td></tr>
           <tr><td><code>kernel/design-system</code></td><td>the link into the guide that <code>Empty</code> offers <span class="dim"><code>provideGuideHint</code></span></td><td><code>capability/guide</code></td></tr>
           <tr><td><code>kernel/files</code></td><td>where a finished file is handed over, when it is not to the browser <span class="dim"><code>onSave</code></span></td><td><code>adapter/native</code></td></tr>
           <tr><td><code>kernel/files</code></td><td>a place to put bytes <span class="dim"><code>registerBackend</code></span></td><td><code>adapter/s3</code></td></tr>
@@ -1421,42 +1421,42 @@ footer {
 <script>
 /* generated: inventory */
 const MODULES = [
-{"ring":"kernel","name":"i18n","flag":"","files":5,"lines":13887,"biggest":"kernel/i18n/locales/en.ts","biggestLines":4376},
-{"ring":"kernel","name":"registry","flag":"","files":9,"lines":5035,"biggest":"kernel/registry/types.ts","biggestLines":3343},
+{"ring":"kernel","name":"i18n","flag":"","files":5,"lines":13956,"biggest":"kernel/i18n/locales/en.ts","biggestLines":4399},
+{"ring":"kernel","name":"registry","flag":"","files":10,"lines":5129,"biggest":"kernel/registry/types.ts","biggestLines":3349},
 {"ring":"kernel","name":"design-system","flag":"","files":52,"lines":4474,"biggest":"kernel/design-system/conversation.tsx","biggestLines":487},
 {"ring":"kernel","name":"write-path","flag":"","files":3,"lines":3039,"biggest":"kernel/write-path/repo.ts","biggestLines":1451},
 {"ring":"kernel","name":"sync","flag":"","files":8,"lines":2927,"biggest":"kernel/sync/routes/sync.ts","biggestLines":742},
-{"ring":"kernel","name":"platform","flag":"","files":11,"lines":2692,"biggest":"kernel/platform/env.ts","biggestLines":706},
-{"ring":"kernel","name":"identity","flag":"","files":13,"lines":2626,"biggest":"kernel/identity/routes/auth.ts","biggestLines":620},
+{"ring":"kernel","name":"identity","flag":"","files":14,"lines":2699,"biggest":"kernel/identity/routes/auth.ts","biggestLines":620},
+{"ring":"kernel","name":"platform","flag":"","files":11,"lines":2695,"biggest":"kernel/platform/env.ts","biggestLines":706},
 {"ring":"kernel","name":"search","flag":"","files":9,"lines":2412,"biggest":"kernel/search/routes/search.tsx","biggestLines":509},
 {"ring":"kernel","name":"files","flag":"","files":10,"lines":1303,"biggest":"kernel/files/zip.ts","biggestLines":327},
 {"ring":"kernel","name":"feedback","flag":"","files":8,"lines":1171,"biggest":"feedback/src/kernel/feedback/input.ts","biggestLines":251},
+{"ring":"kernel","name":"dashboard","flag":"","files":2,"lines":349,"biggest":"kernel/dashboard/routes/dashboard.tsx","biggestLines":289},
 {"ring":"kernel","name":"mail","flag":"","files":3,"lines":324,"biggest":"kernel/mail/mailbox.ts","biggestLines":154},
-{"ring":"kernel","name":"dashboard","flag":"","files":2,"lines":175,"biggest":"kernel/dashboard/routes/dashboard.tsx","biggestLines":133},
 {"ring":"capability","name":"pages","flag":"","files":55,"lines":18474,"biggest":"modules/pages/routes/pages.tsx","biggestLines":1454},
-{"ring":"capability","name":"products","flag":"products","files":32,"lines":10549,"biggest":"modules/products/product.ts","biggestLines":1812},
-{"ring":"capability","name":"work","flag":"","files":26,"lines":7519,"biggest":"modules/work/views.tsx","biggestLines":1210},
+{"ring":"capability","name":"products","flag":"products","files":32,"lines":10547,"biggest":"modules/products/product.ts","biggestLines":1812},
+{"ring":"capability","name":"work","flag":"","files":26,"lines":7523,"biggest":"modules/work/views.tsx","biggestLines":1210},
 {"ring":"capability","name":"planning","flag":"","files":20,"lines":4998,"biggest":"modules/planning/routes/projects.tsx","biggestLines":604},
 {"ring":"capability","name":"operations","flag":"","files":11,"lines":4084,"biggest":"modules/operations/routes/settings.tsx","biggestLines":1210},
 {"ring":"capability","name":"support","flag":"support","files":11,"lines":3865,"biggest":"modules/support/assistant.ts","biggestLines":1047},
 {"ring":"capability","name":"budgets","flag":"budget","files":11,"lines":3412,"biggest":"modules/budgets/budget.ts","biggestLines":862},
 {"ring":"capability","name":"mail","flag":"mail","files":15,"lines":3278,"biggest":"modules/mail/settings.tsx","biggestLines":558},
 {"ring":"capability","name":"chat","flag":"","files":6,"lines":2454,"biggest":"modules/chat/routes/chat.tsx","biggestLines":1357},
-{"ring":"capability","name":"incidents","flag":"incidents","files":7,"lines":2009,"biggest":"modules/incidents/incident-parts.tsx","biggestLines":468},
+{"ring":"capability","name":"incidents","flag":"incidents","files":9,"lines":2055,"biggest":"modules/incidents/incident-parts.tsx","biggestLines":468},
 {"ring":"capability","name":"kpis","flag":"kpi","files":6,"lines":1931,"biggest":"modules/kpis/routes/kpis.tsx","biggestLines":980},
+{"ring":"capability","name":"meetings","flag":"meetings","files":6,"lines":1715,"biggest":"modules/meetings/meeting-parts.tsx","biggestLines":743},
 {"ring":"capability","name":"guide","flag":"","files":6,"lines":1670,"biggest":"modules/guide/diagrams.tsx","biggestLines":628},
-{"ring":"capability","name":"meetings","flag":"meetings","files":4,"lines":1660,"biggest":"modules/meetings/meeting-parts.tsx","biggestLines":743},
 {"ring":"capability","name":"infrastructure","flag":"infrastructure","files":4,"lines":1649,"biggest":"modules/infrastructure/landscape.tsx","biggestLines":583},
 {"ring":"capability","name":"automation","flag":"","files":3,"lines":1529,"biggest":"modules/automation/settings.tsx","biggestLines":744},
 {"ring":"capability","name":"time","flag":"time","files":6,"lines":1519,"biggest":"modules/time/rates.tsx","biggestLines":593},
 {"ring":"capability","name":"secrets","flag":"secrets","files":6,"lines":1419,"biggest":"modules/secrets/routes/secrets.tsx","biggestLines":501},
+{"ring":"capability","name":"decisions","flag":"decisions","files":7,"lines":1197,"biggest":"modules/decisions/decision-parts.tsx","biggestLines":283},
 {"ring":"capability","name":"ai-review","flag":"ai","files":9,"lines":1160,"biggest":"modules/ai-review/review.ts","biggestLines":204},
-{"ring":"capability","name":"decisions","flag":"decisions","files":5,"lines":1136,"biggest":"modules/decisions/decision-parts.tsx","biggestLines":283},
 {"ring":"capability","name":"notifications","flag":"","files":2,"lines":563,"biggest":"modules/notifications/effects.ts","biggestLines":480},
 {"ring":"capability","name":"trash","flag":"","files":2,"lines":520,"biggest":"modules/trash/trash.ts","biggestLines":281},
 {"ring":"capability","name":"intake","flag":"","files":1,"lines":226,"biggest":"modules/intake/intake.tsx","biggestLines":226},
 {"ring":"capability","name":"share","flag":"","files":1,"lines":160,"biggest":"modules/share/share.tsx","biggestLines":160},
-{"ring":"adapter","name":"mcp","flag":"","files":22,"lines":13446,"biggest":"adapters/mcp/tools/products.ts","biggestLines":2212},
+{"ring":"adapter","name":"mcp","flag":"","files":23,"lines":13535,"biggest":"adapters/mcp/tools/products.ts","biggestLines":2212},
 {"ring":"adapter","name":"transfer","flag":"","files":9,"lines":4041,"biggest":"adapters/transfer/transfer.ts","biggestLines":905},
 {"ring":"adapter","name":"widget","flag":"","files":7,"lines":2051,"biggest":"adapters/widget/visitor.tsx","biggestLines":862},
 {"ring":"adapter","name":"webhooks","flag":"","files":7,"lines":2007,"biggest":"adapters/webhooks/foreign.ts","biggestLines":747},
@@ -1474,7 +1474,7 @@ const MODULES = [
 {"ring":"adapter","name":"calendar","flag":"","files":2,"lines":409,"biggest":"adapters/calendar/routes/calendar.ts","biggestLines":251},
 {"ring":"adapter","name":"native","flag":"","files":1,"lines":169,"biggest":"adapters/native/files.ts","biggestLines":169},
 {"ring":"adapter","name":"react","flag":"","files":1,"lines":82,"biggest":"feedback/src/adapters/react/reporter.tsx","biggestLines":82},
-{"ring":"shell","name":"shell","flag":"","files":22,"lines":2894,"biggest":"AppShell.tsx","biggestLines":668}
+{"ring":"shell","name":"shell","flag":"","files":22,"lines":2905,"biggest":"AppShell.tsx","biggestLines":668}
 ];
 /* end */
 
