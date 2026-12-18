@@ -18,10 +18,11 @@
  * has something to be measured against. It is idempotent, so calling it twice
  * (a test that boots the server and also seeds) is not a bug.
  */
-import { backfillEnvironments, backfillPageStatuses, backfillPageTypes } from './kernel/write-path/bootstrap.ts';
+import { backfillEnvironments, backfillPageStatuses, backfillPageTypes, backfillTaskTemplateIds } from './kernel/write-path/bootstrap.ts';
 import { untiePageOrder } from './modules/pages/order.ts';
 import { installAutomations } from './modules/automation/automation.ts';
 import { installNotifications } from './modules/notifications/effects.ts';
+import { installTestingEffects } from './modules/testing/effects.ts';
 import { installWebhookEvents } from './adapters/webhooks/effects.ts';
 import { installBackends } from './backends.ts';
 import { installPushDelivery } from './adapters/push/delivery.ts';
@@ -52,6 +53,7 @@ import { artboardRules } from './modules/pages/rules/artboards.ts';
 import { landscapeRules } from './modules/infrastructure/rules/infrastructure.ts';
 import { rateRules } from './modules/time/rules/rates.ts';
 import { workRules } from './modules/work/rules/work.ts';
+import { testingRules } from './modules/testing/rules/testing.ts';
 import { pageRules } from './modules/pages/rules/pages.ts';
 import { chatRules } from './modules/chat/rules/chat.ts';
 import { planningRules } from './modules/planning/rules/planning.ts';
@@ -81,6 +83,7 @@ export function installEffects(): void {
   installNotifications();
   // A product changing rung tells its watchers — the products module's own rule on the same port.
   installRoadmapNotices();
+  installTestingEffects();
   installWebhookEvents();
   // The half every binary needs, including the ones that never write.
   installBackends();
@@ -106,7 +109,7 @@ export function installEffects(): void {
   // The order within an entity is the order they were branches in. Across
   // entities it cannot matter — one write is one entity. See `repo.onEntity`.
   for (const rule of [
-    workRules, pageRules, chatRules, planningRules,
+    workRules, testingRules, pageRules, chatRules, planningRules,
     budgetRules, productRules, workCountRules, rateRules, kpiRules, landscapeRules,
     mailRules, secretRules, environmentRules, decisionRules, meetingRules, incidentRules, artboardRules,
     shareRules, webhookRules, supportRules, dashboardRules,
@@ -127,6 +130,7 @@ export function installEffects(): void {
   // A date for the rungs set before the server kept one, from the stamp of the
   // write that set them — so "since when" and the roadmap's rule can read it.
   backfillStageStamps();
+  backfillTaskTemplateIds();
   // Pages that were given the column's default key instead of a place; see `order.ts`.
   untiePageOrder();
   // A widget's signing key, stored as typed before keys were sealed.

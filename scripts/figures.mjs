@@ -288,7 +288,7 @@ const FIGURES = [
     what: 'MCP tool files still under the adapter',
     actual: readdirSync(join(ROOT, toolsDir)).filter((name) => name.endsWith('.ts')).length,
     claims: [{ file: 'docs/modules.md', pattern: prose('The \\*\\*(\\d+)\\*\\* files sit under the adapter') },
-             { file: 'docs/module-map.html', pattern: prose('The <strong>(\\w+)</strong> files sit under the adapter') }],
+             { file: 'docs/module-map.html', pattern: prose('The <strong>(\\w+(?:-\\w+)?)</strong> files sit under the adapter') }],
   },
   {
     /*

@@ -786,7 +786,7 @@ export function requireWrite(ctx: McpCtx, workspaceId: string): void {
  */
 export function requireFeature(
   workspaceId: string,
-  name: 'time' | 'budget' | 'products' | 'infrastructure' | 'kpi' | 'decisions' | 'meetings' | 'incidents' | 'mail' | 'support',
+  name: 'time' | 'budget' | 'products' | 'infrastructure' | 'kpi' | 'decisions' | 'meetings' | 'incidents' | 'mail' | 'support' | 'testing',
 ): void {
   if (!hasFeature(workspaceId, name)) {
     const what = {
@@ -800,6 +800,7 @@ export function requireFeature(
       incidents: 'Incidents',
       mail: 'Connected mailboxes',
       support: 'Support chat',
+      testing: 'Testing management',
     }[name];
     throw new McpError(`${what} is switched off in this workspace (Settings → Workspace)`, -32000);
   }

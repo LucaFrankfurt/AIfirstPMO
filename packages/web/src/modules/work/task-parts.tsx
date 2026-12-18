@@ -8,7 +8,8 @@ import { byId, list, listBy, useQuery } from '../../kernel/sync/store';
 import { byOrder, moveTaskToProject, remove, restore, toggleAssignee, toggleLabel, update } from '../../kernel/sync/mutations';
 import { dueClass, dueWord, shortDate } from '../../kernel/design-system/format';
 import { groupKey, priorityKey, useT, type Translate } from '../../kernel/i18n/i18n';
-import { useMemberMap, useMembers, useSession } from '../../kernel/identity/session';
+import { useFeature, useMemberMap, useMembers, useSession } from '../../kernel/identity/session';
+import { promptMoveToTesting } from '../testing/testing-parts';
 import { EMPTY_SELECTION, SelectBox, useLongPressSelect, type Selection } from '../../kernel/design-system/selection';
 import { Input } from '../../kernel/design-system/ui/field';
 import { cn } from '../../kernel/design-system/cn';
@@ -148,6 +149,7 @@ export function StatePicker({ task, compact }: { task: Task; compact?: boolean }
   const states = useStates(task.project_id);
   const current = stateOf(task);
   const { role } = useSession();
+  const testingEnabled = useFeature('testing');
   // A column somebody may not move work into is not offered. The server refuses
   // it as well; this is so nobody has to find that out by being told no.
   const items: MenuItem[] = states.filter((state) => mayEnter(state.allowed_roles, role)).map((state) => ({
@@ -156,7 +158,9 @@ export function StatePicker({ task, compact }: { task: Task; compact?: boolean }
     section: t(groupKey(state.group_key)),
     icon: <StateDot group={state.group_key} color={state.color} />,
     selected: state.id === task.state_id,
-    onSelect: () => update('task', task.id, { state_id: state.id }),
+    onSelect: () => promptMoveToTesting([task], state.id, testingEnabled, (assignees) => {
+      update('task', task.id, { state_id: state.id, ...(assignees ? { assignees } : {}) });
+    }),
   }));
   return (
     <MenuButton items={items} size={compact ? 'iconSm' : 'sm'} title={current?.name ?? t('task.state')}>

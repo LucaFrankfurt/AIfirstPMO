@@ -135,3 +135,18 @@ WEB-42" produces exactly what a person would.
   deliberately not settable: a rule that moves a task can trigger a rule that
   moves it back, and two rules editing one row is a merge problem rather than a
   feature flag.
+
+## With Testing Management
+
+When `features.testing` is on, tickets produced by `feedback`-kind templates (`tasks.template_id`)
+stay integrated without cluttering the Testing queue:
+
+- Linked feedback tickets are kept out of the main `/testing` queue and never trigger AI briefs of
+  their own.
+- Their checklist criteria are fed into the parent task's AI brief prompt (`describeTaskForTesting`)
+  and shown inside the parent runner's **Feedback reviews** card (`Sign off`, `Reopen`, `Claim`,
+  `Note`), or requested manually via `+ Request review` (`POST /api/templates/:id/apply` with
+  `source_task_id`).
+- Recording **Approve & Done** or **Report issue** on the parent task automatically closes any open
+  feedback ticket(s) assigned to the tester and moves the parent task to `Done` or `In Progress` by
+  default. See [`testing.md`](testing.md).

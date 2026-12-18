@@ -10,10 +10,11 @@ leaves the instance for all three is in [`security.md`](security.md).
 
 Sending a workspace's own words to a company is what everything below is shaped by.
 
-## Reviewing a task
+## Reviewing a task (Spec review)
 
-A task sheet grows a **Review** section under the description. Clicking *Ask for a review* sends the
-task to whichever model is configured and shows what came back:
+Before work enters Testing or reaches Done/Cancelled, a task sheet grows a **Spec review** section
+under the description. Clicking *Check ticket clarity* sends the task to whichever model is
+configured and shows what came back:
 
 - a one-sentence verdict;
 - **findings**, each one a problem in a sentence plus the finished replacement text — a title that
@@ -39,7 +40,28 @@ Not the assignees, not the dates, not the estimate, not the comments, not the at
 them makes a task easier to understand and every one of them is somebody's information.
 
 Nothing is stored. The review lives as long as the panel does; what survives is whatever was
-applied, which is a normal edit. There is no new table and nothing new in sync.
+applied, which is a normal edit. There is no new table and nothing new in sync. Once a ticket enters
+a Testing column or Done/Cancelled, Spec review hides automatically so the **Testing** section takes
+its place.
+
+## Testing briefs
+
+When a workspace enables both **Testing** (`features.testing`) and **AI assistance**
+(`features.ai`), moving a non-feedback task into a Testing column auto-drafts a plain-language
+`test_briefs` entry (`maybeAutoDraftBrief` in `modules/testing/effects.ts`), and clicking
+*Generate with AI* / *Refresh with AI* on `/testing` triggers the same pipeline on demand.
+
+To protect rich briefs written by coding agents via MCP (`source_kind: 'mcp'`) or edited manually by
+a person (`source_kind: 'human'`), the automatic column trigger never overwrites either. `parseTestBrief`
+validates structured JSON into `summary`, `where_to_test`, `preconditions`, `steps`, `risks`, and
+`open_questions`, coercing readiness to `needs_info` when a ticket is too sparse for reliable test
+steps so testers ask developers before guessing.
+
+### What leaves the instance
+
+The project name, task title and description, sub-tasks, review checklist criteria from linked
+feedback tickets, and linked PR metadata (repo, PR title, branch, changed files). Assignees,
+attachments, and discussion comments are not sent. See [`testing.md`](testing.md).
 
 ## Boards on a canvas
 
@@ -133,6 +155,10 @@ KOLIBRI_AI_API_KEY=             # or ANTHROPIC_API_KEY / GEMINI_API_KEY / OPENRO
 
 # Which model. Each provider has a default; this is the cost lever.
 KOLIBRI_AI_MODEL=
+
+# Testing brief drafting (Generate / Refresh with AI and auto-draft on entering
+# a Testing column). Empty: the model above.
+KOLIBRI_AI_TESTING_MODEL=
 
 # The support chat's assistant, when it should not be the model above — same
 # provider and key, so a model that provider has. Empty: the model above.
@@ -265,6 +291,9 @@ Server paths are under `packages/server/src/`, client paths under `packages/web/
 | `modules/ai-review/review.ts` | A review's prompt, and `parseReview` |
 | `modules/ai-review/board.ts` | A board's rules, what is sent, and `htmlFromReply` |
 | `modules/ai-review/routes/ai.ts` | `POST /api/tasks/:id/review`, `POST /api/pages/:id/boards/draft`, and their gates |
+| `modules/testing/brief.ts` | Plain-language testing brief prompt builder and `parseTestBrief` |
+| `modules/testing/effects.ts` | `maybeAutoDraftBrief` when a task enters a Testing column |
+| `modules/testing/routes/testing.ts` | `POST /api/tasks/:id/test-brief/draft` and `POST /api/tasks/:id/test-runs/:runId/complete` |
 | `modules/ai-review/task-review.tsx` (web) | The review panel |
 | `modules/ai-review/board-ai.ts` (web) | What a canvas is handed: the model's name and a way to ask it, or nothing |
 | `modules/pages/canvas-dialogs.tsx` (web) | The describe and import dialogs |

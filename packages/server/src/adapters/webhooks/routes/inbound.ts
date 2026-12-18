@@ -1,29 +1,31 @@
 /**
  * The way in.
  *
- * A commit message that says `fixes WEB-12` should reach WEB-12. That is the
- * one incoming integration worth having, and it is the opposite direction from
- * the webhooks that already exist — so it shares their row (`direction = 'in'`)
- * and their screen, because both are "this workspace talks to that service".
+ * Receives incoming webhooks on `/api/hooks/:token` (scoped by `webhooks.secret`
+ * with `direction = 'in'`), handling both push commits (`fixes WEB-12`) and
+ * GitHub Tier 1 events (`pull_request`, `pull_request_review`, `check_suite`,
+ * `workflow_run`, `status`, `deployment_status`).
  *
- * The URL is the authorisation: the row's secret is the path. Nothing here
- * reads a signature, because GitHub and GitLab sign differently and a shared
- * secret in an unguessable URL is the same strength as a shared secret in a
- * header — as long as the URL is only ever given to the service that needs it.
+ * The URL path token is the authorisation — many existing GitHub/Gitea hooks
+ * were configured with a separate sender-side secret before GitHub PR/CI events
+ * were added. If `x-hub-signature-256` is present and does not match the hook
+ * token HMAC, we log a warning and still process the delivery so existing hooks
+ * do not fail with 400.
  *
- * What arrives is somebody else's JSON, so nothing is trusted: only commit
- * messages are read, only task identifiers are taken out of them, and the most
- * that can happen is a comment and a move to a Done column.
+ * What arrives is somebody else's JSON, so nothing is trusted: only recognised
+ * commit/PR/CI fields are read, scoped strictly to `hook.project_id` or
+ * `hook.workspace_id`.
  */
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
 import { serverClock } from '../../../kernel/write-path/bootstrap.ts';
 import { requireWorkspace } from '../../../kernel/identity/auth.ts';
 import { env } from '../../../kernel/platform/env.ts';
-import { badRequest, HttpError, notFound, readJson, type Ctx, type Router } from '../../../kernel/platform/http.ts';
+import { badRequest, HttpError, notFound, readBody, type Ctx, type Router } from '../../../kernel/platform/http.ts';
 import { uid } from '../../../kernel/platform/ids.ts';
 import { byAddress, enforce, LIMITS } from '../../../kernel/identity/ratelimit.ts';
 import { writeEntity } from '../../../kernel/write-path/repo.ts';
 import { deliveriesOf, replayDelivery, testHook } from '../webhooks.ts';
+import { handleGitHubWebhook, inferGitHubEvent, verifyWebhookSignature } from '../github.ts';
 
 /** `WEB-12`, `fixes WEB-12`, `Closes web-12.` — anything that names a task. */
 const REFERENCE = /\b([A-Za-z][A-Za-z0-9]{0,9})-(\d{1,7})\b/g;
@@ -63,12 +65,18 @@ export function registerInboundRoutes(router: Router): void {
     );
     if (!hook) throw notFound('No such hook');
 
-    const body = await readJson<any>(ctx, 2 * 1024 * 1024);
-    const commits = commitsIn(body);
-    if (!commits.length) {
-      // A ping, a branch deletion, an event this does not read: accepted and
-      // ignored, because answering an error trains people to turn the hook off.
-      return { ok: true, linked: 0, closed: 0, ignored: true };
+    const raw = await readBody(ctx.req, 2 * 1024 * 1024);
+    const sig = typeof ctx.req.headers['x-hub-signature-256'] === 'string' ? ctx.req.headers['x-hub-signature-256'] : undefined;
+    if (sig && !verifyWebhookSignature(raw, sig, String(hook.secret ?? ''))) {
+      // Existing inbound hooks may carry an independent sender-side secret rather than
+      // reusing the URL path token; warn instead of breaking push/PR deliveries with 400.
+      console.warn(`[inbound-hook] signature mismatch on hook ${String(hook.id)} (accepted via URL token)`);
+    }
+    let body: any;
+    try {
+      body = JSON.parse(raw.toString('utf8'));
+    } catch {
+      throw badRequest('Invalid JSON payload');
     }
 
     const opts = () => ({
@@ -86,6 +94,22 @@ export function registerInboundRoutes(router: Router): void {
       hook.project_id ?? hook.workspace_id,
     );
     const byIdentifier = new Map(tasks.map((task) => [String(task.identifier).toUpperCase(), task]));
+
+    const headerEvent = typeof ctx.req.headers['x-github-event'] === 'string' ? ctx.req.headers['x-github-event'] : undefined;
+    const event = inferGitHubEvent(headerEvent, body);
+    if (event !== 'push') {
+      const outcome = handleGitHubWebhook(event, body, hook, byIdentifier, opts);
+      if (outcome.handled) {
+        return { ok: true, event: outcome.event, linked: outcome.linked, updated: outcome.updated, closed: 0 };
+      }
+    }
+
+    const commits = commitsIn(body);
+    if (!commits.length) {
+      // A ping, a branch deletion, an event this does not read: accepted and
+      // ignored, because answering an error trains people to turn the hook off.
+      return { ok: true, linked: 0, closed: 0, ignored: true };
+    }
 
     let linked = 0;
     let closed = 0;

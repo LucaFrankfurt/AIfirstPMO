@@ -20,6 +20,7 @@ import { ModulePage } from './modules/planning/routes/module';
 import { PageDetail, PageFromLink, PagesIndex } from './modules/pages/routes/pages';
 import { Chat } from './modules/chat/routes/chat';
 import { Teams } from './modules/work/routes/teams';
+import { ReviewAssignHost } from './modules/testing/testing-parts';
 
 /**
  * The screens that are not in the first load.
@@ -49,6 +50,8 @@ const MeetingIndex = lazy(() => import('./modules/meetings/routes/meetings').the
 const MeetingDetail = lazy(() => import('./modules/meetings/routes/meetings').then((m) => ({ default: m.MeetingDetail })));
 const IncidentIndex = lazy(() => import('./modules/incidents/routes/incidents').then((m) => ({ default: m.IncidentIndex })));
 const IncidentDetail = lazy(() => import('./modules/incidents/routes/incidents').then((m) => ({ default: m.IncidentDetail })));
+const TestingIndex = lazy(() => import('./modules/testing/routes/testing').then((m) => ({ default: m.TestingIndex })));
+const TestingDetail = lazy(() => import('./modules/testing/routes/testing').then((m) => ({ default: m.TestingDetail })));
 const BudgetIndex = lazy(() => import('./modules/budgets/routes/budgets').then((m) => ({ default: m.BudgetIndex })));
 const BudgetDetail = lazy(() => import('./modules/budgets/routes/budgets').then((m) => ({ default: m.BudgetDetail })));
 const ProductIndex = lazy(() => import('./modules/products/routes/products').then((m) => ({ default: m.ProductIndex })));
@@ -234,6 +237,7 @@ export default function App() {
       if (has('secrets')) fetchQuietly(() => import('./modules/secrets/routes/secrets'));
       if (has('budget')) fetchQuietly(() => import('./modules/budgets/routes/budgets'));
       if (has('products')) fetchQuietly(() => import('./modules/products/routes/products'));
+      if (has('testing')) fetchQuietly(() => import('./modules/testing/routes/testing'));
     };
     const idle = window.requestIdleCallback;
     if (idle) {
@@ -327,6 +331,8 @@ export default function App() {
           <Route path="/meetings/:id" element={<MeetingDetail />} />
           <Route path="/incidents" element={<IncidentIndex />} />
           <Route path="/incidents/:id" element={<IncidentDetail />} />
+          <Route path="/testing" element={<TestingIndex />} />
+          <Route path="/testing/:id" element={<TestingDetail />} />
           <Route path="/budgets" element={<BudgetIndex />} />
           <Route path="/budgets/:id" element={<BudgetDetail />} />
           <Route path="/products" element={<ProductIndex />} />
@@ -365,6 +371,7 @@ export default function App() {
       <ScreenBoundary screen="tour" sheet={() => undefined} {...failure(t)}>
         <WelcomeTour />
       </ScreenBoundary>
+      <ReviewAssignHost />
     </ToastHost>
   );
 }

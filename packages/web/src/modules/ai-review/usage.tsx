@@ -90,9 +90,13 @@ export function UsageTable<K extends string>({ kinds, labels, today, month }: {
   );
 }
 
-type WorkspaceKind = 'review' | 'board';
-const WORKSPACE_KINDS: WorkspaceKind[] = ['review', 'board'];
-const WORKSPACE_LABELS: Record<WorkspaceKind, TranslationKey> = { review: 'ai.usageReview', board: 'ai.usageBoard' };
+type WorkspaceKind = 'review' | 'board' | 'testing';
+const WORKSPACE_KINDS: WorkspaceKind[] = ['review', 'board', 'testing'];
+const WORKSPACE_LABELS: Record<WorkspaceKind, TranslationKey> = {
+  review: 'ai.usageReview',
+  board: 'ai.usageBoard',
+  testing: 'ai.usageTesting',
+};
 
 /** The workspace's own asking — tasks reviewed, boards drawn — for its admins, under the AI switch. */
 export function WorkspaceAiUsage({ workspaceId }: { workspaceId: string }) {

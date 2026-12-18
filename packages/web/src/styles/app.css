@@ -462,6 +462,7 @@ p { margin: 0 0 0.75em; }
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
   padding-bottom: env(safe-area-inset-bottom);
 }

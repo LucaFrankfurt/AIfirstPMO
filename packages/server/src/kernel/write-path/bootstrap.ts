@@ -241,6 +241,41 @@ export function backfillEnvironments(): void {
   for (const workspace of workspaces) seedEnvironments(String(workspace.id), String(workspace.owner_id ?? ''));
 }
 
+/**
+ * Syncable backfill of `tasks.template_id` from automation history for rows
+ * created before `template_id` existed. Runs through `writeEntity` so `seq`
+ * advances and already-synced client devices pull the backfilled template link.
+ */
+export function backfillTaskTemplateIds(): void {
+  const rows = all<Row>(`
+    SELECT t.id, t.workspace_id, t.created_by, (
+      SELECT a.template_id
+        FROM automation_runs r
+        JOIN automations a ON a.id = r.automation_id
+       WHERE r.created_task_id = t.id AND a.template_id IS NOT NULL
+       ORDER BY r.created_at DESC LIMIT 1
+    ) AS template_id
+      FROM tasks t
+     WHERE t.template_id IS NULL
+       AND t.deleted_at IS NULL
+       AND EXISTS (
+         SELECT 1 FROM automation_runs r
+           JOIN automations a ON a.id = r.automation_id
+          WHERE r.created_task_id = t.id AND a.template_id IS NOT NULL
+       )
+  `);
+  for (const row of rows) {
+    if (!row.template_id) continue;
+    writeEntity('task', String(row.id), { template_id: String(row.template_id) }, {
+      workspaceId: String(row.workspace_id),
+      actorId: String(row.created_by ?? ''),
+      hlc: serverClock.now(),
+      system: true,
+      silent: true,
+    });
+  }
+}
+
 export function createWorkspace(name: string, ownerId: string, slugHint?: string): Row {
   return tx(() => {
     const id = uid();
