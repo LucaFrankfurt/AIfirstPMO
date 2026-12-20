@@ -263,7 +263,7 @@ no `<figure>` of this kind.
 
 ## Kolibri's own additions
 
-These are the five things that are not in any other markdown, and each exists because it is what
+These are the six things that are not in any other markdown, and each exists because it is what
 people write anyway.
 
 | You type | It becomes | Where |
@@ -273,6 +273,7 @@ people write anyway.
 | `#anything-else` | A tag, styled but not linked | Everywhere |
 | `@ada` | Notifies that person | Comments, chat, page bodies, task descriptions |
 | `{48%}` | A progress bar | Everywhere |
+| `{@richard}` | This line is Richard's | Page bodies |
 
 **A reference is only linked when the key is real.** The pattern is not `[A-Z]+-\d+`, because that
 also matches `UTF-8`, `COVID-19` and `ISO-8601` — and a sentence about an encoding standard should
@@ -292,6 +293,67 @@ sentence would be a mention.
 
 Only handles that are **newly added** notify. A page autosaves as you type, and re-notifying
 everybody named in it on every keystroke is the fastest way to make people turn notifications off.
+
+### Whose line it is
+
+```markdown
+## Code audit
+
+- [ ] **F-01** SQL injection in `users.ts` {@richard}
+- [ ] **F-02** secrets written to the log {@ada}
+
+| Finding | Severity |
+|---|---|
+| F-03 open redirect | high {@richard} |
+```
+
+A marker at the end of a line gives the line to somebody: the finding is theirs. On the page it is
+drawn as a chip with their name — the reader's own in the accent colour, so *which of these twenty
+are mine* is answered by looking. Nobody has to type it: **select one or more lines in the reading
+view and choose Assign**, then a person. Pressing the chip on a line asks again, to give it to
+somebody else or to nobody. Over MCP, `assign_lines` writes it and `assigned_lines` reads it back.
+
+What it does once it is written:
+
+- **The person is told** — once per line, as an assignment rather than a mention, and only if they
+  may open the page. Fixing a typo in a line they already hold tells them nothing: the server counts
+  lines per person before and after each write, and only a count that went up is news. A page
+  autosaves while it is typed in; a notification per keystroke would be a notification for nothing.
+- **It is in their "My work"**, under *Yours in pages*, with the page it is on. Pressing one opens the
+  page at that line (`/pages/<id>#L12`) and flashes it. A checklist line that is ticked is finished
+  and leaves the list; it is counted beside the heading instead.
+
+Five decisions are behind it, and each one was a choice between two reasonable things.
+
+- **It is written into the text, not kept beside it.** An audit with an owner on each finding is a
+  document with an owner column, and the owner belongs where the finding is: in the export, in the
+  page's history, in `git diff`, in what an assistant reads with `get_page` — and *on the line*, so
+  that moving the finding moves its owner. A row beside the page would have to be found again after
+  every edit, the way an anchored comment is, and would be missing from every copy that left the app.
+  The cost is that a line of prose has no state but who holds it; "done" is a checkbox, which is what
+  a list of findings usually is anyway.
+- **It is a line, not a passage.** The reading view writes each block's source line onto it
+  (`data-line`), so a selection becomes line numbers by looking them up rather than by searching the
+  source for what it reads. That is what lets ``**F-01** SQL injection in `users.ts` `` be selected
+  whole: a comment's anchor is a quote, and a quote that crosses a bold word or a code span is not in
+  the source to be found. A paragraph is numbered by its last line, which is where its marker goes.
+- **One owner per line, from the button.** Giving a line to Ada takes it from Richard, which is what
+  *assign* means everywhere else in the app. Two markers written by hand are both read and both
+  people are told — the syntax does not forbid what somebody meant.
+- **A handle names exactly one person, or nobody.** `{@richard}` is read the way a mention is — the
+  address, its part before the `@`, the name without spaces, the first name — but tier by tier, and
+  two people answering at the same tier is no answer. A mention would go to whoever was listed first;
+  an owner cannot. The picker never writes an ambiguous handle: with two Richards it writes
+  `{@richardroe}`. A handle nobody answers to stays as typed, which is how a typo shows.
+- **Pages only.** A line of a chat message or a comment does not belong to anybody — there is no
+  list it would appear on and nobody would be told — so elsewhere `{@richard}` is the text it was
+  written as. `{@richard}` contains `@richard`, and it is never also read as a mention of him.
+
+Where it goes on a line, so that the line still renders as what it was: at the end of a list item, a
+paragraph or a heading; inside a table row's last cell, before the closing pipe; before a heading's
+closing `##`; and before the two spaces or the backslash that ask for a break. Code, blank lines, a
+table's row of dashes and a heading's underline belong to nobody. A card, a search snippet and a
+plain-text copy read it as `@richard`.
 
 ### Progress bars
 

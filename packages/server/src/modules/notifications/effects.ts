@@ -12,13 +12,14 @@
  * transaction it waits for the commit. See `onCommitted` for the whole of that
  * argument.
  */
-import { excerpt, type EntityName } from '@kolibri/shared';
+import { assignedLines, assignmentCounts, excerpt, withoutAssignees, type EntityName } from '@kolibri/shared';
 import { all, get, type Row } from '../../kernel/platform/db/index.ts';
 import { translatorFor } from '../../kernel/i18n/i18n.ts';
 
 type Translator = ReturnType<typeof translatorFor>;
 import {
-  canSeeChannel, canSeeProject, displayName, findMentions, onCommitted, parseIds, writeEntity, type WriteOpts,
+  canSeeChannel, canSeeProject, canSeeSubject, displayName, findMentions, onCommitted, parseIds, workspacePeople, writeEntity,
+  type WriteOpts,
 } from '../../kernel/write-path/repo.ts';
 import { createNotification } from './notify.ts';
 import { hasFeature } from '../../kernel/platform/features.ts';
@@ -53,8 +54,12 @@ function notify(entity: EntityName, row: Row, before: Row | undefined, changed: 
     // Only handles that were not there before. A page autosaves while you type,
     // so notifying on every write would ping the same person once a second for
     // a name they were already told about.
-    const already = new Set(before ? findMentions(opts.workspaceId, String(before[mentionField] ?? '')) : []);
-    for (const userId of findMentions(opts.workspaceId, String(mentionSource ?? ''))) {
+    //
+    // A line's owner, `{@richard}`, is read without: it contains `@richard`,
+    // and it is an assignment rather than a mention — told about below, as
+    // one, and only to somebody who may open the page.
+    const already = new Set(before ? findMentions(opts.workspaceId, withoutAssignees(String(before[mentionField] ?? ''))) : []);
+    for (const userId of findMentions(opts.workspaceId, withoutAssignees(String(mentionSource ?? '')))) {
       if (userId === opts.actorId || already.has(userId)) continue;
       targets.set(userId, {
         kind: 'mention',
@@ -62,6 +67,18 @@ function notify(entity: EntityName, row: Row, before: Row | undefined, changed: 
         body: String(mentionSource ?? '').slice(0, 280),
       });
     }
+  }
+
+  // Lines of a page given to somebody: `{@richard}` at the end of a finding.
+  // See `assign.ts` in shared for why the owner is written into the text.
+  if (entity === 'page' && changed.content !== undefined && String(row.content ?? '').includes('{@')) {
+    tellLineOwners(row, before, opts, (userId, body) => {
+      targets.set(userId, {
+        kind: 'assigned',
+        title: (t) => t('notify.assignedLines', { title: row.title }),
+        body,
+      });
+    });
   }
 
   if (entity === 'comment' && !before && row.task_id) {
@@ -229,7 +246,27 @@ function notify(entity: EntityName, row: Row, before: Row | undefined, changed: 
     }
   }
 
+  /*
+   * Nobody is told about what they may not open — asked once, here, of every
+   * notification this function writes about a page, a task or a comment.
+   *
+   * A notification carries the words: up to 280 characters of a mention's
+   * source, a comment's body, a finding's line. So it is a door onto the thing
+   * like the pull and the REST row are, and it was the one without the lock.
+   * `@grace` written on a private page sent Grace the paragraph around her name
+   * while the page itself answered her 403; a mention in a task of a private
+   * project did the same. `findMentions` reads the whole workspace, which is
+   * right for who a handle names and says nothing about who may read the text
+   * it was written in.
+   *
+   * At the door rather than in each branch, because the branches are where it
+   * was missed: the message branch had the check, the mention branch beside it
+   * did not, and the next branch added here would have had to remember. A
+   * message is left to its own branch, whose subject is the channel.
+   */
+  const subject = entity === 'page' || entity === 'task' || entity === 'comment' ? entity : null;
   for (const [userId, payload] of targets) {
+    if (subject && !canSeeSubject(userId, subject, String(row.id))) continue;
     createNotification({
       // A notification about a direct message has to reach somebody who may
       // not be in this workspace, so it belongs outside one exactly as the
@@ -247,6 +284,42 @@ function notify(entity: EntityName, row: Row, before: Row | undefined, changed: 
       channelId: payload.channelId ?? null,
       actorId: opts.actorId,
     });
+  }
+}
+
+/**
+ * Somebody holds more lines of this page than they did before the write.
+ *
+ * Counted, not compared line by line, because a page autosaves while it is
+ * typed in. Fixing a typo in Richard's finding changes the line, and if a
+ * changed line were a new assignment, every keystroke in it would tell him
+ * again. One more line than before is the event; editing a line he already
+ * has, or moving his marker from one finding to another, is not.
+ *
+ * What he is told is the lines that are new to him by their words — usually
+ * the one that was just given — and failing that all of his, since a count
+ * that went up must have come from somewhere.
+ *
+ * Only somebody who may open the page hears about it — asked where every
+ * notification of this function is written, below `notify`'s branches. A
+ * private page's finding given to somebody outside it is the author's mistake
+ * to see on the page, not a way to show that person the finding.
+ */
+function tellLineOwners(
+  row: Row, before: Row | undefined, opts: WriteOpts, tell: (userId: string, body: string) => void,
+): void {
+  const people = workspacePeople(opts.workspaceId);
+  const now = String(row.content ?? '');
+  const was = String(before?.content ?? '');
+  const held = assignmentCounts(was, people);
+  const lines = assignedLines(now, people);
+  const earlier = was.includes('{@') ? assignedLines(was, people) : [];
+  for (const [userId, count] of assignmentCounts(now, people)) {
+    if (userId === opts.actorId || count <= (held.get(userId) ?? 0)) continue;
+    const known = new Set(earlier.filter((line) => line.people.includes(userId)).map((line) => line.text));
+    const theirs = lines.filter((line) => line.people.includes(userId));
+    const fresh = theirs.filter((line) => !known.has(line.text));
+    tell(userId, (fresh.length ? fresh : theirs).map((line) => `– ${line.text}`).join('\n').slice(0, 280));
   }
 }
 

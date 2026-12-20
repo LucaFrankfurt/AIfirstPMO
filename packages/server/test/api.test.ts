@@ -17,6 +17,7 @@ import { Clock, compareOrder, orderKey, TASK_TITLE_MAX, type PullResponse, type 
 // and the server reads its data directory at module load.
 const { server } = await import('../src/index.ts');
 const { all } = await import('../src/kernel/platform/db/index.ts');
+const { resetRateLimits } = await import('../src/kernel/identity/ratelimit.ts');
 
 let base = '';
 let cookie = '';
@@ -1577,6 +1578,46 @@ describe('kolibri api', () => {
     cookie = adaCookie;
   });
 
+  it('tells somebody a line of a page is theirs — once per line, as an assignment, and only if they may open it', async () => {
+    const [lin] = all<any>(`SELECT id FROM users WHERE email = 'lin@example.com'`);
+    const told = (pageId: string) => all<any>(
+      `SELECT kind, title, body FROM notifications WHERE user_id = ? AND page_id = ? ORDER BY created_at, rowid`, lin.id, pageId,
+    );
+    const write = (pageId: string, content: string) => api(`/api/pages/${pageId}`, { method: 'PATCH', body: { content } });
+
+    const audit = await api(`/api/workspaces/${workspaceId}/pages`, {
+      body: { title: 'Code audit', content: '- [ ] F-01 SQL injection in users.ts\n- [ ] F-02 secrets in the log' },
+    });
+    await write(audit.id, '- [ ] F-01 SQL injection in users.ts {@lin}\n- [ ] F-02 secrets in the log');
+    let heard = told(audit.id);
+    assert.equal(heard.length, 1, 'the line given to Lin is told about');
+    assert.equal(heard[0].kind, 'assigned', 'as an assignment — `{@lin}` holds `@lin`, and is not a mention');
+    assert.match(heard[0].title, /Code audit/);
+    assert.equal(heard[0].body, '– F-01 SQL injection in users.ts');
+
+    // Typing in the line autosaves it, keystroke by keystroke: still one line.
+    await write(audit.id, '- [ ] F-01 SQL-Injection in users.ts {@lin}\n- [ ] F-02 secrets in the log');
+    await write(audit.id, '- [x] F-01 SQL-Injection in users.ts, fixed {@lin}\n- [ ] F-02 secrets in the log');
+    assert.equal(told(audit.id).length, 1, 'editing a line Lin already holds says nothing new');
+
+    await write(audit.id, '- [x] F-01 SQL-Injection in users.ts, fixed {@lin}\n- [ ] F-02 secrets in the log {@lin}');
+    heard = told(audit.id);
+    assert.equal(heard.length, 2, 'a second line is a second assignment');
+    assert.equal(heard[1].body, '– F-02 secrets in the log', 'and says which line is new');
+
+    // The author's own lines and a handle nobody answers to tell nobody.
+    await write(audit.id, '- [x] F-01 fixed {@lin}\n- [ ] F-02 secrets in the log {@lin}\n- F-03 {@ada} {@nobody}');
+    assert.equal(told(audit.id).length, 2);
+
+    // A private page is Ada's alone: giving Lin a line on it shows Lin nothing.
+    const notes = await api(`/api/workspaces/${workspaceId}/pages`, {
+      body: { title: 'Private notes', content: 'Draft', access: 'private' },
+    });
+    assert.equal(notes.access, 'private', 'or the next line would prove nothing');
+    await write(notes.id, 'Draft {@lin}');
+    assert.equal(told(notes.id).length, 0, 'a page Lin may not open sends Lin none of its words');
+  });
+
   it('writes notifications in the recipient\'s language, not the actor\'s', async () => {
     const adaCookie = cookie;
 
@@ -1640,6 +1681,46 @@ describe('kolibri api', () => {
 
     const pull = await api<PullResponse>(`/api/sync/pull?workspace=${workspaceId}&since=0`);
     assert.ok(!pull.changes.project?.some((p: any) => p.id === secret.id), 'sync must not leak private projects');
+  });
+
+  it('tells nobody about a mention in something they may not open', async () => {
+    // Bob is a member of the workspace and not of SEC. The test above ends
+    // signed in as Bob, and a mention written as him tells nobody — so Ada
+    // signs in first, or the control below fails for the wrong reason.
+    // Three sign-ins in a row is what the login limit exists to stop; a test
+    // switching between two people is not that, so the count starts again.
+    const as = async (email: string, password: string) => {
+      resetRateLimits();
+      cookie = '';
+      await api('/api/auth/login', { body: { email, password } });
+    };
+    await as('ada@example.com', 'correct horse battery');
+    const [bob] = all<any>(`SELECT id FROM users WHERE email = 'bob@example.com'`);
+    const [sec] = all<any>(`SELECT id FROM projects WHERE key = 'SEC'`);
+    const told = () => all<any>(`SELECT kind, body FROM notifications WHERE user_id = ?`, bob.id);
+    const before = told().length;
+
+    // The control, so the three below cannot pass by Bob never being told
+    // anything: a page he may read does reach him.
+    await api(`/api/workspaces/${workspaceId}/pages`, { body: { title: 'Open notes', content: 'Over to you, @bob' } });
+    assert.equal(told().length - before, 1, 'a mention Bob may read reaches him');
+
+    const notes = await api(`/api/workspaces/${workspaceId}/pages`, {
+      body: { title: 'Salaries', content: 'Bob 1234 — @bob', access: 'private' },
+    });
+    assert.equal(notes.access, 'private');
+    await as('bob@example.com', 'another good pass');
+    await assert.rejects(() => api(`/api/pages/${notes.id}`), /40[34]/, 'Bob may not open the page');
+    await as('ada@example.com', 'correct horse battery');
+
+    const task = await api(`/api/workspaces/${workspaceId}/tasks`, {
+      body: { project_id: sec.id, title: 'Secret launch', description: 'Codename Falcon, ask @bob' },
+    });
+    await api(`/api/workspaces/${workspaceId}/comments`, { body: { task_id: task.id, body: 'Falcon slips a week, @bob' } });
+    await api(`/api/workspaces/${workspaceId}/comments`, { body: { page_id: notes.id, body: 'Raise it, @bob' } });
+
+    const leaked = told().slice(before + 1);
+    assert.deepEqual(leaked, [], 'a private page, a private project\'s task and the comments on both send Bob none of their words');
   });
 
   it('files a task given no place after the last one in its column', async () => {

@@ -28,7 +28,14 @@ import { useT } from '../../kernel/i18n/i18n';
 import { Icon } from '../../kernel/design-system/ui/icon';
 
 export interface Pending {
-  anchor: Anchor;
+  /**
+   * The passage as a quote, for a comment or a suggestion. Null for one that
+   * crosses markup — a finding with a bold number and a code span in it — which
+   * cannot be quoted but can still be given to somebody by its lines.
+   */
+  anchor: Anchor | null;
+  /** The source lines the selection touches, for a page that numbers them. */
+  lines: number[];
   /** Where to float the "comment on this" button. */
   x: number;
   y: number;
@@ -63,6 +70,38 @@ function readPage(container: HTMLElement): Reading {
 const MIN_SELECTION = 3;
 
 /**
+ * Which source lines a selection touches, read off the blocks it covers.
+ *
+ * The renderer numbered every block of the page by its source line
+ * (`MarkdownOptions.lines`), so this is a lookup and not a search: every text
+ * node with something selected in it, and the numbered block it sits in. A
+ * text node rather than a block, because a list item holds the list nested
+ * under it — selecting a child item touches the parent element without
+ * selecting a word of it, and the parent's line is not what was picked.
+ *
+ * A triple click ends its range at the very start of the next block; that
+ * block has nothing selected and is not counted.
+ */
+export function linesOf(container: HTMLElement, range: Range): number[] {
+  const found = new Set<number>();
+  const common = range.commonAncestorContainer;
+  const root = common.nodeType === Node.TEXT_NODE ? common.parentNode : common;
+  if (!root) return [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+    if (!range.intersectsNode(node)) continue;
+    const from = node === range.startContainer ? range.startOffset : 0;
+    const to = node === range.endContainer ? range.endOffset : node.data.length;
+    if (!node.data.slice(from, to).trim()) continue;
+    const block = node.parentElement?.closest('[data-line]');
+    if (!block || !container.contains(block)) continue;
+    const line = Number(block.getAttribute('data-line'));
+    if (Number.isInteger(line)) found.add(line);
+  }
+  return [...found].sort((a, b) => a - b);
+}
+
+/**
  * Watch for a selection inside `container` and offer to comment on it.
  *
  * Returns the pending anchor and a button to render; the caller decides what
@@ -78,9 +117,16 @@ export function useSelectionAnchor(
    * written into the text it replaces, and only a page knows how to be written.
    */
   onSuggest?: (anchor: Anchor) => void,
+  /**
+   * Offer "assign" too, for the lines the selection touches. Only a page whose
+   * blocks are numbered can answer which lines those are, and only somebody
+   * who may write it can give them away.
+   */
+  onAssign?: (lines: number[], at: { x: number; y: number }) => void,
 ): { pending: Pending | null; bubble: React.ReactNode } {
   const t = useT();
   const [pending, setPending] = useState<Pending | null>(null);
+  const assignable = !!onAssign;
 
   useEffect(() => {
     if (!container) return;
@@ -113,14 +159,15 @@ export function useSelectionAnchor(
         const at = upto.toString().length + (picked.length - picked.trimStart().length);
 
         const found = sameQuote({ text: readPage(container).raw, at }, source, needle);
-        const anchor = found && makeAnchor(source, found.start, found.end);
-        if (!anchor) {
+        const anchor = (found && makeAnchor(source, found.start, found.end)) || null;
+        const lines = assignable ? linesOf(container, range) : [];
+        if (!anchor && !lines.length) {
           setPending(null);
           return;
         }
         const box = range.getBoundingClientRect();
         const frame = container.getBoundingClientRect();
-        setPending({ anchor, x: box.left - frame.left + box.width / 2, y: box.top - frame.top });
+        setPending({ anchor, lines, x: box.left - frame.left + box.width / 2, y: box.top - frame.top });
       }, 0);
     };
 
@@ -130,22 +177,39 @@ export function useSelectionAnchor(
       document.removeEventListener('pointerup', onUp);
       document.removeEventListener('keyup', onUp);
     };
-  }, [container, source]);
+  }, [container, source, assignable]);
 
-  const take = (start: (anchor: Anchor) => void) => {
+  const take = (start: (picked: Pending) => void) => {
     if (!pending) return;
-    start(pending.anchor);
+    start(pending);
     setPending(null);
     window.getSelection()?.removeAllRanges();
   };
+  const quoted = pending?.anchor ?? null;
+  /*
+   * Each button says what it offers (`data-offer`), in no language. The smoke
+   * walk clicked the bubble's middle, which was "comment" while there were two
+   * buttons and became "suggest" the day a third arrived — a click aimed by
+   * layout, and the layout is the one thing a new offer changes.
+   */
   const bubble = pending ? (
     <span className="anchor-bubble" style={{ insetInlineStart: pending.x, top: pending.y }}>
-      <button type="button" onPointerDown={(event) => event.preventDefault()} onClick={() => take(onStart)}>
-        <Icon name="inbox" size={12} /> {t('annotate.comment')}
-      </button>
-      {onSuggest && (
-        <button type="button" onPointerDown={(event) => event.preventDefault()} onClick={() => take(onSuggest)}>
+      {quoted && (
+        <button type="button" data-offer="comment" onPointerDown={(event) => event.preventDefault()} onClick={() => take(() => onStart(quoted))}>
+          <Icon name="inbox" size={12} /> {t('annotate.comment')}
+        </button>
+      )}
+      {quoted && onSuggest && (
+        <button type="button" data-offer="suggest" onPointerDown={(event) => event.preventDefault()} onClick={() => take(() => onSuggest(quoted))}>
           <Icon name="pencil" size={12} /> {t('suggest.action')}
+        </button>
+      )}
+      {onAssign && pending.lines.length > 0 && (
+        <button
+          type="button" data-offer="assign" onPointerDown={(event) => event.preventDefault()}
+          onClick={() => take((picked) => onAssign(picked.lines, { x: picked.x, y: picked.y }))}
+        >
+          <Icon name="users" size={12} /> {t('assign.action')}
         </button>
       )}
     </span>

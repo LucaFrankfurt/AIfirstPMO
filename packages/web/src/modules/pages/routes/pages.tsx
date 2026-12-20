@@ -40,6 +40,7 @@ import { useConfirm } from '../../../kernel/design-system/ui/sheet';
 import { useToast } from '../../../kernel/design-system/ui/toast';
 import { ShareSheet } from '../../share/share';
 import { useHighlights, useSelectionAnchor } from '../annotate';
+import { LineOwnerPicker, type OwnerRequest } from '../line-owner';
 import { relativeTime } from '../../../kernel/design-system/format';
 
 import { byOrder, createPage, remove, update } from '../../../kernel/sync/mutations';
@@ -858,6 +859,9 @@ export function PageDetail() {
   const [importing, setImporting] = useState(false);
   const [body, setBody] = useState<HTMLDivElement | null>(null);
   const [anchor, setAnchor] = useState<Anchor | null>(null);
+  /** Lines being given to somebody, and where on the page the question is asked. */
+  const [owner, setOwner] = useState<OwnerRequest | null>(null);
+  useEffect(() => setOwner(null), [id]);
   /** Whether the passage in `anchor` was picked to suggest a change rather than to comment. */
   const [suggesting, setSuggesting] = useState(false);
   const [activeComment, setActiveComment] = useState<string | null>(null);
@@ -909,10 +913,15 @@ export function PageDetail() {
 
   // Selecting a passage offers a comment on it; the anchored passages are
   // painted back onto the rendered page afterwards.
+  //
+  // Selecting lines also offers to give them to somebody — by line number,
+  // which the reading view draws onto every block, so a selection across a
+  // bold word or a code span can be given away even where it cannot be quoted.
   const { bubble } = useSelectionAnchor(
     body, page?.content ?? '',
     (picked) => { setSuggesting(false); setAnchor(picked); },
     canWrite ? (picked) => { setSuggesting(true); setAnchor(picked); } : undefined,
+    canWrite ? (lines, at) => setOwner({ lines, ...at }) : undefined,
   );
   useHighlights(body, page?.content ?? '', pageComments, activeComment, setActiveComment);
 
@@ -930,14 +939,32 @@ export function PageDetail() {
    * the render that changes the URL.
    */
   const { hash } = useLocation();
+  /** The `#L12` already arrived at, so ticking that very line does not scroll back to it. */
+  const landed = useRef('');
   useEffect(() => {
     if (!hash) return;
     const target = decodeURIComponent(hash.slice(1));
+    /*
+     * `#L12` is a line rather than a section: where "My work" sends somebody
+     * to the finding that is theirs. Flashed once on arrival, because a line
+     * scrolled to the top of a long page looks exactly like every other line —
+     * and *once*: this runs again on every change to the text, and the change
+     * somebody makes right after arriving is ticking that line off.
+     */
+    const line = /^L(\d+)$/.exec(target);
+    if (line && landed.current === `${id}${hash}`) return;
     const frame = requestAnimationFrame(() => {
-      document.getElementById(target)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      const element = line ? body?.querySelector(`[data-line="${line[1]}"]`) : document.getElementById(target);
+      element?.scrollIntoView({ block: line ? 'center' : 'start', behavior: 'smooth' });
+      if (!line || !element) return;
+      landed.current = `${id}${hash}`;
+      element.classList.add('line-flash');
+      // Not cleared with the effect: an edit in the next two seconds re-runs it,
+      // and a cleared timer would leave the line marked for good.
+      window.setTimeout(() => element.classList.remove('line-flash'), 2400);
     });
     return () => cancelAnimationFrame(frame);
-  }, [hash, id, page?.content]);
+  }, [hash, id, page?.content, body]);
 
   if (!page) {
     return (
@@ -1326,7 +1353,7 @@ export function PageDetail() {
             <PageOutline source={page.content ?? ''} format={page.format} />
             {page.content?.trim()
               ? (
-                <div className="annotatable" ref={setBody}>
+                <div className={cn('annotatable', canWrite && 'md-owners')} ref={setBody}>
                   {page.format === 'html'
                     ? <HtmlView source={page.content} asPage />
                     : (
@@ -1346,10 +1373,23 @@ export function PageDetail() {
                       <Markdown
                         source={page.content}
                         asPage
+                        lines
                         onChange={canWrite ? rewrite : undefined}
+                        onOwner={canWrite ? (line, chip) => {
+                          if (!body) return;
+                          const frame = body.getBoundingClientRect();
+                          const box = chip.getBoundingClientRect();
+                          setOwner({ lines: [line], x: box.left - frame.left + box.width / 2, y: box.top - frame.top });
+                        } : undefined}
                       />
                     )}
                   {bubble}
+                  {owner && (
+                    <LineOwnerPicker
+                      request={owner} source={page.content ?? ''}
+                      onWrite={rewrite} onClose={() => setOwner(null)}
+                    />
+                  )}
                 </div>
               )
               : <Button onClick={() => setEditing(true)}>{t('page.startWriting')}</Button>}

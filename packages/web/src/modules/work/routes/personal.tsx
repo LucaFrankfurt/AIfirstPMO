@@ -26,6 +26,7 @@ import { Button } from '../../../kernel/design-system/ui/button';
 import { navCount, navItem } from '../../../kernel/design-system/ui/nav';
 import { SetupChecklist } from '../../guide/tour';
 import { ActiveIncidents } from '../../incidents/incident-parts';
+import { MyPageLines, useMyPageLines } from '../../pages/my-lines';
 import { useTabStrip } from '../../../kernel/design-system/tab-strip';
 import { TabButton, TabList } from '../../../kernel/design-system/ui/tabs';
 import { useMinute } from '../../../kernel/design-system/minute';
@@ -112,6 +113,9 @@ export function MyWork() {
     () => list('task', (t) => t.created_by === me && !(t.assignees ?? []).includes(me)).slice(0, 8),
     [me],
   );
+  // Lines of pages given to this person — `{@you}` on a finding. Work too,
+  // and drawn here for that reason, though no task stands behind them.
+  const pageLines = useMyPageLines();
 
   return (
     <>
@@ -193,13 +197,19 @@ export function MyWork() {
         <div ref={listTop} className="my-work-list">
           <ViewControls view={view} onChange={setView} saveable className="mb-3" />
           {visible.length === 0 ? (
-            <Empty emoji="🎉" title={t('myWork.emptyTitle')} hint={t('myWork.emptyHint')} guide="capture" />
+            // "Nothing assigned to you" is not true of somebody holding three
+            // findings in an audit, so it is not said to them.
+            !(mine.length === 0 && pageLines.open.length) && (
+              <Empty emoji="🎉" title={t('myWork.emptyTitle')} hint={t('myWork.emptyHint')} guide="capture" />
+            )
           ) : (
             <TaskViews tasks={visible} view={view} onOpen={openTask} showProject onChange={setView} selection={selection} />
           )}
         </div>
 
         <SelectionBar selection={selection} tasks={visible} />
+
+        <MyPageLines lines={pageLines} />
 
         {created.length > 0 && (
           <section className="mt-[26px]">

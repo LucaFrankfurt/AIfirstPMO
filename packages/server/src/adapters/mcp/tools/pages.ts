@@ -2,18 +2,21 @@
  * The wiki: reading it, writing it, and starting from a template.
  */
 import {
-  artboard, findAnchor, isBoardFormat, isPin, isSuperseded, linkGraph, makeAnchor, orderKey, pageResolver, passageOf, pathOf, sameTitle, statusOf,
-  textAnchor, wikiLinks,
+  artboard, assignedLines, assignLines, findAnchor, handleFor, isBoardFormat, isPin, isSuperseded, lineText, linkGraph, makeAnchor,
+  orderKey, ownableLines, pageResolver, passageOf, pathOf, resolveHandle, sameTitle, statusOf, textAnchor, wikiLinks, withoutCode,
   type LinkablePage, type PageFormat, type PageStatus,
 } from '@kolibri/shared';
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
 import { env } from '../../../kernel/platform/env.ts';
-import { canSeeSubject, deleteEntity, serialize, wouldLoop, writeEntity } from '../../../kernel/write-path/repo.ts';
+import {
+  canSeeSubject, deleteEntity, serialize, workspacePeople, wouldLoop, writeEntity,
+} from '../../../kernel/write-path/repo.ts';
 import { lastPageOrder, listVersions, nameVersion, renameFollowers } from '../../../modules/pages/rules/pages.ts';
 import { addSeriesEntry, dayFor } from '../../../modules/pages/series.ts';
 import { uid } from '../../../kernel/platform/ids.ts';
 import {
-  findLabel, findPage, findProject, McpError, requireWrite, str, type McpCtx, type ToolDef, visiblePagesSql, workspaceOf, writeOpts,
+  findLabel, findMember, findPage, findProject, McpError, requireWrite, str, type McpCtx, type ToolDef, visiblePagesSql, workspaceOf,
+  writeOpts,
 } from '../kit.ts';
 
 /**
@@ -66,6 +69,15 @@ function titleShared(row: Row): { same_title?: { id: string; path: string; links
  * as 112,000, and past the client's limit the page was not read at all.
  * `content` is the same text, as it reads.
  */
+/**
+ * One person of the workspace by whatever a caller has for them: a handle as
+ * the page writes it (`richard`), or the id, email or name `findMember` takes.
+ * The handle first, because it is what `assigned_lines` hands back.
+ */
+function personOf(ref: string, people: { id: string; name: string; email: string }[], workspaceId: string): string {
+  return resolveHandle(people, ref.replace(/^\{?@|\}$/g, ''))?.id ?? String(findMember(ref, workspaceId).id);
+}
+
 const pageView = (row: Row): Record<string, unknown> => {
   const { body: _crdt, ...rest } = serialize('page', row) ?? {};
   return rest;
@@ -533,6 +545,123 @@ export const pageTools: ToolDef[] = [
       // Said in the answer, because rewriting other people's pages is a real
       // thing to have done and the caller is the only one who can mention it.
       return { ...pageView(row), ...(following ? { links_followed: following } : {}), ...(args.title !== undefined ? titleShared(row) : {}) };
+    },
+  },
+  /* ------------------------------------------------------- line owners --
+   *
+   * `{@richard}` at the end of a line of a page: that line is Richard's. The
+   * owner is written into the text (see `assign.ts` in shared for why), so an
+   * assistant could always have read it in `get_page` and written it with
+   * `update_page`. These two are the same thing without rewriting the whole
+   * body — and without having to know how a handle has to be spelt to name
+   * exactly one person.
+   */
+  {
+    name: 'assigned_lines',
+    title: 'Assigned lines',
+    description:
+      'Lines of wiki pages that belong to somebody — written `{@handle}` at the end of the line, as a person assigns a finding in an audit. '
+      + 'With `page`, every owned line on that page and who holds it; without, the lines `person` holds across the workspace (the token owner, '
+      + 'when left out). `line` counts from 0 over the page body as `get_page` returns it, and is what `assign_lines` takes. '
+      + '`done` is a checklist line\'s box; null for any other line.',
+    readOnly: true,
+    schema: {
+      type: 'object',
+      properties: {
+        page: { type: 'string', description: 'One page, by id or exact title' },
+        person: { type: 'string', description: 'Only lines this person holds — id, email, name or handle' },
+        open_only: { type: 'boolean', description: 'Leave out ticked checklist lines' },
+        workspace_id: { type: 'string' },
+      },
+    },
+    run: (args, ctx) => {
+      const workspaceId = workspaceOf(args, ctx);
+      const people = workspacePeople(workspaceId);
+      const name = new Map(people.map((one) => [one.id, one.name]));
+      const who = str(args.person) ? personOf(String(args.person), people, workspaceId)
+        : args.page === undefined ? ctx.auth.userId : null;
+      const pages = args.page !== undefined
+        ? [findPage(String(args.page), workspaceId, ctx)]
+        : all<Row>(
+          `SELECT id, title, content, format FROM pages
+            WHERE workspace_id = ? AND deleted_at IS NULL AND archived = 0 AND is_template = 0 AND content LIKE '%{@%' ${visiblePagesSql()}
+            ORDER BY updated_at DESC`,
+          workspaceId, ctx.auth.userId, ctx.auth.userId,
+        );
+      const lines = pages
+        .filter((page) => (page.format ?? 'markdown') === 'markdown')
+        .flatMap((page) => assignedLines(String(page.content ?? ''), people)
+          .filter((line) => (!who || line.people.includes(who)) && (!args.open_only || line.done !== true))
+          .map((line) => ({
+            page: { id: String(page.id), title: page.title },
+            line: line.line,
+            text: line.text,
+            people: line.people.map((id) => ({ id, name: name.get(id) ?? null })),
+            // Every handle, including one nobody answers to: that is a typo on
+            // the page, and the caller is the one who can fix it.
+            handles: line.handles,
+            done: line.done,
+          })));
+      return { lines, total: lines.length };
+    },
+  },
+  {
+    name: 'assign_lines',
+    title: 'Assign lines',
+    description:
+      'Give lines of a markdown page to a person, by writing `{@handle}` at the end of each — the marker a person sets by selecting the lines '
+      + 'and choosing Assign. Name the lines by number (`lines`, from 0, as `assigned_lines` and the body of `get_page` count them) or by '
+      + 'text (`match`: every line containing it, case ignored, code left out). One owner per line: an earlier marker on the line is replaced. '
+      + '`person: ""` takes the lines back from whoever holds them. A person newly given a line is notified, if they may open the page.',
+    schema: {
+      type: 'object',
+      required: ['page', 'person'],
+      properties: {
+        page: { type: 'string', description: 'Id or exact title' },
+        lines: { type: 'array', items: { type: 'integer' }, description: 'Line numbers, from 0' },
+        match: { type: 'string', description: 'Every line containing this text — instead of, or as well as, `lines`' },
+        person: { type: 'string', description: 'Id, email, name or handle — or "" to leave the lines with nobody' },
+        workspace_id: { type: 'string' },
+      },
+    },
+    run: (args, ctx) => {
+      const workspaceId = workspaceOf(args, ctx);
+      requireWrite(ctx, workspaceId);
+      const page = findPage(String(args.page), workspaceId, ctx);
+      if ((page.format ?? 'markdown') !== 'markdown') {
+        throw new McpError(`"${page.title}" is not a markdown page; only the lines of one can be given to somebody`);
+      }
+      const people = workspacePeople(workspaceId);
+      const content = String(page.content ?? '');
+      const wanted = new Set<number>(Array.isArray(args.lines) ? args.lines.map(Number) : []);
+      const match = str(args.match)?.toLowerCase();
+      if (match) {
+        // Against the text with its code blanked, so a line is found by what
+        // it says rather than by an example quoted in it.
+        withoutCode(content).split('\n').forEach((line, at) => {
+          if (line.toLowerCase().includes(match)) wanted.add(at);
+        });
+      }
+      if (!wanted.size) throw new McpError(match ? `No line of "${page.title}" contains "${args.match}"` : 'Name the lines: `lines`, `match`, or both');
+
+      const who = str(args.person) ? people.find((one) => one.id === personOf(String(args.person), people, workspaceId)) : null;
+      const handle = who ? handleFor(who, people) : null;
+      if (who && !handle) throw new McpError(`${who.name || who.email} has neither a name nor an address that can be written as a handle`);
+      // A fence, a blank line, a table's row of dashes or a number past the
+      // end cannot hold an owner. Left alone, and said: the caller asked for
+      // them by number and should hear which ones did not take.
+      const usable = ownableLines(content, [...wanted]);
+      const refused = [...wanted].filter((at) => !usable.includes(at)).sort((a, b) => a - b);
+      if (!usable.length) throw new McpError(`None of those lines of "${page.title}" can be given to anybody: ${refused.join(', ')}`);
+      const next = assignLines(content, usable, handle);
+      if (next !== content) writeEntity('page', String(page.id), { content: next }, writeOpts(workspaceId, ctx));
+      const after = next.split('\n');
+      return {
+        page: { id: String(page.id), title: page.title },
+        person: who ? { id: who.id, name: who.name, handle } : null,
+        lines: usable.map((at) => ({ line: at, text: lineText(after[at]) })),
+        ...(refused.length ? { not_ownable: refused } : {}),
+      };
     },
   },
   {
