@@ -12,7 +12,9 @@
  * "whose is this finding".
  */
 import { useMemo, useState } from 'react';
-import { assignedLines, assignLines, handleFor, matchesTerms, parseTerms } from '@kolibri/shared';
+import {
+  addOwner, assignedLines, assignLines, handleFor, matchesTerms, ownableLines, parseTerms, removeOwner,
+} from '@kolibri/shared';
 import { useMe, useMembers } from '../../kernel/identity/session';
 import { useT } from '../../kernel/i18n/i18n';
 import { Avatar } from '../../kernel/design-system/ui/avatar';
@@ -24,7 +26,11 @@ import { useToast } from '../../kernel/design-system/ui/toast';
 /** Which lines are being given away, and where on the page to ask. */
 export interface OwnerRequest {
   lines: number[];
-  /** In the page body's own coordinates, as the selection bubble is placed. */
+  /**
+   * In the page body's own coordinates: the middle of what was picked, and its
+   * bottom edge. The list hangs below the lines rather than over them, so the
+   * chips it adds appear in view while people are ticked on.
+   */
   x: number;
   y: number;
 }
@@ -46,36 +52,52 @@ export function LineOwnerPicker({ request, source, onWrite, onClose }: {
     () => [...members].sort((a, b) => Number(b.id === me) - Number(a.id === me)),
     [members, me],
   );
-  /** Who has these lines now, and whether anybody does — handles nobody answers to included. */
+  /**
+   * How many of the lines each person holds, and whether anybody holds any —
+   * handles nobody answers to included, since "remove all" takes those too.
+   * Counted over the lines that can be owned, so a selection that ran over a
+   * blank line still reads as "all of them" once everybody has the rest.
+   */
+  const lines = useMemo(() => ownableLines(source, request.lines), [source, request.lines]);
   const holding = useMemo(() => {
-    const ids = new Set<string>();
+    const count = new Map<string, number>();
     let marked = false;
     for (const entry of assignedLines(source, members)) {
-      if (!request.lines.includes(entry.line)) continue;
-      marked = true;
-      for (const id of entry.people) ids.add(id);
+      if (!lines.includes(entry.line)) continue;
+      if (entry.handles.length) marked = true;
+      for (const id of entry.people) count.set(id, (count.get(id) ?? 0) + 1);
     }
-    return { ids, marked };
-  }, [source, members, request.lines]);
+    return { count, marked };
+  }, [source, members, lines]);
 
   const terms = useMemo(() => parseTerms(query), [query]);
   const shown = people.filter((person) => matchesTerms(`${person.name ?? ''} ${person.email ?? ''}`, terms));
 
-  const give = (person: (typeof people)[number]) => {
-    const handle = handleFor(person, members);
-    // Somebody with neither a usable name nor an address: there is nothing to
-    // write that would come back as them. Said, rather than written wrong.
-    if (!handle) {
-      toast(t('assign.noHandle', { name: person.name ?? person.email ?? '' }));
-      return;
+  /**
+   * On, or off — and the picker stays open, because a finding two people fix
+   * is two presses, not two trips through a selection.
+   *
+   * Somebody holding every one of the lines loses them all; anybody else gets
+   * the ones they are missing. Nobody else on a line is touched either way.
+   */
+  const toggle = (person: (typeof people)[number]) => {
+    if (lines.length && (holding.count.get(person.id) ?? 0) === lines.length) {
+      onWrite(removeOwner(source, lines, person.id, members));
+    } else {
+      const handle = handleFor(person, members);
+      // Somebody with neither a usable name nor an address: there is nothing to
+      // write that would come back as them. Said, rather than written wrong.
+      if (!handle) {
+        toast(t('assign.noHandle', { name: person.name ?? person.email ?? '' }));
+        return;
+      }
+      onWrite(addOwner(source, lines, handle, members));
     }
-    onWrite(assignLines(source, request.lines, handle));
-    toast(t('assign.done', { count: request.lines.length, name: person.name ?? handle }));
-    onClose();
+    setQuery('');
   };
   const clear = () => {
-    onWrite(assignLines(source, request.lines, null));
-    toast(t('assign.cleared', { count: request.lines.length }));
+    onWrite(assignLines(source, lines, null));
+    toast(t('assign.cleared', { count: lines.length }));
     onClose();
   };
 
@@ -84,7 +106,7 @@ export function LineOwnerPicker({ request, source, onWrite, onClose }: {
       <PopoverAnchor asChild>
         <span className="line-owner-anchor" style={{ insetInlineStart: request.x, top: request.y }} />
       </PopoverAnchor>
-      <PopoverContent className="line-owner" side="top" align="center">
+      <PopoverContent className="line-owner" side="bottom" align="center">
         <p className="line-owner-title">{t('assign.title', { count: request.lines.length })}</p>
         <Input
           autoFocus inputSize="sm" value={query} placeholder={t('assign.search')} aria-label={t('assign.search')}
@@ -92,30 +114,45 @@ export function LineOwnerPicker({ request, source, onWrite, onClose }: {
           onKeyDown={(event) => {
             if (event.key === 'Enter' && shown[0]) {
               event.preventDefault();
-              give(shown[0]);
+              toggle(shown[0]);
             }
           }}
         />
-        <div className="line-owner-list" role="listbox" aria-label={t('assign.title', { count: request.lines.length })}>
-          {shown.map((person) => (
-            <button
-              key={person.id} type="button" role="option" aria-selected={holding.ids.has(person.id)}
-              className={holding.ids.has(person.id) ? 'active' : ''}
-              onClick={() => give(person)}
-            >
-              <Avatar user={person} size={20} />
-              <span className="flex-1 min-w-0 truncate">{person.name ?? person.email}</span>
-              {person.id === me && <span className="text-muted">{t('assign.me')}</span>}
-              {holding.ids.has(person.id) && <Icon name="check" size={13} />}
-            </button>
-          ))}
+        <div
+          className="line-owner-list" role="listbox" aria-multiselectable="true"
+          aria-label={t('assign.title', { count: request.lines.length })}
+        >
+          {shown.map((person) => {
+            const held = holding.count.get(person.id) ?? 0;
+            const all = lines.length > 0 && held === lines.length;
+            return (
+              <button
+                key={person.id} type="button" role="option" aria-selected={all}
+                className={all ? 'active' : ''}
+                onClick={() => toggle(person)}
+              >
+                <Avatar user={person} size={20} />
+                {/* The address under the name: a display name is whatever its
+                    owner typed — "elvirsin", "Worker" — and the address is
+                    what says who that is. */}
+                <span className="line-owner-who">
+                  <span className="truncate">{person.name || person.email}{person.id === me && <span className="text-muted"> · {t('assign.me')}</span>}</span>
+                  {person.email && person.name && <span className="line-owner-email">{person.email}</span>}
+                </span>
+                {all ? <Icon name="check" size={13} /> : held > 0 ? <Icon name="minus" size={13} /> : null}
+              </button>
+            );
+          })}
           {!shown.length && <p className="line-owner-empty">{t('assign.nobody')}</p>}
         </div>
-        {holding.marked && (
-          <button type="button" className="line-owner-clear" onClick={clear}>
-            <Icon name="close" size={13} /> {t('assign.remove')}
-          </button>
-        )}
+        <div className="line-owner-foot">
+          {holding.marked && (
+            <button type="button" className="line-owner-clear" onClick={clear}>
+              <Icon name="close" size={13} /> {t('assign.remove')}
+            </button>
+          )}
+          <button type="button" className="line-owner-done" onClick={onClose}>{t('action.done')}</button>
+        </div>
       </PopoverContent>
     </Popover>
   );

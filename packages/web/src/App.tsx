@@ -5,6 +5,7 @@ import { TaskDetail } from './modules/work/TaskDetail';
 import { Empty } from './kernel/design-system/ui/empty';
 import { Sheet } from './kernel/design-system/ui/sheet';
 import { ToastHost } from './kernel/design-system/ui/toast';
+import { PersonCards } from './kernel/identity/person-card';
 import { Button } from './kernel/design-system/ui/button';
 import { WelcomeTour } from './modules/guide/tour';
 import { AcceptInvite, Login } from './kernel/identity/routes/Login';
@@ -365,6 +366,9 @@ export default function App() {
       <ScreenBoundary screen="tour" sheet={() => undefined} {...failure(t)}>
         <WelcomeTour />
       </ScreenBoundary>
+      {/* Who a name is, wherever one is drawn: a mention, a line's owner, a
+          comment's author. One listener for the app — see `person-card.tsx`. */}
+      <PersonCards />
     </ToastHost>
   );
 }

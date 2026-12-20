@@ -18,6 +18,7 @@ import { htmlText, sanitizeHtml } from './html.ts';
 import { headingAt, slugCounter, splitTarget, withoutCode } from './links.ts';
 import { chartHtml, chartsAsText, parseChart } from './chart.ts';
 import { ASSIGNEE } from './assignee.ts';
+import { MENTION, mentionHandle } from '../../kernel/identity/handles.ts';
 
 /**
  * What this workspace's work is called, so a reference can be recognised.
@@ -162,6 +163,20 @@ export interface MarkdownOptions {
    * handle nobody here answers to is a typo the author should be able to see.
    */
   person?: (handle: string) => { id: string; name: string; me?: boolean } | null | undefined;
+  /**
+   * Everybody `@elvir` reaches, for a caller that knows the people — the same
+   * answer the notification is decided by (`answering`).
+   *
+   * One person, and the mention is drawn as theirs, focusable, carrying their
+   * id for a card that says who that is: on a workspace where `@Elvir` reaches
+   * the account called "elvirsin", the sentence alone does not. Several, and it
+   * is drawn as shared, with `mentionSeveral` as its title, so the author sees
+   * that everybody answering was told. Nobody, and it stays the text it was:
+   * a handle that reaches no one is a typo, and should look like one.
+   */
+  mention?: (handle: string) => readonly { id: string; me?: boolean }[];
+  /** What a mention several people answer to says about itself, in the reader's language. */
+  mentionSeveral?: string;
   /**
    * Number each block by the source line it ends on, as `data-line`.
    *
@@ -334,10 +349,38 @@ function assignees(html: string, refs: MarkdownOptions, stash: string[]): string
     if (!found) return match;
     const name = escapeHtml(found.name);
     stash.push(
-      `<span class="md-assignee${found.me ? ' md-assignee-me' : ''}" data-user="${escapeHtml(found.id)}" title="${name}">`
+      `<span class="md-assignee${found.me ? ' md-assignee-me' : ''}" data-user="${escapeHtml(found.id)}" tabindex="0">`
       + `<span class="md-assignee-face" aria-hidden="true">${escapeHtml(initial(found.name))}</span>${name}</span>`,
     );
     return `\u{E005}${stash.length - 1}\u{E005}`;
+  }).replace(/\u{E004}(\d+)\u{E004}/gu, (_, index: string) => links[Number(index)]);
+}
+
+/**
+ * `@elvir` as the person it reaches — see `MarkdownOptions.mention`.
+ *
+ * Links and images held aside first, as the owners' rule does: `@` sits in a
+ * `mailto:` and in many an address, and a span inside an `href` breaks it. The
+ * full stop that ends a sentence stays outside the mention, as it stays out of
+ * the handle the notification reads.
+ */
+function mentions(html: string, refs: MarkdownOptions, stash: string[]): string {
+  const links: string[] = [];
+  const held = html.replace(/<a\b[^>]*>[\s\S]*?<\/a>|<img\b[^>]*>/g, (match) => {
+    links.push(match);
+    return `\u{E004}${links.length - 1}\u{E004}`;
+  });
+  return held.replace(MENTION, (match, written: string) => {
+    const handle = mentionHandle(written);
+    const found = refs.mention!(unescapeHtml(handle));
+    if (!found.length) return match;
+    const rest = written.slice(handle.length);
+    const one = found.length === 1 ? found[0] : null;
+    stash.push(one
+      ? `<span class="md-mention${one.me ? ' md-mention-me' : ''}" data-user="${escapeHtml(one.id)}" tabindex="0">@${handle}</span>`
+      : `<span class="md-mention md-mention-several" data-users="${escapeHtml(found.map((person) => person.id).join(' '))}" tabindex="0"`
+        + `${refs.mentionSeveral ? ` title="${escapeHtml(refs.mentionSeveral)}"` : ''}>@${handle}</span>`);
+    return `\u{E005}${stash.length - 1}\u{E005}${rest}`;
   }).replace(/\u{E004}(\d+)\u{E004}/gu, (_, index: string) => links[Number(index)]);
 }
 
@@ -412,6 +455,8 @@ function inline(text: string, refs?: MarkdownOptions): string {
   // reaches the reader as a name and not as the edge of an emphasis.
   const people: string[] = [];
   if (refs?.person) out = assignees(out, refs, people);
+  // After the owners, which are stashed by then: `{@ada}` is not also a mention.
+  if (refs?.mention) out = mentions(out, refs, people);
   // Bold before italic, and both spelled so the other may sit inside them: the
   // old `[^*]+` could not cross the `*` in `**bold *and* italic**`, so a reader
   // got the asterisks instead of the emphasis. A lone `*` is ordinary text to

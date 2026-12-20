@@ -102,8 +102,7 @@ describe('giving the findings of an audit away', () => {
     const given = await tool(ada, 'assign_lines', { page, match: 'f-01', person: 'Richard Roe' });
     // `richard` is the other Richard's address, so this one is spelt out —
     // and the bold and the code span on the line are no obstacle to finding it.
-    assert.deepEqual(given.person, { id: richardId, name: 'Richard Roe', handle: 'richardroe' });
-    assert.deepEqual(given.lines, [{ line: 2, text: 'F-01 SQL injection in users.ts' }]);
+    assert.deepEqual(given.lines, [{ line: 2, text: 'F-01 SQL injection in users.ts', people: [{ id: richardId, name: 'Richard Roe' }] }]);
     const body = (await tool(ada, 'get_page', { page })).content as string;
     assert.equal(body.split('\n')[2], '- [ ] **F-01** SQL injection in `users.ts` {@richardroe}');
   });
@@ -118,12 +117,30 @@ describe('giving the findings of an audit away', () => {
     await assert.rejects(() => tool(ada, 'assign_lines', { page, match: 'F-99', person: 'Ada' }), /No line/);
   });
 
-  it('replaces an owner rather than adding a second', async () => {
+  it('replaces the owners with `person`, rather than adding a second', async () => {
     await tool(ada, 'assign_lines', { page, lines: [4], person: 'ada@assign.test' });
     const held = await tool(ada, 'assigned_lines', { page });
     assert.deepEqual(held.lines.map((line: any) => [line.line, line.people.map((one: any) => one.name)]), [
       [2, ['Richard Roe']], [3, ['Richard Roe']], [4, ['Ada']],
     ]);
+  });
+
+  it('gives a line to several people, and takes one of them off again', async () => {
+    const added = await tool(ada, 'assign_lines', { page, lines: [4], add: ['Richard Miles'] });
+    assert.deepEqual(added.lines[0].people.map((one: any) => one.name), ['Ada', 'Richard Miles'], 'added behind Ada, not instead of her');
+    const body = (await tool(ada, 'get_page', { page })).content as string;
+    // Miles is `richard@`, so his handle is the short one.
+    assert.equal(body.split('\n')[4], '- [ ] **F-03** open redirect after login {@ada} {@richard}');
+
+    const both = await tool(ada, 'assign_lines', { page, lines: [4], people: ['Richard Roe', 'Richard Miles'] });
+    assert.deepEqual(both.lines[0].people.map((one: any) => one.name), ['Richard Roe', 'Richard Miles'], '`people` is exactly these two');
+
+    const fewer = await tool(ada, 'assign_lines', { page, lines: [4], remove: ['richard'] });
+    assert.deepEqual(fewer.lines[0].people.map((one: any) => one.name), ['Richard Roe']);
+
+    await assert.rejects(() => tool(ada, 'assign_lines', { page, lines: [4], add: ['Nobody Atall'] }), /Nobody in this workspace matches/);
+    await assert.rejects(() => tool(ada, 'assign_lines', { page, lines: [4] }), /Say who/);
+    await tool(ada, 'assign_lines', { page, lines: [4], person: 'Ada' });
   });
 
   it('answers "what is mine" for the token owner, and leaves ticked lines out when asked', async () => {
@@ -137,13 +154,19 @@ describe('giving the findings of an audit away', () => {
 
   it('takes lines back with an empty person', async () => {
     const taken = await tool(ada, 'assign_lines', { page, lines: [3], person: '' });
-    assert.equal(taken.person, null);
+    assert.deepEqual(taken.lines[0].people, []);
     assert.equal((await tool(ada, 'assigned_lines', { page, person: 'richardroe' })).total, 1);
   });
 
   it('told Richard about each line he was newly given, and Ada about none of hers', async () => {
     const told = all<any>(`SELECT body FROM notifications WHERE user_id = ? AND kind = 'assigned' ORDER BY created_at, rowid`, richardId);
-    assert.deepEqual(told.map((row) => row.body), ['– F-01 SQL injection in users.ts', '– F-02 secrets written to the log\n– F-03 open redirect after login']);
+    // F-03 a second time: Ada took it from him, and `people` gave it back
+    // alongside Miles — a line he did not hold a moment ago.
+    assert.deepEqual(told.map((row) => row.body), [
+      '– F-01 SQL injection in users.ts',
+      '– F-02 secrets written to the log\n– F-03 open redirect after login',
+      '– F-03 open redirect after login',
+    ]);
   });
 
   it('shows nothing of a page its token holder may not see', async () => {

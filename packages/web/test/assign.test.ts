@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  assignLines, assignedLines, assignmentCounts, excerpt, handleFor, markdownAsText, renderMarkdown,
+  addOwner, assignLines, assignedLines, assignmentCounts, excerpt, handleFor, markdownAsText, removeOwner, renderMarkdown,
   resolveHandle, withoutAssignees,
 } from '@kolibri/shared';
 
@@ -38,7 +38,7 @@ describe('who a handle names', () => {
     assert.equal(resolveHandle([roe, miles], 'richard')?.id, 'u-miles');
   });
 
-  it('writes the shortest handle that comes back as the same person', () => {
+  it('writes the most readable handle that comes back as the same person', () => {
     assert.equal(handleFor(ada, [ada, roe]), 'ada');
     assert.equal(handleFor(roe, [roe, miles]), 'richardroe');
     assert.equal(handleFor(miles, [roe, miles]), 'richard');
@@ -128,10 +128,37 @@ describe('giving lines away', () => {
     assert.equal(at('line\r', 0, 'ada'), 'line {@ada}\r');
   });
 
-  it('gives the line to one person: an earlier owner is replaced, not joined', () => {
+  it('sets exactly the owners it is given: earlier ones are replaced, not joined', () => {
     assert.equal(at('- fix it {@richard}', 0, 'ada'), '- fix it {@ada}');
     assert.equal(at('- fix it {@richard} {@ada}', 0, 'ada'), '- fix it {@ada}');
     assert.equal(at('| a | b {@richard} |', 0, 'ada'), '| a | b {@ada} |');
+    assert.equal(assignLines('- fix it {@roe}', [0], ['ada', 'richard']), '- fix it {@ada} {@richard}');
+    assert.equal(assignLines('- fix it {@roe}', [0], []), '- fix it');
+  });
+
+  it('adds a second owner behind the first, and none twice', () => {
+    const people = [ada, roe, miles];
+    assert.equal(addOwner('- fix it {@ada}', [0], 'richardroe', people), '- fix it {@ada} {@richardroe}');
+    assert.equal(addOwner('| a | high {@ada} |', [0], 'richardroe', people), '| a | high {@ada} {@richardroe} |');
+    // Already there under another spelling: the same person, so nothing moves.
+    assert.equal(addOwner('- fix it {@adalovelace} and more', [0], 'ada', people), '- fix it {@adalovelace} and more');
+    assert.equal(addOwner('- a {@ada}\n- b', [0, 1], 'ada', people), '- a {@ada}\n- b {@ada}');
+  });
+
+  it('takes one person off, whatever handle names them, and leaves the rest', () => {
+    const people = [ada, roe, miles];
+    assert.equal(removeOwner('- fix it {@adalovelace} {@richardroe}', [0], 'u-ada', people), '- fix it {@richardroe}');
+    assert.equal(removeOwner('- fix it {@ada}', [0], 'u-ada', people), '- fix it');
+    // A typo is the author's to see, not this function's to tidy away.
+    assert.equal(removeOwner('- fix it {@ada} {@nobdy}', [0], 'u-ada', people), '- fix it {@nobdy}');
+  });
+
+  it('leaves a line alone when its owners do not change — a marker mid-sentence included', () => {
+    const people = [ada, roe];
+    const line = '- ask {@ada} about the cache';
+    assert.equal(removeOwner(line, [0], 'u-roe', people), line);
+    assert.equal(addOwner(line, [0], 'ada', people), line);
+    assert.equal(addOwner(line, [0], 'richardroe', people), '- ask about the cache {@ada} {@richardroe}');
   });
 
   it('takes it back without leaving a space behind', () => {
@@ -166,7 +193,8 @@ describe('the renderer', () => {
 
   it('draws a marker as the person it names, louder when it is the reader', () => {
     const html = renderMarkdown('- fix {@richardroe}\n- and {@ada}', options);
-    assert.match(html, /<span class="md-assignee" data-user="u-roe" title="Richard Roe"><span class="md-assignee-face" aria-hidden="true">R<\/span>Richard Roe<\/span>/);
+    // Focusable and carrying the id: who "Richard Roe" is, is the person card's to say.
+    assert.match(html, /<span class="md-assignee" data-user="u-roe" tabindex="0"><span class="md-assignee-face" aria-hidden="true">R<\/span>Richard Roe<\/span>/);
     assert.match(html, /class="md-assignee md-assignee-me" data-user="u-ada"/);
   });
 

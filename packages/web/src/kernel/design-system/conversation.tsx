@@ -65,6 +65,13 @@ export interface ThreadLine {
   mine: boolean;
   /** Whose line it is, named on the first line of a block from the other side. Leave it out to name nobody. */
   author?: string;
+  /**
+   * The account behind `author`, when there is one: the name becomes
+   * focusable and answers "who is that" with the person card
+   * (`identity/person-card.tsx`). A visitor in the support inbox has no
+   * account, and is named without one.
+   */
+  authorId?: string;
   /** A face beside the first line of a block from the other side. */
   avatar?: ReactNode;
   /** A string is drawn as plain text; anything else as given — rendered markdown, an edit box. */
@@ -195,7 +202,9 @@ export function Thread({
                 {!!line.files?.length && <Files files={line.files} mine={line.mine} />}
                 {said && (
                   <div className="thread-bubble" title={words.exact(line.at)} style={line.pending ? { opacity: 0.65 } : undefined}>
-                    {first && !line.mine && line.author && <span className="thread-who">{line.author}</span>}
+                    {first && !line.mine && line.author && (
+                      <span className="thread-who" {...(line.authorId ? { 'data-user': line.authorId, tabIndex: 0 } : {})}>{line.author}</span>
+                    )}
                     {line.quote}
                     {typeof line.body === 'string'
                       ? <div className="md"><p className="whitespace-pre-wrap break-words">{line.body}</p></div>

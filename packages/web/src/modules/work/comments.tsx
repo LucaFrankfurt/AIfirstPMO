@@ -188,7 +188,10 @@ export function Comments({ target, empty, anchor, onAnchorDone, source, active, 
             <Avatar user={guest ? undefined : author} size={26} />
             <div className="body">
               <div className="flex items-center gap-1.5">
-                <span className="who">
+                {/* Focusable and carrying the id, so the person card says who
+                    "Luca" or "elvirsin" is — see `person-card.tsx`. A guest has
+                    no account to describe, and gets no card. */}
+                <span className="who" {...(!guest && author ? { 'data-user': author.id, tabIndex: 0 } : {})}>
                   {guest ? (entry.guest_name || t('comment.anonymous')) : (author?.name ?? t('common.someone'))}
                 </span>
                 {guest && <Chip>{t('comment.fromOutside')}</Chip>}

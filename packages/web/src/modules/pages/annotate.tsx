@@ -39,6 +39,8 @@ export interface Pending {
   /** Where to float the "comment on this" button. */
   x: number;
   y: number;
+  /** Where the selection ends below — what a list about these lines hangs from, so it covers none of them. */
+  bottom: number;
 }
 
 /**
@@ -167,7 +169,9 @@ export function useSelectionAnchor(
         }
         const box = range.getBoundingClientRect();
         const frame = container.getBoundingClientRect();
-        setPending({ anchor, lines, x: box.left - frame.left + box.width / 2, y: box.top - frame.top });
+        setPending({
+          anchor, lines, x: box.left - frame.left + box.width / 2, y: box.top - frame.top, bottom: box.bottom - frame.top,
+        });
       }, 0);
     };
 
@@ -207,7 +211,7 @@ export function useSelectionAnchor(
       {onAssign && pending.lines.length > 0 && (
         <button
           type="button" data-offer="assign" onPointerDown={(event) => event.preventDefault()}
-          onClick={() => take((picked) => onAssign(picked.lines, { x: picked.x, y: picked.y }))}
+          onClick={() => take((picked) => onAssign(picked.lines, { x: picked.x, y: picked.bottom }))}
         >
           <Icon name="users" size={12} /> {t('assign.action')}
         </button>
