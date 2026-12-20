@@ -17,6 +17,7 @@ import { Clock, compareOrder, orderKey, TASK_TITLE_MAX, type PullResponse, type 
 // and the server reads its data directory at module load.
 const { server } = await import('../src/index.ts');
 const { all } = await import('../src/kernel/platform/db/index.ts');
+const { resetRateLimits } = await import('../src/kernel/identity/ratelimit.ts');
 
 let base = '';
 let cookie = '';
@@ -1680,6 +1681,46 @@ describe('kolibri api', () => {
 
     const pull = await api<PullResponse>(`/api/sync/pull?workspace=${workspaceId}&since=0`);
     assert.ok(!pull.changes.project?.some((p: any) => p.id === secret.id), 'sync must not leak private projects');
+  });
+
+  it('tells nobody about a mention in something they may not open', async () => {
+    // Bob is a member of the workspace and not of SEC. The test above ends
+    // signed in as Bob, and a mention written as him tells nobody — so Ada
+    // signs in first, or the control below fails for the wrong reason.
+    // Three sign-ins in a row is what the login limit exists to stop; a test
+    // switching between two people is not that, so the count starts again.
+    const as = async (email: string, password: string) => {
+      resetRateLimits();
+      cookie = '';
+      await api('/api/auth/login', { body: { email, password } });
+    };
+    await as('ada@example.com', 'correct horse battery');
+    const [bob] = all<any>(`SELECT id FROM users WHERE email = 'bob@example.com'`);
+    const [sec] = all<any>(`SELECT id FROM projects WHERE key = 'SEC'`);
+    const told = () => all<any>(`SELECT kind, body FROM notifications WHERE user_id = ?`, bob.id);
+    const before = told().length;
+
+    // The control, so the three below cannot pass by Bob never being told
+    // anything: a page he may read does reach him.
+    await api(`/api/workspaces/${workspaceId}/pages`, { body: { title: 'Open notes', content: 'Over to you, @bob' } });
+    assert.equal(told().length - before, 1, 'a mention Bob may read reaches him');
+
+    const notes = await api(`/api/workspaces/${workspaceId}/pages`, {
+      body: { title: 'Salaries', content: 'Bob 1234 — @bob', access: 'private' },
+    });
+    assert.equal(notes.access, 'private');
+    await as('bob@example.com', 'another good pass');
+    await assert.rejects(() => api(`/api/pages/${notes.id}`), /40[34]/, 'Bob may not open the page');
+    await as('ada@example.com', 'correct horse battery');
+
+    const task = await api(`/api/workspaces/${workspaceId}/tasks`, {
+      body: { project_id: sec.id, title: 'Secret launch', description: 'Codename Falcon, ask @bob' },
+    });
+    await api(`/api/workspaces/${workspaceId}/comments`, { body: { task_id: task.id, body: 'Falcon slips a week, @bob' } });
+    await api(`/api/workspaces/${workspaceId}/comments`, { body: { page_id: notes.id, body: 'Raise it, @bob' } });
+
+    const leaked = told().slice(before + 1);
+    assert.deepEqual(leaked, [], 'a private page, a private project\'s task and the comments on both send Bob none of their words');
   });
 
   it('files a task given no place after the last one in its column', async () => {

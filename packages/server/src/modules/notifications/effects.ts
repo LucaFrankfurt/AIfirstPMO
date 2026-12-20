@@ -18,7 +18,7 @@ import { translatorFor } from '../../kernel/i18n/i18n.ts';
 
 type Translator = ReturnType<typeof translatorFor>;
 import {
-  canSeeChannel, canSeePage, canSeeProject, displayName, findMentions, onCommitted, parseIds, workspacePeople, writeEntity,
+  canSeeChannel, canSeeProject, canSeeSubject, displayName, findMentions, onCommitted, parseIds, workspacePeople, writeEntity,
   type WriteOpts,
 } from '../../kernel/write-path/repo.ts';
 import { createNotification } from './notify.ts';
@@ -246,7 +246,27 @@ function notify(entity: EntityName, row: Row, before: Row | undefined, changed: 
     }
   }
 
+  /*
+   * Nobody is told about what they may not open — asked once, here, of every
+   * notification this function writes about a page, a task or a comment.
+   *
+   * A notification carries the words: up to 280 characters of a mention's
+   * source, a comment's body, a finding's line. So it is a door onto the thing
+   * like the pull and the REST row are, and it was the one without the lock.
+   * `@grace` written on a private page sent Grace the paragraph around her name
+   * while the page itself answered her 403; a mention in a task of a private
+   * project did the same. `findMentions` reads the whole workspace, which is
+   * right for who a handle names and says nothing about who may read the text
+   * it was written in.
+   *
+   * At the door rather than in each branch, because the branches are where it
+   * was missed: the message branch had the check, the mention branch beside it
+   * did not, and the next branch added here would have had to remember. A
+   * message is left to its own branch, whose subject is the channel.
+   */
+  const subject = entity === 'page' || entity === 'task' || entity === 'comment' ? entity : null;
   for (const [userId, payload] of targets) {
+    if (subject && !canSeeSubject(userId, subject, String(row.id))) continue;
     createNotification({
       // A notification about a direct message has to reach somebody who may
       // not be in this workspace, so it belongs outside one exactly as the
@@ -280,10 +300,10 @@ function notify(entity: EntityName, row: Row, before: Row | undefined, changed: 
  * the one that was just given — and failing that all of his, since a count
  * that went up must have come from somewhere.
  *
- * Only somebody who may open the page hears about it. The notification
- * carries the line's words, so it is a door onto the page like the pull is;
- * a private page's finding given to somebody outside it is the author's
- * mistake to see on the page, not a way to show that person the finding.
+ * Only somebody who may open the page hears about it — asked where every
+ * notification of this function is written, below `notify`'s branches. A
+ * private page's finding given to somebody outside it is the author's mistake
+ * to see on the page, not a way to show that person the finding.
  */
 function tellLineOwners(
   row: Row, before: Row | undefined, opts: WriteOpts, tell: (userId: string, body: string) => void,
@@ -296,7 +316,6 @@ function tellLineOwners(
   const earlier = was.includes('{@') ? assignedLines(was, people) : [];
   for (const [userId, count] of assignmentCounts(now, people)) {
     if (userId === opts.actorId || count <= (held.get(userId) ?? 0)) continue;
-    if (!canSeePage(userId, String(row.id))) continue;
     const known = new Set(earlier.filter((line) => line.people.includes(userId)).map((line) => line.text));
     const theirs = lines.filter((line) => line.people.includes(userId));
     const fresh = theirs.filter((line) => !known.has(line.text));
