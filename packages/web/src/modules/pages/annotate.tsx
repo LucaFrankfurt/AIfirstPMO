@@ -186,21 +186,27 @@ export function useSelectionAnchor(
     window.getSelection()?.removeAllRanges();
   };
   const quoted = pending?.anchor ?? null;
+  /*
+   * Each button says what it offers (`data-offer`), in no language. The smoke
+   * walk clicked the bubble's middle, which was "comment" while there were two
+   * buttons and became "suggest" the day a third arrived — a click aimed by
+   * layout, and the layout is the one thing a new offer changes.
+   */
   const bubble = pending ? (
     <span className="anchor-bubble" style={{ insetInlineStart: pending.x, top: pending.y }}>
       {quoted && (
-        <button type="button" onPointerDown={(event) => event.preventDefault()} onClick={() => take(() => onStart(quoted))}>
+        <button type="button" data-offer="comment" onPointerDown={(event) => event.preventDefault()} onClick={() => take(() => onStart(quoted))}>
           <Icon name="inbox" size={12} /> {t('annotate.comment')}
         </button>
       )}
       {quoted && onSuggest && (
-        <button type="button" onPointerDown={(event) => event.preventDefault()} onClick={() => take(() => onSuggest(quoted))}>
+        <button type="button" data-offer="suggest" onPointerDown={(event) => event.preventDefault()} onClick={() => take(() => onSuggest(quoted))}>
           <Icon name="pencil" size={12} /> {t('suggest.action')}
         </button>
       )}
       {onAssign && pending.lines.length > 0 && (
         <button
-          type="button" onPointerDown={(event) => event.preventDefault()}
+          type="button" data-offer="assign" onPointerDown={(event) => event.preventDefault()}
           onClick={() => take((picked) => onAssign(picked.lines, { x: picked.x, y: picked.y }))}
         >
           <Icon name="users" size={12} /> {t('assign.action')}

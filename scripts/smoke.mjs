@@ -1827,7 +1827,10 @@ await step('a comment anchors to the passage it was made from', async () => {
   const second = await select(twice, 1);
   if (second.error) throw new Error(second.error);
   if (second.copies !== 2) throw new Error(`the fixture should say it twice, the page says it ${second.copies} times`);
-  await page.click('.anchor-bubble');
+  // The comment button by what it offers, not the bubble's middle: that was
+  // "comment" while the bubble held two buttons, and "suggest" once it held
+  // three (assign).
+  await page.click('.anchor-bubble [data-offer="comment"]');
   await page.fill('.comment-thread textarea, textarea', 'This is about the second one.');
   await page.keyboard.press('Control+Enter');
   await page.waitForSelector('mark.anchor', { timeout: 8000 });
