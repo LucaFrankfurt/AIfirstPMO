@@ -16,6 +16,11 @@ import { floatingSurface } from './surface';
  */
 export const Popover = Primitive.Root;
 export const PopoverTrigger = Primitive.Trigger;
+/**
+ * What a popover hangs off when nothing was pressed to open it: a point in a
+ * page — where a selection was, or a chip on a line — rather than a button.
+ */
+export const PopoverAnchor = Primitive.Anchor;
 
 export function PopoverContent({ className, sideOffset = 6, ...props }: ComponentProps<typeof Primitive.Content>) {
   return (

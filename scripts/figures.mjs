@@ -303,8 +303,14 @@ const FIGURES = [
       'packages/server/src/adapters/webhooks/effects.ts',
       'packages/server/src/kernel/write-path/repo.ts',
     ].reduce((n, file) => n + (read(file).match(/^ *if \(entity === /gm) ?? []).length, 0),
+    /*
+     * Hyphenated in the page, for the reason the imports sentence above is:
+     * the page spells this figure, and past twenty a spelled figure has a
+     * hyphen in it. With `\\w+` the twenty-first branch went MISSING — after
+     * `--fix` itself had written "Twenty-one" into the sentence.
+     */
     claims: [{ file: 'docs/modules.md', pattern: prose('\\*\\*(\\d+)\\*\\* `if \\(entity === …\\)` branches are left') },
-             { file: 'docs/module-map.html', pattern: prose('<strong>(\\w+)</strong> branches, in <code>notify</code>') }],
+             { file: 'docs/module-map.html', pattern: prose('<strong>(\\w+(?:-\\w+)?)</strong> branches, in <code>notify</code>') }],
   }
 ,
   {

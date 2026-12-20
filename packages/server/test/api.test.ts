@@ -1577,6 +1577,46 @@ describe('kolibri api', () => {
     cookie = adaCookie;
   });
 
+  it('tells somebody a line of a page is theirs — once per line, as an assignment, and only if they may open it', async () => {
+    const [lin] = all<any>(`SELECT id FROM users WHERE email = 'lin@example.com'`);
+    const told = (pageId: string) => all<any>(
+      `SELECT kind, title, body FROM notifications WHERE user_id = ? AND page_id = ? ORDER BY created_at, rowid`, lin.id, pageId,
+    );
+    const write = (pageId: string, content: string) => api(`/api/pages/${pageId}`, { method: 'PATCH', body: { content } });
+
+    const audit = await api(`/api/workspaces/${workspaceId}/pages`, {
+      body: { title: 'Code audit', content: '- [ ] F-01 SQL injection in users.ts\n- [ ] F-02 secrets in the log' },
+    });
+    await write(audit.id, '- [ ] F-01 SQL injection in users.ts {@lin}\n- [ ] F-02 secrets in the log');
+    let heard = told(audit.id);
+    assert.equal(heard.length, 1, 'the line given to Lin is told about');
+    assert.equal(heard[0].kind, 'assigned', 'as an assignment — `{@lin}` holds `@lin`, and is not a mention');
+    assert.match(heard[0].title, /Code audit/);
+    assert.equal(heard[0].body, '– F-01 SQL injection in users.ts');
+
+    // Typing in the line autosaves it, keystroke by keystroke: still one line.
+    await write(audit.id, '- [ ] F-01 SQL-Injection in users.ts {@lin}\n- [ ] F-02 secrets in the log');
+    await write(audit.id, '- [x] F-01 SQL-Injection in users.ts, fixed {@lin}\n- [ ] F-02 secrets in the log');
+    assert.equal(told(audit.id).length, 1, 'editing a line Lin already holds says nothing new');
+
+    await write(audit.id, '- [x] F-01 SQL-Injection in users.ts, fixed {@lin}\n- [ ] F-02 secrets in the log {@lin}');
+    heard = told(audit.id);
+    assert.equal(heard.length, 2, 'a second line is a second assignment');
+    assert.equal(heard[1].body, '– F-02 secrets in the log', 'and says which line is new');
+
+    // The author's own lines and a handle nobody answers to tell nobody.
+    await write(audit.id, '- [x] F-01 fixed {@lin}\n- [ ] F-02 secrets in the log {@lin}\n- F-03 {@ada} {@nobody}');
+    assert.equal(told(audit.id).length, 2);
+
+    // A private page is Ada's alone: giving Lin a line on it shows Lin nothing.
+    const notes = await api(`/api/workspaces/${workspaceId}/pages`, {
+      body: { title: 'Private notes', content: 'Draft', access: 'private' },
+    });
+    assert.equal(notes.access, 'private', 'or the next line would prove nothing');
+    await write(notes.id, 'Draft {@lin}');
+    assert.equal(told(notes.id).length, 0, 'a page Lin may not open sends Lin none of its words');
+  });
+
   it('writes notifications in the recipient\'s language, not the actor\'s', async () => {
     const adaCookie = cookie;
 

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   enterInList, htmlToMarkdown, indentList, looksLikeHtml, matchesTerms, parseTerms, pathOf,
-  renderMarkdown, toggleTask,
+  renderMarkdown, resolveHandle, toggleTask,
   type Edit, type MarkdownOptions,
 } from '@kolibri/shared';
 
@@ -13,7 +13,7 @@ import { useMermaid } from './mermaid';
 import { DiagramViewer } from './diagram';
 import { HEADING_PREFIX, usePageBody, usePageHref } from './page-links';
 import { backgroundOf } from '../../kernel/design-system/navigation';
-import { useMembers, useSession } from '../../kernel/identity/session';
+import { useMe, useMembers, useSession } from '../../kernel/identity/session';
 import { useI18n, useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { buttonVariants } from '../../kernel/design-system/ui/button';
 import { cn } from '../../kernel/design-system/cn';
@@ -45,6 +45,18 @@ export function useMarkdownRefs(asPage = false): MarkdownOptions {
   );
   const pageHref = usePageHref();
   const pageBody = usePageBody();
+  // Read only for a page. This hook runs once per rendered message in a chat,
+  // and every one of them subscribing to the member list for a marker that a
+  // message never draws would be a cost with nothing to show for it.
+  const members = useQuery(
+    () => (asPage
+      ? list('member', (member) => member.workspace_id === workspaceId)
+        .map((member) => byId('user', member.user_id))
+        .filter((user): user is NonNullable<typeof user> => !!user)
+      : []),
+    [workspaceId, asPage],
+  );
+  const me = useMe();
   return useMemo(() => {
     const byKey = new Map(projects.filter((project) => project.key).map((project) => [project.key as string, project.id]));
     return {
@@ -61,9 +73,20 @@ export function useMarkdownRefs(asPage = false): MarkdownOptions {
       // in a scroller would be a hundred `#notes` competing for one fragment,
       // and a page unrolled inside a chat bubble is not what anybody typing
       // that meant.
-      ...(asPage ? { pageBody, headingPrefix: HEADING_PREFIX, embedLoopNote: t('page.embedLoop') } : {}),
+      //
+      // `{@richard}` too: a line of a page belongs to somebody, a line of a
+      // chat message does not, and drawing an owner where nothing reads it
+      // back — no list, no notification — would be a promise the app does not
+      // keep. Elsewhere the marker is the text it was written as.
+      ...(asPage ? {
+        pageBody, headingPrefix: HEADING_PREFIX, embedLoopNote: t('page.embedLoop'),
+        person: (handle: string) => {
+          const found = resolveHandle(members, handle);
+          return found ? { id: found.id, name: found.name || found.email || handle, me: found.id === me } : null;
+        },
+      } : {}),
     };
-  }, [projects, pageHref, pageBody, asPage, t, locale]);
+  }, [projects, pageHref, pageBody, asPage, t, locale, members, me]);
 }
 
 /**
@@ -97,9 +120,20 @@ export function useInAppLinks(): (event: React.MouseEvent<HTMLElement>) => void 
   };
 }
 
-export function Markdown({ source, className = '', onChange, asPage }: {
+export function Markdown({ source, className = '', onChange, asPage, lines, onOwner }: {
   source?: string | null;
   className?: string;
+  /**
+   * Number the blocks by their source lines (`data-line`), for a page whose
+   * reader can select lines and give them to somebody. See `assign.ts`.
+   */
+  lines?: boolean;
+  /**
+   * The chip on a line was pressed: offer to give that line to somebody else.
+   * Left out, the chip is a name and nothing more — a reader who may not write
+   * the page has nothing to change about who holds a line.
+   */
+  onOwner?: (line: number, chip: HTMLElement) => void;
   /**
    * This text is a page rather than a message: its headings get ids to link to,
    * and `![[Another page]]` on a line of its own draws that page here.
@@ -123,7 +157,7 @@ export function Markdown({ source, className = '', onChange, asPage }: {
 }) {
   const t = useT();
   const refs = useMarkdownRefs(asPage);
-  const options = useMemo(() => ({ ...refs, interactiveTasks: !!onChange }), [refs, onChange]);
+  const options = useMemo(() => ({ ...refs, interactiveTasks: !!onChange, lines }), [refs, onChange, lines]);
   // Uploaded images pointed where this client can load them — a no-op in a
   // browser, the server's origin and the session in the packaged app. See
   // `withFileSources` in `kernel/sync/server.ts`.
@@ -179,6 +213,15 @@ export function Markdown({ source, className = '', onChange, asPage }: {
       return;
     }
     open(event);
+    // An owner's chip asks who should hold the line instead — answered by the
+    // page, which knows how to rewrite itself.
+    const chip = (event.target as HTMLElement).closest?.('.md-assignee');
+    const owned = chip?.closest('[data-line]');
+    if (chip && owned && onOwner) {
+      event.preventDefault();
+      onOwner(Number(owned.getAttribute('data-line')), chip as HTMLElement);
+      return;
+    }
     // A checkbox does not open a lightbox and is not a link: it is answered
     // here, and the default is prevented so the box waits for the state to come
     // back rather than ticking itself first and being corrected.

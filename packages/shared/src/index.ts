@@ -33,6 +33,8 @@ export * from './modules/pages/status.ts';
 export * from './modules/pages/organise.ts';
 export * from './modules/pages/editor.ts';
 export * from './modules/pages/anchor.ts';
+export * from './modules/pages/assignee.ts';
+export * from './modules/pages/assign.ts';
 export { fitBoard, fitCss, fitInPlace, fitScript, intoHead, stripFitScript, withFit } from './modules/pages/fit.ts';
 export * from './adapters/webhooks/foreign.ts';
 export * from './modules/chat/chat.ts';

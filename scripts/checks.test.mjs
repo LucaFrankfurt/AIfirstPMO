@@ -660,6 +660,21 @@ describe('--fix writes back what was there, in the form it was in', { concurrenc
       assert.equal(t.read('docs/modules.md'), before, 'the document did not come back byte for byte');
     });
   }
+
+  // The module map spells the "remaining" note's figure, and past twenty a
+  // spelled figure is hyphenated. Read with `(\w+)`, "Twenty-one" matched
+  // nothing: the claim went MISSING the day the twenty-first branch landed,
+  // with the word `--fix` had just written in it. Ninety-nine, so the case
+  // writes a hyphen whatever the count is today.
+  it('a hyphenated word in the module map', async () => {
+    const t = tree();
+    const before = t.read('docs/module-map.html');
+    t.restate('docs/module-map.html', /<strong>([A-Za-z]+(?:-[a-z]+)?)<\/strong> branches, in/, () => 'Ninety-nine');
+    const report = await t.run('figures.mjs');
+    assert.match(report.out, /STALE +docs\/module-map\.html: .* branches left in the three effects — says Ninety-nine, is [A-Z][a-z]+/);
+    await t.run('figures.mjs', '--fix');
+    assert.equal(t.read('docs/module-map.html'), before, 'the page did not come back byte for byte');
+  });
 });
 
 describe('and stay useful when something else is broken', { concurrency: 2 }, () => {

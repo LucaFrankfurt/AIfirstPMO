@@ -827,15 +827,22 @@ export const displayName = (userId: string | undefined): string =>
  */
 export function findMentions(workspaceId: string, text: string): string[] {
   if (!String(text ?? '').includes('@')) return [];
-  const members = all<Row>(
+  return mentionsIn(workspacePeople(workspaceId), text);
+}
+
+/**
+ * The people of a workspace, as much of them as a handle is read against.
+ *
+ * Shared by a mention and by a line's owner (`{@richard}`, see `assign.ts`):
+ * the two read the same names, and a person who is `@richard` in a comment and
+ * somebody else in a page's marker would be two answers to one question.
+ */
+export function workspacePeople(workspaceId: string): { id: string; name: string; email: string }[] {
+  return all<Row>(
     `SELECT u.id, u.name, u.email FROM workspace_members m JOIN users u ON u.id = m.user_id
       WHERE m.workspace_id = ? AND m.deleted_at IS NULL AND u.deleted_at IS NULL`,
     workspaceId,
-  );
-  return mentionsIn(
-    members.map((member) => ({ id: String(member.id), name: member.name as string, email: member.email as string })),
-    text,
-  );
+  ).map((member) => ({ id: String(member.id), name: member.name as string, email: member.email as string }));
 }
 
 export function parseIds(value: unknown): string[] {

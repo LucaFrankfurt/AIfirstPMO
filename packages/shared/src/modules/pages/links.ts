@@ -83,23 +83,34 @@ export const linkableTitle = (title: string): boolean => !/[[\]|\n]/.test(title)
  */
 export function withoutCode(source: string): string {
   const lines = source.split('\n');
-  let fence: string | null = null;
-  const kept = lines.map((line) => {
-    const open = /^\s*(`{3,}|~{3,})/.exec(line);
-    if (fence) {
-      const close = /^\s*(`{3,}|~{3,})\s*$/.exec(line);
-      if (close && close[1][0] === fence[0] && close[1].length >= fence.length) fence = null;
-      return ' '.repeat(line.length);
-    }
-    if (open) {
-      fence = open[1];
-      return ' '.repeat(line.length);
-    }
-    return line;
-  });
+  const fenced = fencedLines(lines);
+  const kept = lines.map((line, at) => (fenced[at] ? ' '.repeat(line.length) : line));
   // Code spans after the fences, and only on the lines that survived them: a
   // stray backtick inside a fenced block must not pair with one outside it.
   return kept.join('\n').replace(/`[^`\n]+`/g, (span) => ' '.repeat(span.length));
+}
+
+/**
+ * Which lines a fenced block covers, the fences themselves included.
+ *
+ * Out of `withoutCode` so that a caller asking "is this line code?" gets the
+ * same answer as one asking "what is left when the code is gone?". A line of
+ * nothing but a code span blanks out exactly like a line inside a fence, and
+ * the two are not the same thing: the first is a paragraph somebody can own.
+ */
+export function fencedLines(lines: readonly string[]): boolean[] {
+  let fence: string | null = null;
+  return lines.map((line) => {
+    if (fence) {
+      const close = /^\s*(`{3,}|~{3,})\s*$/.exec(line);
+      if (close && close[1][0] === fence[0] && close[1].length >= fence.length) fence = null;
+      return true;
+    }
+    const open = /^\s*(`{3,}|~{3,})/.exec(line);
+    if (!open) return false;
+    fence = open[1];
+    return true;
+  });
 }
 
 /**

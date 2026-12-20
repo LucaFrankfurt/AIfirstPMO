@@ -1165,6 +1165,21 @@ mark.anchor.active { background: color-mix(in srgb, var(--accent) 18%, transpare
 .anchor-bubble button + button { border-inline-start: 1px solid color-mix(in srgb, var(--bg) 30%, transparent); }
 .anchor-bubble button:hover { background: color-mix(in srgb, var(--bg) 14%, transparent); }
 
+/* Whose lines these are: hung off the point the selection or the chip was at. */
+.line-owner-anchor { position: absolute; width: 0; height: 0; }
+.line-owner { width: 260px; display: grid; gap: 6px; padding: 8px; }
+.line-owner-title { margin: 0; font-size: var(--text-label); font-weight: 550; color: var(--fg-soft); }
+.line-owner-list { display: grid; gap: 1px; max-height: 260px; overflow-y: auto; }
+.line-owner-list button, .line-owner-clear {
+  display: flex; align-items: center; gap: 7px; width: 100%;
+  padding: 5px 7px; border: none; border-radius: var(--radius-sm); background: none;
+  font: inherit; font-size: var(--text-body); color: inherit; text-align: start; cursor: pointer;
+}
+.line-owner-list button:hover, .line-owner-list button.active, .line-owner-clear:hover { background: var(--bg-hover); }
+.line-owner-list button.active { font-weight: 550; }
+.line-owner-empty { margin: 0; padding: 5px 7px; font-size: var(--text-label); color: var(--fg-muted); }
+.line-owner-clear { border-top: 1px solid var(--line); border-radius: 0 0 var(--radius-sm) var(--radius-sm); color: var(--fg-soft); }
+
 /* A suggestion: the words it would replace, struck through, and what instead. */
 .suggestion-diff {
   margin: 2px 0 6px; padding: 6px 9px; border-radius: var(--radius-sm);
@@ -1776,6 +1791,33 @@ mark.anchor.active { background: color-mix(in srgb, var(--accent) 18%, transpare
 .md .md-bar-ok .md-bar-fill { background: var(--ok); }
 .md .md-bar-warn .md-bar-fill { background: var(--warn); }
 .md .md-bar-danger .md-bar-fill { background: var(--danger); }
+/* An owner, `{@richard}` in the source. A chip at the end of the line rather
+   than a word in it: it is a claim about the line, not part of what the line
+   says. The reader's own are drawn in the accent, so "which of these twenty
+   findings are mine" is answered by looking. A button's cursor only where the
+   reader may change it — the page sets `.md-owners` on the body for that. */
+.md .md-assignee {
+  display: inline-flex; align-items: center; gap: 4px; vertical-align: 1px;
+  padding: 0 7px 0 2px; border-radius: 999px; white-space: nowrap;
+  background: var(--bg-active); color: var(--fg-soft); font-size: var(--text-caption); line-height: 18px;
+}
+.md .md-assignee-face {
+  display: inline-grid; place-items: center; width: 14px; height: 14px; border-radius: 50%;
+  background: var(--bg-raised); color: var(--fg-soft); font-weight: 600; font-size: var(--text-caption);
+}
+.md .md-assignee-me { background: var(--accent-soft); color: var(--accent); }
+.md .md-assignee-me .md-assignee-face { background: var(--accent); color: var(--bg); }
+.md-owners .md .md-assignee { cursor: pointer; }
+.md-owners .md .md-assignee:hover { background: var(--bg-hover); }
+/* Arriving at `#L12` from "My work": the line flashes once, then is a line. */
+.md .line-flash { animation: line-flash 2.4s ease-out; border-radius: var(--radius-xs); }
+@keyframes line-flash {
+  0%, 30% { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+  100% { background: transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .md .line-flash { animation: none; background: color-mix(in srgb, var(--accent) 12%, transparent); }
+}
 /* A reference to a task or a project. A chip rather than an underlined link:
    in a chat line it is a thing being named, and the sentence around it should
    still read as a sentence. */

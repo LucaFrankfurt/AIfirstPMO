@@ -17,6 +17,7 @@ import { escapeHtml, safeUrl, unescapeHtml } from './escape.ts';
 import { htmlText, sanitizeHtml } from './html.ts';
 import { headingAt, slugCounter, splitTarget, withoutCode } from './links.ts';
 import { chartHtml, chartsAsText, parseChart } from './chart.ts';
+import { ASSIGNEE } from './assignee.ts';
 
 /**
  * What this workspace's work is called, so a reference can be recognised.
@@ -151,6 +152,26 @@ export interface MarkdownOptions {
   breaks?: boolean;
   /** What the table under a chart is called, in the reader's language. `Table` when left out. */
   chartTableLabel?: string;
+  /**
+   * Who `{@richard}` names, for a caller that knows the people.
+   *
+   * Answered, the marker is drawn as that person; `me` marks the reader's own,
+   * which a page draws louder. Left out — a share link, a stranger — or
+   * answered with null, the marker stays the text it was written as: the same
+   * rule `WEB-42` and `[[Onboarding]]` follow, and the honest one, since a
+   * handle nobody here answers to is a typo the author should be able to see.
+   */
+  person?: (handle: string) => { id: string; name: string; me?: boolean } | null | undefined;
+  /**
+   * Number each block by the source line it ends on, as `data-line`.
+   *
+   * A page's reading view asks for it, so that a selection can say which lines
+   * it covers without searching the source for what it reads — see `assign.ts`.
+   * A list item, a heading, a table row and a paragraph are numbered; code, a
+   * rule and anything inside an embedded page are not, because none of them is
+   * a line of *this* text that somebody could be given.
+   */
+  lines?: boolean;
   /** How a chart writes its numbers, e.g. `de`. The runtime's own when left out. */
   locale?: string;
 }
@@ -295,6 +316,34 @@ function bars(html: string): string {
   }).replace(/\u{E004}(\d+)\u{E004}/gu, (_, index: string) => links[Number(index)]);
 }
 
+/**
+ * `{@richard}` as the person it names — see `assignee.ts` for why a line of a
+ * page belongs to somebody by being written that way.
+ *
+ * Only the name and an id reach the markup, the name escaped and the id the
+ * caller's own; a handle nobody answers to is left exactly as it was written.
+ */
+function assignees(html: string, refs: MarkdownOptions, stash: string[]): string {
+  const links: string[] = [];
+  const held = html.replace(/<a\b[^>]*>[\s\S]*?<\/a>|<img\b[^>]*>/g, (match) => {
+    links.push(match);
+    return `\u{E004}${links.length - 1}\u{E004}`;
+  });
+  return held.replace(ASSIGNEE, (match, handle: string) => {
+    const found = refs.person!(unescapeHtml(handle));
+    if (!found) return match;
+    const name = escapeHtml(found.name);
+    stash.push(
+      `<span class="md-assignee${found.me ? ' md-assignee-me' : ''}" data-user="${escapeHtml(found.id)}" title="${name}">`
+      + `<span class="md-assignee-face" aria-hidden="true">${escapeHtml(initial(found.name))}</span>${name}</span>`,
+    );
+    return `\u{E005}${stash.length - 1}\u{E005}`;
+  }).replace(/\u{E004}(\d+)\u{E004}/gu, (_, index: string) => links[Number(index)]);
+}
+
+/** The first letter of a name, whole — `Ö` rather than half of it. */
+const initial = (name: string): string => [...String(name ?? '').trim()][0]?.toUpperCase() ?? '?';
+
 function inline(text: string, refs?: MarkdownOptions): string {
   let out = escapeHtml(text);
 
@@ -358,6 +407,11 @@ function inline(text: string, refs?: MarkdownOptions): string {
   // and is left alone; before the emphasis rules, which have nothing to say
   // about braces either way.
   out = bars(out);
+  // Beside the bars and for their reason: after the links, held clear of them.
+  // Stashed rather than written in place, so a name with an underscore in it
+  // reaches the reader as a name and not as the edge of an emphasis.
+  const people: string[] = [];
+  if (refs?.person) out = assignees(out, refs, people);
   // Bold before italic, and both spelled so the other may sit inside them: the
   // old `[^*]+` could not cross the `*` in `**bold *and* italic**`, so a reader
   // got the asterisks instead of the emphasis. A lone `*` is ordinary text to
@@ -374,6 +428,7 @@ function inline(text: string, refs?: MarkdownOptions): string {
   out = out.replace(/(^|\s)(#[a-z0-9][\w-]*)/gi, '$1<span class="md-tag">$2</span>');
 
   return out
+    .replace(/\u{E005}(\d+)\u{E005}/gu, (_, index: string) => people[Number(index)])
     // Pages first: a label may hold a code span, and that placeholder is only
     // put back on the next line.
     .replace(/(\d+)/g, (_, index: string) => pages[Number(index)])
@@ -455,15 +510,20 @@ function alignments(line: string): (string | null)[] | null {
  * come from a fixed set three lines above, so there is nothing here to inject
  * into.
  */
-function table(header: string[], align: (string | null)[], body: string[][], refs?: MarkdownOptions): string {
+function table(
+  header: string[], align: (string | null)[], body: string[][], refs?: MarkdownOptions,
+  /** `data-line` for the row this far below the header — empty when lines are not numbered. */
+  line: (row: number) => string = () => '',
+): string {
   const cell = (tag: 'th' | 'td', text: string, at: number): string =>
     `<${tag}${align[at] ? ` style="text-align:${align[at]}"` : ''}>${inline(text, refs)}</${tag}>`;
 
   return [
     '<table>',
-    `<thead><tr>${header.map((text, at) => cell('th', text, at)).join('')}</tr></thead>`,
+    `<thead><tr${line(0)}>${header.map((text, at) => cell('th', text, at)).join('')}</tr></thead>`,
     ...(body.length
-      ? ['<tbody>', ...body.map((cells) => `<tr>${cells.map((text, at) => cell('td', text, at)).join('')}</tr>`), '</tbody>']
+      // Two below the header for the first body row: the delimiter is between them.
+      ? ['<tbody>', ...body.map((cells, row) => `<tr${line(row + 2)}>${cells.map((text, at) => cell('td', text, at)).join('')}</tr>`), '</tbody>']
       : []),
     '</table>',
   ].join('\n');
@@ -511,6 +571,12 @@ interface Render {
   slug: (text: string) => string;
   /** The pages open above this one, so an embed cannot re-enter one. */
   embedded: Set<string>;
+  /**
+   * The source line the first of these lines is, for `data-line` — or null
+   * when blocks are not numbered. A blockquote moves it on to where the quote
+   * starts; an embedded page sets it to null, its lines not being this page's.
+   */
+  base: number | null;
 }
 
 const FENCE = /^(\s*)(`{3,}|~{3,})\s*([^`]*)$/;
@@ -536,7 +602,7 @@ function code(source: string, language: string, refs?: MarkdownOptions): string 
 
 export function renderMarkdown(source: string, refs?: MarkdownOptions): string {
   return blocks(String(source ?? '').replace(/\r\n?/g, '\n').split('\n'), refs, {
-    tasks: { n: 0 }, slug: slugCounter(), embedded: new Set(),
+    tasks: { n: 0 }, slug: slugCounter(), embedded: new Set(), base: refs?.lines ? 0 : null,
   });
 }
 
@@ -585,6 +651,7 @@ function embed(target: string, refs: MarkdownOptions, state: Render): string {
       tasks: null,
       slug: state.slug,
       embedded: new Set([...state.embedded, found.id]),
+      base: null,
     });
   return `<figure class="md-embed">\n${inner}\n<figcaption>${link}</figcaption>\n</figure>`;
 }
@@ -607,10 +674,13 @@ function blocks(lines: string[], refs: MarkdownOptions | undefined, state: Rende
   const html: string[] = [];
   const lists: ListLevel[] = [];
   let paragraph: string[] = [];
+  /** Where the paragraph being gathered ends: the line its marker goes on. */
+  let paragraphEnd = 0;
+  const lineAttr = (index: number): string => (state.base === null ? '' : ` data-line="${state.base + index}"`);
 
   const closeParagraph = () => {
     if (!paragraph.length) return;
-    html.push(`<p>${inlineBlock(paragraph, refs)}</p>`);
+    html.push(`<p${lineAttr(paragraphEnd)}>${inlineBlock(paragraph, refs)}</p>`);
     paragraph = [];
   };
   const closeLists = (toIndent = -1) => {
@@ -669,8 +739,9 @@ function blocks(lines: string[], refs: MarkdownOptions | undefined, state: Rende
         // row has the shape the header promised.
         body.push(Array.from({ length: header.length }, (_, at) => cells[at] ?? ''));
       }
+      const top = index;
       index = end - 1;
-      html.push(table(header, align, body, refs));
+      html.push(table(header, align, body, refs, (row) => lineAttr(top + row)));
       continue;
     }
 
@@ -693,7 +764,7 @@ function blocks(lines: string[], refs: MarkdownOptions | undefined, state: Rende
       closeLists();
       const level = heading[1].length;
       const id = refs?.headingPrefix === undefined ? '' : ` id="${escapeHtml(refs.headingPrefix + state.slug(heading[2]))}"`;
-      html.push(`<h${level}${id}>${inline(heading[2], refs)}</h${level}>`);
+      html.push(`<h${level}${id}${lineAttr(index)}>${inline(heading[2], refs)}</h${level}>`);
       continue;
     }
 
@@ -706,7 +777,7 @@ function blocks(lines: string[], refs: MarkdownOptions | undefined, state: Rende
       const id = refs?.headingPrefix === undefined
         ? ''
         : ` id="${escapeHtml(refs.headingPrefix + state.slug(paragraph.join(' ')))}"`;
-      html.push(`<h${level}${id}>${inlineBlock(paragraph, refs)}</h${level}>`);
+      html.push(`<h${level}${id}${lineAttr(paragraphEnd)}>${inlineBlock(paragraph, refs)}</h${level}>`);
       paragraph = [];
       continue;
     }
@@ -728,8 +799,9 @@ function blocks(lines: string[], refs: MarkdownOptions | undefined, state: Rende
         if (!quoted) break;
         inner.push(quoted[1]);
       }
+      const base = state.base === null ? null : state.base + index;
       index = end - 1;
-      html.push(`<blockquote>\n${blocks(inner, refs, { ...state, tasks: null })}\n</blockquote>`);
+      html.push(`<blockquote>\n${blocks(inner, refs, { ...state, tasks: null, base })}\n</blockquote>`);
       continue;
     }
 
@@ -767,9 +839,9 @@ function blocks(lines: string[], refs: MarkdownOptions | undefined, state: Rende
         const box = at >= 0
           ? `<input type="checkbox" data-task="${at}"${refs?.interactiveTasks ? '' : ' disabled'}${checked ? ' checked' : ''} />`
           : `<input type="checkbox" disabled${checked ? ' checked' : ''} />`;
-        html.push(`<li class="md-task">${box}<span${checked ? ' class="md-done"' : ''}>${inline(checkbox[2], refs)}</span>`);
+        html.push(`<li class="md-task"${lineAttr(index)}>${box}<span${checked ? ' class="md-done"' : ''}>${inline(checkbox[2], refs)}</span>`);
       } else {
-        html.push(`<li>${inline(item[3], refs)}`);
+        html.push(`<li${lineAttr(index)}>${inline(item[3], refs)}`);
       }
       continue;
     }
@@ -778,6 +850,7 @@ function blocks(lines: string[], refs: MarkdownOptions | undefined, state: Rende
     // Trailing spaces survive: two of them are how a line asks for a break, and
     // trimming both ends here is what used to throw that away.
     paragraph.push(line.replace(/^\s+/, ''));
+    paragraphEnd = index;
   }
 
   closeParagraph();
@@ -844,6 +917,7 @@ function inlineAsText(text: string): string {
       return label.trim() === address || label.trim() === href ? href.replace(/^mailto:/i, '') : `${label} (${address})`;
     })
     .replace(BAR, (_, left: string, unit: string) => (unit === '%' ? `${left}%` : `${left}/${unit.slice(1).trim()}`))
+    .replace(ASSIGNEE, '@$1')
     .replace(/\*\*((?:[^*]|\*(?!\*))+?)\*\*/g, '$1')
     .replace(/(^|\W)__((?:[^_]|_(?!_))+?)__(?=\W|$)/g, '$1$2')
     .replace(/(^|[^*])\*([^*\s][^*]*)\*(?!\*)/g, '$1$2')
@@ -867,6 +941,8 @@ export function excerpt(source: string, max = 140): string {
     // below, which takes the `-` out of a fraction's braces and leaves them.
     .replace(BAR, (_, left: string, unit: string) =>
       (unit === '%' ? `${left}%` : `${left}/${unit.slice(1).trim()}`))
+    // And an owner as the handle, without the braces that make it one.
+    .replace(ASSIGNEE, '@$1')
     .replace(/[#>*_`~|-]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
