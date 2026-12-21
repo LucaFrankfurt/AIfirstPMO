@@ -738,6 +738,7 @@ function Conversation({ channel, me, onBack }: { channel: Channel; me: string; o
             // than two people in it. In a direct conversation both names are in
             // the header already, and repeating them down the page is noise.
             author: channel.kind === 'direct' ? undefined : (author?.name ?? t('common.someone')),
+            authorId: author?.id,
             avatar: <Avatar user={author} size={26} />,
             // A reply starts a block of its own: it points somewhere else.
             breaks: !!message.reply_to,

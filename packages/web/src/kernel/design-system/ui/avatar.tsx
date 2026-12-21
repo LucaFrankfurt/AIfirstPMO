@@ -2,7 +2,16 @@
 import { colorFor, initials } from '../format';
 import { fileSrc } from '../../sync/server';
 
-export function Avatar({ user, size = 22 }: { user?: { id: string; name?: string; avatar_url?: string | null }; size?: number }) {
+export function Avatar({ user, size = 22, card = true }: {
+  user?: { id: string; name?: string; avatar_url?: string | null };
+  size?: number;
+  /**
+   * Whether the face answers "who is this" with the person card. Off for a
+   * face that is nobody's account — a visitor in the support inbox, whose id
+   * names a conversation's stranger rather than a member.
+   */
+  card?: boolean;
+}) {
   if (!user) {
     return (
       <span className="avatar" style={{ width: size, height: size, background: 'var(--bg-active)', color: 'var(--fg-muted)', fontSize: size * 0.45 }}>
@@ -11,9 +20,18 @@ export function Avatar({ user, size = 22 }: { user?: { id: string; name?: string
     );
   }
   return (
+    /*
+     * An image of a person, named for a screen reader by `aria-label` — and not
+     * by `title`, which drew the browser's own tooltip a second after the
+     * person card had already said who this is (`identity/person-card.tsx`,
+     * which `data-user` is for). Initials are the least informative name on
+     * the screen: "AL" on a task row was the question the card answers.
+     */
     <span
       className="avatar"
-      title={user.name}
+      role="img"
+      aria-label={user.name}
+      data-user={card ? user.id : undefined}
       style={{
         width: size,
         height: size,

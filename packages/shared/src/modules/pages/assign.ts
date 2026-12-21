@@ -152,34 +152,73 @@ function place(line: string, marker: string): string {
 }
 
 /**
- * The lines' markers taken off, and — given a handle — one put back.
+ * Rewrite each line's owners: read the handles written on it, decide the new
+ * list, and write that list back as markers at the end of the line.
  *
- * One owner per line when it is done from here: giving a finding to Ada takes
- * it from Richard, which is what "assign this to" means everywhere else in the
- * app. Somebody who wants two names on a line can still write two markers by
- * hand, and both are read.
+ * The one place a line's markers are cut and placed, so setting, adding and
+ * taking away cannot disagree about where a marker goes. A line whose list
+ * comes back the same is not touched at all — a hand-written marker in the
+ * middle of a sentence stays where its author put it until its owners change.
  *
- * Only the markers outside code come off, so `` `{@richard}` `` written as an
- * example on the line stays an example. Line numbers past the end, and lines
- * nobody can own (`ownable`), are left as they are.
+ * Only the markers outside code are read and cut, so `` `{@richard}` ``
+ * written as an example on the line stays an example. Line numbers past the
+ * end, and lines nobody can own (`ownable`), are left as they are.
  */
-export function assignLines(source: string, lines: readonly number[], handle: string | null): string {
+function rewriteOwners(source: string, lines: readonly number[], decide: (handles: string[]) => string[]): string {
   const text = String(source ?? '');
   const all = text.split('\n');
   const masked = withoutCode(text.replace(/\r/g, ' ')).split('\n');
-  const marker = handle ? `{@${handle}}` : null;
   for (const at of ownableLines(text, lines)) {
+    const spans = [...masked[at].matchAll(ASSIGNEE)];
+    const had = spans.map((match) => match[1]);
+    const next = decide(had);
+    if (next.length === had.length && next.every((handle, i) => handle === had[i])) continue;
     // Cut from the end backwards, so an earlier marker's offsets still hold.
     let line = all[at];
-    const spans = [...masked[at].matchAll(ASSIGNEE)].reverse();
-    for (const match of spans) {
+    for (const match of [...spans].reverse()) {
       const start = match.index!;
       const end = start + match[0].length;
       // The space in front goes with it, or every reassignment leaves one more.
       const from = start > 0 && /[ \t]/.test(line[start - 1]) ? start - 1 : start;
       line = line.slice(0, from) + line.slice(end);
     }
-    all[at] = marker ? place(line, marker) : line;
+    all[at] = next.length ? place(line, next.map((handle) => `{@${handle}}`).join(' ')) : line;
   }
   return all.join('\n');
+}
+
+/**
+ * The lines belong to exactly these people, in this order — or, given none,
+ * to nobody. Whoever held them before and is not named loses them.
+ *
+ * `assign_lines` with a `person` is this, and so is "take it from everybody".
+ */
+export function assignLines(source: string, lines: readonly number[], handles: string | readonly string[] | null): string {
+  const wanted = handles === null ? [] : typeof handles === 'string' ? [handles] : [...handles];
+  return rewriteOwners(source, lines, () => [...new Set(wanted)]);
+}
+
+/**
+ * One more owner on each of these lines, behind the ones it already has — and
+ * nothing on a line that person already holds, under whatever handle.
+ *
+ * A finding fixed by two people is two names on one line, and giving it to
+ * Elvir should not take it from Richard. The handle is compared by whom it
+ * names, not by its spelling: `{@richard}` written by hand and the
+ * `{@richardfayaz}` a picker would write are the same owner.
+ */
+export function addOwner(source: string, lines: readonly number[], handle: string, people: readonly Assignable[]): string {
+  const who = resolveHandle(people, handle)?.id ?? null;
+  return rewriteOwners(source, lines, (had) => (
+    had.some((one) => one === handle || (who !== null && resolveHandle(people, one)?.id === who)) ? had : [...had, handle]
+  ));
+}
+
+/**
+ * This person off these lines, whichever handle names them there. Everybody
+ * else on the line keeps it — and so does a handle nobody answers to, which is
+ * the author's typo to see rather than this function's to tidy away.
+ */
+export function removeOwner(source: string, lines: readonly number[], personId: string, people: readonly Assignable[]): string {
+  return rewriteOwners(source, lines, (had) => had.filter((one) => resolveHandle(people, one)?.id !== personId));
 }

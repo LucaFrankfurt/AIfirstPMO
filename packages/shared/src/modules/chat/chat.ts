@@ -12,6 +12,8 @@
  * question of who created it first stop mattering.
  */
 
+import { answering, MENTION, mentionHandle, type Handleable } from '../../kernel/identity/handles.ts';
+
 export type ChannelKind = 'channel' | 'direct';
 
 /** What a person wants to hear about, per conversation. */
@@ -194,11 +196,7 @@ export function normaliseChannelName(input: string): string {
 /* ------------------------------------------------------------- being named */
 
 /** The little a mention needs to know about somebody. */
-export interface Mentionable {
-  id: string;
-  name?: string | null;
-  email?: string | null;
-}
+export type Mentionable = Handleable;
 
 /**
  * Who this text names.
@@ -209,28 +207,19 @@ export interface Mentionable {
  * towards the badge. Two implementations of "is this me" is how a badge comes
  * to disagree with the notification it is supposed to be counting.
  *
- * A person answers to their email, the part of it before the `@`, their name
- * without spaces, and their first name — the last of those being the handle
- * the composer inserts, so what it writes is what this reads back. One
- * character is not a handle; it would make `@a` in a sentence a mention.
+ * The handle itself is read by `answering` (`kernel/identity/handles.ts`), the
+ * same rule a page's line owner and the drawn mention use: the address, its
+ * local part, the name without spaces, the first name — tier by tier. A handle
+ * two people share at the same tier names both, and both are told. It used to
+ * name whoever came first in the list, which was a different person on the
+ * server than on the screen, so nothing could draw who a mention had reached.
  */
 export function findMentions(people: Mentionable[], text: string): string[] {
   const body = String(text ?? '');
   if (!body.includes('@')) return [];
-
-  const handles = new Map<string, string>();
-  for (const person of people) {
-    const email = String(person.email ?? '').toLowerCase();
-    const name = String(person.name ?? '').toLowerCase();
-    for (const handle of [email, email.split('@')[0], name.replace(/\s+/g, ''), name.split(/\s+/)[0]]) {
-      if (handle && handle.length > 1 && !handles.has(handle)) handles.set(handle, person.id);
-    }
-  }
-
   const found = new Set<string>();
-  for (const match of body.matchAll(/@([\w.+-]+(?:@[\w.-]+\.[a-z]{2,})?)/gi)) {
-    const userId = handles.get(match[1].toLowerCase());
-    if (userId) found.add(userId);
+  for (const match of body.matchAll(MENTION)) {
+    for (const person of answering(people, mentionHandle(match[1]))) found.add(person.id);
   }
   return [...found];
 }

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   enterInList, htmlToMarkdown, indentList, looksLikeHtml, matchesTerms, parseTerms, pathOf,
-  renderMarkdown, resolveHandle, toggleTask,
+  answering, renderMarkdown, resolveHandle, toggleTask,
   type Edit, type MarkdownOptions,
 } from '@kolibri/shared';
 
@@ -45,17 +45,9 @@ export function useMarkdownRefs(asPage = false): MarkdownOptions {
   );
   const pageHref = usePageHref();
   const pageBody = usePageBody();
-  // Read only for a page. This hook runs once per rendered message in a chat,
-  // and every one of them subscribing to the member list for a marker that a
-  // message never draws would be a cost with nothing to show for it.
-  const members = useQuery(
-    () => (asPage
-      ? list('member', (member) => member.workspace_id === workspaceId)
-        .map((member) => byId('user', member.user_id))
-        .filter((user): user is NonNullable<typeof user> => !!user)
-      : []),
-    [workspaceId, asPage],
-  );
+  // Everywhere, not only on a page: a mention is drawn as the person it reaches
+  // in a chat line and a comment as much as in a page (see `mention` below).
+  const members = useMembers();
   const me = useMe();
   return useMemo(() => {
     const byKey = new Map(projects.filter((project) => project.key).map((project) => [project.key as string, project.id]));
@@ -68,6 +60,11 @@ export function useMarkdownRefs(asPage = false): MarkdownOptions {
       pageHref,
       chartTableLabel: t('insights.tableView'),
       locale,
+      // `@elvir` drawn as whom it reaches — by the rule the notification is
+      // decided by, so the screen and the bell cannot disagree about who was
+      // told. The card that says who that is hangs off `data-user`.
+      mention: (handle: string) => answering(members, handle).map((person) => ({ id: person.id, me: person.id === me })),
+      mentionSeveral: t('mention.several'),
       // A document, and a message, are not the same thing. Ids on headings and
       // `![[…]]` drawing a whole page belong to the first: a hundred messages
       // in a scroller would be a hundred `#notes` competing for one fragment,

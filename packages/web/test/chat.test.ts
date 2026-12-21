@@ -127,6 +127,38 @@ describe('the rules both sides have to agree on', () => {
     assert.deepEqual(findMentions(team, 'the price is 40 @ 2 each'), []);
   });
 
+  it('reaches the person at the end of a sentence', () => {
+    // `[\w.+-]` has to allow a dot, for `@ada.lovelace`, and so it took the
+    // full stop too: `lin.` named nobody, and the one place people put a
+    // mention — last in the sentence — told nobody.
+    const team = [{ id: lin, name: 'Lin Chen', email: 'lin@example.com' }];
+    assert.deepEqual(findMentions(team, 'Over to you, @lin.'), [lin]);
+    assert.deepEqual(findMentions(team, 'Over to you, @lin...'), [lin]);
+  });
+
+  it('tells everybody a shared handle reaches, never whoever happens to be first', () => {
+    // The server and the screen list people in different orders, so "first"
+    // was a different person on each — and the screen could not draw who a
+    // mention had reached. Two Richards named `@richard` is both of them.
+    const roe = 'u-roe';
+    const miles = 'u-miles';
+    const team = [
+      { id: roe, name: 'Richard Roe', email: 'rr@example.com' },
+      { id: miles, name: 'Richard Miles', email: 'rm@example.com' },
+    ];
+    assert.deepEqual(findMentions(team, 'ping @richard').sort(), [miles, roe]);
+    assert.deepEqual([...findMentions([...team].reverse(), 'ping @richard')].sort(), [miles, roe], 'the same in any order');
+    assert.deepEqual(findMentions(team, 'ping @richardroe'), [roe]);
+    // A more specific tier decides: `richard` as somebody's address beats it as two first names.
+    const withAddress = [...team, { id: 'u-x', name: 'Xavier', email: 'richard@example.com' }];
+    assert.deepEqual(findMentions(withAddress, 'ping @richard'), ['u-x']);
+  });
+
+  it('is not a line\'s owner: `{@ada}` on a page says something else', () => {
+    const team = [{ id: ada, name: 'Ada Lovelace', email: 'ada@example.com' }];
+    assert.deepEqual(findMentions(team, 'fix it {@ada}'), []);
+  });
+
   it('orders a timestamp tie the same way whatever order the rows arrived in', () => {
     // Four messages, three sharing a millisecond — the shape a sync batch
     // produces, where the server's stamp collapses the whole flush. `seq` is

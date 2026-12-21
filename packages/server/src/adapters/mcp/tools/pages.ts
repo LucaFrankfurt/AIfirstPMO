@@ -2,8 +2,8 @@
  * The wiki: reading it, writing it, and starting from a template.
  */
 import {
-  artboard, assignedLines, assignLines, findAnchor, handleFor, isBoardFormat, isPin, isSuperseded, lineText, linkGraph, makeAnchor,
-  orderKey, ownableLines, pageResolver, passageOf, pathOf, resolveHandle, sameTitle, statusOf, textAnchor, wikiLinks, withoutCode,
+  addOwner, artboard, assignedLines, assignLines, findAnchor, handleFor, isBoardFormat, isPin, isSuperseded, lineText, linkGraph, makeAnchor,
+  orderKey, ownableLines, pageResolver, passageOf, pathOf, removeOwner, resolveHandle, sameTitle, statusOf, textAnchor, wikiLinks, withoutCode,
   type LinkablePage, type PageFormat, type PageStatus,
 } from '@kolibri/shared';
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
@@ -609,18 +609,22 @@ export const pageTools: ToolDef[] = [
     name: 'assign_lines',
     title: 'Assign lines',
     description:
-      'Give lines of a markdown page to a person, by writing `{@handle}` at the end of each — the marker a person sets by selecting the lines '
-      + 'and choosing Assign. Name the lines by number (`lines`, from 0, as `assigned_lines` and the body of `get_page` count them) or by '
-      + 'text (`match`: every line containing it, case ignored, code left out). One owner per line: an earlier marker on the line is replaced. '
-      + '`person: ""` takes the lines back from whoever holds them. A person newly given a line is notified, if they may open the page.',
+      'Give lines of a markdown page to people, by writing `{@handle}` at the end of each — the markers a person sets by selecting the lines '
+      + 'and choosing Assign. A line may have several owners. Name the lines by number (`lines`, from 0, as `assigned_lines` and the body of '
+      + '`get_page` count them) or by text (`match`: every line containing it, case ignored, code left out). Then say who: `people` (exactly these, '
+      + 'replacing whoever held the lines; `[]` leaves them with nobody), `add` (these as well, keeping the others) and/or `remove` (these off). '
+      + '`person` is `people` with one name, and `""` leaves the lines with nobody. A person newly given a line is notified, if they may open the page.',
     schema: {
       type: 'object',
-      required: ['page', 'person'],
+      required: ['page'],
       properties: {
         page: { type: 'string', description: 'Id or exact title' },
         lines: { type: 'array', items: { type: 'integer' }, description: 'Line numbers, from 0' },
         match: { type: 'string', description: 'Every line containing this text — instead of, or as well as, `lines`' },
-        person: { type: 'string', description: 'Id, email, name or handle — or "" to leave the lines with nobody' },
+        people: { type: 'array', items: { type: 'string' }, description: 'Exactly these owners, by id, email, name or handle; `[]` for nobody' },
+        add: { type: 'array', items: { type: 'string' }, description: 'Owners to add, keeping the ones the lines have' },
+        remove: { type: 'array', items: { type: 'string' }, description: 'Owners to take off, keeping the others' },
+        person: { type: 'string', description: 'One owner, replacing the others — or "" to leave the lines with nobody. The same as `people` with one name' },
         workspace_id: { type: 'string' },
       },
     },
@@ -644,22 +648,51 @@ export const pageTools: ToolDef[] = [
       }
       if (!wanted.size) throw new McpError(match ? `No line of "${page.title}" contains "${args.match}"` : 'Name the lines: `lines`, `match`, or both');
 
-      const who = str(args.person) ? people.find((one) => one.id === personOf(String(args.person), people, workspaceId)) : null;
-      const handle = who ? handleFor(who, people) : null;
-      if (who && !handle) throw new McpError(`${who.name || who.email} has neither a name nor an address that can be written as a handle`);
+      /* Who, as people of this workspace, each with the handle that names
+         exactly them. Refused by name when somebody matches nobody — a
+         misspelt owner reported as a success would look like nobody wanted
+         the finding. */
+      const list = (value: unknown, field: string): string[] => {
+        if (value === undefined) return [];
+        if (!Array.isArray(value)) throw new McpError(`${field} is a list of names`);
+        return value.map(String).filter((ref) => ref.trim());
+      };
+      const named = (refs: string[]) => refs.map((ref) => {
+        const one = people.find((person) => person.id === personOf(ref, people, workspaceId))!;
+        const handle = handleFor(one, people);
+        if (!handle) throw new McpError(`${one.name || one.email} has neither a name nor an address that can be written as a handle`);
+        return { ...one, handle };
+      });
+      if (args.person !== undefined && args.people !== undefined) throw new McpError('Give `person` or `people`, not both');
+      const setting = args.people !== undefined ? named(list(args.people, 'people'))
+        : args.person !== undefined ? named(str(args.person) ? [String(args.person)] : []) : null;
+      const adding = named(list(args.add, 'add'));
+      const removing = named(list(args.remove, 'remove'));
+      if (!setting && !adding.length && !removing.length) throw new McpError('Say who: `people`, `add`, `remove` or `person`');
+
       // A fence, a blank line, a table's row of dashes or a number past the
       // end cannot hold an owner. Left alone, and said: the caller asked for
       // them by number and should hear which ones did not take.
       const usable = ownableLines(content, [...wanted]);
       const refused = [...wanted].filter((at) => !usable.includes(at)).sort((a, b) => a - b);
       if (!usable.length) throw new McpError(`None of those lines of "${page.title}" can be given to anybody: ${refused.join(', ')}`);
-      const next = assignLines(content, usable, handle);
+      // Set, then add, then take away — so `people` and `remove` in one call
+      // read the way the sentence does.
+      let next = setting ? assignLines(content, usable, setting.map((one) => one.handle)) : content;
+      for (const one of adding) next = addOwner(next, usable, one.handle, people);
+      for (const one of removing) next = removeOwner(next, usable, one.id, people);
       if (next !== content) writeEntity('page', String(page.id), { content: next }, writeOpts(workspaceId, ctx));
+
       const after = next.split('\n');
+      const owners = new Map(assignedLines(next, people).map((line) => [line.line, line.people]));
+      const name = new Map(people.map((one) => [one.id, one.name]));
       return {
         page: { id: String(page.id), title: page.title },
-        person: who ? { id: who.id, name: who.name, handle } : null,
-        lines: usable.map((at) => ({ line: at, text: lineText(after[at]) })),
+        lines: usable.map((at) => ({
+          line: at,
+          text: lineText(after[at]),
+          people: (owners.get(at) ?? []).map((id) => ({ id, name: name.get(id) ?? null })),
+        })),
         ...(refused.length ? { not_ownable: refused } : {}),
       };
     },

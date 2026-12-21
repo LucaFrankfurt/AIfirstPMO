@@ -271,7 +271,7 @@ people write anyway.
 | `WEB-42` | A link to that task | Anywhere `WEB` is a real project key in this workspace |
 | `#WEB` | A link to that project | Same |
 | `#anything-else` | A tag, styled but not linked | Everywhere |
-| `@ada` | Notifies that person | Comments, chat, page bodies, task descriptions |
+| `@ada` | Notifies that person, and is drawn as them | Comments, chat, page bodies, task descriptions |
 | `{48%}` | A progress bar | Everywhere |
 | `{@richard}` | This line is Richard's | Page bodies |
 
@@ -293,6 +293,33 @@ sentence would be a mention.
 
 Only handles that are **newly added** notify. A page autosaves as you type, and re-notifying
 everybody named in it on every keystroke is the fastest way to make people turn notifications off.
+Only somebody who may open what the mention is written in is told: a mention on a private page, or
+in a task of a project somebody is not on, sends them nothing — the notification carries the words.
+
+**A mention is drawn as whom it reaches.** In a page, a task, a comment or a chat line, `@Elvir` is
+shown as a mention when it reaches somebody, and as the plain text it is when it reaches nobody — a
+typo should look like one. The words stay the author's; who they reach is one hover, focus or tap
+away, on a card with the person's name, address, role and the handle that reaches exactly them.
+The same card answers for a line's owner, a comment's or a chat line's author, and every face the
+app draws — except in a menu or a list of people to pick from, where the row already says who, and
+for a visitor in the support inbox, who has no account to describe. It exists because a display name
+is whatever its owner typed: on the first real workspace `@Elvir` reached the account called
+"elvirsin", and nothing on the screen said so.
+
+Three rules make what is drawn the truth about who was told, because the drawing and the
+notification read the same function (`answering`, in `kernel/identity/handles.ts`):
+
+- **Tier by tier.** The address first, then its local part, then the name without spaces, then
+  the first name; the first tier anybody answers in decides.
+- **A shared handle reaches everybody who shares it.** Two Richards and `@richard` tells both, and
+  the mention is drawn underlined in amber, saying so — write `@richardroe` to reach one. It used to
+  reach whoever came first in a list, which was not the same person on the server as on the screen.
+- **The full stop is not part of the handle.** `… ask @Elvir.` reaches Elvir. A handle may contain
+  a dot, for `@ada.lovelace`, and for as long as that was all the pattern knew, a mention at the end
+  of a sentence — where people put them — reached nobody.
+
+Not a mention: an address written in prose (`ada@example.com`), anything in code or in a link, and
+`{@ada}`, which is a line's owner (below).
 
 ### Whose line it is
 
@@ -300,18 +327,21 @@ everybody named in it on every keystroke is the fastest way to make people turn 
 ## Code audit
 
 - [ ] **F-01** SQL injection in `users.ts` {@richard}
-- [ ] **F-02** secrets written to the log {@ada}
+- [ ] **F-02** secrets written to the log {@ada} {@elvir}
 
 | Finding | Severity |
 |---|---|
 | F-03 open redirect | high {@richard} |
 ```
 
-A marker at the end of a line gives the line to somebody: the finding is theirs. On the page it is
-drawn as a chip with their name — the reader's own in the accent colour, so *which of these twenty
-are mine* is answered by looking. Nobody has to type it: **select one or more lines in the reading
-view and choose Assign**, then a person. Pressing the chip on a line asks again, to give it to
-somebody else or to nobody. Over MCP, `assign_lines` writes it and `assigned_lines` reads it back.
+A marker at the end of a line gives the line to somebody: the finding is theirs. Two markers give it
+to two people. On the page each is drawn as a chip with their name — the reader's own in the accent
+colour, so *which of these twenty are mine* is answered by looking. Nobody has to type it: **select
+one or more lines in the reading view and choose Assign**, then tick people on or off — the list
+stays open, each person with their address under their name, and a person who holds only some of
+the selected lines shows a dash until they are given the rest. Pressing a chip opens the same list
+for that line. Over MCP, `assign_lines` writes it (`people`, `add`, `remove`) and `assigned_lines`
+reads it back.
 
 What it does once it is written:
 
@@ -337,9 +367,13 @@ Five decisions are behind it, and each one was a choice between two reasonable t
   source for what it reads. That is what lets ``**F-01** SQL injection in `users.ts` `` be selected
   whole: a comment's anchor is a quote, and a quote that crosses a bold word or a code span is not in
   the source to be found. A paragraph is numbered by its last line, which is where its marker goes.
-- **One owner per line, from the button.** Giving a line to Ada takes it from Richard, which is what
-  *assign* means everywhere else in the app. Two markers written by hand are both read and both
-  people are told — the syntax does not forbid what somebody meant.
+- **As many owners as the line needs, one tick at a time.** A finding two people fix is two names on
+  one line, so ticking Elvir adds him behind Richard rather than instead of him, and unticking
+  Richard leaves Elvir where he is. A person is matched by whom a handle names, not by its spelling:
+  `{@ada}` written by the list and `{@adalovelace}` typed by hand are the same owner, and are never
+  both written. A line whose owners do not change is not touched — a marker typed in the
+  middle of a sentence stays there until somebody changes who holds the line. (This was one owner
+  per line at first, the way *assign* means it on a task; the first real audit wanted two.)
 - **A handle names exactly one person, or nobody.** `{@richard}` is read the way a mention is — the
   address, its part before the `@`, the name without spaces, the first name — but tier by tier, and
   two people answering at the same tier is no answer. A mention would go to whoever was listed first;

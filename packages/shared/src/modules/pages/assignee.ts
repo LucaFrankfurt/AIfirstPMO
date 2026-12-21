@@ -19,12 +19,17 @@
  * rewriting them is `assign.ts`; drawing the chip is the renderer's.
  */
 
-/** Somebody a marker can name. The same three fields a mention reads. */
-export interface Assignable {
-  id: string;
-  name?: string | null;
-  email?: string | null;
-}
+import { handleFor, resolveHandle, type Handleable } from '../../kernel/identity/handles.ts';
+
+/**
+ * Who a marker names is the kernel's question (`kernel/identity/handles.ts`),
+ * answered once for a mention and an owner alike. Re-exported here because a
+ * line's owner is where most callers come from.
+ */
+export { handleFor, resolveHandle };
+
+/** Somebody a marker can name. */
+export type Assignable = Handleable;
 
 /**
  * A handle: letters in any script, digits, and the punctuation an email's
@@ -37,73 +42,6 @@ const HANDLE = String.raw`[\p{L}\p{N}_.+-]+(?:@[\p{L}\p{N}_.-]+\.\p{L}{2,})?`;
 
 /** One marker, anywhere in a line. Global and stateful: use it through `matchAll` or `replace`. */
 export const ASSIGNEE = new RegExp(String.raw`\{@(${HANDLE})\}`, 'gu');
-
-/** Whether a string is a handle a marker could be written with. */
-const WHOLE_HANDLE = new RegExp(`^${HANDLE}$`, 'u');
-
-/**
- * What a person answers to, most specific first: the address, the part of it
- * before the `@`, the name without spaces, the first name.
- *
- * The same four a mention reads (`findMentions`), so a person is not called one
- * thing in a chat and another on a page — but in a fixed order, and with a
- * missing one kept as an empty slot, because `resolveHandle` reads them by
- * position.
- */
-function handlesOf(person: Assignable): [string, string, string, string] {
-  const email = String(person.email ?? '').trim().toLowerCase();
-  const name = String(person.name ?? '').trim().toLowerCase();
-  return [email, email.split('@')[0] ?? '', name.replace(/\s+/g, ''), name.split(/\s+/)[0] ?? ''];
-}
-
-/**
- * Who a handle names, or null when it names nobody — or more than one person.
- *
- * Read tier by tier, most specific first, and the first tier anybody answers
- * in decides. Within it, two people is no answer: `findMentions` gives a shared
- * first name to whoever happens to be listed first, which is tolerable for a
- * notification and wrong for ownership. A line drawn as Richard's that Richard
- * Roe reads as his and Richard Miles is told about is worse than a line that
- * shows its handle and asks to be written more precisely — and `handleFor`
- * never writes an ambiguous one in the first place.
- */
-export function resolveHandle<P extends Assignable>(people: readonly P[], handle: string): P | null {
-  const wanted = String(handle ?? '').trim().toLowerCase();
-  // One character is never a handle, as with a mention.
-  if (wanted.length < 2) return null;
-  for (let tier = 0; tier < 4; tier++) {
-    let found: P | null = null;
-    for (const person of people) {
-      if (handlesOf(person)[tier] !== wanted) continue;
-      if (found && found.id !== person.id) return null;
-      found = person;
-    }
-    if (found) return found;
-  }
-  return null;
-}
-
-/**
- * The handle to write for this person: the shortest that comes back as them.
- *
- * First name first, because `{@richard}` is what somebody reading the source
- * wants to see; then the name without spaces, the address's local part, and
- * the address itself, which is unique by construction. Each candidate is
- * checked by resolving it again against the same people, so the round trip is
- * the definition and not an assumption — two Richards get `{@richardroe}` and
- * `{@richardmiles}`, and a third Richard added next month does not change what
- * the existing markers mean, because those already resolve by a longer handle.
- *
- * Null only for somebody with neither a usable name nor an address.
- */
-export function handleFor(person: Assignable, people: readonly Assignable[]): string | null {
-  const [email, local, joined, first] = handlesOf(person);
-  for (const candidate of [first, joined, local, email]) {
-    if (candidate.length < 2 || !WHOLE_HANDLE.test(candidate)) continue;
-    if (resolveHandle(people, candidate)?.id === person.id) return candidate;
-  }
-  return null;
-}
 
 /** The handles written in one piece of text, in order, repeats kept. */
 export function handlesIn(text: string): string[] {

@@ -1379,7 +1379,7 @@ export function PageDetail() {
                           if (!body) return;
                           const frame = body.getBoundingClientRect();
                           const box = chip.getBoundingClientRect();
-                          setOwner({ lines: [line], x: box.left - frame.left + box.width / 2, y: box.top - frame.top });
+                          setOwner({ lines: [line], x: box.left - frame.left + box.width / 2, y: box.bottom - frame.top });
                         } : undefined}
                       />
                     )}
