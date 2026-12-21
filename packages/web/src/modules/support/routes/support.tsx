@@ -163,7 +163,7 @@ function ConversationRow({ conversation, widget, active, onOpen }: {
   const who = last?.author === 'agent' ? `${t('support.you')} ` : '';
   return (
     <button type="button" onClick={onOpen} aria-current={active ? 'true' : undefined} className={cn(navItem({ active }), 'chat-row', unread && 'unread')}>
-      <Avatar user={{ id: conversation.visitor_id, name: visitorLabel(conversation) }} size={22} />
+      <Avatar card={false} user={{ id: conversation.visitor_id, name: visitorLabel(conversation) }} size={22} />
       <span className="chat-row-body">
         <span className="chat-row-line">
           <span className="chat-row-title truncate">{visitorLabel(conversation)}</span>
@@ -285,7 +285,7 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
       author: agent ? author?.name : visitorLabel(conversation),
       avatar: agent
         ? <Avatar user={author} size={26} />
-        : <Avatar user={{ id: conversation.visitor_id, name: visitorLabel(conversation) }} size={26} />,
+        : <Avatar card={false} user={{ id: conversation.visitor_id, name: visitorLabel(conversation) }} size={26} />,
       // Ours and the assistant's may hold a table or a chart; the visitor's
       // line stays exactly the text they typed.
       body: (agent || bot) && message.body

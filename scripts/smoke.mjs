@@ -445,9 +445,10 @@ await step('assignee filter: nobody, then a person beside it, in one visit', asy
   try {
     await page.waitForFunction((n) => document.querySelectorAll('.board .task-card').length > n, before, { timeout: 8000 });
     const all = await cards.count();
-    const name = await page.locator('.board .task-card .avatar[title]').first().getAttribute('title');
+    // A face is named by `aria-label` (it is `role="img"`); the person card says the rest.
+    const name = await page.locator('.board .task-card .avatar[aria-label]').first().getAttribute('aria-label');
     const faces = () => cards.evaluateAll((els) => els.map((el) =>
-      [...el.querySelectorAll('.avatar[title]')].map((face) => face.getAttribute('title'))));
+      [...el.querySelectorAll('.avatar[aria-label]')].map((face) => face.getAttribute('aria-label'))));
 
     await page.click(`button:has-text("${LABELS.filter}")`);
     await pickInDrawer(page, LABELS.assigneeDrawer, LABELS.unassigned);

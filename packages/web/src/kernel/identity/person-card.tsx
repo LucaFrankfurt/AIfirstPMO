@@ -12,8 +12,8 @@
  * this workspace and how to mention them. One component for the whole app,
  * listening for anything carrying `data-user` (or `data-users`, for a mention
  * several people answer to) — a markdown mention, a line's owner, a comment's
- * author — rather than a popover per place, which would be a dozen chances to
- * forget one. The markdown is a string React does not own, which is the other
+ * author, and every face `Avatar` draws — rather than a popover per place,
+ * which would be fifty chances to forget one. The markdown is a string React does not own, which is the other
  * reason it is delegated.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -36,8 +36,17 @@ interface Shown {
 const OPEN_AFTER = 350;
 const CLOSE_AFTER = 180;
 
-const named = (target: EventTarget | null): HTMLElement | null =>
-  target instanceof Element ? target.closest<HTMLElement>('[data-user], [data-users]') : null;
+/**
+ * Where a name already says who it is, and a card would only cover it: a row
+ * in a menu or a list of people to pick from (the assignee menu, the list of
+ * who holds a line), and the card itself, which has a face in it.
+ */
+const CHOOSING = '[role=menu], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=listbox], [role=option], .person-card';
+
+const named = (target: EventTarget | null): HTMLElement | null => {
+  const element = target instanceof Element ? target.closest<HTMLElement>('[data-user], [data-users]') : null;
+  return element && !element.closest(CHOOSING) ? element : null;
+};
 
 const idsOf = (element: HTMLElement): string[] =>
   (element.dataset.users ?? element.dataset.user ?? '').split(/\s+/).filter(Boolean);
@@ -54,13 +63,19 @@ export function PersonCards() {
   const [shown, setShown] = useState<Shown | null>(null);
   const timer = useRef<number>(0);
   const over = useRef<HTMLElement | null>(null);
+  // Only accounts this device knows get a card: an id on a face that names
+  // nobody here would open a card saying "someone", which is the question
+  // rather than the answer.
+  const people = usePeople();
+  const known = useRef(people);
+  known.current = people;
 
   const later = useCallback((then: () => void, wait: number) => {
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(then, wait);
   }, []);
   const show = useCallback((element: HTMLElement, pinned: boolean) => {
-    const ids = idsOf(element);
+    const ids = idsOf(element).filter((id) => known.current.has(id));
     if (ids.length) setShown({ ids, rect: element.getBoundingClientRect(), pinned });
   }, []);
 
@@ -95,6 +110,13 @@ export function PersonCards() {
       window.clearTimeout(timer.current);
       show(element, true);
     };
+    // A press anywhere but the card puts it away — before whatever the press
+    // opens, a menu from an avatar's button included, so the two never stack.
+    const down = (event: PointerEvent) => {
+      if (event.target instanceof Element && event.target.closest('.person-card')) return;
+      window.clearTimeout(timer.current);
+      setShown(null);
+    };
     // A card hung off a point on screen would float free of its name on a
     // scroll; closing is the honest answer.
     const scroll = () => setShown(null);
@@ -103,6 +125,7 @@ export function PersonCards() {
     document.addEventListener('focusin', focus);
     document.addEventListener('focusout', blur);
     document.addEventListener('click', press);
+    document.addEventListener('pointerdown', down, true);
     window.addEventListener('scroll', scroll, true);
     return () => {
       window.clearTimeout(timer.current);
@@ -111,6 +134,7 @@ export function PersonCards() {
       document.removeEventListener('focusin', focus);
       document.removeEventListener('focusout', blur);
       document.removeEventListener('click', press);
+      document.removeEventListener('pointerdown', down, true);
       window.removeEventListener('scroll', scroll, true);
     };
   }, [later, show]);

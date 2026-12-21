@@ -300,7 +300,9 @@ in a task of a project somebody is not on, sends them nothing — the notificati
 shown as a mention when it reaches somebody, and as the plain text it is when it reaches nobody — a
 typo should look like one. The words stay the author's; who they reach is one hover, focus or tap
 away, on a card with the person's name, address, role and the handle that reaches exactly them.
-The same card answers for a line's owner and a comment's author. It exists because a display name
+The same card answers for a line's owner, a comment's or a chat line's author, and every face the
+app draws — except in a menu or a list of people to pick from, where the row already says who, and
+for a visitor in the support inbox, who has no account to describe. It exists because a display name
 is whatever its owner typed: on the first real workspace `@Elvir` reached the account called
 "elvirsin", and nothing on the screen said so.
 
