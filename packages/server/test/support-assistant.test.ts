@@ -1130,6 +1130,18 @@ describe('the assistant over MCP', () => {
     assert.equal((await tool('update_page', { page: 'Prices', public_url: '' })).public_url, null);
   });
 
+  it('sets what the start page says, and refuses aloud what the form would tidy', async () => {
+    const set = await tool('update_widget', {
+      widget: 'Prospects', questions: ['Which plan fits us?', 'Can we import our data?'], hours: 'Mon–Fri, 9:00–17:00', show_team: true,
+    });
+    assert.deepEqual([set.questions, set.hours, set.show_team], [['Which plan fits us?', 'Can we import our data?'], 'Mon–Fri, 9:00–17:00', true]);
+    await assert.rejects(tool('update_widget', { widget: 'Prospects', questions: ['x'.repeat(91)] }), /at most 90 characters/);
+    await assert.rejects(tool('update_widget', { widget: 'Prospects', questions: ['Same?', 'same?'] }), /none twice/);
+    await assert.rejects(tool('update_widget', { widget: 'Prospects', show_team: 'yes' }), /must be a boolean/);
+    const cleared = await tool('update_widget', { widget: 'Prospects', questions: [], hours: '', show_team: false });
+    assert.deepEqual([cleared.questions, cleared.hours, cleared.show_team], [[], null, false]);
+  });
+
   it('sets the screens of the host\'s app, and refuses a path that is not one by name', async () => {
     const set = await tool('update_widget', { widget: 'Prospects', app_screens: [{ name: 'Staff', path: '/dashboard/staff' }] });
     assert.deepEqual(set.app_screens, [{ name: 'Staff', path: '/dashboard/staff' }]);

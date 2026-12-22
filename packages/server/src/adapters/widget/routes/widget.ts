@@ -27,11 +27,12 @@ import * as storage from '../../../kernel/files/storage.ts';
 import { storeFile } from '../../../kernel/files/uploads.ts';
 import { displayName } from '../../../kernel/write-path/repo.ts';
 import {
-  contextFieldsOf, contextOf, conversationFor, conversationsOfVisitor, keepContext, liveWidget, markVisitorRead, messagesOf,
+  contextFieldsOf, contextOf, conversationFor, conversationsOfVisitor, keepContext, leaveAddress, liveWidget, markVisitorRead, messagesOf,
   newConversation, onTyping, parseFiles, postVisitorMessage, resolveByVisitor, setTyping, typingIn, unreadByVisitor,
-  visitorsOwn, widgetSecret, type Visitor,
+  teamOf, usualReplyMinutes, visitorsOwn, widgetSecret, type Visitor,
 } from '../../../modules/support/support.ts';
 import { assistantReady, handOver, respondTo } from '../../../modules/support/assistant.ts';
+import { snapshot } from '../../../modules/chat/presence.ts';
 import { fileSignature, fileSigned, keyTag, readSession, signSession, verifyHostToken, type Session } from '../token.ts';
 import { withdrawMail } from '../mail.ts';
 
@@ -72,7 +73,36 @@ const publicView = (widget: Row) => ({
   greeting: widget.greeting ?? null,
   color: widget.color ?? null,
   identity: widget.identity,
+  questions: listOf(widget.questions),
+  hours: widget.hours ?? null,
 });
+
+/** How many of the team a start page names. */
+const FACES_MAX = 3;
+
+/**
+ * Who is here, for a widget that says so — and null for one that does not.
+ *
+ * Asked by anybody who opens the window, before a session: so it is off unless
+ * an admin switches it on, a first name and initials and no more, and only of
+ * the people this widget's visitors would be answered by. "Here" is having
+ * Kolibri open, which is what the team's own green dot means.
+ */
+const teamView = (widget: Row) => {
+  if (!Number(widget.show_team)) return null;
+  const people = teamOf(widget, { project_id: widget.project_id });
+  const here = new Set(snapshot(new Set(people)).map((one) => one.userId));
+  return {
+    here: people.filter((id) => here.has(id)).slice(0, FACES_MAX).map((id) => {
+      const words = displayName(id).split(/\s+/).filter(Boolean);
+      return {
+        name: words[0] ?? '',
+        initials: [words[0], words.length > 1 ? words[words.length - 1] : ''].map((word) => [...(word ?? '')][0] ?? '').join('').toUpperCase(),
+      };
+    }),
+    reply_minutes: usualReplyMinutes(String(widget.id)),
+  };
+};
 
 /**
  * Whether a model answers this visitor first, and which of their own facts it
@@ -89,7 +119,11 @@ const conversationView = (conversation: Row) => ({
   id: conversation.id,
   status: conversation.status,
   agent_read_at: conversation.agent_read_at ?? null,
+  // What they have seen, so a window opened quietly on a later page can count what they have not.
+  visitor_read_at: conversation.visitor_read_at ?? null,
   visitor_name: conversation.visitor_name ?? null,
+  // Whether an answer could reach them once they have gone; the address itself is theirs and they know it.
+  reachable: !!conversation.visitor_email,
   handover_at: conversation.handover_at ?? null,
   // Who asked for a person: until a `member` writes, the assistant still answers what its pages cover.
   handover_by: conversation.handover_by ?? null,
@@ -107,7 +141,7 @@ const listOf = (value: unknown): string[] => {
 /** A chat in the visitor's list of their own: when, how it ended, the last thing said, and what they have not read. */
 function summaryView(conversation: Row) {
   const last = get<Row>(
-    `SELECT body, files FROM conversation_messages WHERE conversation_id = ? AND deleted_at IS NULL
+    `SELECT author, author_id, body, files FROM conversation_messages WHERE conversation_id = ? AND deleted_at IS NULL
       ORDER BY created_at DESC LIMIT 1`,
     conversation.id,
   );
@@ -118,6 +152,8 @@ function summaryView(conversation: Row) {
     created_at: conversation.created_at,
     last_message_at: conversation.last_message_at ?? null,
     said: said ? excerpt(said, 90) : '',
+    author: last?.author ?? null,
+    agent: last?.author === 'agent' ? displayName(String(last.author_id ?? '')) : null,
     unread: unreadByVisitor(conversation),
   };
 }
@@ -258,16 +294,29 @@ export function registerWidgetRoutes(router: Router): void {
     return undefined;
   });
 
-  /** What the window looks like, before anybody is known. */
-  router.get('/w/:widget/config', (ctx: Ctx) => ({ widget: publicView(widgetOf(ctx)) }));
+  /**
+   * What the window looks like, before anybody is known: the widget, who is
+   * here where it says so, and whether a model answers first — which a visitor
+   * is owed before their first word, and that word is now written on the start
+   * page, with no conversation yet to ask.
+   */
+  router.get('/w/:widget/config', (ctx: Ctx) => {
+    const widget = widgetOf(ctx);
+    return {
+      widget: publicView(widget),
+      team: teamView(widget),
+      assistant: { answers: widget.assistant === 'answer' && assistantReady(widget) },
+    };
+  });
 
   /**
    * Who is writing, settled once.
    *
    * A signed widget wants the host's token and believes nothing else. An
-   * anonymous one takes a name and an address as typed — both optional, both
-   * shown to the team as unverified — and refuses a form that filled in the
-   * field no person can see.
+   * anonymous one asks nothing: the window opens a session with the visitor's
+   * first line. A name and an address are still taken as typed — both optional,
+   * both shown to the team as unverified — and a program that filled in the
+   * field no person can see is refused.
    */
   router.post('/w/:widget/session', async (ctx: Ctx) => {
     enforce(ctx, byAddress(ctx, LIMITS.widgetSession, 'widget-session'));
@@ -414,6 +463,22 @@ export function registerWidgetRoutes(router: Router): void {
     enforce(ctx, byAddress(ctx, LIMITS.widgetSignal, 'widget-signal'));
     const { widget, conversation } = visitorOf(ctx);
     handOver(conversation, widget, 'visitor');
+    return { ok: true };
+  });
+
+  /**
+   * "Where should the answer go?" — asked after the question, once somebody has
+   * to wait for a person, instead of on a form before it. A signed visitor's
+   * address is their own site's to say, not theirs to type.
+   */
+  router.post('/w/:widget/contact', async (ctx: Ctx) => {
+    enforce(ctx, byAddress(ctx, LIMITS.widgetSignal, 'widget-signal'));
+    const { widget, conversation } = visitorOf(ctx);
+    if (widget.identity !== 'anonymous') throw badRequest('A signed-in visitor\'s address comes from their own site');
+    const body = await readJson<{ email?: string; name?: string }>(ctx, 4096);
+    const email = cleanEmail(body.email);
+    if (!email) throw badRequest('That is not an email address');
+    leaveAddress(widget, conversation, email, cleanText(body.name, 120));
     return { ok: true };
   });
 

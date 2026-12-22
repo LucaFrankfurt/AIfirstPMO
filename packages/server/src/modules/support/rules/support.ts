@@ -8,7 +8,7 @@
  * row, and who wrote it is the server's to say.
  */
 import {
-  ASSISTANT_STYLE_MAX, SUPPORT_MESSAGE_MAX, cleanAppScreens, cleanContextFields, cleanTerms, cleanOrigins, isWidgetAssistant, isWidgetColor, isWidgetIdentity,
+  ASSISTANT_STYLE_MAX, SUPPORT_MESSAGE_MAX, WIDGET_HOURS_CHARS, cleanAppScreens, cleanContextFields, cleanTerms, cleanOrigins, cleanQuestions, isWidgetAssistant, isWidgetColor, isWidgetIdentity,
   type ConversationFile,
 } from '@kolibri/shared';
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
@@ -93,9 +93,18 @@ function applyWidgetInvariants(values: Record<string, unknown>, forced: Record<s
     const encoded = JSON.stringify(cleanContextFields(parseList(values.context_fields)));
     if (encoded !== values.context_fields) settle('context_fields', encoded);
   }
-  if (values.knowledge_subpages !== undefined) {
-    const on = values.knowledge_subpages === true || Number(values.knowledge_subpages) === 1 ? 1 : 0;
-    if (on !== values.knowledge_subpages) settle('knowledge_subpages', on);
+  for (const flag of ['knowledge_subpages', 'show_team']) {
+    if (values[flag] === undefined) continue;
+    const on = values[flag] === true || Number(values[flag]) === 1 ? 1 : 0;
+    if (on !== values[flag]) settle(flag, on);
+  }
+  if (values.questions !== undefined) {
+    const encoded = JSON.stringify(cleanQuestions(parseList(values.questions)));
+    if (encoded !== values.questions) settle('questions', encoded);
+  }
+  if (values.hours !== undefined) {
+    const hours = typeof values.hours === 'string' ? values.hours.replace(/\s+/g, ' ').trim().slice(0, WIDGET_HOURS_CHARS) : '';
+    if ((hours || null) !== values.hours) settle('hours', hours || null);
   }
   if (values.assistant_budget !== undefined) {
     const budget = Math.round(Number(values.assistant_budget));

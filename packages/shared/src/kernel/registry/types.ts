@@ -2939,6 +2939,16 @@ export interface Widget extends Base {
    * Optional because a widget synced before the column existed has none.
    */
   terms?: WidgetTerms;
+  /** What the window's start page offers to ask. Optional: older synced rows have none. */
+  questions?: string[];
+  /**
+   * 1: the start page says who of the team is here and how long an answer
+   * usually takes. Off unless switched on, because it tells anybody on the
+   * site a colleague's first name before a word is written.
+   */
+  show_team?: number;
+  /** When the team is there, in the admin's words: "Mon–Fri, 9:00–17:00". */
+  hours?: string | null;
   created_by: ID | null;
 }
 

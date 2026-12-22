@@ -31,8 +31,11 @@ outside the workspace may write in:
 | project | who sees the conversations (whoever can see the project), and where tasks made from them land |
 | who may write | **signed-in visitors** (the host site vouches for them) or **anyone** (a typed name and email, unverified) |
 | allowed sites | origins allowed to frame the widget: exact ones, or `*.example.com` for every subdomain of a domain (not the domain itself); `https` only, `http` only for `localhost` |
-| greeting | the first line a visitor reads |
-| colour | the button, the window's header and the visitor's own messages |
+| greeting | the start page's heading — up to 60 characters; a longer one is read under it |
+| often asked | up to five questions the start page offers; pressing one sends it |
+| when you are there | the hours, in the admin's words: on the start page, and to a visitor who waits |
+| say who is here | off by default: first names of who has Kolibri open, and how long an answer usually takes |
+| colour | the button, a tint behind the greeting and the visitor's own messages |
 | who is told | members notified of a new message; nobody ticked means the workspace's owners and admins |
 | replies by email go to | an inbox connected under Mail; answering the support email then writes into the conversation |
 | the assistant | off, suggests replies to the team, or answers first — with the pages it may read and its answers a day |
@@ -52,6 +55,44 @@ it).
 
 **Nothing before the click.** Measured in a browser: a host page that embeds a widget makes exactly
 one request to the instance before the click — `widget.js` itself. No cookie, no beacon, no frame.
+The walkthrough counts it on every run.
+
+**One exception, for somebody who has written.** A page load takes the frame with it, so an answer
+that came after it went unseen until the visitor pressed the button again: measured on 22 December
+2026, the count on the button was gone on the site's next page. While an anonymous visitor's chat is
+not finished, the next page now opens the frame without showing it, and an answer appears beside the
+button: the same frame, small. It is drawn in there on purpose — a site has scripts of its own and of
+others, and not a word of a conversation is ever in the page they read. What says so is one entry in the *host's* storage, `kolibri-chat.<widget>`, holding a date
+and nothing about anybody; it goes when the chat is resolved, and is not believed after thirty days.
+Not on a signed widget: that would ask the host's server for a token on every page view.
+
+**The window opens on a start page, and asks nothing first.** It used to open on a form — a name, an
+email, *Start chatting* — and then on an empty window. Now the field is first, beside who is here, what
+others ask and the visitor's own chats (`adapters/widget/home.tsx`). The session is opened by the
+first line, or the first picture. An address is asked for once somebody has to wait for a person
+(`Reach` in `talk.tsx`, `POST /w/:widget/contact`), which is the first moment it has a use.
+
+**Three speakers, three faces.** The site, the assistant and a colleague wore one mark, so a person
+taking over did not show. The site and its assistant speak from a square with the site's letter, a
+person from a round one with their initials; the bar over the conversation changes with them, and
+"Grace joined" stands where they came in. The assistant's answer has no bubble: it is a passage with
+its sources under it.
+
+**Who is here is off until an admin says so.** The start page is read by anybody who opens the
+window, before a word is written, so a colleague's name on it is a decision and not a default. Then: a
+first name and initials, up to three people, only those this widget's visitors would be answered by
+(`teamOf`), and "here" means having Kolibri open — the team's own green dot. The usual answer time is
+measured, never typed in (`usualReplyMinutes`): the middle wait of the last thirty days, from the
+question, or from the hand-over where the assistant answered first. Under five answers, or past a day,
+it is left out.
+
+**Light or dark is the page's, not the visitor's.** The window followed the visitor's own setting and
+stood dark on white shops. The loader reads the page's background — the first that is not see-through,
+from the body up — and says so; `theme` in its options overrules it.
+
+**The site's colour does four jobs** and is only used raw for one, the fill. Its tint, its words and
+the ring around the field are derived and checked against what they stand on
+(`adapters/widget/site.ts`); `widget-site.test.ts` walks 216 colours in both modes.
 
 **Signed-in visitors are proven by their own site.** The host signs a short-lived HS256 JWT on its
 server with the widget's secret: `sub` (its own user id), `name`, `email`, `exp`, and optionally `ctx`
@@ -68,8 +109,8 @@ else's system, this one writes into the workspace as any customer, so a read-onl
 it. Keys stored before sealing are sealed at boot (`sealWidgetSecrets`). A restore without the
 instance's `.secret` file leaves every key unreadable: tokens are refused until *New secret*.
 
-**Anonymous visitors** may leave a name and an email, both optional and both shown as unverified. A
-hidden field no person fills in turns a form-filling program away, and the routes have their own
+**Anonymous visitors** are asked nothing before they write. An email they leave while waiting is shown
+as unverified. A hidden field no person fills in turns a form-filling program away, and the routes have their own
 rate limits (`LIMITS.widget*`). Their session lives thirty days in the iframe's own storage; where a
 browser refuses third-party storage the window still works and simply forgets them on the next page.
 
@@ -97,10 +138,11 @@ hash attach anything a member had uploaded — and then download it through the 
 **One conversation at a time per visitor and widget.** A returning visitor finds their newest
 conversation by widget and `sub`. Resolved is said, not left to be guessed: when the team resolves a
 conversation the window shows it, and anybody writing on — the visitor or a member — reopens it. The
-visitor can resolve it themselves (the tick in the window's header), and once it is resolved, **start
-a new chat** — which resolves the one they leave, because the window shows one conversation and an
-answer in the old one would reach them only by email. The team sees the old one in the resolved list.
-The window's clock button lists the visitor's earlier chats with this widget — theirs only, by widget
+visitor can resolve it themselves (*That helped* under the assistant's answer, or the window's menu),
+and once it is resolved, a question asked on the start page is a **new chat** — which resolves the one
+they leave, because the window shows one conversation and an answer in the old one would reach them
+only by email. The team sees the old one in the resolved list.
+The start page lists the visitor's earlier chats with this widget — theirs only, by widget
 and visitor id — with a dot where the team answered after they left, and opens one again. The dot
 comes live: the stream also says `elsewhere` (that something was answered in another of their chats,
 not what) and the window asks for its list again. There is no contacts table.
@@ -170,8 +212,9 @@ task has been deleted since, in which case the button makes a new one.
 window: grouped lines with the speaker's corner squared off, the time in the bubble's corner, a line
 per day, "seen", typing dots, pictures, the bar of actions on hover and behind a dot-button on a
 phone, and a field that grows and sends on Enter. The team chat hands in its own markdown editor,
-with its mention and reference menus, and its own scrolling; the visitor's lines take the site's
-colour. The words come in as a prop, so the visitor's page needs none of the app's catalogue.
+with its mention and reference menus, and its own scrolling. The visitor's window is the calmer of the
+three (`quiet`): no clock in every bubble, a time only after an hour's silence. The visitor's lines
+take the site's colour. The words come in as a prop, so the visitor's page needs none of the app's catalogue.
 
 ## For the host site
 
@@ -189,8 +232,8 @@ The snippet the settings screen shows, for a signed widget:
 ```
 
 `widget` and `token` are read on the first click, and `token` is called then — so a widget nobody
-opens costs the host's server nothing. Also accepted: `color`, `position: 'left'`, and
-`launcher: false` together with `window.KolibriChat.open()` for a button of the site's own.
+opens costs the host's server nothing. Also accepted: `color`, `label` (a word on the button),
+`theme: 'light' | 'dark'`, `position: 'left'`, and `launcher: false` together with `window.KolibriChat.open()` for a button of the site's own.
 
 ### Sending the visitor to a screen of the app
 
@@ -980,10 +1023,10 @@ owner were to answer their own end customers, that is a platform of its own, not
 
 ## Open
 
-- **The visitor's window costs about 140 KB gzipped on the first click**, measured on 24 November
-  2026 when it learned to draw tables and charts (`gzip -9` of the six files `widget.html` loads):
-  most of it React and the app's shared chunk, and the app's stylesheet (26 KB). The markdown
-  renderer is the 12 KB it grew by — 128 KB the build before. It was 127 KB when the list of earlier
-  chats was added, 125 KB before that list, and 222 KB until the window stopped importing the app's catalogue and its menus and
-  dialogs — it now carries its own forty words (`adapters/widget/words.ts`, held to the app's
-  wording by a test) and draws icons from `ui/icon.tsx` rather than through `ui.tsx`.
+- **The visitor's window costs 166 KB gzipped on the first click**, measured on 22 December 2026
+  (`gzip -9` of the six files `widget.html` loads): 100 KB of it React and the app's shared chunk, 33 KB
+  the app's stylesheet, 12 KB the window itself, 4 of which are the start page. It was 158 KB before the
+  app's redesign and 191 KB for a day after it, because a text field shared a file with the app's
+  dropdown and brought its popover along; `widget-imports.test.ts` now names what may not be reached.
+  Its own words are in `adapters/widget/words.ts`, held to the app's wording by a test. The largest part
+  that could still go is the stylesheet: the window uses a fraction of it.

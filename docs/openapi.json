@@ -6968,6 +6968,13 @@
             ],
             "description": "The first thing a visitor reads."
           },
+          "hours": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the team is there, in the admin's words: \"Mon–Fri, 9:00–17:00\"."
+          },
           "id": {
             "type": "string",
             "readOnly": true
@@ -7006,6 +7013,16 @@
           "project_id": {
             "type": "string"
           },
+          "questions": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "What the window's start page offers to ask. Optional: older synced rows have none."
+          },
           "reply_to": {
             "type": [
               "string",
@@ -7017,6 +7034,13 @@
             "type": "number",
             "description": "Server-assigned, workspace-monotonic sync cursor.",
             "readOnly": true
+          },
+          "show_team": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "1: the start page says who of the team is here and how long an answer usually takes. Off unless switched on, because it tells anybody on the site a colleague's first name before a word is written."
           },
           "terms": {
             "type": [
@@ -36600,6 +36624,41 @@
       "get": {
         "operationId": "getWConfig",
         "summary": "GET /w/:widget/config",
+        "description": "Defined in `packages/server/src/adapters/widget/routes/widget.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "widget",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/w/{widget}/contact": {
+      "post": {
+        "operationId": "postWContact",
+        "summary": "POST /w/:widget/contact",
         "description": "Defined in `packages/server/src/adapters/widget/routes/widget.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
         "tags": [
           "hand-written"

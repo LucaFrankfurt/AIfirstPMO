@@ -1,5 +1,5 @@
 /**
- * Boards, and dropdowns, in the engines nobody here runs: Firefox's and Safari's (WebKit).
+ * Boards, dropdowns and the support window, in the engines nobody here runs: Firefox's and Safari's (WebKit).
  *
  * Everything about a board that could differ between browsers is the part no
  * unit test sees — a sandboxed frame with an opaque origin, a policy delivered
@@ -10,6 +10,8 @@
  * walks those things in each engine it is given and says which held:
  *
  *   - a dropdown opens our list rather than the system's, by mouse and by keyboard;
+ *   - the support window on another site opens with the cursor in its field, sends, and is still there on
+ *     the site's next page, in a window and on a phone;
  *   - a board on the seeded canvas draws, and its script runs;
  *   - the editor's frame answers a click with a selection;
  *   - the seeded board page grows to its board, with nothing scrolling inside;
@@ -33,7 +35,9 @@
  * can still check the script itself with `KOLIBRI_ENGINES=chromium`, which
  * honours `CHROMIUM_PATH` like every browser script here.
  */
+import { createServer } from 'node:http';
 import { chromium, devices, firefox, webkit } from 'playwright';
+import { switchOnSupport } from './support-fixture.mjs';
 
 const base = process.env.KOLIBRI_URL ?? 'http://localhost:4400';
 const wanted = (process.env.KOLIBRI_ENGINES ?? 'firefox,webkit').split(',').map((name) => name.trim()).filter(Boolean);
@@ -187,6 +191,68 @@ async function dropdown(name, desk) {
   check(name, byKey && walked === before && shut, `and the keyboard opens it, walks it and leaves it (${taken} → ${walked})`);
 }
 
+/**
+ * The support window on a site of somebody else's, which is where it lives and
+ * whose visitors bring the browser.
+ *
+ * What an engine can differ in: whether a frame from another origin may put the
+ * cursor in its own field (Firefox only once the page has handed it the focus),
+ * whether it keeps the visitor's session between two pages of the site, and
+ * the sheet it is on a phone. The host is a real server, for the reason the
+ * walkthrough's is.
+ */
+async function chatWindow(name, browser, desk) {
+  await switchOnSupport(desk);
+  let widgetId = '';
+  const host = createServer((_, response) => {
+    response.setHeader('content-type', 'text/html');
+    response.end(`<!doctype html><meta name="viewport" content="width=device-width"><body style="background:#fff"><h1>A shop</h1>
+      <script>window.kolibriChat = { widget: '${widgetId}' };</script><script src="${base}/widget.js" async></script>`);
+  });
+  await new Promise((done) => host.listen(0, 'localhost', done));
+  const address = `http://localhost:${host.address().port}`;
+  // A widget of its own, so that two engines walked side by side do not take
+  // each other's site off the list.
+  widgetId = await desk.evaluate(async ([title, origin]) => {
+    const workspace = (await (await fetch('/api/session')).json()).workspaces[0].id;
+    const projects = await (await fetch(`/api/workspaces/${workspace}/projects`)).json();
+    return (await (await fetch(`/api/workspaces/${workspace}/widgets`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ project_id: (projects.projects ?? projects)[0].id, name: title, identity: 'anonymous', origins: [origin] }),
+    })).json()).id;
+  }, [`Engine check, ${name}`, address]);
+  try {
+    for (const [where, viewport] of [['a window', { width: 1280, height: 800 }], ['a phone', { width: 390, height: 780 }]]) {
+      const context = await browser.newContext({ viewport, locale: 'en-US' });
+      const page = await context.newPage();
+      await page.goto(address);
+      await page.locator('.launcher').click();
+      const chat = page.frameLocator('iframe');
+      const field = chat.locator('textarea');
+      await field.waitFor({ timeout: 10000 });
+      await page.waitForTimeout(500);
+      const ready = await field.evaluate((el) => document.activeElement === el && document.hasFocus());
+      const question = `Is this ${name}, on ${where}?`;
+      await page.keyboard.type(question);
+      // Drawn at once and sent a moment later: the next page is asked about a line that has arrived.
+      const arrived = page.waitForResponse((one) => one.url().endsWith('/messages') && one.request().method() === 'POST', { timeout: 10000 });
+      await page.keyboard.press('Enter');
+      await arrived;
+      const said = await chat.locator('.thread [data-line]', { hasText: question }).waitFor({ timeout: 10000 }).then(() => true, () => false);
+      const over = await chat.locator('body').evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      await page.goto(`${address}/next`);
+      const kept = await chat.locator('.thread [data-line]', { hasText: question }).waitFor({ state: 'attached', timeout: 10000 }).then(() => true, () => false);
+      const quiet = !(await page.locator('.panel').isVisible());
+      check(name, ready && said && over <= 0 && kept && quiet,
+        `the chat on another site, on ${where}: cursor in its field ${ready}, sent ${said}, ${over}px too wide, there on the next page ${kept} and unasked ${quiet}`);
+      await context.close();
+    }
+  } finally {
+    await desk.evaluate((id) => fetch(`/api/widgets/${id}`, { method: 'DELETE' }), widgetId);
+    host.close();
+  }
+}
+
 async function walk(name) {
   const engine = ENGINES[name];
   if (!engine) {
@@ -213,6 +279,7 @@ async function walk(name) {
     if (!seeded.canvas || !seeded.one) throw new Error('the seed has no canvas or board page');
 
     await dropdown(name, desk);
+    await chatWindow(name, browser, desk);
 
     // A board on the canvas: the frame, its policy and the handshake.
     await desk.goto(`${base}/pages/${seeded.canvas}`);

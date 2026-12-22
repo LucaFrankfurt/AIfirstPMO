@@ -336,6 +336,35 @@ export function cleanOrigins(value: unknown): string[] {
   return out;
 }
 
+/** What a window's start page offers to ask, and how long one may be: a row on a phone, not a paragraph. */
+export const WIDGET_QUESTIONS_MAX = 5;
+export const WIDGET_QUESTION_CHARS = 90;
+/** "Mon–Fri, 9:00–17:00": one line under the greeting. */
+export const WIDGET_HOURS_CHARS = 80;
+
+/**
+ * The questions a widget's start page offers, one per line or as a list.
+ *
+ * Kept as they are typed, less the blanks: a visitor sends one by pressing it,
+ * so it has to read as something they would have written. The same question
+ * twice is one row.
+ */
+export function cleanQuestions(value: unknown): string[] {
+  const rows = typeof value === 'string' ? value.split('\n') : Array.isArray(value) ? value : [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const row of rows) {
+    if (typeof row !== 'string') continue;
+    const question = row.replace(/\s+/g, ' ').trim().slice(0, WIDGET_QUESTION_CHARS).trim();
+    const key = question.toLowerCase();
+    if (!question || seen.has(key)) continue;
+    seen.add(key);
+    out.push(question);
+    if (out.length === WIDGET_QUESTIONS_MAX) break;
+  }
+  return out;
+}
+
 /** `#rrggbb` and nothing else: it ends up inside a style attribute on somebody else's site. */
 export const isWidgetColor = (value: unknown): value is string =>
   typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
@@ -395,8 +424,8 @@ export const unreadByTeam = (conversation: Pick<Conversation, 'last_message_at' 
 export function widgetSnippet(publicUrl: string, widgetId: string, identity: WidgetIdentity, color?: string | null): string {
   const base = publicUrl.replace(/\/+$/, '');
   // The button is drawn before anything is asked of the instance, so the
-  // widget's colour has to be in the page already — or the button is the
-  // default purple under a window in the site's red.
+  // widget's colour has to be in the page already — or the button is Kolibri's
+  // own petrol under a window in the site's red.
   const tint = color && isWidgetColor(color) ? `\n    color: '${color}',` : '';
   const config = identity === 'signed'
     ? `window.kolibriChat = {\n    widget: '${widgetId}',${tint}\n    // Ask your own server for a token signed with this widget's secret.\n    token: () => fetch('/api/support-chat-token').then((r) => r.text()),\n  };`
