@@ -11,7 +11,7 @@
  * than as the line vanishing. Any other line stays until its marker goes —
  * there is no state on a line of prose but who holds it.
  */
-import { useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { assignedLines, type AssignedLine, type Page } from '@kolibri/shared';
 import { list, useQuery } from '../../kernel/sync/store';
 import { useMe, useMembers, useSession } from '../../kernel/identity/session';
@@ -42,27 +42,21 @@ export function useMyPageLines(): { open: MyLine[]; done: number } {
 
 export function MyPageLines({ lines }: { lines: { open: MyLine[]; done: number } }) {
   const t = useT();
-  const navigate = useNavigate();
   if (!lines.open.length && !lines.done) return null;
   return (
-    <section className="mt-[26px]">
-      <h2 className="text-title mb-1.5">
+    <section className="mt-6">
+      <h2 className="day-heading">
         {t('myWork.pageLines')}
-        {lines.done > 0 && <span className="text-label text-muted"> · {t('myWork.pageLinesDone', { count: lines.done })}</span>}
+        {lines.done > 0 && <span className="count">{t('myWork.pageLinesDone', { count: lines.done })}</span>}
       </h2>
       {lines.open.map((line) => (
-        <button
-          key={`${line.page.id}:${line.line}`} type="button" className="task-row text-left" style={{ width: '100%' }}
-          onClick={() => navigate(`/pages/${line.page.id}#L${line.line}`)}
-        >
+        <Link key={`${line.page.id}:${line.line}`} className="task-row" to={`/pages/${line.page.id}#L${line.line}`}>
           {/* The page's mark, not a tick: everything listed here is still open,
               and a check in front of it read as the opposite. */}
-          <Icon name="page" size={14} />
-          <span className="flex-1 min-w-0 truncate">{line.text}</span>
-          <span className="text-label text-muted truncate" style={{ maxWidth: '40%' }}>
-            {line.page.icon ?? '📄'} {line.page.title}
-          </span>
-        </button>
+          <span className="state"><Icon name="page" size={16} className="text-muted" /></span>
+          <span className="title">{line.text}</span>
+          <span className="where"><span className="project">{line.page.icon} {line.page.title}</span></span>
+        </Link>
       ))}
     </section>
   );

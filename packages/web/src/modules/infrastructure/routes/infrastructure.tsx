@@ -25,7 +25,7 @@ import { Icon } from '../../../kernel/design-system/ui/icon';
 import { useConfirm } from '../../../kernel/design-system/ui/sheet';
 import { Button } from '../../../kernel/design-system/ui/button';
 import { Chip } from '../../../kernel/design-system/ui/chip';
-import { Input, Select } from '../../../kernel/design-system/ui/field';
+import { Select } from '../../../kernel/design-system/ui/field';
 import { SectionHeading } from '../../../kernel/design-system/ui/section';
 import { shortDate, today } from '../../../kernel/design-system/format';
 import { useT, type TranslationKey } from '../../../kernel/i18n/i18n';
@@ -38,6 +38,7 @@ import { pageBody } from '../../../kernel/design-system/ui/page';
 import { statHint, statLabel, statRow, statTile, statValue } from '../../../kernel/design-system/ui/stat';
 import { cn } from '../../../kernel/design-system/cn';
 import { DataTable, Td, Th, Tr, cellLink, rowOpen } from '../../../kernel/design-system/ui/data-table';
+import { DateField } from '../../../kernel/design-system/ui/date-field';
 
 const TABS = ['register', 'landscape', 'moves', 'vendors'] as const;
 type Tab = (typeof TABS)[number];
@@ -67,28 +68,32 @@ export function Infrastructure() {
     return (
       <>
         <Header title={t('estate.title')} />
-        <Empty emoji="🔕" title={t('estate.offTitle')} hint={t('estate.offHint')} />
+        <Empty icon="offline" title={t('estate.offTitle')} hint={t('estate.offHint')} />
       </>
     );
   }
 
   return (
     <>
-      <Header title={t('estate.title')} />
-      <TabList ref={strip} className="tabs" style={{ padding: '0 12px' }}>
-        {TABS.map((name) => (
-          <TabButton
-            key={name}
-            active={tab === name}
-            onClick={() => {
-              setTab(name);
-              setParams(name === 'register' ? {} : { tab: name }, { replace: true });
-            }}
-          >
-            {t(TAB_KEY[name])}
-          </TabButton>
-        ))}
-      </TabList>
+      <Header
+        title={t('estate.title')}
+        tabs={(
+          <TabList ref={strip} className="tabs">
+            {TABS.map((name) => (
+              <TabButton
+                key={name}
+                active={tab === name}
+                onClick={() => {
+                  setTab(name);
+                  setParams(name === 'register' ? {} : { tab: name }, { replace: true });
+                }}
+              >
+                {t(TAB_KEY[name])}
+              </TabButton>
+            ))}
+          </TabList>
+        )}
+      />
       {tab === 'register' && <Register />}
       {tab === 'landscape' && <Landscape />}
       {tab === 'moves' && <Moves />}
@@ -154,7 +159,7 @@ function Register() {
       </div>
 
       {!rows.length ? (
-        <Empty emoji="🗄️" title={t('estate.emptyTitle')} hint={t('estate.emptyHint')} />
+        <Empty icon="server" title={t('estate.emptyTitle')} hint={t('estate.emptyHint')} />
       ) : (
         <div className="table-wrap">
           <DataTable>
@@ -261,11 +266,11 @@ function Landscape() {
       <div className="week-bar flex-wrap">
         <label className="target-field">
           {t('estate.from')}
-          <Input type="date" className="w-auto" value={from} onChange={(event) => setFrom(event.target.value || today())} />
+          <DateField className="w-auto" value={from} onChange={(value) => setFrom(value ?? today())} />
         </label>
         <label className="target-field">
           {t('estate.to')}
-          <Input type="date" className="w-auto" value={to} onChange={(event) => setTo(event.target.value || today())} />
+          <DateField className="w-auto" value={to} onChange={(value) => setTo(value ?? today())} />
         </label>
         <div className="flex-1 min-w-0" />
         <Button size="sm" onClick={() => { setFrom(today()); setTo(defaultFuture()); }}>{t('estate.reset')}</Button>
@@ -348,7 +353,7 @@ function Moves() {
       )}
 
       {!sorted.length ? (
-        <Empty emoji="🧭" title={t('estate.noMoves')} hint={t('estate.noMovesHint')} />
+        <Empty icon="search" title={t('estate.noMoves')} hint={t('estate.noMovesHint')} />
       ) : (
         <div className="scenario-list">
           {sorted.map((move) => {
@@ -462,7 +467,7 @@ function Vendors() {
       )}
 
       {!vendors.length ? (
-        <Empty emoji="🏷️" title={t('estate.noVendors')} hint={t('estate.noVendorsHint')} />
+        <Empty icon="tag" title={t('estate.noVendors')} hint={t('estate.noVendorsHint')} />
       ) : (
         <div className="table-wrap">
           <DataTable>

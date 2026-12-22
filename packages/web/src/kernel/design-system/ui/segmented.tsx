@@ -12,7 +12,7 @@ import { buttonVariants } from './button';
  * `fill` every tonal control is made of, the chosen option is lifted out of it
  * onto the raised surface. The difference between chosen and not is a surface
  * and a shadow as well as a colour, so it survives a screen that renders
- * colours badly.
+ * colours badly. Its corner is a button's, one step in from the track's.
  *
  * Each option is a toggle button with `aria-pressed`, which is what the three
  * screens already said and what a screen reader announces as "pressed". A
@@ -20,7 +20,7 @@ import { buttonVariants } from './button';
  * does in three places nobody has asked to change.
  */
 export function Segmented({ className, ...props }: ComponentProps<'div'>) {
-  return <div role="group" className={cn('inline-flex items-center gap-0.5 rounded-full bg-fill p-0.5', className)} {...props} />;
+  return <div role="group" className={cn('inline-flex items-center gap-0.5 rounded-sm bg-fill p-0.5', className)} {...props} />;
 }
 
 export function SegmentedItem({ pressed, className, ...props }: ComponentProps<'button'> & { pressed: boolean }) {
@@ -30,7 +30,7 @@ export function SegmentedItem({ pressed, className, ...props }: ComponentProps<'
       aria-pressed={pressed}
       className={cn(
         buttonVariants({ variant: 'ghost', size: 'sm' }),
-        'rounded-full',
+        'rounded-xs',
         pressed && 'bg-raised text-fg shadow-sm hover:bg-raised',
         className,
       )}

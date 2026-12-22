@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { asIdentifier, matchesTerms, pageExcerpt, parseTerms, pathOf } from '@kolibri/shared';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { useNavigate } from 'react-router-dom';
@@ -7,18 +7,26 @@ import { createPage } from './kernel/sync/mutations';
 import { useOpenTask } from './kernel/design-system/navigation';
 import { DESTINATIONS, enabled } from './kernel/design-system/nav';
 import { useCanWrite, useFeatures, useMe, useSession } from './kernel/identity/session';
-import { useT } from './kernel/i18n/i18n';
+import { useT, type TranslationKey } from './kernel/i18n/i18n';
+import { useRecents } from './kernel/search/recents';
 import { Icon } from './kernel/design-system/ui/icon';
 import { StateDot } from './kernel/design-system/ui/marks';
+import { ProjectMark } from './kernel/design-system/ui/project-mark';
 import { stateOf } from './modules/work/task-parts';
 
 interface Command {
   id: string;
-  icon: string;
+  /** What stands in front of it: a drawing, or a task's own state. */
+  mark: ReactNode;
   title: string;
   hint?: string;
+  /** The heading it stands under. Commands of one section are always neighbours. */
+  section: TranslationKey;
   run: () => void;
 }
+
+/** How many of the last places are offered before anything is typed. */
+const RECENT = 7;
 
 /**
  * ⌘K search over everything already in the local cache — so it answers while
@@ -54,38 +62,40 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   const projects = useQuery(() => list('project', (p) => p.workspace_id === workspaceId), [workspaceId]);
   const pages = useQuery(() => list('page', (p) => p.workspace_id === workspaceId && !p.archived), [workspaceId]);
 
+  const recents = useRecents(workspaceId, RECENT);
+
   const commands = useMemo<Command[]>(() => {
     const go = (path: string) => () => {
       navigate(path);
       onClose();
     };
-    // The sidebar's places, from the same list (UX-06), with Portfolio on the sidebar's condition.
-    const navigation: Command[] = [
-      { id: 'nav-my', icon: 'home', title: t('nav.myWork'), run: go('/') },
-      { id: 'nav-inbox', icon: 'inbox', title: t('nav.inbox'), run: go('/inbox') },
-      { id: 'nav-search', icon: 'search', title: t('nav.search'), run: go('/search') },
-      ...enabled(DESTINATIONS, has).map((item) => ({ id: `nav-${item.to}`, icon: item.icon, title: t(item.label), run: go(item.to) })),
-      ...(projects.filter((project) => !project.archived).length > 1
-        ? [{ id: 'nav-portfolio', icon: 'target', title: t('nav.portfolio'), run: go('/portfolio') }]
-        : []),
-      { id: 'nav-settings', icon: 'settings', title: t('nav.settings'), run: go('/settings') },
+    const icon = (name: string) => <Icon name={name} size={16} />;
+    // The things somebody opens this to do, before the places they could go.
+    const actions: Command[] = [
       ...(canWrite ? [
         {
-          id: 'new-task', icon: 'plus', title: t('nav.newTask'),
+          id: 'new-task', section: 'palette.actions' as const, mark: icon('plus'), title: t('nav.newTask'), hint: 'C',
           run: () => {
             onClose();
             window.dispatchEvent(new CustomEvent('kolibri:new-task'));
           },
         },
         {
-          id: 'new-page', icon: 'plus', title: t('project.newPage'),
+          id: 'new-page', section: 'palette.actions' as const, mark: icon('page'), title: t('project.newPage'),
           run: () => {
             navigate(`/pages/${createPage({ title: t('common.untitled') }, me)}`);
             onClose();
           },
         },
       ] : []),
-      { id: 'nav-new-project', icon: 'plus', title: t('nav.newProject'), run: go('/projects/new') },
+      { id: 'nav-new-project', section: 'palette.actions', mark: icon('folder'), title: t('nav.newProject'), run: go('/projects/new') },
+    ];
+    // The places the rail and its panel have, from the same list (UX-06).
+    const navigation: Command[] = [
+      ...enabled(DESTINATIONS, has, projects.filter((project) => !project.archived).length)
+        .map((item) => ({ id: `nav-${item.to}`, section: 'palette.places' as const, mark: icon(item.icon), title: t(item.label), run: go(item.to) })),
+      { id: 'nav-search', section: 'palette.places', mark: icon('search'), title: t('nav.search'), run: go('/search') },
+      { id: 'nav-settings', section: 'palette.places', mark: icon('settings'), title: t('nav.settings'), run: go('/settings') },
     ];
 
     const terms = parseTerms(query);
@@ -103,7 +113,10 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       .slice(0, 20)
       .map((task) => ({
         id: task.id,
-        icon: 'check',
+        section: 'palette.tasks' as const,
+        // Its own state. It was a tick for every one of them, so a list of
+        // open work read as a list of finished work.
+        mark: <StateDot group={stateOf(task)?.group_key} color={stateOf(task)?.color} />,
         title: task.title,
         hint: task.identifier,
         run: () => {
@@ -117,8 +130,9 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       .slice(0, 8)
       .map((project) => ({
         id: project.id,
-        icon: 'folder',
-        title: `${project.icon ?? ''} ${project.name}`.trim(),
+        section: 'palette.projects' as const,
+        mark: <ProjectMark project={project} size={18} />,
+        title: project.name,
         hint: project.key,
         run: go(`/projects/${project.id}`),
       }));
@@ -130,7 +144,8 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       .slice(0, 8)
       .map((page) => ({
         id: page.id,
-        icon: 'page',
+        section: 'palette.pages' as const,
+        mark: icon('page'),
         title: page.title,
         // Where it hangs rather than that it is a page: the icon says that, and
         // two pages of one name are told apart by their place.
@@ -144,20 +159,44 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
     const fullText: Command[] = terms.length
       ? [{
         id: 'search-all',
-        icon: 'search',
+        section: 'palette.everywhere',
+        mark: icon('search'),
         title: t('search.paletteAll', { query: query.trim() }),
         run: go(`/search?q=${encodeURIComponent(query.trim())}`),
       }]
       : [];
 
+    // Nothing typed: where you just were, then what you can do. It opened with
+    // twenty tasks in the order the store happened to hold them.
+    if (!terms.length) {
+      return [
+        ...recents.map((item): Command => ({
+          id: `recent-${item.key}`,
+          section: 'nav.recent',
+          mark: icon(item.icon),
+          title: item.label,
+          hint: item.hint,
+          // A task opens over the screen it was asked for on, as it does from a list.
+          run: () => {
+            if (item.to.startsWith('/t/')) openTask({ id: item.to.slice(3) });
+            else navigate(item.to);
+            onClose();
+          },
+        })),
+        ...actions,
+        ...navigation,
+      ];
+    }
+
     return [
       ...taskCommands,
       ...projectCommands,
       ...pageCommands,
+      ...actions.filter((command) => match(command.title)),
       ...navigation.filter((command) => match(command.title)),
       ...fullText,
     ];
-  }, [query, tasks, projects, pages, navigate, openTask, onClose, t, has, canWrite, me]);
+  }, [query, tasks, projects, pages, recents, navigate, openTask, onClose, t, has, canWrite, me]);
 
   useEffect(() => setActive(0), [query]);
 
@@ -216,8 +255,12 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
               ) : (
                 <div id="palette-results" role="listbox" aria-label={t('guide.key.palette')}>
                   {commands.map((command, index) => (
+                    <Fragment key={command.id}>
+                    {/* Said by the option too, for a reader who hears one row at a time. */}
+                    {command.section !== commands[index - 1]?.section && (
+                      <div className="section" role="presentation">{t(command.section)}</div>
+                    )}
                     <button
-                      key={command.id}
                       id={`palette-option-${index}`}
                       type="button"
                       role="option"
@@ -229,10 +272,11 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
                       onPointerEnter={() => setActive(index)}
                       onClick={() => choose(command)}
                     >
-                      <Icon name={command.icon} size={15} />
+                      <span className="grid w-5 flex-none place-items-center">{command.mark}</span>
                       <span className="flex-1 min-w-0 truncate">{command.title}</span>
                       {command.hint && <span className="text-muted mono font-mono text-label">{command.hint}</span>}
                     </button>
+                    </Fragment>
                   ))}
                 </div>
               )}
@@ -242,11 +286,4 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
   );
-}
-
-/** Tiny status marker reused in search results. */
-export function TaskGlyph({ taskId }: { taskId: string }) {
-  const task = useQuery(() => list('task', (t) => t.id === taskId)[0], [taskId]);
-  const state = task ? stateOf(task) : undefined;
-  return <StateDot group={state?.group_key} color={state?.color} />;
 }

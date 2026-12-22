@@ -25,7 +25,7 @@ import { Icon } from '../../kernel/design-system/ui/icon';
 import { useConfirm } from '../../kernel/design-system/ui/sheet';
 import { Button } from '../../kernel/design-system/ui/button';
 import { Chip } from '../../kernel/design-system/ui/chip';
-import { Input, Label, Select, Textarea } from '../../kernel/design-system/ui/field';
+import { Label, Select, Textarea } from '../../kernel/design-system/ui/field';
 import { exactTime } from '../../kernel/design-system/format';
 import { useT } from '../../kernel/i18n/i18n';
 import { create, remove, update } from '../../kernel/sync/mutations';
@@ -33,6 +33,7 @@ import { byId, list, useQuery } from '../../kernel/sync/store';
 import { useCanWrite, useMe } from '../../kernel/identity/session';
 import { now } from '../../kernel/sync/clock';
 import { asLocalInput, priorityKey, statusKey } from './incident-parts';
+import { DateTimeField } from '../../kernel/design-system/ui/date-field';
 
 /** Every line on one incident, oldest first. */
 export function useTimeline(incidentId: string): IncidentUpdate[] {
@@ -183,11 +184,10 @@ function Composer({ incident }: { incident: Incident }) {
         </Label>
         {backdate ? (
           <Label label={t('incident.happenedAt')}>
-            <Input
-              inputSize="sm"
-              type="datetime-local"
-              value={at || asLocalInput(now())}
-              onChange={(event) => setAt(event.target.value)}
+            <DateTimeField
+              small
+                value={at || asLocalInput(now())}
+              onChange={setAt}
             />
           </Label>
         ) : (

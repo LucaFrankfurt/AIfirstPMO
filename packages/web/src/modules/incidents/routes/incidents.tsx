@@ -51,7 +51,7 @@ import { statRow } from '../../../kernel/design-system/ui/stat';
 
 function SwitchedOff() {
   const t = useT();
-  return <Empty emoji="🔕" title={t('incident.offTitle')} hint={t('incident.offHint')} />;
+  return <Empty icon="offline" title={t('incident.offTitle')} hint={t('incident.offHint')} />;
 }
 
 /* ------------------------------------------------------------------ index */
@@ -119,7 +119,7 @@ export function IncidentIndex() {
           <ApplicationsPanel />
         ) : !shown.length ? (
           <Empty
-            emoji={tab === 'active' ? '🟢' : '🧯'}
+            icon={tab === 'active' ? 'check' : 'incident'}
             title={tab === 'active' ? t('incident.noneActive') : t('incident.emptyTitle')}
             hint={tab === 'active' ? t('incident.noneActiveHint') : t('incident.emptyHint')}
           />
@@ -160,7 +160,7 @@ export function IncidentDetail() {
         <Header title={t('incident.title')} />
         <div className="px-3 pt-4 sm:px-6 sm:pt-5">{trail}</div>
         <Empty
-          emoji="🧯" title={t('incident.gone')}
+          icon="incident" title={t('incident.gone')}
           action={<Button onClick={() => navigate('/incidents')}>{t('nav.backToList')}</Button>}
         />
       </>

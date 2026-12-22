@@ -64,7 +64,7 @@ export function ApplicationsPanel() {
         </form>
       )}
       {!shown.length ? (
-        <Empty emoji="🧩" title={t('incident.applicationsEmpty')} />
+        <Empty icon="stack" title={t('incident.applicationsEmpty')} />
       ) : (
         <ul className="flex list-none flex-col gap-1.5 p-0">
           {shown.map((app) => {

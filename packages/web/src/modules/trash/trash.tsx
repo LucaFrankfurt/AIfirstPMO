@@ -203,7 +203,7 @@ export function Trash() {
 
       {shown.length === 0 ? (
         <Empty
-          emoji={mode === 'deleted' ? '🗑️' : '📦'}
+          icon={mode === 'deleted' ? 'trash' : 'archive'}
           title={t(mode === 'deleted' ? 'trash.emptyDeleted' : 'trash.emptyArchived')}
           hint={t('trash.emptyHint')}
         />

@@ -27,7 +27,7 @@ than one you have to trust, and four pictures do not justify the kilobytes.
 
 The rules they follow are not a matter of taste:
 
-- **The colours were validated, not chosen.** `--chart-1` and `--chart-2` pass a
+- **The colours were validated, not chosen.** `--chart-1`, `--chart-2` and `--chart-3` pass a
   categorical check for lightness band, chroma floor, colour-blind separation
   (protanopia and deuteranopia at full severity), a normal-vision separation
   floor, and contrast against the surface. Dark mode gets its own steps, checked

@@ -82,7 +82,7 @@ export function WorkProducts({ kind, id, task, className }: {
       <span className="text-label text-muted">{t('roadmap.partOf')}</span>
       {direct.map((product) => (
         <Chip key={product.id}>
-          <Link className="text-fg hover:text-accent" to={roadmapHref(product)}>{product.name}</Link>
+          <Link className="inline-flex min-h-6 items-center text-fg hover:text-accent" to={roadmapHref(product)}>{product.name}</Link>
           {isTopic(product) && <span className="text-muted">· {t('roadmap.topic')}</span>}
           {canWrite && (
             <button
@@ -101,7 +101,7 @@ export function WorkProducts({ kind, id, task, className }: {
       ))}
       {inherited.map(({ product, via }) => (
         <Chip key={product.id} title={t(`roadmap.via.${via}` as TranslationKey)}>
-          <Link className="text-fg hover:text-accent" to={roadmapHref(product)}>{product.name}</Link>
+          <Link className="inline-flex min-h-6 items-center text-fg hover:text-accent" to={roadmapHref(product)}>{product.name}</Link>
           <span className="text-muted">· {t(`roadmap.via.${via}` as TranslationKey)}</span>
         </Chip>
       ))}

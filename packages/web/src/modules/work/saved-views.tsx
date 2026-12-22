@@ -13,7 +13,8 @@
  * the same things agrees faster; the private option is there for the half-built
  * one you are still fiddling with.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import type { Filters, Layout, View } from '@kolibri/shared';
 import { orderKey } from '@kolibri/shared';
 import { useT } from '../../kernel/i18n/i18n';
@@ -22,6 +23,7 @@ import { byId, list, useQuery } from '../../kernel/sync/store';
 import { useCanWrite, useMe, useSession } from '../../kernel/identity/session';
 import { Icon, type IconName } from '../../kernel/design-system/ui/icon';
 import { MenuButton, type MenuItem } from '../../kernel/design-system/ui/menu-button';
+import { navItem } from '../../kernel/design-system/ui/nav';
 import { Sheet, useConfirm } from '../../kernel/design-system/ui/sheet';
 import { useToast } from '../../kernel/design-system/ui/toast';
 import { DEFAULT_VIEW, type GroupBy, type ViewConfig } from './task-parts';
@@ -77,6 +79,9 @@ export const VIEW_ICONS: readonly IconName[] = [
   'board', 'calendar', 'users', 'inbox', 'cycle', 'archive',
 ];
 
+/** A view's drawing, or the bookmark: a row written by an import or an older version may name one that is not here. */
+const viewIcon = (icon: string | null | undefined): IconName => VIEW_ICONS.find((one) => one === icon) ?? 'bookmark';
+
 /**
  * The view a project opens on, if somebody pinned one.
  *
@@ -96,6 +101,47 @@ export function useProjectDefaultView(projectId: string | undefined, me: string)
   }, [projectId, me]);
 }
 
+/** The views somebody may open at one scope: a project's, or the workspace's own. */
+function useViews(workspaceId: string, projectId: string | undefined, me: string): View[] {
+  return useQuery(
+    () => list('view', (row) => row.workspace_id === workspaceId
+      && (row.project_id ?? null) === (projectId ?? null)
+      // A private view is nobody else's business, including in the list.
+      && (row.shared !== 0 || row.owner_id === me)).sort(byOrder),
+    [workspaceId, projectId, me],
+  );
+}
+
+/** The query parameter a link opens a view by. Read once, then taken off the address again. */
+const VIEW_PARAM = 'view';
+
+/**
+ * The saved views as places to go, for the panel beside the rail.
+ *
+ * A view is a filter with a name, and until now the name was only in a menu on
+ * the screen it filters — so "what is overdue everywhere" was: open the
+ * project, find the button, find the name. It is a link now, like every other
+ * thing in that panel.
+ */
+export function SavedViewLinks({ projectId }: { projectId?: string }) {
+  const t = useT();
+  const me = useMe();
+  const { workspaceId } = useSession();
+  const views = useViews(workspaceId, projectId, me);
+  if (!views.length) return null;
+  return (
+    <>
+      <div className="nav-section">{t('view.saved')}</div>
+      {views.map((row) => (
+        <Link key={row.id} className={navItem()} to={`${projectId ? `/projects/${projectId}` : '/'}?${VIEW_PARAM}=${row.id}`}>
+          <Icon name={viewIcon(row.icon)} size={16} />
+          <span className="flex-1 min-w-0 truncate">{row.name}</span>
+        </Link>
+      ))}
+    </>
+  );
+}
+
 export function SavedViews({
   view, onChange, projectId,
 }: { view: ViewConfig; onChange: (next: ViewConfig) => void; projectId?: string }) {
@@ -112,13 +158,7 @@ export function SavedViews({
   const canWrite = useCanWrite();
   const pinned = useProjectDefaultView(projectId, me);
 
-  const views = useQuery(
-    () => list('view', (row) => row.workspace_id === workspaceId
-      && (row.project_id ?? null) === (projectId ?? null)
-      // A private view is nobody else's business, including in the list.
-      && (row.shared !== 0 || row.owner_id === me)).sort(byOrder),
-    [workspaceId, projectId, me],
-  );
+  const views = useViews(workspaceId, projectId, me);
 
   // What is open: this device's own choice, or — if it has never made one —
   // the view the project is pinned to. A fallback rather than a write, so
@@ -138,6 +178,18 @@ export function SavedViews({
     select(row.id);
     onChange(configOf(row));
   };
+
+  // A link from the panel: apply what it names, then leave the address as the
+  // screen's own, so a reload does not throw away whatever was changed since.
+  const [search, setSearch] = useSearchParams();
+  const wanted = search.get(VIEW_PARAM);
+  useEffect(() => {
+    if (!wanted) return;
+    const row = views.find((one) => one.id === wanted);
+    if (row) apply(row);
+    setSearch((now) => { now.delete(VIEW_PARAM); return now; }, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per link, not per render of what it applied
+  }, [wanted]);
 
   const save = (name: string, shared: boolean, icon: string | null, id?: string) => {
     if (id) {
@@ -177,7 +229,7 @@ export function SavedViews({
       id: row.id,
       section: t('view.saved'),
       label: row.name,
-      icon: <Icon name={row.icon ?? 'bookmark'} size={14} />,
+      icon: <Icon name={viewIcon(row.icon)} size={14} />,
       selected: row.id === activeId,
       hint: row.id === pinned?.id ? t('view.isDefault')
         : row.shared === 0 ? t('view.private') : undefined,
@@ -249,8 +301,8 @@ export function SavedViews({
 
   return (
     <>
-      <MenuButton variant="secondary" size="sm" items={items} search={views.length > 6}>
-        <Icon name={active?.icon ?? 'bookmark'} size={14} />
+      <MenuButton variant="ghost" size="sm" align="end" title={t('view.saved')} items={items} search={views.length > 6}>
+        <Icon name={viewIcon(active?.icon)} size={14} />
         {/* Capped for a long view name, and at a width the button's own
             words fit under: at 140px "Gespeicherte Ansichten" was cut off on
             every screen in German, the name of the menu shortened to make room

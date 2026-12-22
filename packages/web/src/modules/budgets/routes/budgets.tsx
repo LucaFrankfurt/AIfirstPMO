@@ -12,6 +12,7 @@
  * `rollUp` is a pure function in `@kolibri/shared` rather than an endpoint.
  */
 import { useMemo, useState } from 'react';
+import { monthSpan } from '../../../kernel/design-system/format';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { COST_CATEGORIES, rollUp, type CostCategory, type Minor } from '@kolibri/shared';
 import { Header, Trail } from '../../../kernel/design-system/chrome';
@@ -21,7 +22,6 @@ import { asMoney } from '../../../kernel/design-system/ui/money';
 import { Empty } from '../../../kernel/design-system/ui/empty';
 import { Icon } from '../../../kernel/design-system/ui/icon';
 import { Button } from '../../../kernel/design-system/ui/button';
-import { Chip } from '../../../kernel/design-system/ui/chip';
 import { SectionHeading } from '../../../kernel/design-system/ui/section';
 import { useT, type TranslationKey } from '../../../kernel/i18n/i18n';
 import { list, useQuery, useRow } from '../../../kernel/sync/store';
@@ -30,7 +30,7 @@ import { TabButton, TabList } from '../../../kernel/design-system/ui/tabs';
 import { useCanWrite, useFeature } from '../../../kernel/identity/session';
 import { pageBody } from '../../../kernel/design-system/ui/page';
 import { DataTable, Td, Th, Tr, cellLink } from '../../../kernel/design-system/ui/data-table';
-import { Actuals } from '../actuals';
+import { Actuals, RecordSpend } from '../actuals';
 import { BudgetForm, BudgetSettings } from '../budget-settings';
 import { Dashboard } from '../dashboard';
 import { Plan } from '../plan';
@@ -39,7 +39,7 @@ import { Scenarios } from '../scenarios';
 /** The screen every budget route shows when the workspace has not switched it on. */
 function SwitchedOff() {
   const t = useT();
-  return <Empty emoji="🔕" title={t('budget.offTitle')} hint={t('budget.offHint')} />;
+  return <Empty icon="offline" title={t('budget.offTitle')} hint={t('budget.offHint')} />;
 }
 
 /**
@@ -144,7 +144,7 @@ export function BudgetIndex() {
       </Header>
 
       {!budgets.length ? (
-        <Empty emoji="💶" title={t('budget.emptyTitle')} hint={t('budget.emptyHint')} />
+        <Empty icon="wallet" title={t('budget.emptyTitle')} hint={t('budget.emptyHint')} />
       ) : (
         <div className={pageBody}>
           {/* The list first, then what it adds up to.
@@ -187,13 +187,13 @@ export function BudgetIndex() {
                         })}
                       </span>
                     </Td>
-                    <Td>{totals.period.from} → {totals.period.to}</Td>
+                    <Td>{monthSpan(totals.period.from, totals.period.to)}</Td>
                     <Td>{t(`budget.status.${budget.status}` as TranslationKey)}</Td>
-                    <Td numeric>{budget.approved ? asMoney(budget.approved, totals.currency) : '—'}</Td>
-                    <Td numeric>{asMoney(totals.planned, totals.currency)}</Td>
-                    <Td numeric>{asMoney(totals.actual, totals.currency)}</Td>
-                    <Td numeric>{asMoney(totals.forecast, totals.currency)}</Td>
-                    <Td numeric><Variance value={totals.variance} currency={totals.currency} /></Td>
+                    <Td numeric>{budget.approved ? asMoney(budget.approved, totals.currency, true) : '—'}</Td>
+                    <Td numeric>{asMoney(totals.planned, totals.currency, true)}</Td>
+                    <Td numeric>{asMoney(totals.actual, totals.currency, true)}</Td>
+                    <Td numeric>{asMoney(totals.forecast, totals.currency, true)}</Td>
+                    <Td numeric><Variance value={totals.variance} currency={totals.currency} short /></Td>
                     <Td><Health totals={totals} /></Td>
                   </Tr>
                 ))}
@@ -245,16 +245,16 @@ export function BudgetIndex() {
   );
 }
 
-const TABS = ['dashboard', 'plan', 'actuals', 'scenarios', 'settings'] as const;
+const TABS = ['dashboard', 'plan', 'actuals', 'scenarios'] as const;
 
-type Tab = (typeof TABS)[number];
+/** The settings are a place too, and not one of the four a budget is read in: they are the icon beside the strip. */
+type Tab = (typeof TABS)[number] | 'settings';
 
-const TAB_KEY: Record<Tab, TranslationKey> = {
+const TAB_KEY: Record<(typeof TABS)[number], TranslationKey> = {
   dashboard: 'budget.tabDashboard',
   plan: 'budget.tabPlan',
   actuals: 'budget.tabActuals',
   scenarios: 'budget.tabScenarios',
-  settings: 'project.tabSettings',
 };
 
 export function BudgetDetail() {
@@ -264,8 +264,11 @@ export function BudgetDetail() {
   const budget = useRow('budget', id);
   const navigate = useNavigate();
   const [search, setSearch] = useSearchParams();
-  const asked = search.get('tab');
-  const [tab, setTab] = useState<Tab>(TABS.includes(asked as Tab) ? asked as Tab : 'dashboard');
+  const asked = search.get('tab') as Tab;
+  const tab: Tab = asked === 'settings' || TABS.includes(asked) ? asked : 'dashboard';
+  const go = (name: Tab) => setSearch(name === 'dashboard' ? {} : { tab: name }, { replace: true });
+  const canWrite = useCanWrite();
+  const [recording, setRecording] = useState(false);
   const strip = useTabStrip(tab);
   // Which scenario the dashboard is drawing. Held here rather than in the URL:
   // it is a lens somebody is looking through, not a place they navigated to.
@@ -282,7 +285,7 @@ export function BudgetDetail() {
           <Trail parts={[{ to: '/budgets', label: t('budget.title'), icon: <Icon name="wallet" size={13} /> }]} />
         </div>
         <Empty
-          emoji="🕳️" title={t('project.notFound')} hint={t('project.notFoundHint')}
+          icon="search" title={t('project.notFound')} hint={t('project.notFoundHint')}
           action={<Button onClick={() => navigate('/budgets')}>{t('nav.backToList')}</Button>}
         />
       </>
@@ -291,32 +294,38 @@ export function BudgetDetail() {
 
   return (
     <>
-      <Header title={budget.name}>
-        <Chip>{budget.currency}</Chip>
+      <Header
+        title={budget.name}
+        trail={[{ to: '/budgets', label: t('budget.title') }]}
+        tabs={(
+          <TabList ref={strip} className="tabs">
+            {TABS.map((name, at) => (
+              <TabButton
+                key={name} active={tab === name}
+                // The settings are under no tab, and the strip still has to be reachable.
+                {...(tab === 'settings' && at === 0 ? { tabIndex: 0 } : {})}
+                onClick={() => go(name)}
+              >
+                {t(TAB_KEY[name])}
+              </TabButton>
+            ))}
+          </TabList>
+        )}
+      >
         <Health totals={totals} />
+        <Button
+          variant="ghost" size="icon" className={tab === 'settings' ? 'bg-active text-fg' : undefined}
+          aria-current={tab === 'settings' ? 'page' : undefined}
+          title={t('project.tabSettings')} aria-label={t('project.tabSettings')} onClick={() => go('settings')}
+        >
+          <Icon name="settings" size={17} />
+        </Button>
+        {canWrite && (
+          <Button variant="primary" title={t('budget.addActual')} onClick={() => setRecording(true)}>
+            <Icon name="plus" size={16} /> <span className="hide-sm">{t('budget.addActual')}</span>
+          </Button>
+        )}
       </Header>
-
-      {/* Above the tabs, for the reason the project and KPI screens put it
-          there: the tabs are places inside this budget and the trail is the way
-          out of it. */}
-      <div className="px-3 pt-3 sm:px-6">
-        <Trail parts={[{ to: '/budgets', label: t('budget.title'), icon: <Icon name="wallet" size={13} /> }]} />
-      </div>
-
-      <TabList ref={strip} className="tabs" style={{ padding: '0 12px' }}>
-        {TABS.map((name) => (
-          <TabButton
-            key={name}
-            active={tab === name}
-            onClick={() => {
-              setTab(name);
-              setSearch(name === 'dashboard' ? {} : { tab: name }, { replace: true });
-            }}
-          >
-            {t(TAB_KEY[name])}
-          </TabButton>
-        ))}
-      </TabList>
 
       {scenario && tab === 'dashboard' && (
         <div className="scenario-bar">
@@ -326,11 +335,12 @@ export function BudgetDetail() {
         </div>
       )}
 
-      {tab === 'dashboard' && <Dashboard budget={budget} totals={totals} />}
+      {tab === 'dashboard' && <Dashboard budget={budget} totals={totals} onPlan={canWrite ? () => go('plan') : undefined} />}
       {tab === 'plan' && <Plan budget={budget} />}
       {tab === 'actuals' && <Actuals budget={budget} />}
       {tab === 'scenarios' && <Scenarios budget={budget} showing={scenarioId} onShow={setScenarioId} />}
       {tab === 'settings' && <BudgetSettings budget={budget} />}
+      {recording && <RecordSpend budget={budget} onClose={() => setRecording(false)} />}
     </>
   );
 }

@@ -21,20 +21,18 @@ export const buttonVariants = cva(
   + 'disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0',
   {
     /*
-     * Hierarchy by fill rather than by outline.
+     * Three weights, and a bar gets one of the first.
      *
-     * `secondary` was a white button with a grey border, which on a white page
-     * is a rectangle drawn around a word, and every toolbar was a row of them.
-     * It is tonal now: made of `fill`, the surface one step below the page, so
-     * it reads as a control without a line around it and the one filled button
-     * in a bar is the only thing that is loud. `danger` keeps its outline on
-     * purpose — a destructive action should look different from every other
-     * button in the dialog, not only differently coloured.
+     * `primary` is filled: the one thing a screen is for. `secondary` is a
+     * line on the page's own surface, and `ghost` is a word until the pointer
+     * is on it. Secondary was a tonal pill for a while, made of the same grey
+     * as the chips beside it — and there were 112 of those on one screen, of
+     * which five could be pressed. A fact is plain text now (`chip.tsx`), so a
+     * line around a word means "press me" again and nothing else has one.
      *
-     * Every shape is a pill. Buttons are the one thing on screen that is round
-     * at the ends, so a button can be told from a field or a card by its shape
-     * alone; `rounded-full` is not a step of the radius scale because it is not
-     * a radius, it is "as round as the height allows".
+     * The corner is a control's corner, 8px, the same as a field's: a button
+     * and the field next to it are two parts of one row. Pills at 32px beside
+     * square fields read as two kits.
      */
     variants: {
       variant: {
@@ -43,7 +41,7 @@ export const buttonVariants = cva(
         // the sidebar's and the phone bar's — loud enough to find and quieter
         // than the filled button a screen's own header carries.
         soft: 'bg-accent-soft text-accent hover:bg-accent-soft/70',
-        secondary: 'bg-fill text-fg hover:bg-active',
+        secondary: 'border border-line-strong bg-bg text-fg hover:bg-hover',
         ghost: 'text-soft hover:bg-hover hover:text-fg',
         danger: 'border border-danger/40 text-danger hover:bg-danger/10',
         link: 'text-accent underline-offset-4 hover:underline',
@@ -51,14 +49,14 @@ export const buttonVariants = cva(
       size: {
         // 36px and 32px: comfortably above the 24px target that makes a phone
         // frustrating, without the chunkiness of a touch-only design.
-        // The padding is what it was before the pill: a canvas toolbar at 340px
-        // is exactly as wide as its buttons, and 4px more on each was 7px too many
+        // The padding is tight on purpose: a canvas toolbar at 340px is exactly
+        // as wide as its buttons, and 4px more on each was 7px too many
         // (`check:responsive`).
-        default: 'h-9 rounded-full px-3.5 text-body',
-        sm: 'h-8 rounded-full px-2.5 text-label',
-        lg: 'h-11 rounded-full px-5 text-body',
-        icon: 'size-9 rounded-full',
-        iconSm: 'size-8 rounded-full',
+        default: 'h-9 rounded-sm px-3.5 text-body',
+        sm: 'h-8 rounded-sm px-2.5 text-label',
+        lg: 'h-11 rounded-sm px-5 text-body',
+        icon: 'size-9 rounded-sm',
+        iconSm: 'size-8 rounded-sm',
       },
       block: { true: 'w-full', false: '' },
     },

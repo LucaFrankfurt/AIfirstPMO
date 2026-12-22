@@ -10,7 +10,7 @@
  * guide is to be left, not to be read twice.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Header } from '../../../kernel/design-system/chrome';
 import {
   AssistantDiagram, AutomationDiagram, CaptureDiagram, ChatDiagram,
@@ -23,7 +23,7 @@ import { cardId, sectionFor, type GuideSection } from '../guide';
 import { useT, type TranslationKey } from '../../../kernel/i18n/i18n';
 import { Button } from '../../../kernel/design-system/ui/button';
 import { buttonVariants } from '../../../kernel/design-system/ui/button';
-import { SHOW_CHECKLIST, START_TOUR } from '../tour';
+import { showChecklist, START_TOUR } from '../tour';
 import { useTabStrip } from '../../../kernel/design-system/tab-strip';
 import { TabButton, TabList } from '../../../kernel/design-system/ui/tabs';
 import { pageBody } from '../../../kernel/design-system/ui/page';
@@ -106,6 +106,7 @@ const Principle = ({ icon, title, body }: { icon: string; title: TranslationKey;
 
 function Overview() {
   const t = useT();
+  const navigate = useNavigate();
   return (
     <>
       <p className="guide-lead">{t('guide.intro')}</p>
@@ -135,7 +136,7 @@ function Overview() {
         <Button size="sm" onClick={() => window.dispatchEvent(new CustomEvent(START_TOUR))}>
           <Icon name="play" size={13} /> {t('guide.restartTour')}
         </Button>
-        <Button size="sm" onClick={() => window.dispatchEvent(new CustomEvent(SHOW_CHECKLIST))}>
+        <Button size="sm" onClick={() => { showChecklist(); navigate('/'); }}>
           <Icon name="check" size={13} /> {t('guide.showChecklist')}
         </Button>
       </div>
@@ -392,14 +393,18 @@ export function Help() {
 
   return (
     <>
-      <Header title={t('guide.title')} />
-      <TabList ref={strip} className="tabs" style={{ padding: '0 12px' }}>
-        {(Object.keys(SECTION_KEY) as Section[]).map((name) => (
-          <TabButton key={name} active={section === name} onClick={() => choose(name)}>
-            {t(SECTION_KEY[name])}
-          </TabButton>
-        ))}
-      </TabList>
+      <Header
+        title={t('guide.title')}
+        tabs={(
+          <TabList ref={strip} className="tabs">
+            {(Object.keys(SECTION_KEY) as Section[]).map((name) => (
+              <TabButton key={name} active={section === name} onClick={() => choose(name)}>
+                {t(SECTION_KEY[name])}
+              </TabButton>
+            ))}
+          </TabList>
+        )}
+      />
       <div className={cn(pageBody, 'guide')}>
         {section === 'overview' && <Overview />}
         {section === 'hierarchy' && <Hierarchy />}

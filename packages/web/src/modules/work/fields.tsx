@@ -25,7 +25,7 @@ import { buttonVariants } from '../../kernel/design-system/ui/button';
 import { chipVariants } from '../../kernel/design-system/ui/chip';
 import { Input, Select, Textarea, formField } from '../../kernel/design-system/ui/field';
 import { InfoTip } from '../../kernel/design-system/ui/info-tip';
-import { DateField } from './task-parts';
+import { DateField } from '../../kernel/design-system/ui/date-field';
 
 export const kindKey = (kind: string): TranslationKey => `field.kind.${kind}` as TranslationKey;
 

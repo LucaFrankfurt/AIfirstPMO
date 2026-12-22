@@ -25,6 +25,7 @@ import { Avatar } from '../../kernel/design-system/ui/avatar';
 import { Icon } from '../../kernel/design-system/ui/icon';
 import { useConfirm } from '../../kernel/design-system/ui/sheet';
 import { useToast } from '../../kernel/design-system/ui/toast';
+import { DateField } from '../../kernel/design-system/ui/date-field';
 
 /**
  * Minutes on the clock right now, for a row that is still running.
@@ -177,10 +178,10 @@ export function TaskTime({ taskId, projectId }: { taskId: string; projectId: str
             onChange={(event) => setAmount(event.target.value)}
             onKeyDown={(event) => event.key === 'Enter' && log()}
           />
-          <Input type="date" style={{ width: 148 }}
-            aria-label={t('time.date')}
+          <DateField className="w-[148px]"
+            label={t('time.date')}
             value={date}
-            onChange={(event) => setDate(event.target.value)}
+            onChange={(value) => setDate(value ?? '')}
           />
           <Input
             className="flex-1 min-w-0" style={{ minWidth: 120 }}

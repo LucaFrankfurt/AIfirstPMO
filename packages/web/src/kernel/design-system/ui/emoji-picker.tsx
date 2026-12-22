@@ -16,7 +16,7 @@
  * on the trigger as it is, and offered back as the first cell of the grid so
  * that opening the picker to change something else cannot silently swap it.
  */
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Popover, PopoverContent, PopoverTrigger } from './popover';
 import { buttonVariants } from './button';
 import { cn } from '../cn';
@@ -29,7 +29,7 @@ export function EmojiPicker({ value, onChange, fallback, id }: {
   /** Called with the new icon, or `null` when it is cleared. */
   onChange: (next: string | null) => void;
   /** Drawn on the trigger when nothing is stored: what this kind of thing gets by default. */
-  fallback?: string;
+  fallback?: ReactNode;
   /** For a `<label htmlFor>` beside it. */
   id?: string;
 }) {

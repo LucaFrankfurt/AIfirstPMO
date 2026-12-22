@@ -18,6 +18,7 @@ import { Sheet } from '../../kernel/design-system/ui/sheet';
 import { useToast } from '../../kernel/design-system/ui/toast';
 import { Chip } from '../../kernel/design-system/ui/chip';
 import { today } from '../../kernel/design-system/format';
+import { DateField } from '../../kernel/design-system/ui/date-field';
 
 const LAST_PROJECT_KEY = 'kolibri.last-project';
 
@@ -262,9 +263,10 @@ export function QuickAdd({ onClose, projectId: initialProject, cycleId }: { onCl
                 read as a field that had failed to load. The word is the fix. */}
             <label className="flex items-center gap-1.5 text-label">
               <span className="text-muted">{t('task.due')}</span>
-              <Input
-                type="date" style={{ width: 152 }} aria-label={t('task.due')}
-                value={effective.due} onChange={(event) => setDue(event.target.value)}
+              <DateField
+                soon
+                className="w-[152px]" label={t('task.due')}
+                value={effective.due} onChange={(value) => setDue(value ?? '')}
               />
             </label>
 

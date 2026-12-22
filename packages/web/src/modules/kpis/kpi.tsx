@@ -164,65 +164,71 @@ export function MeasureChart({ actual, target, kpi, caption }: {
         {target.length > 0 && <span><i style={{ background: 'var(--fg-soft)' }} aria-hidden /> {t('kpi.target')}</span>}
       </div>
       {/* Both ends of the scale, because it does not start at zero. */}
-      <div className="chart-scale"><span>{measure(Math.round(top), kpi)}</span><span>{measure(Math.round(bottom), kpi)}</span></div>
-      <div
-        className="chart-plot lines"
-        style={{ height: 190 }}
-        role="img"
-        aria-label={caption}
-        onPointerLeave={() => setHover(null)}
-        onPointerMove={(event) => {
-          const box = event.currentTarget.getBoundingClientRect();
-          const ratio = (event.clientX - box.left) / box.width;
-          // Nearest reading in *time*, not the nearest index: with an uneven
-          // series those are different points, and the crosshair should land on
-          // the one under the pointer.
-          const wanted = first + ratio * span;
-          let best = 0;
-          for (let index = 1; index < actual.length; index++) {
-            const here = Date.parse(`${actual[index].on}T00:00:00Z`);
-            if (Math.abs(here - wanted) < Math.abs(Date.parse(`${actual[best].on}T00:00:00Z`) - wanted)) best = index;
-          }
-          setHover(best);
-        }}
-      >
-        <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="lines-svg">
-          {[0, 50, 100].map((line) => (
-            <line key={line} x1="0" x2="100" y1={line} y2={line} className="grid-line" vectorEffect="non-scaling-stroke" />
-          ))}
-          {hover !== null && actual[hover] && (
-            <line
-              x1={x(actual[hover].on)} x2={x(actual[hover].on)} y1="0" y2="100"
-              className="crosshair" vectorEffect="non-scaling-stroke"
-            />
-          )}
-          {target.length > 1 && (
+      <div className="chart-box">
+        <div className="chart-scale"><span>{measure(Math.round(top), kpi)}</span><span>{measure(Math.round(bottom), kpi)}</span></div>
+        <div
+          className="chart-plot lines"
+          style={{ height: 190 }}
+          role="img"
+          aria-label={caption}
+          onPointerLeave={() => setHover(null)}
+          onPointerMove={(event) => {
+            const box = event.currentTarget.getBoundingClientRect();
+            const ratio = (event.clientX - box.left) / box.width;
+            // Nearest reading in *time*, not the nearest index: with an uneven
+            // series those are different points, and the crosshair should land on
+            // the one under the pointer.
+            const wanted = first + ratio * span;
+            let best = 0;
+            for (let index = 1; index < actual.length; index++) {
+              const here = Date.parse(`${actual[index].on}T00:00:00Z`);
+              if (Math.abs(here - wanted) < Math.abs(Date.parse(`${actual[best].on}T00:00:00Z`) - wanted)) best = index;
+            }
+            setHover(best);
+          }}
+        >
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="lines-svg">
+            {[0, 50, 100].map((line) => (
+              <line key={line} x1="0" x2="100" y1={line} y2={line} className="grid-line" vectorEffect="non-scaling-stroke" />
+            ))}
+            {hover !== null && actual[hover] && (
+              <line
+                x1={x(actual[hover].on)} x2={x(actual[hover].on)} y1="0" y2="100"
+                className="crosshair" vectorEffect="non-scaling-stroke"
+              />
+            )}
+            {target.length > 1 && (
+              <polyline
+                points={path(target)} fill="none" stroke="var(--fg-soft)" strokeWidth="2"
+                strokeDasharray="4 3" strokeLinejoin="round" vectorEffect="non-scaling-stroke"
+              />
+            )}
             <polyline
-              points={path(target)} fill="none" stroke="var(--fg-soft)" strokeWidth="2"
-              strokeDasharray="4 3" strokeLinejoin="round" vectorEffect="non-scaling-stroke"
+              points={path(actual)} fill="none" stroke="var(--chart-1)" strokeWidth="2"
+              strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke"
             />
+            {/* A single reading has no line to draw, and a dot is the honest
+                picture of one measurement. A line of no length with round ends,
+                because a circle here is stretched with the plot. */}
+            {actual.length === 1 && (
+              <line
+                x1={x(actual[0].on)} x2={x(actual[0].on)} y1={y(actual[0].value)} y2={y(actual[0].value)}
+                stroke="var(--chart-1)" strokeWidth="9" strokeLinecap="round" vectorEffect="non-scaling-stroke"
+              />
+            )}
+          </svg>
+          {hover !== null && actual[hover] && (
+            <span className="chart-tip pinned" role="status" style={{ left: `${x(actual[hover].on)}%` }}>
+              {shortDate(actual[hover].on)} · {measure(actual[hover].value, kpi)}
+            </span>
           )}
-          <polyline
-            points={path(actual)} fill="none" stroke="var(--chart-1)" strokeWidth="2"
-            strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke"
-          />
-          {/* A single reading has no line to draw, and a dot is the honest
-              picture of one measurement. */}
-          {actual.length === 1 && (
-            <circle cx={x(actual[0].on)} cy={y(actual[0].value)} r="2.5" fill="var(--chart-1)" vectorEffect="non-scaling-stroke" />
-          )}
-        </svg>
-        {hover !== null && actual[hover] && (
-          <span className="chart-tip pinned" role="status" style={{ left: `${x(actual[hover].on)}%` }}>
-            {shortDate(actual[hover].on)} · {measure(actual[hover].value, kpi)}
+        </div>
+        <div className="chart-axis">
+          <span className="flex-1">{shortDate(actual[0].on)}</span>
+          <span style={{ flex: 1, textAlign: 'end' }}>
+            {shortDate((target.length ? target[target.length - 1] : actual[actual.length - 1]).on)}
           </span>
-        )}
-      </div>
-      <div className="chart-axis">
-        <span className="flex-1">{shortDate(actual[0].on)}</span>
-        <span style={{ flex: 1, textAlign: 'end' }}>
-          {shortDate((target.length ? target[target.length - 1] : actual[actual.length - 1]).on)}
-        </span>
+        </div>
       </div>
       <figcaption>{caption}</figcaption>
       <Table

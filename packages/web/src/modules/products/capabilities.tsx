@@ -75,7 +75,7 @@ export function Capabilities() {
         </div>
       )}
       {!capabilities.length ? (
-        <Empty emoji="🏷️" title={t('product.noCapabilities')} hint={t('product.noCapabilitiesHint')} />
+        <Empty icon="tag" title={t('product.noCapabilities')} hint={t('product.noCapabilitiesHint')} />
       ) : (
         <div className="table-wrap">
           <DataTable>

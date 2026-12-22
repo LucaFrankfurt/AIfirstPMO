@@ -255,7 +255,7 @@ export function GanttView({ tasks, onOpen, projectId }: {
     commit({ id: task.id, mode: 'move', originX: 0, start: bounds.start, due: bounds.end, days });
   }
 
-  if (!tasks.length) return <Empty emoji="📅" title={t('view.emptyTitle')} hint={t('view.emptyHint')} guide="planning" />;
+  if (!tasks.length) return <Empty icon="calendar" title={t('view.emptyTitle')} hint={t('view.emptyHint')} guide="planning" />;
 
   const rowOf = new Map(dated.map((task, index) => [task.id, index]));
   const width = totalDays * dayWidth;

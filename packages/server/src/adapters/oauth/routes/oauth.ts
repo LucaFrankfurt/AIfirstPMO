@@ -127,7 +127,7 @@ const page = (title: string, body: string): string => `
   ul { padding-inline-start: 18px; margin: 14px 0; font-size: 13.5px; }
   li { margin: 4px 0; }
   button, .btn { display: block; width: 100%; box-sizing: border-box; padding: 11px 14px; border-radius: 9px; font-size: 14px; font-weight: 550; cursor: pointer; text-align: center; text-decoration: none; }
-  .primary { background: #5b5bd6; color: #fff; border: none; }
+  .primary { background: #076171; color: #fff; border: none; }
   .plain { background: none; border: 1px solid #d6dae2; color: inherit; margin-top: 8px; }
   code { font-family: ui-monospace, monospace; font-size: 12.5px; }
 </style>

@@ -9,9 +9,8 @@ import { cn } from '../cn';
  * hack in this file: a textarea that grows with its content, without a resize
  * observer and without a hidden mirror element.
  */
-const control = cva(
-  'w-full bg-raised text-fg placeholder:text-muted transition-shadow '
-  + 'border border-line-strong rounded-sm '
+export const control = cva(
+  'w-full text-fg placeholder:text-muted transition-shadow border rounded-sm '
   + 'outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/25 '
   + 'disabled:opacity-60 disabled:cursor-not-allowed aria-invalid:border-danger aria-invalid:ring-danger/25',
   {
@@ -22,17 +21,34 @@ const control = cva(
         default: 'h-9 px-2.5 text-input sm:text-body',
         sm: 'h-8 px-2 text-input sm:text-label',
       },
+      // The value alone until the pointer is on it. For a property beside its
+      // name, where eleven boxes in a column were eleven boxes to look past.
+      quiet: {
+        true: 'h-8 border-transparent bg-transparent px-2.5 sm:text-label hover:bg-hover',
+        false: 'border-line-strong bg-raised',
+      },
     },
-    defaultVariants: { inputSize: 'default' },
+    defaultVariants: { inputSize: 'default', quiet: false },
   },
 );
 
-export const Input = ({ className, inputSize, ...props }: ComponentProps<'input'> & VariantProps<typeof control>) => (
-  <input className={cn(control({ inputSize }), className)} {...props} />
+export const Input = ({ className, inputSize, quiet, ...props }: ComponentProps<'input'> & VariantProps<typeof control>) => (
+  <input className={cn(control({ inputSize, quiet }), className)} {...props} />
 );
 
-export const Select = ({ className, inputSize, ...props }: ComponentProps<'select'> & VariantProps<typeof control>) => (
-  <select className={cn(control({ inputSize }), 'cursor-pointer pr-8', className)} {...props} />
+/**
+ * A choice from a short list — a real `<select>`, drawn as one of ours.
+ *
+ * The list it opens was the operating system's: a grey box in another font over
+ * a dark screen. `app.css` opts it into `appearance: base-select`, which hands
+ * the popup to the stylesheet and leaves everything a select already is — the
+ * keyboard, typing to find a row, the form value, what a screen reader says —
+ * where it was. A browser without it shows its own list under the same closed
+ * field, and a phone shows the picker its owner knows; a hundred and thirty of
+ * these were not worth a second implementation of a listbox to change that.
+ */
+export const Select = ({ className, inputSize, quiet, ...props }: ComponentProps<'select'> & VariantProps<typeof control>) => (
+  <select className={cn(control({ inputSize, quiet }), 'select cursor-pointer', className)} {...props} />
 );
 
 export const Textarea = ({ className, ...props }: ComponentProps<'textarea'>) => (

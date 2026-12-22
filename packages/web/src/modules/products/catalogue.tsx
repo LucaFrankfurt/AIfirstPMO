@@ -86,7 +86,7 @@ export function Catalogue({ only }: { only: ProductKind }) {
      */
     return (
       <Empty
-        emoji="🏷️"
+        icon="tag"
         title={archivedCount > 0 ? t('product.allArchived') : t('product.emptyTitle')}
         hint={archivedCount > 0 ? t('product.allArchivedHint', { count: String(archivedCount) }) : t('product.emptyHint')}
         action={archivedCount > 0

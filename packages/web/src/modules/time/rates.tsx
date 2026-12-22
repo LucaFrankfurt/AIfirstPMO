@@ -31,6 +31,7 @@ import { pageBody } from '../../kernel/design-system/ui/page';
 import { statHint, statLabel, statRow, statTile, statValue } from '../../kernel/design-system/ui/stat';
 import { cn } from '../../kernel/design-system/cn';
 import { DataTable, Td, Th, Tr, tableCell } from '../../kernel/design-system/ui/data-table';
+import { DateField } from '../../kernel/design-system/ui/date-field';
 
 export const rateKindKey = (kind: string): TranslationKey => `rate.kind.${kind}` as TranslationKey;
 
@@ -128,7 +129,7 @@ export function Timesheet() {
       </div>
 
       {!sheet.rows.length ? (
-        <Empty emoji="🗓️" title={t('timesheet.emptyTitle')} hint={t('timesheet.emptyHint')} />
+        <Empty icon="calendar" title={t('timesheet.emptyTitle')} hint={t('timesheet.emptyHint')} />
       ) : (
         <>
           <div className="table-wrap">
@@ -252,7 +253,7 @@ export function CostReport() {
   const nameOf = useMemo(() => new Map(members.map((m) => [m.id, m.name])), [members]);
 
   if (!within.length) {
-    return <Empty emoji="🧮" title={t('rate.noTime')} hint={t('rate.noTimeHint')} />;
+    return <Empty icon="wallet" title={t('rate.noTime')} hint={t('rate.noTimeHint')} />;
   }
 
   return (
@@ -574,7 +575,7 @@ function RateForm({ members, projects, onClose }: {
 
       <div className={formField}>
         <label htmlFor="r-from">{t('rate.startsOn')}</label>
-        <Input id="r-from" type="date" value={form.starts_on} onChange={(event) => setForm({ ...form, starts_on: event.target.value })} />
+        <DateField id="r-from" value={form.starts_on} onChange={(value) => setForm({ ...form, starts_on: value ?? '' })} />
         <span className="text-label text-muted">{t('rate.startsOnHint')}</span>
       </div>
 

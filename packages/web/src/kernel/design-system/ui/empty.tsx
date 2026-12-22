@@ -1,11 +1,16 @@
 /** An empty screen that says what to do next. */
 import { type ReactNode } from 'react';
 import type { GuideTarget } from '../../../modules/guide/guide';
+import { Icon, type IconName } from './icon';
 
 export function Empty({
-  emoji = '🌱', title, hint, action, guide,
+  icon = 'sparkle', title, hint, action, guide,
 }: {
-  emoji?: string;
+  /**
+   * Out of the app's own set, never an emoji: eighty of those stood here, each
+   * in the colours and the drawing style of whichever system it was seen on.
+   */
+  icon?: IconName;
   title: string;
   hint?: string;
   action?: ReactNode;
@@ -15,7 +20,7 @@ export function Empty({
   return (
     // `empty` draws nothing; the walkthrough counts the guide links inside one.
     <div className="empty flex flex-col items-center gap-2 px-4 py-11 text-center text-muted">
-      <div className="text-display leading-none" aria-hidden="true">{emoji}</div>
+      <span className="mb-1 grid size-11 place-items-center rounded bg-sunken text-soft"><Icon name={icon} size={21} /></span>
       <strong className="text-fg">{title}</strong>
       {hint && <span className="max-w-[340px]">{hint}</span>}
       {action}

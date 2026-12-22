@@ -188,7 +188,7 @@ export function DesignCatalog() {
           <Button size="sm" onClick={() => toast(t('design.sample'))}>{t('design.showToast')}</Button>
           <Progress value={3} total={5} className="w-48" />
         </Row>
-        <Empty emoji="🌱" title={t('design.emptyTitle')} hint={t('design.emptyHint')} />
+        <Empty icon="sparkle" title={t('design.emptyTitle')} hint={t('design.emptyHint')} />
 
         <SectionHeading>{t('design.people')}</SectionHeading>
         <Row components="Avatar · AvatarStack">

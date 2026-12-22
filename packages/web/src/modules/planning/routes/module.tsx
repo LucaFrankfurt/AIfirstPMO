@@ -49,7 +49,7 @@ export function ModulePage() {
           <Trail parts={[{ to: '/projects', label: t('nav.projects'), icon: <Icon name="board" size={13} /> }]} />
         </div>
         <Empty
-          emoji="🕳️" title={t('module.notFound')}
+          icon="search" title={t('module.notFound')}
           action={<Button onClick={() => navigate('/projects')}>{t('nav.backToList')}</Button>}
         />
       </>

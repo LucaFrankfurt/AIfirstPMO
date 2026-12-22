@@ -16,6 +16,7 @@ import { create, remove, update } from '../../kernel/sync/mutations';
 import { list, useQuery } from '../../kernel/sync/store';
 import { useCanWrite } from '../../kernel/identity/session';
 import { cn } from '../../kernel/design-system/cn';
+import { DateField } from '../../kernel/design-system/ui/date-field';
 
 export function BudgetSettings({ budget }: { budget: Budget }) {
   const t = useT();
@@ -116,22 +117,22 @@ function BudgetFields({ budget, onChange, disabled }: {
       <div className={formRow}>
         <div className={cn(formField, 'flex-1 min-w-0')}>
           <label htmlFor="b-from">{t('budget.periodStart')}</label>
-          <Input
+          <DateField
             id="b-from"
-            type="date"
+           
             disabled={disabled}
             value={budget.period_start ?? ''}
-            onChange={(event) => onChange({ period_start: event.target.value || null })}
+            onChange={(value) => onChange({ period_start: value })}
           />
         </div>
         <div className={cn(formField, 'flex-1 min-w-0')}>
           <label htmlFor="b-to">{t('budget.periodEnd')}</label>
-          <Input
+          <DateField
             id="b-to"
-            type="date"
+           
             disabled={disabled}
             value={budget.period_end ?? ''}
-            onChange={(event) => onChange({ period_end: event.target.value || null })}
+            onChange={(value) => onChange({ period_end: value })}
           />
           {/* What an empty field does, said out loud. It used to mean a period
               one month long, which nobody would have guessed and nothing said

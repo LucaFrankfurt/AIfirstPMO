@@ -307,7 +307,7 @@ const SHELL = new Set([
   'server/src/backends.ts',
   // The push relay's own process: run by the app's publisher, never by a server.
   'server/src/relay.ts',
-  'web/src/main.tsx', 'web/src/App.tsx', 'web/src/AppShell.tsx',
+  'web/src/main.tsx', 'web/src/App.tsx', 'web/src/AppShell.tsx', 'web/src/Areas.tsx',
   'web/src/CommandPalette.tsx', 'web/src/wiring.ts',
   'web/vite.config.ts', 'web/capacitor.config.ts',
   'mcp/src/index.ts',

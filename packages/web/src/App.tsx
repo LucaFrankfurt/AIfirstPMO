@@ -1,6 +1,7 @@
-import { Component, Suspense, lazy, useEffect, useState, type ReactNode } from 'react';
+import { Component, Suspense, lazy, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { AppShell } from './AppShell';
+import { AreaScreen, More } from './Areas';
 import { TaskDetail } from './modules/work/TaskDetail';
 import { Empty } from './kernel/design-system/ui/empty';
 import { Sheet } from './kernel/design-system/ui/sheet';
@@ -13,7 +14,7 @@ import { ServerPicker } from './kernel/identity/routes/ServerPicker';
 import { needsServer } from './kernel/sync/server';
 import { Portfolio } from './modules/planning/portfolio';
 import { Planner } from './modules/planning/planner';
-import { Inbox, More, MyWork } from './modules/work/routes/personal';
+import { Inbox, MyWork } from './modules/work/routes/personal';
 import { Search } from './kernel/search/routes/search';
 import { ProjectList, ProjectNew, ProjectPage } from './modules/planning/routes/projects';
 import { CyclePage } from './modules/planning/routes/cycle';
@@ -62,7 +63,7 @@ const PagesKnowledge = lazy(() => import('./modules/pages/routes/knowledge').the
 const PagesFiles = lazy(() => import('./modules/pages/routes/files').then((m) => ({ default: m.PagesFiles })));
 const Help = lazy(() => import('./modules/guide/routes/help').then((m) => ({ default: m.Help })));
 const Settings = lazy(() => import('./modules/operations/routes/settings').then((m) => ({ default: m.Settings })));
-import { backgroundOf, stackDepth, useOpenTask, useTaskRef } from './kernel/design-system/navigation';
+import { backgroundOf, ShownTask, stackDepth, useOpenTask, useTaskRef } from './kernel/design-system/navigation';
 import { useFeatures, useSession } from './kernel/identity/session';
 import { useI18n, useT, type Locale, type TranslationKey } from './kernel/i18n/i18n';
 import { warmFrame } from './modules/pages/frame';
@@ -85,7 +86,11 @@ function TaskRoute() {
   };
   return (
     <ScreenBoundary screen={id} sheet={close} {...failure(t)}>
-      <TaskDetail taskId={taskId} onClose={close} onOpen={openTask} />
+      <TaskDetail
+        taskId={taskId} onClose={close} onOpen={openTask}
+        onStep={(next) => navigate(`/t/${next}`, { replace: true, state: { ...location.state as object, reply: undefined } })}
+        reply={!!(location.state as { reply?: boolean } | null)?.reply}
+      />
     </ScreenBoundary>
   );
 }
@@ -160,7 +165,7 @@ export class ScreenBoundary extends Component<
     const [title, hint] = this.props.copy[failed];
     const empty = (
       <Empty
-        emoji={failed === 'missing' ? '📡' : '🧯'}
+        icon={failed === 'missing' ? 'offline' : 'incident'}
         title={title}
         hint={hint}
         action={<Button onClick={() => window.location.reload()}>{this.props.retry}</Button>}
@@ -196,6 +201,11 @@ export default function App() {
   const has = useFeatures();
   const location = useLocation();
   const background = backgroundOf(location);
+  // Which task is open, for the list behind it: its row says so, and the next
+  // one pressed takes its place (`useOpenTask`).
+  const shownRef = /^\/t\/([^/]+)$/.exec(location.pathname)?.[1] ?? '';
+  const shownId = useTaskRef(decodeURIComponent(shownRef));
+  const shownTask = useMemo(() => (shownId ? { id: shownId, location } : null), [shownId, location]);
 
   useEffect(() => {
     if ('serviceWorker' in navigator && import.meta.env.PROD) {
@@ -287,14 +297,26 @@ export default function App() {
   if (!workspaceId) {
     return (
       <ToastHost>
-        <Empty emoji="🏗️" title={t('misc.noWorkspaceTitle')} hint={t('misc.noWorkspaceHint')} />
+        <Empty icon="stack" title={t('misc.noWorkspaceTitle')} hint={t('misc.noWorkspaceHint')} />
       </ToastHost>
     );
   }
 
   return (
     <ToastHost>
-      <AppShell>
+      <ShownTask.Provider value={shownTask}>
+      <AppShell
+        beside={(
+          // The task, in its own switch so it can stand beside any screen or
+          // over it (`ui/pane.tsx` decides). The catch-all is the "nothing
+          // here, on purpose" — without it every location that is not a task
+          // logs a warning about matching nothing.
+          <Routes>
+            <Route path="/t/:id" element={<TaskRoute />} />
+            <Route path="*" element={null} />
+          </Routes>
+        )}
+      >
         {/* The sheet renders over the screen recorded in the router state, so
             the page behind it never flickers or falls back to a 404. */}
         <ScreenBoundary screen={(background ?? location).pathname} {...failure(t)}>
@@ -304,6 +326,7 @@ export default function App() {
           <Route path="/inbox" element={<Inbox />} />
           <Route path="/search" element={<Search />} />
           <Route path="/more" element={<More />} />
+          <Route path="/area/:area" element={<AreaScreen />} />
           <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/portfolio" element={<Portfolio />} />
           <Route path="/planner" element={<Planner />} />
@@ -351,18 +374,12 @@ export default function App() {
           <Route path="/design" element={<DesignCatalog />} />
           <Route path="/settings/*" element={<Settings />} />
           <Route path="/t/:id" element={<MyWork />} />
-          <Route path="*" element={<Empty emoji="🧭" title={t('misc.pageNotFound')} />} />
+          <Route path="*" element={<Empty icon="search" title={t('misc.pageNotFound')} />} />
         </Routes>
         </Suspense>
         </ScreenBoundary>
       </AppShell>
-      {/* The sheet, in its own switch so it can sit over any screen. The
-          catch-all is the "nothing here, on purpose" — without it every
-          location that is not a task logs a warning about matching nothing. */}
-      <Routes>
-        <Route path="/t/:id" element={<TaskRoute />} />
-        <Route path="*" element={null} />
-      </Routes>
+      </ShownTask.Provider>
       <ScreenBoundary screen="tour" sheet={() => undefined} {...failure(t)}>
         <WelcomeTour />
       </ScreenBoundary>

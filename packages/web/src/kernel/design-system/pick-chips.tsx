@@ -34,7 +34,7 @@ export function PickChips({
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {chosen.filter((id) => named.has(id)).map((id) => (
-        <Chip key={id} className="gap-1 pr-0.5">
+        <Chip held key={id} className="gap-1 pr-0.5">
           {named.get(id)}
           {!disabled && (
             <button

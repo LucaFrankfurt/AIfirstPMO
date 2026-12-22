@@ -28,6 +28,7 @@ import { create } from '../../kernel/sync/mutations';
 import { list, useQuery, useRow } from '../../kernel/sync/store';
 import { useCanWrite, useFeature } from '../../kernel/identity/session';
 import { Ballot } from './ballot';
+import { DateTimeField } from '../../kernel/design-system/ui/date-field';
 
 export const modeKey = (mode: DecisionMode): TranslationKey => `decision.mode.${mode}` as TranslationKey;
 export const visibilityKey = (visibility: DecisionVisibility): TranslationKey =>
@@ -147,10 +148,9 @@ export function DecisionFields({
         </Select>
       </Label>
       <Label label={t('decision.closesAt')} hint={t('decision.closesAtHint')}>
-        <Input
-          type="datetime-local"
+        <DateTimeField
           value={asLocal(decision.closes_at)}
-          onChange={(event) => onChange({ closes_at: event.target.value ? new Date(event.target.value).getTime() : null })}
+          onChange={(value) => onChange({ closes_at: value ? new Date(value).getTime() : null })}
         />
       </Label>
     </div>

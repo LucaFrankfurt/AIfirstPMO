@@ -1,12 +1,15 @@
-import { dueTone, type Priority, todayIn } from '@kolibri/shared';
+import { dueTone, isDoneGroup, monthOf, type Priority, todayIn } from '@kolibri/shared';
 import { currentLocale, type TranslationKey } from '../i18n/i18n';
 import { now } from '../sync/clock';
 
 export const PRIORITY_COLOR: Record<Priority, string> = {
-  urgent: '#ef4444',
-  high: '#f97316',
-  medium: '#eab308',
-  low: '#3b82f6',
+  // How much, in one ink: the bars already say it by their number. Orange,
+  // yellow and blue beside them put three more colours in every row of every
+  // list, and none of the three meant what it means anywhere else here.
+  urgent: 'var(--danger)',
+  high: 'var(--fg)',
+  medium: 'var(--fg)',
+  low: 'var(--fg)',
   none: 'var(--fg-muted)',
 };
 
@@ -38,6 +41,18 @@ export function monthName(month: string): string {
   const date = new Date(`${month}-01T00:00:00`);
   if (Number.isNaN(date.getTime())) return month;
   return date.toLocaleDateString(currentLocale(), { month: 'long', year: 'numeric' });
+}
+
+/**
+ * A run of months, the way it is said: a whole year is the year, the rest is
+ * `Mar – Sep 2026`. A budget's row carried `2026-01 → 2026-12`, which is what
+ * the column holds and not what anybody calls it.
+ */
+export function monthSpan(from: string, to: string): string {
+  const [start, end] = [new Date(`${from}-01T00:00:00`), new Date(`${to}-01T00:00:00`)];
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return `${from} – ${to}`;
+  if (from.slice(0, 4) === to.slice(0, 4) && from.endsWith('-01') && to.endsWith('-12')) return from.slice(0, 4);
+  return new Intl.DateTimeFormat(currentLocale(), { month: 'short', year: 'numeric' }).formatRange(start, end);
 }
 
 /**
@@ -133,11 +148,65 @@ export function dueClass(due: string | null | undefined, group: string | null | 
   return tone === 'overdue' ? 'text-danger' : tone === 'today' ? 'text-warn' : '';
 }
 
-/** The word the colour above stands for, so colour is never the only signal (UX-10). */
-export function dueWord(due: string | null | undefined, group: string | null | undefined): TranslationKey | null {
-  const tone = dueTone(due, group, today());
-  return tone === 'overdue' ? 'myWork.overdue' : tone === 'today' ? 'myWork.dueToday' : null;
+/**
+ * A due date in the words somebody would use for it, where there are any.
+ *
+ * "2 days late", "Today", "Tomorrow" — and nothing for the rest, which are
+ * written as a date. The colour above says the same thing a second time, so it
+ * is never the only signal (UX-10); the words are what the clock icon and the
+ * hidden "Overdue" used to stand in for.
+ */
+export function dueWord(
+  due: string | null | undefined, group: string | null | undefined,
+): { key: TranslationKey; count?: number } | null {
+  const day = today();
+  const tone = dueTone(due, group, day);
+  if (tone === 'overdue') return { key: 'due.late', count: daysBetween(due!, day) };
+  if (tone === 'today') return { key: 'due.today' };
+  // Finished work has no tomorrow to be warned of.
+  return due && !isDoneGroup(group) && daysBetween(day, due) === 1 ? { key: 'due.tomorrow' } : null;
 }
+
+/** Whole days from one ISO date to another. Dates, not instants: no clock change is in it. */
+export const daysBetween = (from: string, to: string): number =>
+  Math.round((Date.parse(`${to.slice(0, 10)}T00:00:00Z`) - Date.parse(`${from.slice(0, 10)}T00:00:00Z`)) / 86_400_000);
+
+/** How many days ahead "due soon" looks. */
+export const HORIZON_DAYS = 7;
+
+/** A day, shifted. The sum is on the calendar, so it does not drift over a clock change. */
+export function shiftDay(day: string, count: number): string {
+  const at = new Date(`${day}T00:00:00.000Z`);
+  at.setUTCDate(at.getUTCDate() + count);
+  return at.toISOString().slice(0, 10);
+}
+
+/** The Monday on or before a day. Weeks here start on one, in all three languages. */
+export const mondayOf = (day: string): string => shiftDay(day, -((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7));
+
+/** One month as weeks, whole ones, so a week is a row and never half of one. */
+export function weeksOf(day: string): string[][] {
+  const month = monthOf(day);
+  const weeks: string[][] = [];
+  for (let at = mondayOf(`${month}-01`); at.slice(0, 7) <= month; at = shiftDay(at, 7)) {
+    weeks.push(Array.from({ length: 7 }, (_, index) => shiftDay(at, index)));
+  }
+  return weeks;
+}
+
+/** A day by its name while it is close enough to have one: "Fri, 25 Dec". */
+export function dayLabel(day: string): string {
+  const at = new Date(`${day}T00:00:00`);
+  if (Number.isNaN(at.getTime())) return day;
+  return Math.abs(daysBetween(today(), day)) > 180 ? shortDate(day)
+    : at.toLocaleDateString(currentLocale(), { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+/** Today, the way a page about it is headed: "Wednesday, 23 December". */
+export const dayName = (short = false): string =>
+  new Date(`${today()}T00:00:00`).toLocaleDateString(currentLocale(), {
+    weekday: 'long', day: 'numeric', month: short ? 'short' : 'long',
+  });
 
 /* ------------------------------------------------------------------ people */
 

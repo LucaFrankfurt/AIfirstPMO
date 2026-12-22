@@ -131,37 +131,39 @@ export function ProjectionChart({ simulation, caption }: { simulation: Simulatio
 
   return (
     <figure className="chart">
-      <div className="chart-scale">
-        <span>{asMoney(high, simulation.currency, true)}</span>
-        <span>{asMoney(low, simulation.currency, true)}</span>
-      </div>
-      {/*
-        * `lines` and `lines-svg` are what give the SVG a box.
-        *
-        * `.chart-plot` is a flex row with `position: relative`; the stylesheet's
-        * `.lines-svg` is what pins the SVG to its corners. Without the pair the
-        * SVG has no width, no height and no containing block — and a `viewBox`
-        * of 0 0 100 100 with nothing to scale into is drawn at whatever size the
-        * page gives it, which is a single line dragged diagonally across the
-        * whole screen. It rendered; it was simply not a chart.
-        */}
-      <div className="chart-plot lines" style={{ height: 180 }}>
-        <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="lines-svg" role="img" aria-label={caption}>
-          <line x1="0" y1={y(0)} x2="100" y2={y(0)} stroke="var(--line-strong)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
-          <polyline
-            points={values.map((value, index) => `${x(index)},${y(value)}`).join(' ')}
-            fill="none"
-            stroke="var(--chart-1)"
-            strokeWidth="2"
-            strokeLinejoin="round"
-            strokeLinecap="round"
-            vectorEffect="non-scaling-stroke"
-          />
-        </svg>
-      </div>
-      <div className="chart-axis">
-        <span className="flex-1">{points[0].month}</span>
-        <span style={{ flex: 1, textAlign: 'end' }}>{points[points.length - 1].month}</span>
+      <div className="chart-box">
+        <div className="chart-scale">
+          <span>{asMoney(high, simulation.currency, true)}</span>
+          <span>{asMoney(low, simulation.currency, true)}</span>
+        </div>
+        {/*
+          * `lines` and `lines-svg` are what give the SVG a box.
+          *
+          * `.chart-plot` is a flex row with `position: relative`; the stylesheet's
+          * `.lines-svg` is what pins the SVG to its corners. Without the pair the
+          * SVG has no width, no height and no containing block — and a `viewBox`
+          * of 0 0 100 100 with nothing to scale into is drawn at whatever size the
+          * page gives it, which is a single line dragged diagonally across the
+          * whole screen. It rendered; it was simply not a chart.
+          */}
+        <div className="chart-plot lines" style={{ height: 180 }}>
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="lines-svg" role="img" aria-label={caption}>
+            <line x1="0" y1={y(0)} x2="100" y2={y(0)} stroke="var(--line-strong)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+            <polyline
+              points={values.map((value, index) => `${x(index)},${y(value)}`).join(' ')}
+              fill="none"
+              stroke="var(--chart-1)"
+              strokeWidth="2"
+              strokeLinejoin="round"
+              strokeLinecap="round"
+              vectorEffect="non-scaling-stroke"
+            />
+          </svg>
+        </div>
+        <div className="chart-axis">
+          <span className="flex-1">{points[0].month}</span>
+          <span style={{ flex: 1, textAlign: 'end' }}>{points[points.length - 1].month}</span>
+        </div>
       </div>
       <figcaption>{caption}</figcaption>
       <Table

@@ -99,7 +99,7 @@ async function settledTitle(page, id, wanted) {
 }
 
 async function retitle(page, title) {
-  const box = page.locator('.sheet input, .task-detail input').first();
+  const box = page.locator('.task-title').first();
   await box.click();
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.type(title);
@@ -118,12 +118,13 @@ check(
 );
 
 // Both open the same task, the fast device by clicking and the other by URL.
-await fast.locator('.task-row').first().click();
-await fast.waitForSelector('.sheet input, .task-detail input', { timeout: 15000 });
+// A row with a key: today's meetings stand above the tasks, in the same rows.
+await fast.locator('.task-row:has(.id)').first().click();
+await fast.waitForSelector('.task-title', { timeout: 15000 });
 const url = fast.url();
 const id = url.split('/t/')[1];
 await right.goto(url, { waitUntil: 'networkidle' });
-await right.waitForSelector('.sheet input, .task-detail input', { timeout: 15000 });
+await right.waitForSelector('.task-title', { timeout: 15000 });
 
 // The fast device writes first. Three seconds is far less than the five
 // minutes its clock is out by, which is the whole point of the interval.
@@ -140,7 +141,7 @@ check(
 );
 
 await fast.reload({ waitUntil: 'networkidle' });
-await fast.waitForSelector('.sheet input, .task-detail input', { timeout: 15000 });
+await fast.waitForSelector('.task-title', { timeout: 15000 });
 // The task's own footer line — "Created 11 Sept · updated now" — and not the
 // "Created by you" in the activity trail above it, which says no age at all.
 const stamp = await fast.getByText(/· updated /).first().innerText().catch(() => '(no timestamp on screen)');

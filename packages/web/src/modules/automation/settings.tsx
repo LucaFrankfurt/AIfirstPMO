@@ -121,7 +121,7 @@ export function AutomationSettings() {
       </div>
       <p className="text-muted text-label" style={{ marginTop: 0 }}>{t('tpl.lead')}</p>
 
-      {!templates.length && <Empty emoji="📋" title={t('tpl.empty')} hint={t('tpl.emptyHint')} guide="automation" />}
+      {!templates.length && <Empty icon="agenda" title={t('tpl.empty')} hint={t('tpl.emptyHint')} guide="automation" />}
       {templates.map((template) => (
         <div className="auto-row" key={template.id}>
           <span className="auto-glyph">{template.icon ?? KIND_ICON[template.kind as TemplateKind] ?? '📋'}</span>
@@ -153,7 +153,7 @@ export function AutomationSettings() {
         {templates.length ? t('auto.lead') : t('auto.needTemplate')}
       </p>
 
-      {!rules.length && <Empty emoji="⚙️" title={t('auto.empty')} hint={t('auto.emptyHint')} guide="automation" />}
+      {!rules.length && <Empty icon="bolt" title={t('auto.empty')} hint={t('auto.emptyHint')} guide="automation" />}
       {rules.map((rule) => (
         <div className={`auto-row${rule.enabled ? '' : ' off'}`} key={rule.id}>
           <button

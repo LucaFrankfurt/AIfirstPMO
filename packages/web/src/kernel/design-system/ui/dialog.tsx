@@ -24,6 +24,31 @@ export const DialogTrigger = Primitive.Trigger;
  * window, because the measurement that made it necessary was a picture drawn
  * at 0.28 of its own size.
  */
+/**
+ * Where the keyboard is when a dialog opens.
+ *
+ * Radix hands it to the first thing that can take it, and when that is a text
+ * field it selects what is in it — which on a new form is the right place to
+ * start typing. On a task it was the title: press Enter on a card, press `c`
+ * for a new task out of habit, and the title of the task you had opened was
+ * the letter `c`, saved on the way out. So a field that already holds
+ * something is never handed the keyboard on opening; the dialog itself takes
+ * it, Escape still closes, and Tab goes to the field when somebody means it.
+ *
+ * Radix asks only when nothing inside took focus with `autoFocus`, so a form
+ * that says where it starts is not overruled.
+ */
+export function holdFocus(event: Event): void {
+  const dialog = event.currentTarget as HTMLElement | null;
+  const first = dialog?.querySelector<HTMLElement>(
+    'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled])',
+  );
+  if (!first || !('value' in first) || !String((first as HTMLInputElement).value).trim()) return;
+  if (first instanceof HTMLButtonElement) return;
+  event.preventDefault();
+  dialog!.focus({ preventScroll: true });
+}
+
 export function DialogContent({
   className, children, wide, full, closeLabel, ...props
 }: ComponentProps<typeof Primitive.Content> & { wide?: boolean; full?: boolean; closeLabel: string }) {
@@ -43,9 +68,10 @@ export function DialogContent({
           full
             ? 'inset-x-2 bottom-2 top-2 max-h-none rounded-xl border sm:inset-4 sm:w-auto sm:max-h-none sm:translate-x-0 sm:translate-y-0 sm:left-4 sm:top-4'
             : wide ? 'sm:w-[min(940px,94vw)]' : 'sm:w-[min(560px,94vw)]',
-          'data-[state=open]:animate-in data-[state=closed]:animate-out motion-reduce:animate-none',
+          'outline-none data-[state=open]:animate-in data-[state=closed]:animate-out motion-reduce:animate-none',
           className,
         )}
+        onOpenAutoFocus={holdFocus}
         {...props}
       >
         {children}

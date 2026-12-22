@@ -337,7 +337,7 @@ function layout(title: string, bodyHtml: string, footerHtml = ''): string {
 }
 
 const button = (href: string, label: string): string =>
-  `<a href="${escape(href)}" style="display:inline-block;background:#5b5bd6;color:#ffffff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:600">${escape(label)}</a>`;
+  `<a href="${escape(href)}" style="display:inline-block;background:#076171;color:#ffffff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:600">${escape(label)}</a>`;
 
 /** Every message is written in the recipient's language, not the instance's. */
 const localeOfRow = (row: Row | undefined): Locale => (isLocale(row?.locale) ? row.locale : defaultLocale());

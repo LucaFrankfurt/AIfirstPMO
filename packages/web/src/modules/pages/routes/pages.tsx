@@ -588,7 +588,7 @@ function PagesTree({ onLibrary }: { onLibrary?: () => void }) {
         </div>
         {!pages.length ? (
           <Empty
-            emoji="📓" title={t('page.emptyTitle')}
+            icon="library" title={t('page.emptyTitle')}
             hint={t('page.emptyHint')} guide="pages"
             action={<Button variant="primary" onClick={() => navigate(`/pages/${createPage({ title: t('common.untitled') }, me)}`)}>{t('page.writeFirst')}</Button>}
           />
@@ -978,7 +978,7 @@ export function PageDetail() {
           <Trail parts={[{ to: '/pages', label: t('page.listTitle'), icon: <Icon name="page" size={13} /> }]} />
         </div>
         <Empty
-          emoji="🕳️" title={t('page.notFound')}
+          icon="search" title={t('page.notFound')}
           action={<Button onClick={() => navigate('/pages')}>{t('nav.backToList')}</Button>}
         />
       </>

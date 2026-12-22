@@ -62,7 +62,7 @@ export function Package({ product, entry }: { product: Product; entry: Catalogue
   if (product.kind !== 'bundle' && !parts.length) {
     return (
       <Empty
-        emoji="📦"
+        icon="archive"
         title={t('product.notAPackage')}
         hint={t('product.notAPackageHint')}
         action={canWrite ? <Button onClick={() => update('product', product.id, { kind: 'bundle' })}>{t('product.makePackage')}</Button> : undefined}

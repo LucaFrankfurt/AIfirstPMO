@@ -10,7 +10,7 @@
 import { useState } from 'react';
 import type { Page } from '@kolibri/shared';
 import { Icon } from '../../kernel/design-system/ui/icon';
-import { Chip } from '../../kernel/design-system/ui/chip';
+import { Button } from '../../kernel/design-system/ui/button';
 import { Input, Label } from '../../kernel/design-system/ui/field';
 import { Popover, PopoverContent, PopoverTrigger } from '../../kernel/design-system/ui/popover';
 import { useT } from '../../kernel/i18n/i18n';
@@ -67,14 +67,12 @@ export function PublicKnowledgeChip({ page }: { page: Marked }) {
   return (
     <Popover onOpenChange={(open) => { if (open) setAddress(page.public_url ?? ''); else save(); }}>
       <PopoverTrigger asChild>
-        <button type="button" className="rounded-full" title={t('page.publicKnowledgeHint')}>
-          <Chip>
-            <Icon name="globe" size={12} />
-            {t('page.publicKnowledge')}
-            {page.public_url && <Icon name="link" size={12} />}
-            {readers.length > 0 && <span className="text-muted">· {readers.join(', ')}</span>}
-          </Chip>
-        </button>
+        <Button variant="ghost" size="sm" title={t('page.publicKnowledgeHint')}>
+          <Icon name="globe" size={14} />
+          {t('page.publicKnowledge')}
+          {page.public_url && <Icon name="link" size={13} />}
+          {readers.length > 0 && <span className="text-muted">· {readers.join(', ')}</span>}
+        </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-80 p-3">
         <Label label={t('page.publicUrl')} hint={t('page.publicUrlHint')}>

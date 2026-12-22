@@ -46,7 +46,7 @@ export function Scenarios({ budget, showing, onShow }: {
       )}
 
       {!scenarios.length ? (
-        <Empty emoji="🔀" title={t('budget.noScenarios')} hint={t('budget.noScenariosHint')} />
+        <Empty icon="stack" title={t('budget.noScenarios')} hint={t('budget.noScenariosHint')} />
       ) : (
         <div className="scenario-list">
           <div className="scenario-card baseline">

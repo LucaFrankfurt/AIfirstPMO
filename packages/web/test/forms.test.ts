@@ -685,7 +685,7 @@ describe('a bulk delete or archive', () => {
   });
 
   it('leaves the trash one tap away on a phone', () => {
-    assert.match(functionBody('modules/work/routes/personal.tsx', 'More'), /to="\/settings\?tab=data"/);
+    assert.match(functionBody('Areas.tsx', 'More'), /to="\/settings\?tab=data"/);
     const data = functionBody('modules/operations/routes/settings.tsx', 'DataSettings');
     assert.ok(data.indexOf('<Trash />') < data.indexOf('<AuditLog />'), 'the trash is below the audit log again');
   });

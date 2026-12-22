@@ -149,14 +149,18 @@ export function MailScreen() {
 
   return (
     <>
-      <Header title={t('mail.title')} />
-      <TabList ref={strip} className="tabs tabs-inset">
-        {(['search', 'documents', 'stats'] as Tab[]).map((name) => (
-          <TabButton key={name} active={tab === name} onClick={() => setTab(name)}>
-            {t(name === 'search' ? 'mail.title' : name === 'documents' ? 'mail.documents' : 'mail.stats')}
-          </TabButton>
-        ))}
-      </TabList>
+      <Header
+        title={t('mail.title')}
+        tabs={(
+          <TabList ref={strip} className="tabs">
+            {(['search', 'documents', 'stats'] as Tab[]).map((name) => (
+              <TabButton key={name} active={tab === name} onClick={() => setTab(name)}>
+                {t(name === 'search' ? 'mail.title' : name === 'documents' ? 'mail.documents' : 'mail.stats')}
+              </TabButton>
+            ))}
+          </TabList>
+        )}
+      />
 
       <div className={pageBody}>
         <form

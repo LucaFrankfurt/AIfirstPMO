@@ -133,6 +133,7 @@ export function QueryBox({
       onChange={setText}
       options={options}
       loose={loose}
+      quiet={loose}
       label={t('query.title')}
       placeholder={t('query.placeholder')}
       below={loose ? hint : undefined}
@@ -165,7 +166,7 @@ export function QueryBox({
       </div>
 
       <Button
-        className="only-sm" size="sm" onClick={() => setOpen(true)}
+        className="only-sm" size="sm" variant="ghost" onClick={() => setOpen(true)}
         title={t('query.title')} aria-label={t('query.title')}
       >
         <Icon name="search" size={14} />

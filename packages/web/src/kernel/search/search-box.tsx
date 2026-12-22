@@ -89,7 +89,7 @@ export function useFacetOptions(projectId?: string | null): FacetOption[] {
  * makes the popup worth noticing when it does appear.
  */
 export function SearchBox({
-  value, onChange, onSubmit, options, autoFocus, placeholder, label, loose, below,
+  value, onChange, onSubmit, options, autoFocus, placeholder, label, loose, below, quiet,
 }: {
   value: string;
   onChange: (next: string) => void;
@@ -110,6 +110,8 @@ export function SearchBox({
    * for this.
    */
   loose?: boolean;
+  /** Without a frame of its own, on a bar where the whole bar is the field. */
+  quiet?: boolean;
   /** Shown under the field when there is no list — errors, or what to type. */
   below?: React.ReactNode;
 }) {
@@ -247,6 +249,7 @@ export function SearchBox({
         aria-label={label ?? t('search.title')}
         placeholder={placeholder ?? t('search.placeholder')}
         value={value}
+        quiet={quiet}
         className="text-input"
         onChange={(event) => {
           setDismissed(false);
@@ -262,7 +265,7 @@ export function SearchBox({
       />
       {suggestion && panel(
         <>
-          <div className="px-2 pb-1 pt-1.5 text-caption font-semibold uppercase tracking-wide text-muted">
+          <div className="px-2 pb-1 pt-1.5 text-label font-semibold text-muted">
             {t(FACET_HEADING[suggestion.trigger.kind])}
           </div>
           {suggestion.options.map((option, index) => (

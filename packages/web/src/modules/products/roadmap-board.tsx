@@ -80,7 +80,7 @@ export function RoadmapBoard() {
     return (
       <div className="grid gap-3.5">
         <Empty
-          emoji="🧭"
+          icon="search"
           title={t('roadmap.emptyTitle')}
           hint={t('roadmap.emptyHint')}
           action={hidden.length

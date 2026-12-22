@@ -16,8 +16,8 @@ import { Button } from './button';
  * scroll position instead of jumping to the top on close.
  */
 export function Sheet({
-  title, children, onClose, footer, wide, dirty,
-}: { title?: ReactNode; children: ReactNode; onClose: () => void; footer?: ReactNode; wide?: boolean; dirty?: boolean }) {
+  title, tools, children, onClose, footer, wide, dirty,
+}: { title?: ReactNode; /** Buttons at the end of the title's line, before the X. */ tools?: ReactNode; children: ReactNode; onClose: () => void; footer?: ReactNode; wide?: boolean; dirty?: boolean }) {
   const t = useT();
   const discard = useConfirm();
   // Escape, the backdrop and the X ask first when something typed would be lost (UX-13).
@@ -32,7 +32,12 @@ export function Sheet({
           to find the surface. */}
       <DialogContent className="sheet" wide={wide} closeLabel={t('action.close')} aria-describedby={undefined}>
         {title
-          ? <DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>
+          ? (
+            <DialogHeader>
+              <DialogTitle className={tools ? 'flex-1 pr-0' : undefined}>{title}</DialogTitle>
+              {tools && <span className="-my-1 me-9 flex flex-none items-center gap-0.5">{tools}</span>}
+            </DialogHeader>
+          )
           : <VisuallyHiddenTitle>{t('action.close')}</VisuallyHiddenTitle>}
         <DialogBody>{children}</DialogBody>
         {footer && <DialogFooter>{footer}</DialogFooter>}

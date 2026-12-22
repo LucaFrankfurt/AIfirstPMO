@@ -201,7 +201,8 @@ there before, and none of it is the kind of thing that can be added to a hand-ro
 becoming the library.
 
 Mobile-first CSS with a token palette in `styles/app.css`, dark mode from `prefers-color-scheme`
-with a manual override, bottom navigation and bottom sheets below 900px, sidebar above. No CSS
+with a manual override, bottom navigation and bottom sheets below 600px, a rail with the five areas
+above (see [`design.md`](design.md)). No CSS
 framework: the whole stylesheet is ~35 kB and there is no build-time class generation.
 
 ### The dashboard

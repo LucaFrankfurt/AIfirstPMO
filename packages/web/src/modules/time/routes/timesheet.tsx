@@ -39,7 +39,7 @@ export function TimesheetPage() {
     return (
       <>
         <Header title={t('timesheet.title')} />
-        <Empty emoji="🔕" title={t('timesheet.offTitle')} hint={t('timesheet.offHint')} />
+        <Empty icon="offline" title={t('timesheet.offTitle')} hint={t('timesheet.offHint')} />
       </>
     );
   }
@@ -50,23 +50,25 @@ export function TimesheetPage() {
 
   return (
     <>
-      <Header title={t('timesheet.title')} />
-      {tabs.length > 1 && (
-        <TabList ref={strip} className="tabs" style={{ padding: '0 12px' }}>
-          {tabs.map((name) => (
-            <TabButton
-              key={name}
-              active={tab === name}
-              onClick={() => {
-                setTab(name);
-                setParams(name === 'week' ? {} : { tab: name }, { replace: true });
-              }}
-            >
-              {t(TAB_KEY[name])}
-            </TabButton>
-          ))}
-        </TabList>
-      )}
+      <Header
+        title={t('timesheet.title')}
+        tabs={tabs.length > 1 && (
+          <TabList ref={strip} className="tabs">
+            {tabs.map((name) => (
+              <TabButton
+                key={name}
+                active={tab === name}
+                onClick={() => {
+                  setTab(name);
+                  setParams(name === 'week' ? {} : { tab: name }, { replace: true });
+                }}
+              >
+                {t(TAB_KEY[name])}
+              </TabButton>
+            ))}
+          </TabList>
+        )}
+      />
       {tab === 'cost' && seesMoney ? <CostReport /> : <Timesheet />}
     </>
   );

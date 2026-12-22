@@ -411,7 +411,7 @@ export function SecretsIndex() {
 
         {!secrets.length ? (
           <Empty
-            emoji="🔐" title={t('secret.emptyTitle')} hint={t('secret.emptyHint')}
+            icon="secret" title={t('secret.emptyTitle')} hint={t('secret.emptyHint')}
             action={canWrite ? <Button variant="primary" onClick={() => setCreating(true)}>{t('secret.new')}</Button> : undefined}
           />
         ) : (
