@@ -14,10 +14,13 @@ workspace may write in. [Support chat](/people/support/) has to be switched on f
 |---|---|
 | Name | the window's title; the name in the inbox and in notifications |
 | Project | who sees the conversations; where tasks made from them land |
-| Who may write | **Signed-in visitors** — your site vouches for them · **Anyone** — name and email optional, unchecked |
+| Who may write | **Signed-in visitors** — your site vouches for them · **Anyone** — nothing asked before they write |
 | Allowed sites | the only sites that may show the widget |
-| Greeting | the first line a visitor reads |
-| Colour | the button, the window's header, the visitor's own lines |
+| Greeting | the start page's heading, up to 60 characters — a longer one is read under it |
+| Often asked | up to five questions the start page offers, one a line; pressing one sends it |
+| When you are there | your hours, in your words — on the start page, and to a visitor who has to wait |
+| Say who is here | see [below](#who-is-here) |
+| Colour | the button, a tint behind the greeting, the visitor's own lines |
 | Who is told | members notified of a new message; nobody ticked means owners and admins |
 | Replies by email go to | a connected mailbox — see [below](#replies-by-email) |
 | The assistant | see [The support assistant](/people/support-assistant/) |
@@ -35,6 +38,13 @@ One per line.
 | `*.example.com` | every subdomain of `example.com` — not `example.com` itself |
 | `http://localhost:3000` | for development |
 | `http://example.com`, `*.com`, `*.localhost` | dropped |
+
+### Who is here
+
+Off by default. Switched on, the start page tells anybody who opens the window:
+
+- the first names of up to three people who have Kolibri open, of those the widget would tell;
+- how long an answer usually takes — measured from the last 30 days, left out below five answers.
 
 ## Putting it on a site
 
@@ -55,10 +65,19 @@ One per line.
 | `widget` | the widget's id — required |
 | `token` | signed-in widgets: a token, or a function returning one — called on the first click, never before |
 | `color` | the button's colour, `#rrggbb` |
+| `label` | a word on the button, e.g. `'Questions?'` |
+| `theme` | `'light'` or `'dark'` — left out, the window follows the page's own background |
 | `position` | `'right'` (default) or `'left'` |
 | `launcher` | `false` draws no button; open it with `window.KolibriChat.open()` |
 
 Before anybody clicks, the page asks Kolibri for `widget.js` and nothing else.
+
+:::note[For your privacy notice]
+Once a visitor has written, two things are kept in their browser: their chat session, on Kolibri's
+address, for 30 days; and on yours one entry, `kolibri-chat.<widget id>`, holding a date. The second
+lets the next page show an answer without a click. It goes when the chat is resolved. Signed-in
+widgets do not set it.
+:::
 
 ## Signed-in visitors
 
@@ -122,8 +141,9 @@ export function SupportChat({ widget }: { widget: string }) {
 
 ## Anyone
 
-No token. The window asks for a name and an email, both optional, both marked *Unverified* in the
-inbox. A hidden field turns form-filling programs away; the widget's routes are rate limited.
+No token, and no form: they write, and that is the conversation. Once they have to wait for a person,
+the window asks where the answer should go; that address is marked *Unverified* in the inbox. A hidden
+field turns form-filling programs away; the widget's routes are rate limited.
 
 ## Replies by email
 

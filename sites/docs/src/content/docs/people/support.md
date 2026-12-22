@@ -59,7 +59,7 @@ See [Chat widgets](/people/support-widgets/#replies-by-email).
 |---|---|
 | The team resolves | the visitor's window says so at once |
 | Anybody writes on | it reopens — the visitor with a question, a member with an answer |
-| The visitor presses *Done* | resolved, from their side |
+| The visitor presses *That helped* or *Mark as resolved* | resolved, from their side |
 | The visitor starts a new chat | the one they leave is resolved; it stays in *Resolved* for the team |
 
 ## A conversation as a task
@@ -73,15 +73,20 @@ Once. After that the button opens the task. Delete the task, and the button make
 
 ## What the visitor sees
 
-- A round button on the site. Nothing loads until it is clicked — no cookie, no frame.
-- The window: greeting, the conversation, pictures, *Seen*, typing.
+- A button on the site. Nothing loads until it is clicked — no cookie, no frame.
+- A start page: your greeting, a field to write in, the questions you listed, their own earlier chats —
+  with a dot where the team answered after they left. Where the widget says so, who is here and how
+  long an answer usually takes.
+- The conversation: pictures, *Seen*, typing, and who is answering — the site's letter for the
+  assistant, a round face for a person.
+- While they wait for a person: *Where should the answer go?*
+- An answer that arrives on the site's next page, beside the button — for visitors who have written and
+  are not done. Signed-in widgets show it once the window is opened.
 - With the assistant answering first: a line saying an AI assistant answers first and a person takes
   over on request — and, for a signed-in visitor, which of their facts it sees. Its lines read
   *AI assistant*.
-- **Done** — marks the chat resolved.
-- **New chat** — once a chat is resolved.
-- **Earlier chats** (the clock) — their own chats with this widget, with a dot where the team answered
-  after they left. The dot appears while the window is open.
+- **That helped** and **Talk to a person** under the assistant's answer.
+- **Mark as resolved** and **Full screen** in the window's menu.
 
 | | how long they stay recognised |
 |---|---|

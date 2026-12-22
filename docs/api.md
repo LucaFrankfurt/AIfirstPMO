@@ -447,8 +447,9 @@ cookie. Every route but the first two wants the session in `x-widget-session` (t
 ```
 GET  /widget.js                           the loader a site embeds
 GET  /w/:widget                           the iframe page, framed only by the widget's origins
-GET  /w/:widget/config                    name, greeting, colour, identity
-POST /w/:widget/session                   { token } signed, or { name, email } anonymous → { session, expiresAt }
+GET  /w/:widget/config                    name, greeting, colour, identity, questions, hours; team: { here, reply_minutes } where the widget says so, else null; assistant: { answers }
+POST /w/:widget/session                   { token } signed, or {} anonymous (name and email are taken if sent) → { session, expiresAt }
+POST /w/:widget/contact                   { email, name? } anonymous only: where an answer goes once they have left
 GET  /w/:widget/messages                  the thread, and assistant: { answers, sees } — whether an AI answers first, the labels of the facts it is given
 POST /w/:widget/messages                  { body, files }
 POST /w/:widget/context                   { token } signed only: a fresh token's ctx for this conversation, sent before each line; 403 if it names another visitor
