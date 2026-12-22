@@ -355,6 +355,13 @@ window contains:
   opening as a sheet (`ui/pane.tsx`). Nothing behind it is locked, so what a dialog does for a
   keyboard is done by hand: it takes the focus, Escape closes it, and the focus goes back to the row.
 
+**The columns are as wide as somebody makes them.** The panel, the inbox beside the day and an open
+task each have a line that can be dragged (`ui/divider.tsx`); arrow keys move it, Home and End take it
+as far as it goes, and a double click or Enter gives the original back. The component only says what
+was asked for. The least and the most are a `clamp` in `app.css`, so they follow the window: 400px
+always stay for the list, and a width chosen on a large screen gives way on a small one and is there
+again afterwards. It is kept on the device, like whether the panel is folded.
+
 `PANEL_QUERY` and `DOCK_QUERY` in `narrow.ts` render the last two and `app.css` lays all of them out;
 the two have to agree, and `check:figures` holds this list to them.
 
@@ -365,7 +372,7 @@ bug that proved it lived at 910px.
 The stylesheet also breaks at 699, 800, 900 and 1000; those are accidents to be folded into the ones
 above (or into Tailwind's `sm`/`lg`) as screens are ported.
 
-Spacing is Tailwind's 4px scale. The rail is `--rail-width` (80px), the panel beside it 224px, the
+Spacing is Tailwind's 4px scale. The rail is `--rail-width` (80px), the panel beside it 224px unless it was dragged, the
 two together `--sidebar-width`, and the header `--header-height` (56px), because two things need to
 agree about each of them. `--gutter` is the third: the inset of a header, a list row and a page's
 text, 14px on a phone and 28 beside a rail, so that a title and the first word of the row under it

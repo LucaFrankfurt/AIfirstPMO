@@ -493,7 +493,7 @@ p { margin: 0 0 0.75em; }
 }
 
 /* The rail, and beside it — where there is room — the places of one area. */
-.sidebar { display: none; min-width: 0; min-height: 0; }
+.sidebar { display: none; position: relative; min-width: 0; min-height: 0; }
 
 .rail {
   display: flex;
@@ -738,8 +738,70 @@ p { margin: 0 0 0.75em; }
 }
 
 @media (min-width: 1100px) {
-  .shell:not(.nav-folded) { --sidebar-width: calc(var(--rail-width) + 224px); }
+  .shell:not(.nav-folded) { --sidebar-width: calc(var(--rail-width) + clamp(180px, var(--width-panel, 224px), 400px)); }
 }
+
+/*
+ * The line between two columns, to be moved (`ui/divider.tsx`).
+ *
+ * `--width-<name>` is what somebody asked for, and the `clamp` around each is
+ * the least and the most it is given: enough of itself to be read, and 400px
+ * left for the list, which is a phone's worth and what every screen is walked
+ * at. They are worked out here and not in the component so that they follow
+ * the window without anybody dragging anything.
+ *
+ * It lies on the side of the hairline that has no scrollbar, or taking hold of
+ * one would move the other.
+ */
+.divider {
+  position: absolute;
+  inset-block: 0;
+  z-index: 3;
+  width: 10px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.divider.at-start { inset-inline-start: -2px; }
+.divider.at-end { inset-inline-end: -8px; }
+.divider::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 3px;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity .12s;
+}
+/* After a moment: a pointer on its way across is not somebody looking for this. */
+@media (hover: hover) { .divider:hover::before { opacity: 1; transition-delay: .08s; } }
+.divider:active::before, .divider:focus-visible::before { opacity: 1; }
+.divider:focus-visible { outline-offset: -2px; }
+/* Above the header beside it, which the list slides under. */
+.sidebar > .divider, .pane > .divider { z-index: 21; }
+/* A finger is wider, and has nothing to hover with: a grip says where to hold. */
+@media (pointer: coarse) {
+  .divider { width: 24px; }
+  .divider.at-start { inset-inline-start: -8px; }
+  .divider.at-end { inset-inline-end: -16px; }
+  .divider::before { inset-inline-start: 6px; }
+  /* In the middle of the window and not of the line: an inbox with a hundred
+     and forty things in it is as tall as all of them. */
+  .divider::after {
+    content: '';
+    display: block;
+    position: sticky;
+    inset-block-start: calc(50dvh - 18px);
+    margin-inline-start: 6px;
+    width: 4px;
+    height: 36px;
+    border-radius: var(--radius-xs);
+    background: var(--line-strong);
+  }
+}
+/* While one is held nothing is selected, and a board's frame does not take the pointer. */
+[data-resizing] { user-select: none; -webkit-user-select: none; }
+[data-resizing] iframe { pointer-events: none; }
 
 /*
  * What is open beside the list it came from (`ui/pane.tsx`, `DOCK_QUERY`).
@@ -750,6 +812,7 @@ p { margin: 0 0 0.75em; }
  */
 .shell:has(> .pane) { grid-template-columns: var(--sidebar-width) minmax(0, 1fr) var(--pane-width); }
 .pane {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -758,8 +821,11 @@ p { margin: 0 0 0.75em; }
   border-inline-start: 1px solid var(--line);
   outline: none;
 }
-.shell { --pane-width: 448px; }
-@media (min-width: 1700px) { .shell { --pane-width: 540px; } }
+.shell {
+  --pane-asked: var(--width-pane, 448px);
+  --pane-width: clamp(360px, var(--pane-asked), calc(100vw - var(--sidebar-width) - 400px));
+}
+@media (min-width: 1700px) { .shell { --pane-asked: var(--width-pane, 540px); } }
 .pane-head {
   display: flex;
   align-items: center;
@@ -769,7 +835,7 @@ p { margin: 0 0 0.75em; }
   padding-inline: 16px 10px;
   border-bottom: 1px solid var(--line);
 }
-.pane-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px 20px 24px; }
+.pane-body { container: pane / inline-size; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px 20px 24px; }
 .pane-foot { flex: none; padding: 10px 14px 12px; border-top: 1px solid var(--line); }
 
 /* ---------------------------------------------------------------- sidebar */
@@ -1153,13 +1219,14 @@ p { margin: 0 0 0.75em; }
 .day-work { min-width: 0; padding-bottom: 80px; }
 .day-inbox { display: none; }
 @container screen (min-width: 1020px) {
-  .day { display: grid; grid-template-columns: minmax(0, 1fr) 372px; }
+  .day { display: grid; grid-template-columns: minmax(0, 1fr) clamp(280px, var(--width-inbox, 372px), calc(100% - 400px)); }
   .day-inbox {
     display: block;
+    position: relative;
     border-inline-start: 1px solid var(--line);
   }
   /* Stays while the work scrolls, and scrolls by itself when it is longer. */
-  .day-inbox > * { position: relative; }
+  .day-inbox > :not(.divider) { position: relative; }
   .day-inbox-link { display: none; }
 }
 .day-heading, .day-inbox-head { display: flex; align-items: center; min-height: 44px; padding: 0 14px 0 var(--gutter); }
@@ -1241,6 +1308,8 @@ p { margin: 0 0 0.75em; }
   margin-bottom: 18px;
 }
 .prop { display: grid; grid-template-columns: 74px minmax(0, 1fr); align-items: center; min-height: 34px; }
+/* A pane somebody made narrow: two pairs to a line would cut the date in half. */
+@container pane (max-width: 370px) { .props { grid-template-columns: minmax(0, 1fr); } }
 .prop-name { font-size: var(--text-label); color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .prop-value { display: flex; min-width: 0; }
 .prop-value > :is(button, select, input) { width: 100%; min-width: 0; padding-inline: 8px; color: var(--fg); }

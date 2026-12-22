@@ -640,6 +640,74 @@ await step('a task stands beside its list, and a date is picked off a month', as
 });
 
 /**
+ * The columns are as wide as somebody makes them.
+ *
+ * Asked with a pointer and not of the stylesheet, because what can go wrong is
+ * between the two: a line that lies under the header or on a scrollbar cannot
+ * be taken hold of, and one that moves the wrong way still moves. Then the
+ * things a drag is for — it is still so after a reload, and a double click
+ * takes it back — and every column at its least, where a row that does not
+ * give way scrolls sideways.
+ */
+await step('the columns can be dragged, stay so, and go back on a double click', async () => {
+  const wide = await browser.newContext({ viewport: { width: 2000, height: 900 }, locale, storageState: await ctx.storageState() });
+  const view = await wide.newPage();
+  const COLUMNS = { panel: ['.panel', '.sidebar > .divider', 1], inbox: ['.day-inbox', '.day-inbox > .divider', -1], pane: ['aside.pane', '.pane > .divider', -1] };
+  const widths = async () => Object.fromEntries(await Promise.all(Object.entries(COLUMNS)
+    .map(async ([name, [column]]) => [name, Math.round((await view.locator(column).boundingBox())?.width ?? 0)])));
+  const drag = async (name, wider) => {
+    const [, line, way] = COLUMNS[name];
+    const box = await view.locator(line).boundingBox();
+    const [x, y] = [box.x + 4, 420];
+    await view.mouse.move(x, y);
+    await view.mouse.down();
+    await view.mouse.move(x + (wider * way) / 2, y, { steps: 4 });
+    await view.mouse.move(x + wider * way, y, { steps: 4 });
+    await view.mouse.up();
+    await view.waitForTimeout(150);
+  };
+  try {
+    await view.goto(base, { waitUntil: 'networkidle' });
+    await closeTour(view);
+    await view.locator('#content .task-row .title').first().click();
+    await view.locator('aside.pane').waitFor({ timeout: 5000 });
+    await view.waitForTimeout(300);
+    const first = await widths();
+    if (!first.panel || !first.inbox || !first.pane) throw new Error(`not all four are there at 2000: ${JSON.stringify(first)}`);
+
+    for (const [name, by] of [['panel', 60], ['inbox', 50], ['pane', 70]]) {
+      const before = await widths();
+      await drag(name, by);
+      const after = await widths();
+      if (Math.abs(after[name] - before[name] - by) > 2) throw new Error(`${name} was dragged ${by}px wider and went from ${before[name]} to ${after[name]}`);
+    }
+    const chosen = await widths();
+    await view.reload({ waitUntil: 'networkidle' });
+    await view.locator('aside.pane').waitFor({ timeout: 5000 });
+    await view.waitForTimeout(300);
+    if (JSON.stringify(await widths()) !== JSON.stringify(chosen)) throw new Error(`${JSON.stringify(chosen)} became ${JSON.stringify(await widths())} on a reload`);
+
+    // As narrow as they go, by the keyboard: whatever is in them has to give way.
+    for (const [, line] of Object.values(COLUMNS)) {
+      await view.locator(line).focus();
+      await view.keyboard.press('Home');
+    }
+    await view.waitForTimeout(200);
+    const least = await widths();
+    const spills = await view.evaluate(() => ['.panel', '.day-inbox', '.pane-body', '.pane-head']
+      .filter((one) => { const el = document.querySelector(one); return el.scrollWidth > el.clientWidth + 1; }));
+    if (spills.length) throw new Error(`at their least (${JSON.stringify(least)}) ${spills.join(', ')} is wider than itself`);
+
+    for (const [, line] of Object.values(COLUMNS)) await view.locator(line).dblclick({ position: { x: 4, y: 300 } });
+    await view.waitForTimeout(200);
+    if (JSON.stringify(await widths()) !== JSON.stringify(first)) throw new Error(`a double click gave ${JSON.stringify(await widths())}, not ${JSON.stringify(first)}`);
+    console.log(`     ${Object.keys(COLUMNS).map((name) => `${name} ${first[name]}→${chosen[name]}, least ${least[name]}`).join(' · ')}`);
+  } finally {
+    await wide.close();
+  }
+});
+
+/**
  * And the chip knows where it is. A cycle's own board is every task in that
  * cycle, so naming it on all of them is a column of the same word — the card
  * that carried the chip on the project board carries none here, which is a
