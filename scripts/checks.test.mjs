@@ -219,7 +219,7 @@ const BREAKS = [
     what: 'two capabilities that lean on each other',
     script: 'modules.mjs',
     break: (t) => t.prepend('packages/web/src/modules/planning/gantt.tsx',
-      "import { HORIZON_DAYS as __probe } from '../work/overview';\nvoid __probe;\n"),
+      "import { REACTIONS as __probe } from '../work/reaction-set';\nvoid __probe;\n"),
     says: /module cycle: capability\/planning <-> capability\/work/,
   },
   {
@@ -522,7 +522,7 @@ const BREAKS = [
     what: "one of Tailwind's own steps, which the theme removed",
     script: 'tokens.mjs',
     break: (t) => t.edit('packages/web/src/kernel/design-system/ui/button.tsx',
-      "lg: 'h-11 rounded-full px-5 text-body',", "lg: 'h-11 rounded-md px-5 text-sm',"),
+      "lg: 'h-11 rounded-sm px-5 text-body',", "lg: 'h-11 rounded-md px-5 text-sm',"),
     says: /ui\/button\.tsx:\d+\n\s+text-sm\s+→[\s\S]*ui\/button\.tsx:\d+\n\s+rounded-md\s+→/,
   },
   {

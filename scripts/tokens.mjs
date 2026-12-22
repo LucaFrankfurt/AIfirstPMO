@@ -83,12 +83,6 @@ const CSS_EXCEPTIONS = [
     why: 'an emoji in a picker is sized as an icon is, to the cell it fills, not as text',
   },
   {
-    selectors: ['.tabbar a'],
-    property: 'font-size',
-    why: 'five labels and the add button share a 340px phone; at the caption step, measured in German, '
-      + '"Aufgaben" and "Posteingang" ran into each other with no gap between them',
-  },
-  {
     selectors: ['.canvas-board-name'],
     property: 'font-size',
     why: 'counter-scaled against the canvas zoom (`--inverse`), so it stays one size on screen',

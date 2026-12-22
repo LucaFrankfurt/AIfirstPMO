@@ -60,7 +60,7 @@ const LABELS = {
     taskLabels: 'Labels',
     taskParent: 'Parent',
     reviewSection: 'Review', reviewFeature: 'AI assistance',
-    filter: 'Filter', module: 'Module', cycle: 'Cycle', cycles: 'Cycles', openCycle: 'Open cycle',
+    filter: 'Filter', module: 'Module', cycle: 'Cycle', planTab: 'Plan', projectsArea: 'Projects', libraryArea: 'Library', moreFields: 'More fields',
     cancel: 'Cancel', confirmTitle: 'Are you sure?', moreActions: 'More actions', tasksTab: 'Tasks',
     modulesTab: 'Modules', newModule: 'New module',
     plannerWeeks: 'Weeks', plannerLimit: 'Comfortable at once',
@@ -95,7 +95,7 @@ const LABELS = {
     taskLabels: 'Labels',
     taskParent: 'Übergeordnet',
     reviewSection: 'Review', reviewFeature: 'KI-Unterstützung',
-    filter: 'Filter', module: 'Modul', cycle: 'Zyklus', cycles: 'Zyklen', openCycle: 'Zyklus öffnen',
+    filter: 'Filter', module: 'Modul', cycle: 'Zyklus', planTab: 'Planung', projectsArea: 'Projekte', libraryArea: 'Wissen', moreFields: 'Weitere Felder',
     cancel: 'Abbrechen', confirmTitle: 'Sicher?', moreActions: 'Weitere Aktionen', tasksTab: 'Aufgaben',
     modulesTab: 'Module', newModule: 'Neues Modul',
     plannerWeeks: 'Wochen', plannerLimit: 'Gleichzeitig machbar',
@@ -130,7 +130,7 @@ const LABELS = {
     taskLabels: 'Étiquettes',
     taskParent: 'Tâche parente',
     reviewSection: 'Relecture', reviewFeature: 'Assistance IA',
-    filter: 'Filtrer', module: 'Module', cycle: 'Cycle', cycles: 'Cycles', openCycle: 'Ouvrir le cycle',
+    filter: 'Filtrer', module: 'Module', cycle: 'Cycle', planTab: 'Planning', projectsArea: 'Projets', libraryArea: 'Savoir', moreFields: 'Plus de champs',
     cancel: 'Annuler', confirmTitle: 'Confirmer ?', moreActions: 'Autres actions', tasksTab: 'Tâches',
     modulesTab: 'Modules', newModule: 'Nouveau module',
     plannerWeeks: 'Semaines', plannerLimit: 'Confortable à la fois',
@@ -214,6 +214,35 @@ const closeTour = async (target) => {
   }
 };
 if (!LABELS) throw new Error(`smoke test has no labels for locale "${locale}"`);
+
+/**
+ * Into a project, the way a hand gets there: its area in the rail, then its
+ * name in the panel beside it. The tree used to stand in one sidebar on every
+ * screen, so this was a click; it stands in the Projects area now, and pressing
+ * the area first is part of what the walkthrough is checking.
+ */
+const openArea = (target, name) => target.locator('.rail a').filter({ hasText: name }).first().click();
+const openProject = async (target, name = 'Website') => {
+  const row = target.locator(`.panel .nav-project a:has-text("${name}")`).first();
+  if (!(await row.count())) await openArea(target, LABELS.projectsArea);
+  await row.click();
+  await target.locator('.header h1', { hasText: name }).waitFor({ timeout: 5000 });
+  await target.waitForSelector('.tabs');
+};
+
+/**
+ * The header's "New task", or the `c` that opens the same form.
+ *
+ * It was a button at the foot of the sidebar. A screen has one filled button
+ * now and it is in its header, so the button is there on the screens that are
+ * about tasks and the key is everywhere.
+ */
+const newTask = async (target) => {
+  const button = target.locator('.header button', { hasText: LABELS.newTask });
+  if (await button.count()) await button.first().click();
+  else await target.keyboard.press('c');
+  await target.waitForSelector('.sheet');
+};
 const errors = [];
 const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale });
@@ -273,98 +302,105 @@ await step('my work has tasks', async () => {
 await page.screenshot({ path: `${shots}/1-mywork.png` });
 
 /**
- * What My work opens with.
+ * What Today opens with: the work, on the screen, before anything is scrolled.
  *
- * Three things that break quietly, because none of them throws when it goes: a
- * greeting that says the reader's name, four figures counted over everything
- * assigned to them rather than over whatever the current view happens to be
- * showing, and the projects they were last in.
+ * It opened with a greeting, four figures and a strip of cards, and the first
+ * task assigned to the reader started 824px down a 900px window — one of five
+ * could be seen. That is the kind of thing that comes back one reasonable
+ * addition at a time, and nothing throws when it does, so the place of the
+ * first row is measured here. 420 rather than what it is today: an incident and
+ * two meetings are allowed to stand above the list.
  *
- * The last has a rule worth pinning down. A task sheet is not a visit: `/t/…`
- * opens *over* the screen you were on rather than taking you anywhere, and
- * recording it would rearrange the strip behind the sheet while nobody was
- * looking at it. Nothing else can notice that going wrong.
- *
- * Both assertions are on seed data — a person's name and a project's — rather
- * than on any translated string. Matching a word from the interface here is how
- * a step ends up proving that English works and calling it three languages.
+ * And each heading counts the rows under it. The groups are days here, worked
+ * out from the date, so a row filed under two of them or none is a real way for
+ * this to be wrong.
  */
-await step('my work opens with where you stand and where you were', async () => {
-  const greeting = await page.locator('.greeting').innerText();
-  if (!greeting.includes('Ada')) throw new Error(`the greeting reads "${greeting}"`);
+await step('today opens on the work, and each day counts its own rows', async () => {
+  const list = page.locator('.my-work-list');
+  const top = Math.round((await list.locator('.task-row').first().boundingBox()).y);
+  if (top > 420) throw new Error(`the first task starts ${top}px down a 900px window`);
 
-  const figures = await page.locator('.kpi-row .stat-value').allInnerTexts();
-  if (figures.length !== 4) throw new Error(`expected four figures, got ${figures.length}`);
-  if (figures.some((value) => !/^\d+$/.test(value))) throw new Error(`a figure read ${JSON.stringify(figures)}`);
-  console.log('     open / next 7 days / undated / finished:', figures.join(' '));
+  const days = await list.locator('.task-group').evaluateAll((heads) => heads.map((head) => {
+    let rows = 0;
+    for (let at = head.nextElementSibling; at && !at.classList.contains('task-group'); at = at.nextElementSibling) {
+      rows += at.matches('.task-row') ? 1 : at.querySelectorAll('.task-row').length;
+    }
+    return { name: head.innerText.split('\n')[0].trim(), says: Number(head.querySelector('.count').textContent), rows };
+  }));
+  if (!days.length) throw new Error('the list is not grouped by day');
+  for (const day of days) if (day.says !== day.rows) throw new Error(`"${day.name}" says ${day.says} and holds ${day.rows}`);
+  console.log(`     first task at ${top}px ·`, days.map((day) => `${day.name} ${day.rows}`).join(' · '));
 
+  // The inbox is a line above the list at this width, with the number the
+  // screen behind it shows.
+  const link = page.locator('.day-inbox-link');
+  const news = link.locator('strong');
+  const says = await news.count() ? Number((await news.innerText()).match(/\d+/)?.[0]) : 0;
+  await link.click();
+  await page.waitForURL(/\/inbox$/, { timeout: 5000 });
+  const holds = await page.locator('.inbox-item').count();
+  if (says !== holds) throw new Error(`the line says ${says} new and the inbox holds ${holds}`);
+  await page.goBack();
+  await list.waitFor();
+});
+
+/**
+ * The way back to what somebody was just in.
+ *
+ * Asserted on seed data — a project's name — rather than on a translated
+ * string. Matching a word from the interface here is how a step ends up proving
+ * that English works and calling it three languages.
+ */
+await step('the panel remembers where you were', async () => {
+  const seen = page.locator('.panel a[href^="/projects/"], .panel a[href^="/t/"]');
   // Nothing has been opened yet on this device, so there is nothing to offer.
-  if (await page.locator('.recents').count()) throw new Error('a fresh device claims a history');
+  if (await seen.count()) throw new Error('a fresh device claims a history');
 
-  await page.click('.sidebar a:has-text("Website")');
-  await page.waitForSelector('.tabs');
+  await openProject(page);
   // A full reload, not a click back: the history lives in localStorage, and
   // this is the half of that which a same-page navigation would not exercise.
   await page.goto(base, { waitUntil: 'networkidle' });
   await closeTour(page);
-  await page.waitForSelector('.recent-card', { timeout: 8000 });
-  const seen = await page.locator('.recent-name').allInnerTexts();
-  if (seen[0] !== 'Website') throw new Error(`recently viewed reads ${JSON.stringify(seen)}`);
+  await seen.first().waitFor({ timeout: 8000 });
+  const first = (await seen.first().innerText()).trim();
+  if (first !== 'Website') throw new Error(`the first place back reads "${first}"`);
 
-  await page.locator('.task-row').first().click();
+  // A task counts as somewhere you were. It did not while this was a strip of
+  // cards on the page behind the task, which moved under the reader.
+  await page.locator('.my-work-list .task-row').first().click();
   await page.waitForSelector('.sheet', { timeout: 5000 });
-  const after = await page.locator('.recent-name').allInnerTexts();
   await page.keyboard.press('Escape');
-  if (after.join() !== seen.join()) throw new Error(`opening a task rewrote the history: ${JSON.stringify(after)}`);
-
-  await page.goto(base, { waitUntil: 'networkidle' });
-  await closeTour(page);
+  await page.waitForTimeout(400);
+  const order = await seen.evaluateAll((links) => links.map((link) => link.getAttribute('href').split('/')[1]));
+  if (order.join() !== 't,projects') throw new Error(`the way back lists ${order.join(', ') || 'nothing'}`);
 });
 
 /**
- * A figure is a door, and it has to open onto what it counted.
+ * A task opened from the keyboard is read, not renamed.
  *
- * The point of pressing every tile rather than one: the seven-day bucket was
- * declared in the query language, parsed, accepted and shown as a chip, and
- * nothing anywhere ever applied it — so the filter was on and every task was
- * still on screen. Comparing the number on the tile against the rows it opens
- * is the only check that notices that, and it notices it for all three at once.
+ * The dialog gave the keyboard to the first field in it, which was the title,
+ * with everything in it selected. Enter on a card and then `c` for a new task —
+ * two keys somebody presses without looking — left the task called "c", saved
+ * on the way out. The title is asked twice: on screen and in the row.
  */
-await step('a figure on My work opens the rows it counted', async () => {
-  const tiles = page.locator('.kpi-row button.stat');
-  const pressable = await tiles.count();
-  if (pressable !== 3) throw new Error(`expected three pressable figures, got ${pressable}`);
-  // The last seven days is a window the list cannot express, so that tile is a
-  // figure and nothing more. If it ever becomes a button, this says so.
-  if (await page.locator('.kpi-row .stat:not(button)').count() !== 1) {
-    throw new Error('the finished figure is pressable and would open a set it did not count');
-  }
-
-  const rows = page.locator('.my-work-list .task-row');
-  for (let i = 0; i < pressable; i += 1) {
-    const tile = tiles.nth(i);
-    const label = (await tile.locator('.stat-label').innerText()).trim();
-    const counted = Number(await tile.locator('.stat-value').innerText());
-    await tile.click();
-    await page.waitForTimeout(500);
-    if (await tile.getAttribute('aria-pressed') !== 'true') throw new Error(`${label} did not stay pressed`);
-    const shown = await rows.count();
-    if (shown !== counted) throw new Error(`${label} counts ${counted} and opened ${shown}`);
-    console.log(`     ${label}: counted ${counted}, opened ${shown}`);
-  }
-
-  // Pressing the one that is already on goes back to everything open, so the
-  // row is a toggle rather than a trap.
-  await tiles.nth(pressable - 1).click();
+await step('a key pressed on a task just opened does not rename it', async () => {
+  const row = page.locator('.my-work-list .task-row').first();
+  const name = (await row.locator('.title').innerText()).trim();
+  await row.locator('.title').focus();
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.sheet', { timeout: 5000 });
+  await page.waitForTimeout(300);
+  await page.keyboard.press('x');
+  await page.waitForTimeout(300);
+  const title = await page.locator('.sheet .task-title').inputValue();
+  if (title !== name) throw new Error(`"${name}" reads "${title}" after one key`);
+  await page.keyboard.press('Escape');
   await page.waitForTimeout(400);
-  if (await tiles.nth(0).getAttribute('aria-pressed') !== 'true') {
-    throw new Error('pressing the pressed figure did not return to everything open');
-  }
+  if ((await row.locator('.title').innerText()).trim() !== name) throw new Error('the row was renamed');
 });
 
 await step('open project board', async () => {
-  await page.click('.sidebar a:has-text("Website")');
-  await page.waitForSelector('.tabs');
+  await openProject(page);
   await page.click(`button[aria-pressed][title="${LABELS.board}"]`);
   await page.waitForSelector('.board-column', { timeout: 5000 });
   const cols = await page.locator('.board-column').count();
@@ -499,6 +535,82 @@ await step('assignee filter: nobody, then a person beside it, in one visit', asy
 });
 
 /**
+ * On a window with room, a task stands beside the list it was opened from.
+ *
+ * What only a browser can be asked: that the two do not overlap, that the list
+ * behind it still answers — pressing another row changes what is beside it, and
+ * no dialog is in the way — and that a keyboard gets back to the row it left.
+ * A docked pane has none of the things a dialog brings for free, so each of
+ * them is a line somebody could delete without anything else noticing.
+ *
+ * Its own window, at 1440: the rest of the walkthrough is 1280 wide, where the
+ * same task is a sheet, so both shapes are walked.
+ */
+await step('a task stands beside its list, and a date is picked off a month', async () => {
+  const wide = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale, storageState: await ctx.storageState() });
+  const view = await wide.newPage();
+  try {
+    await view.goto(base, { waitUntil: 'networkidle' });
+    await closeTour(view);
+    await openProject(view);
+    await view.click(`button[aria-pressed][title="${LABELS.list}"]`);
+    const rows = view.locator('#content .task-row');
+    await rows.first().waitFor({ timeout: 5000 });
+    const idOf = async (n) => (await rows.nth(n).locator('.id').innerText()).trim();
+    const pane = view.locator('aside.pane');
+    const inPane = async () => (await pane.locator('.pane-head .mono').innerText()).trim();
+
+    await rows.nth(0).locator('.title').click();
+    await pane.waitFor({ timeout: 5000 });
+    if (await view.locator('.sheet').count()) throw new Error('it opened as a dialog as well');
+    if (await inPane() !== await idOf(0)) throw new Error(`pressed ${await idOf(0)} and opened ${await inPane()}`);
+    const [row, box] = [await rows.nth(0).boundingBox(), await pane.boundingBox()];
+    if (row.x + row.width > box.x + 1) throw new Error(`the list runs ${Math.round(row.x + row.width - box.x)}px under the pane`);
+
+    // The list is still a list: the next row, pressed through nothing.
+    await rows.nth(1).locator('.title').click();
+    await view.waitForTimeout(400);
+    if (await inPane() !== await idOf(1)) throw new Error(`pressed ${await idOf(1)} and the pane shows ${await inPane()}`);
+
+    /*
+     * The month. The day is worked out here rather than read off the button, so
+     * a calendar that filed the 15th under the 14th — which is what a date built
+     * in the wrong zone does — is caught on the row and on the server.
+     */
+    await pane.locator('.date-field').first().click();
+    const month = view.locator('table.month');
+    await month.waitFor({ timeout: 3000 });
+    const now = new Date();
+    const ahead = new Date(Date.UTC(now.getFullYear(), now.getMonth() + 1, 15)).toISOString().slice(0, 10);
+    const first = await month.locator('[data-day]').first().getAttribute('data-day');
+    if (new Date(`${first}T00:00:00Z`).getUTCDay() !== 1) throw new Error(`the month starts on ${first}, which is not a Monday`);
+    // Forward until the day is there: the task may be due in another month.
+    const popover = view.locator('[role=dialog]:has(table.month)');
+    for (let tries = 0; tries < 4 && !(await month.locator(`[data-day="${ahead}"]`).count()); tries += 1) {
+      await popover.locator('button').filter({ has: view.locator('svg') }).last().click();
+    }
+    await month.locator(`[data-day="${ahead}"]`).click();
+    await month.waitFor({ state: 'detached', timeout: 3000 });
+    await view.waitForTimeout(1500);
+    const opened = view.url().match(/\/t\/([^/?]+)/)[1];
+    const stored = await view.evaluate(async (id) => (await (await fetch(`/api/tasks/${id}`, { credentials: 'include' })).json()).due_date, opened);
+    if (stored !== ahead) throw new Error(`picked ${ahead} and the server holds ${stored}`);
+
+    // Escape closes it, and the keyboard is back on the row it was opened from.
+    await pane.focus();
+    await view.keyboard.press('Escape');
+    await pane.waitFor({ state: 'detached', timeout: 3000 });
+    await view.waitForTimeout(300);
+    const back = await view.evaluate(() => document.activeElement?.closest('[data-task]')?.querySelector('.id')?.textContent?.trim());
+    const left = await rows.locator('.id').allInnerTexts();
+    if (!back || !left.map((id) => id.trim()).includes(back)) throw new Error('closing it dropped the keyboard on the page');
+    console.log(`     beside the list at 1440 · due ${stored} · back on ${back}`);
+  } finally {
+    await wide.close();
+  }
+});
+
+/**
  * And the chip knows where it is. A cycle's own board is every task in that
  * cycle, so naming it on all of them is a column of the same word — the card
  * that carried the chip on the project board carries none here, which is a
@@ -509,9 +621,9 @@ await step('a cycle board does not repeat the cycle on every card', async () => 
   const named = (await carded.locator(`span[title="${LABELS.cycle}"]`).innerText()).trim();
   const identifier = (await carded.locator('.mono').innerText()).trim();
 
-  await page.click(`.tabs button:has-text("${LABELS.cycles}")`);
-  await page.locator('.grid > div').filter({ hasText: named }).first()
-    .getByRole('button', { name: LABELS.openCycle }).click();
+  await page.click(`.tabs button:has-text("${LABELS.planTab}")`);
+  await page.locator('.grid > div').filter({ hasText: named }).first().locator('a.card-link').click();
+  await page.waitForURL(/\/cycles\//, { timeout: 5000 });
   await page.click(`button[aria-pressed][title="${LABELS.board}"]`);
   await page.waitForSelector('.task-card', { timeout: 5000 });
 
@@ -523,7 +635,7 @@ await step('a cycle board does not repeat the cycle on every card', async () => 
 
   // Back where the walkthrough was, so the steps after this one read the
   // project's board rather than one cycle's slice of it.
-  await page.click('.sidebar a:has-text("Website")');
+  await openProject(page);
   await page.click(`button[aria-pressed][title="${LABELS.board}"]`);
   await page.waitForSelector('.board-column', { timeout: 5000 });
 });
@@ -546,8 +658,7 @@ await step('a cycle board does not repeat the cycle on every card', async () => 
  */
 await step('an existing cycle can be re-scoped, and says what that costs', async () => {
   await page.keyboard.press('Escape');
-  await page.click('.sidebar a:has-text("Website")');
-  await page.waitForSelector('.tabs');
+  await openProject(page);
   await page.waitForTimeout(600);
 
   /* Its own cycle and its own tasks: a step that re-scopes something a later
@@ -587,9 +698,8 @@ await step('an existing cycle can be re-scoped, and says what that costs', async
   await page.waitForSelector('.sidebar', { timeout: 15000 });
   await page.waitForTimeout(2500);
   await closeTour(page);
-  await page.click('.sidebar a:has-text("Website")');
-  await page.waitForSelector('.tabs');
-  await page.click(`.tabs button:has-text("${LABELS.cycles}")`);
+  await openProject(page);
+  await page.click(`.tabs button:has-text("${LABELS.planTab}")`);
   await page.waitForSelector('.grid > div', { timeout: 6000 });
 
   const card = page.locator('.grid > div').filter({ hasText: label }).first();
@@ -658,8 +768,7 @@ await step('an existing cycle can be re-scoped, and says what that costs', async
 
   /* Back where the walkthrough was. The sidebar link alone is not enough:
      this step ends on the Cycles tab, and the layout toggle lives on Tasks. */
-  await page.click('.sidebar a:has-text("Website")');
-  await page.waitForSelector('.tabs');
+  await openProject(page);
   await page.click(`.tabs button:has-text("${LABELS.tasksTab}")`);
   await page.click(`button[aria-pressed][title="${LABELS.board}"]`);
   await page.waitForSelector('.board-column', { timeout: 6000 });
@@ -829,7 +938,7 @@ await step('delete a card from its menu, decline once, undo from the toast', asy
 await step('open task detail + comment', async () => {
   await page.click('.task-card');
   await page.waitForSelector('.sheet', { timeout: 5000 });
-  const title = await page.locator('.sheet input[type=text], .sheet input:not([type])').first().inputValue();
+  const title = await page.locator('.sheet .task-title').inputValue();
   console.log('     task:', title.slice(0, 40));
 });
 
@@ -883,8 +992,7 @@ await page.screenshot({ path: `${shots}/3-task.png` });
 
 await step('create task through quick add', async () => {
   await page.keyboard.press('Escape');
-  await page.click(`.sidebar button:has-text("${LABELS.newTask}")`);
-  await page.waitForSelector('.sheet');
+  await newTask(page);
   await page.fill('.sheet input >> nth=0', 'Playwright smoke task');
   await page.click(`button:has-text("${LABELS.createTask}")`);
   await page.waitForTimeout(1200);
@@ -908,13 +1016,11 @@ await step('create task through quick add', async () => {
  */
 await step('a card dragged onto a project in the sidebar is filed there', async () => {
   await page.keyboard.press('Escape');
-  await page.click('.sidebar a:has-text("Website")');
-  await page.waitForSelector('.tabs');
+  await openProject(page);
   await page.click(`button[aria-pressed][title="${LABELS.board}"]`);
   await page.waitForSelector('.board-column', { timeout: 6000 });
 
-  await page.click(`.sidebar button:has-text("${LABELS.newTask}")`);
-  await page.waitForSelector('.sheet');
+  await newTask(page);
   await page.fill('.sheet input >> nth=0', 'Smoke: filed elsewhere');
   await page.click(`button:has-text("${LABELS.createTask}")`);
   await page.waitForTimeout(1400);
@@ -993,12 +1099,10 @@ await step('a card dragged onto a project in the sidebar is filed there', async 
  */
 await step('a task filed from the sheet takes its sub-tasks with it', async () => {
   await page.keyboard.press('Escape');
-  await page.click('.sidebar a:has-text("Website")');
-  await page.waitForSelector('.tabs');
+  await openProject(page);
   await page.waitForTimeout(600);
 
-  await page.click(`.sidebar button:has-text("${LABELS.newTask}")`);
-  await page.waitForSelector('.sheet');
+  await newTask(page);
   await page.fill('.sheet input >> nth=0', 'Smoke: refiled from the sheet');
   await page.click(`button:has-text("${LABELS.createTask}")`);
   await page.waitForTimeout(1400);
@@ -1117,16 +1221,15 @@ await step('an existing milestone can be re-scoped, and says what that costs', a
   await page.waitForSelector('.sidebar', { timeout: 15000 });
   await page.waitForTimeout(2500);
   await closeTour(page);
-  await page.click('.sidebar a:has-text("Website")');
-  await page.waitForSelector('.tabs');
-  await page.click(`.tabs button:has-text("${LABELS.modulesTab}")`);
+  await openProject(page);
+  await page.click(`.tabs button:has-text("${LABELS.planTab}")`);
+  await page.click(`button[aria-pressed]:has-text("${LABELS.modulesTab}")`);
   await page.waitForSelector('.grid > div', { timeout: 6000 });
 
   // The tab leads with a button now; the scope used to be a dropdown beside a
   // text box, which is why it could only ever be set once.
-  if (!(await page.locator('button', { hasText: LABELS.newModule }).count())) {
-    throw new Error('the Modules tab offers no way to make one');
-  }
+  await page.locator('button', { hasText: LABELS.newModule }).first().waitFor({ timeout: 5000 })
+    .catch(() => { throw new Error('the Modules tab offers no way to make one'); });
 
   const card = page.locator('.grid > div').filter({ hasText: label }).first();
   await card.locator(`button[aria-label="${LABELS.moreActions}"]`).click();
@@ -1183,8 +1286,7 @@ await step('an existing milestone can be re-scoped, and says what that costs', a
   }
   console.log(`      ${built.risked} is still in the milestone its project left, and ${built.kept} is untouched`);
 
-  await page.click('.sidebar a:has-text("Website")');
-  await page.waitForSelector('.tabs');
+  await openProject(page);
   await page.click(`.tabs button:has-text("${LABELS.tasksTab}")`);
   await page.click(`button[aria-pressed][title="${LABELS.board}"]`);
   await page.waitForSelector('.board-column', { timeout: 6000 });
@@ -1205,14 +1307,12 @@ await step('an existing milestone can be re-scoped, and says what that costs', a
  */
 await step('a selection is filed elsewhere in one go', async () => {
   await page.keyboard.press('Escape');
-  await page.click('.sidebar a:has-text("Website")');
-  await page.waitForSelector('.tabs');
+  await openProject(page);
   await page.waitForTimeout(600);
 
   const titles = ['Smoke: two of a kind', 'Smoke: and the other one'];
   for (const title of titles) {
-    await page.click(`.sidebar button:has-text("${LABELS.newTask}")`);
-    await page.waitForSelector('.sheet');
+    await newTask(page);
     await page.fill('.sheet input >> nth=0', title);
     await page.click(`button:has-text("${LABELS.createTask}")`);
     await page.waitForTimeout(1200);
@@ -1274,8 +1374,7 @@ await step('a selection is filed elsewhere in one go', async () => {
  */
 await step('a sub-task can find its way back to its parent', async () => {
   await page.keyboard.press('Escape');
-  await page.click('.sidebar a:has-text("Website")');
-  await page.waitForSelector('.tabs');
+  await openProject(page);
   await page.waitForTimeout(600);
   // Either layout: an earlier step leaves this project on the board, and which
   // view a device last chose is not what this step is about.
@@ -1304,7 +1403,11 @@ await step('a sub-task can find its way back to its parent', async () => {
   const landed = (await page.locator('.sheet .mono').first().innerText()).trim();
   if (landed !== parent) throw new Error(`the trail led to ${landed} rather than ${parent}`);
 
-  // And the field cannot be used to make a circle.
+  // And the field cannot be used to make a circle. It is one of the fields a
+  // task keeps folded until somebody asks for them or fills one in.
+  if (!(await page.locator(`.sheet button[title="${LABELS.taskParent}"]`).count())) {
+    await page.locator('.sheet button', { hasText: LABELS.moreFields }).first().click();
+  }
   await page.locator(`.sheet button[title="${LABELS.taskParent}"]`).first().click();
   await page.waitForTimeout(400);
   const offered = await page.getByRole('menuitem').allInnerTexts();
@@ -1329,8 +1432,7 @@ await step('a sub-task can find its way back to its parent', async () => {
  */
 await step('a task can be told what it is on the way in', async () => {
   await page.keyboard.press('Escape');
-  await page.click(`.sidebar button:has-text("${LABELS.newTask}")`);
-  await page.waitForSelector('.sheet');
+  await newTask(page);
   // `*label` is the quick-add syntax the form advertises in its own help.
   await page.fill('.sheet input >> nth=0', 'Smoke: labelled on creation *bug');
   // The line is parsed as it is typed, and the form is what carries the result
@@ -1428,9 +1530,9 @@ await step('a deleted label stops being counted on the tasks that had it', async
   };
 
   const before = await counted();
-  // `null` and "no digits" are different failures and were reported as one.
+  // `null` and "not on it" are different failures and were reported as one.
   if (before === null) throw new Error(`no button titled "${LABELS.taskLabels}" on the task`);
-  if (!/\d/.test(before)) throw new Error(`the label was not applied — button reads "${before}"`);
+  if (!before.includes(made.name)) throw new Error(`the label was not applied — button reads "${before}"`);
 
   await page.evaluate(async (id) => {
     await fetch(`/api/labels/${id}`, { method: 'DELETE', credentials: 'include' });
@@ -1439,7 +1541,7 @@ await step('a deleted label stops being counted on the tasks that had it', async
 
   const after = await counted();
   if (after === null) throw new Error(`the label button vanished after the delete`);
-  if (/\d/.test(after)) throw new Error(`still counting a label that was deleted: "${after}"`);
+  if (/\d/.test(after) || after.includes(made.name)) throw new Error(`still showing a label that was deleted: "${after}"`);
   console.log(`     "${made.name}" deleted — button went from "${before}" to "${after}"`);
 });
 
@@ -2136,7 +2238,7 @@ await step('chat: a channel, a message, and a badge that clears', async () => {
 
   // Reading is what marks it read, so the badge must not be left behind.
   await page.waitForTimeout(600);
-  const badge = await page.locator('.sidebar a[href="/chat"] .count').count();
+  const badge = await page.locator('.panel a[href="/chat"] .count').count();
   if (badge) throw new Error('the unread badge stayed up on a conversation just read');
 
   // And a direct conversation names the other person rather than showing a key.
@@ -2326,7 +2428,10 @@ await step('chat: a message can point at a task and a project', async () => {
   await page.waitForTimeout(900);
   if (!page.url().endsWith(`/t/${picked}`)) throw new Error(`clicking the reference went to ${page.url()}`);
   await page.waitForSelector('.sheet', { timeout: 5000 });
+  // Closing it is a step back in the history, and the next step's page load
+  // is aborted by one that is still on its way.
   await page.keyboard.press('Escape');
+  await page.waitForURL((url) => !url.pathname.startsWith('/t/'), { timeout: 5000 });
 });
 
 /**
@@ -2912,7 +3017,7 @@ await step('a page says how finished it is, and the word can be changed', async 
   }
 
   // Changed through the page's own menu, and read back off the chip.
-  await page.locator('.header button').nth(1).click();
+  await page.locator(`.header button[aria-label="${LABELS.moreActions}"]`).click();
   await page.waitForTimeout(400);
   await page.locator('[role=menuitem]').filter({ hasText: new RegExp(`^${LABELS.statusDrawer}`) }).first().click();
   await page.waitForTimeout(250);
@@ -2955,7 +3060,7 @@ await step('a page says how finished it is, and the word can be changed', async 
   await closeTour(page);
   await page.locator('.page-row-main:has-text("Team handbook")').first().click();
   await page.waitForTimeout(800);
-  await page.locator('.header button').nth(1).click();
+  await page.locator(`.header button[aria-label="${LABELS.moreActions}"]`).click();
   await page.waitForTimeout(400);
   await page.locator('[role=menuitem]').filter({ hasText: new RegExp(`^${LABELS.statusDrawer}`) }).first().click();
   await page.waitForTimeout(250);
@@ -3090,8 +3195,8 @@ await step('search: a phrase, an exclusion, and a task by its own name', async (
 
   // A task's own name, above whatever the words turned up — and Enter is
   // enough, because there is nothing else on this screen Enter could mean.
-  const named = (await (await found('WEB-3')).first().innerText()).replace(/\s+/g, ' ');
-  if (!named.startsWith('WEB-3')) throw new Error(`an identifier put "${named}" first`);
+  const named = (await (await found('WEB-3')).first().locator('.id').innerText()).trim();
+  if (named !== 'WEB-3') throw new Error(`an identifier put "${named}" first`);
   await page.keyboard.press('Enter');
   await page.waitForTimeout(800);
   if (!/\/t\//.test(page.url())) throw new Error(`Enter on an identifier went to ${page.url()}`);
@@ -3146,37 +3251,57 @@ await step('mobile layout', async () => {
   await m.emulateMedia({ colorScheme: 'light' });
 
   /*
-   * Everything the sidebar reaches, a phone reaches too.
+   * Everything the panel reaches, a phone reaches too.
    *
-   * The bottom bar holds a handful and the sidebar holds a dozen, so "More"
-   * is the rest of the app rather than a convenience — anything the sidebar
-   * has and this screen has not is *unreachable* on a phone. Chat was, and
-   * nobody noticed until somebody tried to use it on a phone; it has a slot
-   * of its own in the bar now, and is still listed here too. So the desktop
-   * sidebar is read for its destinations and this screen is asked for the
-   * same ones, instead of a list here that has to be remembered when the
-   * sidebar grows.
+   * Each area is a button in the bottom bar and a screen that lists its places,
+   * except Today, whose button goes to the day and whose other places are
+   * behind the reader's face. Anything the desktop has and those screens have
+   * not is *unreachable* on a phone. Chat was, once, and nobody noticed until
+   * somebody tried to use it on a phone. So the desktop is walked area by area
+   * for its destinations and the phone is asked for the same ones, instead of a
+   * list here that has to be remembered when an area grows.
    */
-  const wanted = await page.locator('.sidebar a[href]').evaluateAll((links) => [...new Set(links
-    .map((a) => a.getAttribute('href'))
-    .filter((href) => href && href !== '/' && !href.startsWith('/t/')))]);
-  await m.click('.tabbar a[href="/more"]');
-  // Waited for by the screen's own content rather than by a link that happens
-  // to be on it: `a[href="/chat"]` was the marker until chat earned a place in
-  // the bar as well, at which point it matched before this screen had drawn
-  // anything and every destination came back missing.
-  await m.waitForURL(/\/more(\?|$)/, { timeout: 5000 });
-  await m.waitForFunction(
-    () => document.querySelectorAll('main.content a[href]').length > 3,
-    null,
-    { timeout: 5000 },
-  );
-  const reachable = new Set(await m.evaluate(() => [...document.querySelectorAll('a[href]')]
-    .filter((a) => a.offsetParent !== null)
-    .map((a) => a.getAttribute('href'))));
-  const missing = wanted.filter((href) => !reachable.has(href));
-  if (missing.length) throw new Error(`the sidebar reaches these and a phone does not: ${missing.join(', ')}`);
-  console.log('     reachable on a phone:', wanted.length, 'of', wanted.length, 'sidebar destinations');
+  const wanted = new Set();
+  await page.goto(base, { waitUntil: 'networkidle' });
+  const areas = await page.locator('.rail nav a').count();
+  for (let index = 0; index < areas; index += 1) {
+    await page.locator('.rail nav a').nth(index).click();
+    await page.waitForTimeout(400);
+    for (const href of await page.locator('.panel a[href]').evaluateAll((links) => links.map((a) => a.getAttribute('href')))) {
+      // The places and the projects. What somebody was last in is this device's
+      // own history, and no phone is owed it.
+      if (href !== '/' && (/^\/[^/]+$/.test(href) || href.startsWith('/projects/'))) wanted.add(href);
+    }
+  }
+  if (wanted.size < 8) throw new Error(`the panels list only ${wanted.size} places, so this proves nothing`);
+
+  const reachable = new Set();
+  const collect = async () => {
+    await m.waitForFunction(() => document.querySelectorAll('main.content a[href]').length > 1, null, { timeout: 5000 });
+    for (const href of await m.evaluate(() => [...document.querySelectorAll('main.content a[href]')]
+      .filter((a) => a.offsetParent !== null)
+      .map((a) => a.getAttribute('href')))) reachable.add(href);
+  };
+  const bar = m.locator('.tabbar a');
+  // The address changes a moment before the screen does, and until then the
+  // links on show are the last screen's. The screen has arrived when its own
+  // name stands over it.
+  const arrive = async (press) => {
+    const heading = await m.locator('main.content h1').first().innerText();
+    await press();
+    await m.waitForFunction((was) => (document.querySelector('main.content h1')?.innerText ?? was) !== was, heading, { timeout: 5000 });
+  };
+  if (await bar.count() !== areas) throw new Error(`the bar has ${await bar.count()} areas and the rail ${areas}`);
+  for (let index = 0; index < areas; index += 1) {
+    if (index) await arrive(() => bar.nth(index).click());
+    await collect();
+  }
+  await arrive(() => bar.first().click());
+  await arrive(() => m.locator('.header a[href="/more"]').click());
+  await collect();
+  const missing = [...wanted].filter((href) => !reachable.has(href));
+  if (missing.length) throw new Error(`the panel reaches these and a phone does not: ${missing.join(', ')}`);
+  console.log('     reachable on a phone:', wanted.size, 'of', wanted.size, 'destinations, over', areas, 'areas');
   await m.screenshot({ path: `${shots}/7-mobile-more.png` });
   await mobile.close();
 });
@@ -3224,7 +3349,7 @@ await step('a drawer on a phone opens into the menu, and a tap in it acts', asyn
   }
 
   // The menu button in the page's own header, not the tab bar's.
-  await m.locator('.header button').nth(1).click();
+  await m.locator(`.header button[aria-label="${LABELS.moreActions}"]`).click();
   await m.waitForTimeout(450);
 
   /*
@@ -3267,7 +3392,7 @@ await step('a drawer on a phone opens into the menu, and a tap in it acts', asyn
    * a run — the leg that failed was the *other* language, three steps earlier,
    * with a message about a rung that said nothing about a phone.
    */
-  await m.locator('.header button').nth(1).click();
+  await m.locator(`.header button[aria-label="${LABELS.moreActions}"]`).click();
   await m.waitForTimeout(450);
   await m.locator('[role=menu] [data-drawer]').filter({ hasText: new RegExp(`^${LABELS.statusDrawer}`) }).first().click();
   await m.waitForTimeout(350);
@@ -3507,7 +3632,10 @@ await step('offline mode', async () => {
 
 await step('setup checklist reflects the workspace, empty screens offer help', async () => {
   await page.goto(`${base}/`, { waitUntil: 'networkidle' });
-  await page.waitForSelector('.setup', { timeout: 5000 });
+  // One line in the panel until somebody opens it: it was a list of its own at
+  // the foot of the sidebar, on every screen, until the last box was ticked.
+  await page.click('.setup', { timeout: 5000 });
+  await page.waitForSelector('.setup-item', { timeout: 5000 });
   const rows = await page.locator('.setup-item').count();
   const done = await page.locator('.setup-item.done').count();
   console.log('     checklist:', `${done}/${rows} already true of the seeded workspace`);
@@ -4383,9 +4511,11 @@ await step('interface is in the chosen language', async () => {
   await page.waitForSelector('.sidebar');
   const lang = await page.evaluate(() => document.documentElement.lang);
   if (lang !== locale) throw new Error(`<html lang> is "${lang}", expected "${locale}"`);
+  await page.locator('.rail nav a', { hasText: LABELS.libraryArea }).click();
+  await page.locator('.panel a[href="/guide"]').waitFor({ timeout: 5000 });
   const nav = await page.locator('.sidebar').innerText();
-  for (const label of [LABELS.pages, LABELS.guide]) {
-    if (!nav.includes(label)) throw new Error(`sidebar does not mention "${label}"`);
+  for (const label of [LABELS.projectsArea, LABELS.pages, LABELS.guide]) {
+    if (!nav.includes(label)) throw new Error(`the navigation does not mention "${label}"`);
   }
 });
 

@@ -111,15 +111,20 @@ const FIGURES = [
     claims: [{ file: 'docs/design.md', pattern: prose('\\*\\*(\\d+)px is the floor for anything typed into') }],
   },
   {
-    // The window band of the navigation rail, from the query that renders it.
+    // Where the phone's bar gives way to the rail, from the rule that hides one of them.
     what: 'the window width the rail starts at',
-    actual: Number(read('packages/web/src/kernel/design-system/narrow.ts').match(/RAIL_QUERY = '\(min-width: (\d+)px\)/)[1]),
+    actual: Number(read('packages/web/src/styles/app.css').match(/@media \(min-width: (\d+)px\) \{ \.phone-only/)[1]),
     claims: [{ file: 'docs/design.md', pattern: prose('Below \\*\\*(\\d+)px\\*\\*, a phone held upright') }],
   },
   {
-    what: 'the window width the sidebar has room for words from',
-    actual: Number(read('packages/web/src/kernel/design-system/narrow.ts').match(/RAIL_QUERY = '[^']*max-width: (\d+)\.98px/)[1]) + 1,
-    claims: [{ file: 'docs/design.md', pattern: prose('From \\*\\*(\\d+)px\\*\\* the sidebar has room') }],
+    what: 'the window width an area\'s panel stands beside the rail from',
+    actual: Number(read('packages/web/src/kernel/design-system/narrow.ts').match(/PANEL_QUERY = '\(min-width: (\d+)px\)/)[1]),
+    claims: [{ file: 'docs/design.md', pattern: prose('From \\*\\*(\\d+)px\\*\\* the panel has room') }],
+  },
+  {
+    what: 'the window width a task stands beside its list from',
+    actual: Number(read('packages/web/src/kernel/design-system/narrow.ts').match(/DOCK_QUERY = '\(min-width: (\d+)px\)/)[1]),
+    claims: [{ file: 'docs/design.md', pattern: prose('From \\*\\*(\\d+)px\\*\\* a task has room') }],
   },
   {
     what: 'capabilities',
