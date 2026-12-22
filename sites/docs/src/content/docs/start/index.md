@@ -58,7 +58,7 @@ every tool that writes, so handing an assistant a view of the backlog does not h
 | | |
 |---|---|
 | [Tasks](/tasks/) | Sub-tasks, blocking relations, priorities, estimates, labels, due dates, assignees, custom fields, attachments, comments |
-| [Views](/views/) | List, board, table and calendar over the same work, grouped and filtered however you like, saved under a name and shared |
+| [Views](/views/) | List, board, table, calendar and timeline over the same work, grouped and filtered however you like, saved under a name and shared |
 | [Planning](/planning/cycles/) | Cycles, modules, a timeline where dragging a task moves what it blocks, baselines, work-in-progress limits, four charts per project |
 | [Infrastructure](/planning/infrastructure/) | Servers, instances, SaaS and vendors — what runs today, what runs next March, and the documented steps between |
 | [Budgets](/planning/budgets/) | What things cost, planned against what has gone, split across the projects that pay for it, with a forecast and what-if scenarios |
@@ -74,17 +74,18 @@ the recipient's own.
 
 Being clear about this is cheaper for everybody than finding out in month two.
 
-- **It is not a timesheet system.** Time is recorded and added up; there is no week view, no
-  submit and no approval step. See [time tracking](/planning/time/).
+- **There is no timesheet approval.** Time is recorded, costed and added up in a
+  [week view](/planning/timesheet/), by person or by project. There is no submit button, no
+  approval step and no lock.
 - **There is no billing.** [Budgets](/planning/budgets/), hourly rates and cost reports all
   exist — what was planned against what has gone, and what an hour cost against what it is
   charged at. What does not exist is an invoice: no numbering, no VAT, no document to send.
-- **The timesheet is not submitted or approved.** Time is recorded, added up and costed. There
-  is no submit button and no sign-off.
-- **There is no forecasting.** The burn-up chart stops at today rather than drawing a line into
-  the future, because a line into the future looks like a promise.
+- **There is no forecast of the work.** The burn-up chart stops at today rather than drawing a line
+  into the future, because a line into the future looks like a promise. A
+  [budget](/planning/budgets/) does say where its money ends up.
 - **Estimates are in points, not hours,** and are deliberately never compared with logged time.
 - **Documents are markdown pages, not a document editor.** No page layout, no tables of contents
   generated across a space, no PDF authoring — though any page prints.
-- **There is no email-in.** You cannot file a task by writing to an address. A commit message
-  can reach a task; an email cannot.
+- **There is no email-in.** You cannot file a task by writing to an address. You can connect a
+  mailbox and read it in Kolibri, and an assistant can turn a message into a task. A commit message
+  reaches a task by itself.

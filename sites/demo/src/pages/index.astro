@@ -5,7 +5,7 @@ import Shot from '../components/Shot.astro';
 import { APP_URL, DOCS_URL, REPO_URL, DEMO_EMAIL, DEMO_PASSWORD, RESET_EVERY } from '../consts';
 
 /*
- * Eleven cards, and each one says what the thing *does* rather than that it
+ * Twelve cards, and each one says what the thing *does* rather than that it
  * exists. "Offline-first" is a claim; "the board still drags with the wifi
  * off" is something a reader can go and check on the demo two clicks away —
  * which is the only reason this page is in front of a live instance at all.
@@ -18,8 +18,8 @@ const TOUR = [
   },
   {
     icon: 'board',
-    title: 'Four layouts over one set of tasks',
-    body: 'List, Kanban, table and calendar, sharing your filters and your grouping. Group a board by assignee and the columns are people; group it by a custom field and dropping a card writes the answer.',
+    title: 'Five layouts over one set of tasks',
+    body: 'List, Kanban, table, calendar and timeline, sharing your filters and your grouping. Group a board by assignee and the columns are people; group it by a custom field and dropping a card writes the answer.',
   },
   {
     icon: 'search',
@@ -59,7 +59,7 @@ const TOUR = [
   {
     icon: 'clock',
     title: 'A timer that survives a tunnel',
-    body: 'A running timer is a row with a start and no minutes yet — so it survives a reload, keeps running on your phone, and is fixed by editing an entry rather than by losing the afternoon.',
+    body: 'A running timer is a row with a start and no minutes yet, so it survives a reload and keeps running on your phone. The hours add up in a week view, and cost what the rate said on the day they were worked. Off until you switch it on: Settings → Workspace.',
   },
   {
     icon: 'lock',
@@ -76,15 +76,15 @@ const TOUR = [
 /*
  * What `npm run seed` actually creates, so the card says there is something in
  * there before a reader spends a click finding out. The numbers come from
- * `packages/server/src/lib/demo.ts` — if that file grows a fourth project,
+ * `packages/server/src/modules/operations/demo.ts` — if that file grows a fourth project,
  * this is the line that goes stale, which is why each is a round description
  * rather than a count that has to be exact.
  */
 const SEEDED = [
   { n: '3', what: 'projects, each with its own workflow and labels' },
   { n: '2', what: 'teams, and four people to hand work between' },
-  { n: '1', what: 'running cycle, with a burn-up already drawn' },
-  { n: '20+', what: 'tasks spread across backlog, review and done' },
+  { n: '3', what: 'running cycles, each with a burn-up already drawn' },
+  { n: '20+', what: 'tasks, from the backlog to done' },
   { n: '∞', what: 'things you cannot break permanently' },
 ] as const;
 
@@ -189,10 +189,16 @@ const SCREENS = [
       <div class="prose">
         <p class="section__lead">
           The demo is an ordinary Kolibri, started with the seed data that ships in the
-          repository — two teams, three projects with their own workflows, a running cycle, a
-          backlog with a realistic spread, wiki pages, comments and logged time. Nothing about it
+          repository — two teams, three projects with their own workflows and a running cycle
+          each, a backlog with a realistic spread, wiki pages and comments. Nothing about it
           is a mock-up: every screen is the real app reading a real database, and every button
           does what it does on your own instance.
+        </p>
+
+        <p>
+          A new workspace starts small, and so does this one. Time tracking, budgets, KPIs,
+          meetings, support chat and more are off until you switch them on
+          under <strong>Settings → Workspace</strong>. The demo account may do that.
         </p>
 
         <div class="note">
@@ -284,7 +290,7 @@ open http://localhost:4000</code></pre>
         <ul>
           <li><strong>Set an owner in <code>.env</code></strong> and the account exists the moment the stack is up — no browser step to claim the instance.</li>
           <li><strong><code>KOLIBRI_SEED_DEMO=true</code></strong> fills an empty database with the same workspace this demo runs on.</li>
-          <li><strong>Email is off</strong> until you point <code>KOLIBRI_SMTP_URL</code> at a relay you control. A capture inbox is labelled as one everywhere it appears, so it can never be mistaken for real delivery.</li>
+          <li><strong>Email is off</strong> until you name a relay you control, in <code>KOLIBRI_SMTP_URL</code> or under Settings → Server. A capture inbox is labelled as one everywhere it appears, so it can never be mistaken for real delivery.</li>
         </ul>
       </div>
       </div>
@@ -301,11 +307,11 @@ open http://localhost:4000</code></pre>
       </div>
       <div class="prose">
         <ul>
-          <li><strong>Not a timesheet system.</strong> Time is recorded and added up; there is no week view, no submit and no approval step.</li>
-          <li><strong>No cost or billing.</strong> Entries carry a <code>billable</code> flag that nothing reads yet. Rates and budgets do not exist.</li>
-          <li><strong>No forecasting.</strong> The burn-up stops at today rather than drawing a line into the future, because a line into the future looks like a promise.</li>
+          <li><strong>No timesheet approval.</strong> Time adds up in a week view, by person or by project. There is no submit button, no approval step and no lock.</li>
+          <li><strong>No invoices.</strong> Rates and budgets say what the work cost, what it is charged at and what is left of the money. An invoice number, VAT and a document to send are another product's job.</li>
+          <li><strong>No forecast of the work.</strong> The burn-up stops at today rather than drawing a line into the future, because a line into the future looks like a promise. A budget does say where its money ends up.</li>
           <li><strong>Estimates are in points</strong>, and are deliberately never compared with logged time.</li>
-          <li><strong>No email-in.</strong> You cannot file a task by writing to an address. A commit can reach a task; an email cannot.</li>
+          <li><strong>No email-in.</strong> You cannot file a task by writing to an address. You can connect a mailbox and read it here, and an assistant can turn a message into a task.</li>
           <li><strong>No threads, calls or read receipts in chat.</strong> It is the conversation around the work, sharing the work's plumbing — not a second product.</li>
         </ul>
         <p class="prose__last">

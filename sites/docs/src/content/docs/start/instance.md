@@ -16,8 +16,9 @@ Go to [your first hour](/start/first-hour/).
 ## You want to try it without installing anything
 
 [demo.kolibri.day](https://demo.kolibri.day) is a real instance with a workspace already in it —
-three projects, a running cycle, a backlog with a realistic spread, some pages and some
-comments. Everything in this manual can be tried there.
+three projects with a running cycle each, a backlog with a realistic spread, some pages and some
+comments. Everything in this manual can be tried there. Time tracking, budgets and the other optional
+areas are off at first, as in any new workspace: *Settings → Workspace*.
 
 :::caution[It resets, and it is public]
 The demo is wiped back to its starting state on a schedule, and anybody can sign in. Do not put
