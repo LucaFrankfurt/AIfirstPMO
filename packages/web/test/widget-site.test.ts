@@ -26,11 +26,21 @@ describe('a site\'s colour in the chat window', () => {
         const colours = siteColours(hex, mode === 'dark');
         assert.ok(contrast(colours['--accent'], colours['--accent-soft']) >= 4.5, `${hex}: its words on its tint`);
         assert.ok(contrast(colours['--accent-fg'], colours['--accent']) >= 4.5, `${hex}: words on it`);
+        assert.ok(contrast(colours['--thread-accent-fg'], colours['--thread-accent']) >= 4.5, `${hex}: the ink on its buttons`);
+        assert.ok(contrast(colours['--thread-accent'], bg) >= 1.25, `${hex}: its buttons, seen on the page`);
         assert.ok(contrast(colours['--thread-ring'], bg) >= 3, `${hex}: its ring on the page`);
         assert.ok(contrast(soft, colours['--accent-soft']) >= 4.5, `${hex}: the window's own words on its tint`);
       }
     });
   }
+
+  it('keeps a pale colour for the lines and the tint, and not for the buttons', () => {
+    const pale = siteColours('#fff7ed', false);
+    assert.equal(pale['--thread-mine-bg'], '#fff7ed');
+    assert.equal(pale['--accent-soft'], '#fff7ed');
+    assert.ok(contrast(pale['--thread-accent'], '#ffffff') >= 4.5);
+    assert.equal(siteColours('#1f6f4a', false)['--thread-accent'], '#1f6f4a', 'a colour that can be seen is used as it is');
+  });
 
   it('sets nothing for a widget without one', () => assert.deepEqual(siteColours(null, false), {}));
 });
