@@ -11,6 +11,7 @@
  * Prerequisites: a seeded instance on KOLIBRI_URL and `npx playwright install chromium`.
  * Run: node scripts/smoke.mjs
  */
+import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -77,7 +78,7 @@ const LABELS = {
     bulkOrganise: 'Organise', unarchive: 'Unarchive', filterPages: 'Filter by label', statusDrawer: 'Status', bulkStatusDrawer: 'Set the status',
     edit: 'Edit', deleteTask: 'Delete task', confirmDelete: 'Delete',
     assigneeDrawer: 'Assignee', unassigned: 'Unassigned', clearFilters: 'Clear all filters',
-    supportResolve: 'Resolve', supportMakeTask: 'Make a task', earlierChats: 'Earlier chats', visitorDone: 'Done',
+    supportResolve: 'Resolve', supportMakeTask: 'Make a task', visitorDone: 'Mark as resolved',
   },
   de: {
     board: 'Board', newTask: 'Neue Aufgabe', createTask: 'Aufgabe anlegen', pages: 'Seiten',
@@ -112,7 +113,7 @@ const LABELS = {
     bulkOrganise: 'Einordnen', unarchive: 'Aus dem Archiv holen', filterPages: 'Nach Label filtern', statusDrawer: 'Status', bulkStatusDrawer: 'Status setzen',
     edit: 'Bearbeiten', deleteTask: 'Aufgabe löschen', confirmDelete: 'Löschen',
     assigneeDrawer: 'Zuständigkeit', unassigned: 'Niemand zuständig', clearFilters: 'Alle Filter zurücksetzen',
-    supportResolve: 'Erledigen', supportMakeTask: 'Aufgabe erstellen', earlierChats: 'Frühere Chats', visitorDone: 'Erledigt',
+    supportResolve: 'Erledigen', supportMakeTask: 'Aufgabe erstellen', visitorDone: 'Als erledigt markieren',
   },
   fr: {
     board: 'Tableau', newTask: 'Nouvelle tâche', createTask: 'Créer la tâche', pages: 'Pages',
@@ -147,7 +148,7 @@ const LABELS = {
     bulkOrganise: 'Ranger', unarchive: 'Désarchiver', filterPages: 'Filtrer par étiquette', statusDrawer: 'Statut', bulkStatusDrawer: 'Définir le statut',
     edit: 'Modifier', deleteTask: 'Supprimer la tâche', confirmDelete: 'Supprimer',
     assigneeDrawer: 'Assigné', unassigned: 'Non assignée', clearFilters: 'Effacer tous les filtres',
-    supportResolve: 'Résoudre', supportMakeTask: 'Créer une tâche', earlierChats: 'Conversations précédentes', visitorDone: 'Terminé',
+    supportResolve: 'Résoudre', supportMakeTask: 'Créer une tâche', visitorDone: 'Marquer comme résolu',
   },
 }[locale];
 
@@ -2639,28 +2640,29 @@ await step('support: resolved is heard, a new chat keeps the old one, a task lin
     await page.locator(`.chat-header button[aria-label="${LABELS.supportResolve}"]`).click();
     await visitor.waitForSelector('[role=status]', { timeout: 10000 });
 
-    // A new chat starts clean; the old one is a click away.
+    // A new chat begins on the start page, where the old one is listed; the
+    // first line opens it, and the old one is not in it.
     await visitor.locator('[role=status] button').click();
-    await visitor.waitForSelector('[role=status]', { state: 'detached', timeout: 10000 });
-    const earlier = visitor.locator(`header button[aria-label="${LABELS.earlierChats}"]`);
-    await earlier.waitFor({ timeout: 10000 });
+    const listed = visitor.locator('main li button', { hasText: 'Where is my invoice?' });
+    await listed.waitFor({ timeout: 10000 });
+    await visitor.locator('textarea').fill('And one more question.');
+    await visitor.keyboard.press('Enter');
+    await visitor.locator('.thread [data-line]', { hasText: 'And one more question.' }).waitFor({ timeout: 10000 });
     if (await visitor.locator('.thread [data-line]', { hasText: 'Where is my invoice?' }).count()) {
       throw new Error('the new chat still shows the old one');
     }
 
     // The visitor can call it done themselves.
-    await visitor.locator('textarea').fill('And one more question.');
-    await visitor.keyboard.press('Enter');
-    await visitor.locator('.thread [data-line]', { hasText: 'And one more question.' }).waitFor({ timeout: 10000 });
-    await visitor.locator('header button', { hasText: LABELS.visitorDone }).click();
+    await visitor.locator('header button[aria-haspopup=menu]').click();
+    await visitor.locator('[role=menuitem]', { hasText: LABELS.visitorDone }).click();
     await visitor.waitForSelector('[role=status]', { timeout: 10000 });
 
     // An answer that lands in the old chat afterwards is shown while they are
-    // still here — a dot on the button, without a reload — and found there.
+    // still here — a dot beside it, without a reload — and found there.
+    await visitor.locator('[role=status] button').click();
+    await listed.waitFor({ timeout: 10000 });
     await say(conversation, 'It is attached to your account now.');
-    await earlier.locator('span').waitFor({ timeout: 10000 });
-    await earlier.click();
-    const old = visitor.locator('ul button:not([aria-current])').first();
+    const old = visitor.locator('main li button', { hasText: 'It is attached to your account now.' });
     await old.locator('.sr-only').waitFor({ timeout: 10000 });
     await old.click();
     await visitor.locator('.thread [data-line]', { hasText: 'It is attached to your account now.' }).waitFor({ timeout: 10000 });
@@ -2685,6 +2687,92 @@ await step('support: resolved is heard, a new chat keeps the old one, a task lin
   await page.evaluate((id) => fetch(`/api/tasks/${id}`, { method: 'DELETE' }), task);
   await page.locator('.chat-header button', { hasText: LABELS.supportMakeTask }).waitFor({ timeout: 10000 });
   console.log('     resolved heard, done by the visitor, new chat, earlier chat with its answer, task links back and comes again');
+});
+
+/**
+ * The chat window where it lives: on somebody else's site.
+ *
+ * A site of its own, on a port of its own, with this instance's loader in it —
+ * the one arrangement in which the loader, the frame, its allowed sites and the
+ * host's own storage all have a say. A real server rather than a page answered
+ * by the browser's own routing: Chromium lets a page it cannot place nowhere
+ * near `localhost`, and the loader would never arrive. What is walked is what a
+ * visitor can lose: a question asked with nothing asked of them first, an
+ * address left once they have to wait, and an answer that arrives while they
+ * read the site's next page.
+ */
+await step('support: asked on another site, answered on its next page', async () => {
+  const { widgetId } = await switchOnSupport(page);
+  const question = `Do you deliver on Saturdays? ${Date.now()}`;
+  const host = createServer((_, response) => {
+    response.setHeader('content-type', 'text/html');
+    response.end(`<!doctype html><title>A shop</title><body style="background:#fff"><h1>A shop</h1>
+      <script>window.kolibriChat = { widget: '${widgetId}' };</script><script src="${base}/widget.js" async></script>`);
+  });
+  await new Promise((done) => host.listen(0, 'localhost', done));
+  const address = `http://localhost:${host.address().port}`;
+  const allow = (origins) => page.evaluate(async ({ id, origins }) => {
+    const workspace = (await (await fetch('/api/session')).json()).workspaces[0].id;
+    const before = (await (await fetch(`/api/workspaces/${workspace}/widgets`)).json()).find((one) => one.id === id).origins;
+    await fetch(`/api/widgets/${id}`, {
+      method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ origins }),
+    });
+    return before;
+  }, { id: widgetId, origins });
+  const before = await allow([address]);
+  const site = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale });
+  try {
+    const shop = await site.newPage();
+    const asked = [];
+    shop.on('request', (request) => { if (request.url().startsWith(base)) asked.push(new URL(request.url()).pathname); });
+    await shop.goto(`${address}/`);
+    await shop.locator('.launcher').waitFor();
+    await shop.waitForTimeout(400);
+    if (asked.join() !== '/widget.js') throw new Error(`a visitor who pressed nothing cost ${asked.join(', ')}`);
+
+    await shop.locator('.launcher').click();
+    const chat = shop.frameLocator('iframe');
+    await chat.locator('textarea').fill(question);
+    await chat.locator('textarea').press('Enter');
+    await chat.locator('.thread [data-line]', { hasText: question }).waitFor({ timeout: 10000 });
+    // Asked for now, and not before: there is somebody to wait for.
+    await chat.locator('input[type=email]').fill('linus@example.com');
+    await chat.locator('input[type=email]').press('Enter');
+    await chat.locator('input[type=email]').waitFor({ state: 'detached', timeout: 10000 });
+
+    await shop.goto(`${address}/delivery`);
+    await shop.waitForSelector('iframe', { state: 'attached', timeout: 10000 });
+    if (await shop.locator('.panel').isVisible()) throw new Error('the next page opened the chat by itself');
+    const row = await page.evaluate(async (words) => {
+      const workspace = (await (await fetch('/api/session')).json()).workspaces[0].id;
+      const lines = await (await fetch(`/api/workspaces/${workspace}/conversation-messages?limit=500`)).json();
+      const line = (lines.items ?? lines).find((one) => one.body === words);
+      const rows = await (await fetch(`/api/workspaces/${workspace}/conversations`)).json();
+      await fetch(`/api/workspaces/${workspace}/conversation-messages`, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ conversation_id: line.conversation_id, body: 'Yes, until noon.' }),
+      });
+      return rows.find((one) => one.id === line.conversation_id);
+    }, question);
+    if (row.visitor_email !== 'linus@example.com') throw new Error(`the address left was kept as ${row.visitor_email}`);
+
+    const note = chat.locator('[data-peek]');
+    await note.waitFor({ timeout: 10000 });
+    if (!(await note.innerText()).includes('Yes, until noon.')) throw new Error(`the note says "${await note.innerText()}"`);
+    // Drawn inside the frame: not a word of the conversation in the shop's own page.
+    if ((await shop.evaluate(() => document.querySelector('[data-kolibri-chat]').shadowRoot.textContent)).includes('noon')) {
+      throw new Error('the shop\'s page holds the words of the answer');
+    }
+    await note.locator('button').first().click();
+    await chat.locator('.thread [data-line]', { hasText: 'Yes, until noon.' }).waitFor({ timeout: 10000 });
+    await note.waitFor({ state: 'detached', timeout: 5000 });
+    if (await shop.locator('.badge').isVisible()) throw new Error('an answer being read is still counted');
+    console.log('     one request before the press, no form before the question, the answer beside the button on the next page');
+  } finally {
+    await site.close();
+    await allow(before);
+    host.close();
+  }
 });
 
 /**
