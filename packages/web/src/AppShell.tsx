@@ -29,7 +29,8 @@ import { CommandPalette } from './CommandPalette';
 import { AreaPlaces, nextTheme, useAreas, usePlaces, useWaiting } from './Areas';
 import { QuickAdd } from './modules/work/QuickAdd';
 import { SetupChecklist } from './modules/guide/tour';
-import { PANEL_QUERY, useMedia } from './kernel/design-system/narrow';
+import { PANEL_QUERY, PanelStands, useMedia } from './kernel/design-system/narrow';
+import { ChatSheets } from './modules/chat/chat-sheets';
 
 /**
  * What is inside believes it is where the screen is.
@@ -352,7 +353,9 @@ export function AppShell({ children, beside }: { children: React.ReactNode; /** 
         {/* A real landmark rather than a styled `div`. "Skip to content" and
             every screen reader's jump-to-main both need something to aim at,
             and `.main` was only ever a class name. */}
-        <main className="content" id="content" tabIndex={-1}>{children}</main>
+        <main className="content" id="content" tabIndex={-1}>
+          <PanelStands.Provider value={panel}>{children}</PanelStands.Provider>
+        </main>
         {/*
           * The same five areas as the rail, under the thumb. It held My work,
           * Inbox, Chat, Search and "More" — four places and a drawer with the
@@ -377,6 +380,7 @@ export function AppShell({ children, beside }: { children: React.ReactNode; /** 
       </div>
 
       {beside}
+      <ChatSheets />
 
       {/* The board's own button always knew which project it was on. This one —
           the keyboard shortcut, the phone's +, the header button — did not, and

@@ -275,6 +275,7 @@ export const de: Catalogue = {
   'view.layout': 'Darstellung',
   'view.groupBy': 'Gruppieren nach',
   'view.orderBy': 'Sortieren nach',
+  'view.onCards': 'Auf Karten zeigen',
   'view.noGrouping': 'Keine Gruppierung',
   'view.clearFilters': 'Alle Filter zurücksetzen',
   'query.title': 'Filter als Text',
@@ -1966,6 +1967,10 @@ export const de: Catalogue = {
   'date.nextWeek': 'Nächste Woche',
   'date.previousMonth': 'Vorheriger Monat',
   'date.nextMonth': 'Nächster Monat',
+  'date.previousYear': 'Voriges Jahr',
+  'date.nextYear': 'Nächstes Jahr',
+  'date.pickMonth': 'Monat wählen',
+  'date.thisMonth': 'Dieser Monat',
   'inbox.reply': 'Antworten',
   'inbox.done': 'Erledigt',
   'inbox.nothingNew': 'Nichts Neues.',
@@ -2143,6 +2148,7 @@ export const de: Catalogue = {
 
   /* ---------------------------------------------------------------- chat */
   'chat.title': 'Chat',
+  'chat.conversations': 'Unterhaltungen',
   'chat.new': 'Neuer Kanal',
   'chat.noneYet': 'Noch keine Unterhaltungen. Leg einen Kanal an oder schreib jemandem unten.',
   'chat.people': 'Personen',

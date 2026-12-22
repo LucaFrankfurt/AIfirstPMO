@@ -43,7 +43,7 @@ const config: CapacitorConfig = {
    * instead of white while the bundle boots. Without it the first frame of a
    * cold start is a white flash on a dark phone.
    */
-  backgroundColor: '#0b0d12',
+  backgroundColor: '#12272c',
   ios: {
     /*
      * The layout already handles the notch itself — `viewport-fit=cover` in

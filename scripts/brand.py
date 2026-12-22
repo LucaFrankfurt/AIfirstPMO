@@ -277,16 +277,17 @@ def write_ico(bird: Image.Image, name: str) -> None:
 # a splash is a held breath, not a poster.
 SPLASH_FILL = 0.30
 
-# The ground behind it, which is the one the web manifest already declares — and
-# `capacitor.config.ts` gives the WebView the same value, so the launch screen,
-# the frame after it and the PWA's own splash are all one colour.
+# The ground behind it, which is the app's own in the dark (`--bg` in `app.css`)
+# and the one the web manifest declares — and `capacitor.config.ts` gives the
+# WebView the same value, so the launch screen, the frame after it, the PWA's own
+# splash and a dark start of the app are all one colour.
 #
 # It is not white, and the tile on it is, which is the pair the manifest already
 # chose: the bird is drawn with a heavy black keyline that disappears on a dark
 # ground with nothing behind it. Painting the whole screen white instead would
 # make a light-mode start seamless and a dark-mode one flash twice; this way it
 # flashes once, at the end, and never during the wait.
-SPLASH_GROUND = (11, 13, 18, 255)  # #0b0d12
+SPLASH_GROUND = (18, 39, 44, 255)  # #12272c
 
 # The iOS launch image is a square, scaled `aspectFill` into a screen taller
 # than it is wide — so it is the screen's *height* the square is matched to, and

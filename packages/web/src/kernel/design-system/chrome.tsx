@@ -23,7 +23,7 @@ import { cn } from './cn';
 
 /* ------------------------------------------------------------ sync status */
 
-function SyncPill() {
+export function SyncPill() {
   const t = useT();
   const [status, setStatus] = useState<SyncStatus>({ state: 'starting', pending: 0, lastSyncedAt: null, rejected: [] });
   useEffect(() => subscribeSync(setStatus), []);
