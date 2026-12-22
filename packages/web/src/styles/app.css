@@ -1221,16 +1221,32 @@ p { margin: 0 0 0.75em; }
 @container screen (min-width: 1020px) {
   .day { display: grid; grid-template-columns: minmax(0, 1fr) clamp(280px, var(--width-inbox, 372px), calc(100% - 400px)); }
   .day-inbox {
-    display: block;
-    position: relative;
+    /* Stays while the work scrolls, and scrolls by itself when it is longer:
+       in one scroll, a hundred and forty things that came in took the work off
+       the screen with them. Its heading stays, and so does the divider, which
+       is why what scrolls is the list in here and not this. Above the group
+       headings, which stick at 2, and under the screen's own at 20. */
+    display: flex;
+    flex-direction: column;
+    position: sticky;
+    top: var(--header-height);
+    z-index: 3;
+    height: calc(100dvh - var(--header-height));
     border-inline-start: 1px solid var(--line);
   }
-  /* Stays while the work scrolls, and scrolls by itself when it is longer. */
-  .day-inbox > :not(.divider) { position: relative; }
+  .day-inbox-list {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    /* At its end it stops, rather than handing the wheel to the work. */
+    overscroll-behavior: contain;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
   .day-inbox-link { display: none; }
 }
 .day-heading, .day-inbox-head { display: flex; align-items: center; min-height: 44px; padding: 0 14px 0 var(--gutter); }
-.day-inbox-head { padding-inline-start: 14px; }
+.day-inbox-head { flex: none; padding-inline-start: 14px; }
 .day-heading { font-size: var(--text-label); font-weight: 650; color: var(--fg-soft); }
 .day-inbox-link {
   display: flex;

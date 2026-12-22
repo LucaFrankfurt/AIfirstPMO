@@ -694,7 +694,7 @@ await step('the columns can be dragged, stay so, and go back on a double click',
     }
     await view.waitForTimeout(200);
     const least = await widths();
-    const spills = await view.evaluate(() => ['.panel', '.day-inbox', '.pane-body', '.pane-head']
+    const spills = await view.evaluate(() => ['.panel', '.day-inbox-list', '.pane-body', '.pane-head']
       .filter((one) => { const el = document.querySelector(one); return el.scrollWidth > el.clientWidth + 1; }));
     if (spills.length) throw new Error(`at their least (${JSON.stringify(least)}) ${spills.join(', ')} is wider than itself`);
 
@@ -702,6 +702,53 @@ await step('the columns can be dragged, stay so, and go back on a double click',
     await view.waitForTimeout(200);
     if (JSON.stringify(await widths()) !== JSON.stringify(first)) throw new Error(`a double click gave ${JSON.stringify(await widths())}, not ${JSON.stringify(first)}`);
     console.log(`     ${Object.keys(COLUMNS).map((name) => `${name} ${first[name]}→${chosen[name]}, least ${least[name]}`).join(' · ')}`);
+  } finally {
+    await wide.close();
+  }
+});
+
+/**
+ * The day's work and what came in each scroll by themselves.
+ *
+ * In one scroll the longer took the shorter off the screen, and the inbox is
+ * the longer one for whoever needs it most. Turned with a wheel, because that
+ * is where it goes wrong: a list that has reached its end hands the wheel to
+ * whatever is behind it. Both are made long here rather than hoped to be.
+ */
+await step('the work and the inbox beside it scroll each on its own', async () => {
+  const wide = await browser.newContext({ viewport: { width: 1440, height: 800 }, locale, storageState: await ctx.storageState() });
+  const view = await wide.newPage();
+  try {
+    await view.goto(base, { waitUntil: 'networkidle' });
+    await closeTour(view);
+    await view.locator('.day-inbox-list').waitFor({ timeout: 5000 });
+    await view.evaluate(() => {
+      for (const one of ['.day-work', '.day-inbox-list']) {
+        document.querySelector(one).appendChild(document.createElement('div')).style.cssText = 'height: 1500px; flex: none';
+      }
+    });
+    const at = () => view.evaluate(() => ({
+      work: document.querySelector('#content').scrollTop,
+      inbox: document.querySelector('.day-inbox-list').scrollTop,
+      heading: Math.round(document.querySelector('.day-inbox-head').getBoundingClientRect().top),
+    }));
+    const wheel = async (over, by) => {
+      const box = await view.locator(over).boundingBox();
+      await view.mouse.move(box.x + box.width / 2, 400);
+      await view.mouse.wheel(0, by);
+      await view.waitForTimeout(250);
+      return at();
+    };
+    const start = await at();
+    const inbox = await wheel('.day-inbox', 600);
+    if (!inbox.inbox || inbox.work) throw new Error(`a wheel over the inbox moved ${JSON.stringify(inbox)}`);
+    await wheel('.day-inbox', 9000);
+    const past = await wheel('.day-inbox', 600);
+    if (past.work) throw new Error(`at its end the inbox handed the wheel to the work, which went to ${past.work}`);
+    const work = await wheel('.day-work', 700);
+    if (!work.work || work.inbox !== past.inbox) throw new Error(`a wheel over the work moved ${JSON.stringify(work)} from ${JSON.stringify(past)}`);
+    if (work.heading !== start.heading) throw new Error(`the inbox's heading went from ${start.heading}px to ${work.heading}px`);
+    console.log(`     inbox to ${past.inbox} with the work at ${past.work}, then the work to ${work.work} · heading at ${work.heading}px`);
   } finally {
     await wide.close();
   }
