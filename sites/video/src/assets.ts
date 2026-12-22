@@ -24,7 +24,8 @@ import mark from '../../../assets/brand/kolibri-mark-1024.png';
 /**
  * The intrinsic size of each screen, because a crop expressed in pixels of the
  * source is the only kind that survives a re-shoot at a different scale. All
- * the wide screens are 2720×1400 except the timeline, which is shorter.
+ * the wide screens are 2720×1400 except the timeline, which is shorter, and the
+ * task, which is wide enough to stand beside its list.
  */
 export const screen = {
   board: { src: boardDark, w: 2720, h: 1400 },
@@ -33,7 +34,7 @@ export const screen = {
   list: { src: listDark, w: 2720, h: 1400 },
   myWork: { src: myWorkDark, w: 2720, h: 1400 },
   pages: { src: pagesDark, w: 2720, h: 1400 },
-  task: { src: taskDark, w: 2720, h: 1400 },
+  task: { src: taskDark, w: 2880, h: 1480 },
   timeline: { src: timelineDark, w: 2720, h: 1020 },
   mobile: { src: mobileDark, w: 780, h: 1440 },
 } as const;
