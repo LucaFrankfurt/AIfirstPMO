@@ -256,7 +256,7 @@ a fact about the data.
 | Where | What |
 |---|---|
 | `/budgets` | Every budget, totalled per currency, with what each project is charged across all of them |
-| A budget | Dashboard, plan, actuals, scenarios, settings |
+| A budget | Overview, plan, spending, scenarios — and its settings behind the gear |
 | A project → **Budget** | That project's share of every budget that charges it |
 | MCP | `list_budgets`, `budget_status`, `create_budget`, `add_budget_line`, `record_spend`, `project_costs` |
 

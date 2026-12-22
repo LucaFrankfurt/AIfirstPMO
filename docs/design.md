@@ -14,22 +14,46 @@ the first morning is something somebody is still flinching at in week three. Col
 overdue, blocked, done — so a colour spent on chrome is a colour that no longer means anything when
 it appears on a task. Density is high enough to see a working set at once and no higher.
 
+## The workbench: a rail, a panel, the work, and what is open beside it
+
+The window is read from the left, and each strip answers one question. The **rail** says which of
+the five areas you are in. The **panel** beside it lists that area's places. The rest is the
+**work**, flush to both, and on a wide window what you open from a list stands **beside** the list.
+
+- **Five areas, and one list of places.** Today, Projects, Talk, Library, Business — `AREAS` and
+  `DESTINATIONS` in `kernel/design-system/nav.ts`. The sidebar had grown to nineteen links with the
+  project tree under them, so the first project started 954px down a 900px window and every new
+  module pushed it further. A new screen goes in an area, not on the end of a list. Five is also
+  what a phone's bar has room for, which is why both draw the same ones.
+- **One filled button per screen, and it is in the header.** It names what this screen makes. The
+  way back, the title, the tabs and that button are the header; what narrows a list is in the bar
+  above the list.
+- **A row of facts is text.** A label, a date, a project or an estimate on a row is written in the
+  row's own ink, a dot before it where a colour belongs to it. They were chips: one screen of tasks
+  drew 112 of them, of which 5 could be pressed, and a thing that looks like a button and is not one
+  teaches people that buttons do nothing. A `Chip` is for something chosen that can be taken away.
+- **Priority is one ink.** Bars, more of them for more of it, and red only for urgent. Orange for
+  *high* beside orange for *due today* made two different things the same colour.
+- **A date says how it stands to today.** *Tomorrow*, *3 days late*, then the date — `dueWord` in
+  `format.ts`. The word carries it; the colour only agrees.
+
 ## Tonal: surfaces, the accent's container, glass
 
 The interface is Material 3's idea of a surface, kept quiet. Layers are told apart by *tone* rather
-than by a line around each of them: the app sits in a tinted frame (`--bg-sunken`), the content is a
-lighter panel set into it from 600px, and the steps between — `hover`, `fill`, `active` — are tones
-of the same hue. Hairlines stay where they carry structure, between the rows of a list; they are no
-longer what separates the sidebar from the page.
+than by a box around each of them: a dark rail (`--rail`), a tinted panel (`--bg-sunken`), the work
+on `--bg`, and the steps between — `hover`, `fill`, `active` — tones of the same hue. Hairlines stay
+where they carry structure, between the rows of a list and at the edge of a column.
 
-- **One hue.** Every neutral and the accent are steps of `--hue` in `oklch()`, whose first number is
-  lightness as an eye reads it. The status colours and the chart series are deliberately not on it.
-- **"You are here" is the accent's container.** The current row in the navigation, the current tab
-  on a phone, a chosen chip: `--accent-soft` with the accent as ink. The filled accent is kept for the
-  one action a bar is for.
-- **Tonal before outlined.** A secondary button is made of `fill`, not drawn around with a border;
-  `danger` keeps its outline so a destructive button looks different in shape, not only in colour.
-  Buttons are pills — the one thing on screen round at the ends — and fields, chips and cards are not.
+- **One hue.** Every neutral, the rail and the accent are steps of `--hue` in `oklch()`, whose first
+  number is lightness as an eye reads it. The status colours are deliberately not on it, and of the
+  chart series only the first is near it.
+- **"You are here" is the accent's container.** The current area, the row a pane was opened from, a
+  chosen option: `--accent-soft` with the accent as ink. The filled accent is kept for the one action
+  a screen is for.
+- **A control is drawn as one.** A secondary button has a hairline and the surface it stands on, a
+  quiet one has neither until the pointer is on it, and `danger` is red in ink and edge. Corners are
+  `--radius-sm`. Buttons were pills on a grey fill, which next to round chips on the same fill was
+  one shape for two things.
 - **Glass only over content.** Menus, popovers, the header a list scrolls under and the phone's bar
   are `--glass`: opaque enough that the faintest ink clears 4.6:1 with solid `--fg` behind it, and
   fully opaque for anybody who asked for less transparency or more contrast, and in a browser that
@@ -75,8 +99,8 @@ So the order is the documented one, and the rules follow from it:
   whose submit button lost `type="submit"`, a `htmlFor` pointing at nothing, and two utilities in
   one string that contradict each other.
 - **`packages/web/test/reachable.test.ts` asks whether a phone can get there.** Every top-level
-  route has to be in `lib/nav.ts` — which the sidebar and the "More" screen both render — in the
-  bottom bar, or named in the test with the way it is reached. This is not hypothetical: chat was
+  route has to be in `kernel/design-system/nav.ts` — which the panel and a phone's area screens both
+  draw, through one component in `Areas.tsx` — or named in the test with the way it is reached. This is not hypothetical: chat was
   desktop-only for a while, and budgets, the timesheet and the register shipped switched on,
   visible in the sidebar, and unreachable on a phone, because the two navigations were two
   hand-written lists and only one had been remembered.
@@ -87,27 +111,34 @@ The three helpers that switch a control between its wide form and its compact on
 `only-sm`, `not-sm` — are **container queries on `.main`**, not media queries on the viewport. The
 distinction is the whole point:
 
-At 900px the sidebar appears and takes 248px. A window growing from 899 to 900 therefore leaves the
-screen with *less* room than it had — 652px instead of 899. Keyed to the window, the wide project
-header rendered into that and did not fit: its controls wrapped onto a second row, drew over the tab
-strip below, and squeezed the title to nothing. The band was 900–940px, which is a laptop with the
-window not quite maximised, and nobody finds that by looking at one screenshot.
+When the panel appears it takes its own width out of the screen beside it, so a window that has just
+grown wide enough for it leaves the content *less* room than it had a pixel earlier. That was found
+with the old sidebar, which arrived at 900px and took 248: keyed to the window, the wide project
+header rendered into what was left and did not fit — its controls wrapped onto a second row, drew
+over the tab strip below, and squeezed the title to nothing, for forty pixels of window that are a
+laptop not quite maximised. The panel comes later, at a width that leaves the threshold below intact,
+and a task docked on the right takes its share the same way. Nobody finds either by looking at one
+screenshot.
 
-- **The threshold is 764px of content**, which is what the busiest bar in the app needs — the row of
-  tools above a task list, carrying saved views, the query field, five layout buttons, filter and
-  display. Measured, not guessed: at 764px of content it is one line in German, the longest of the
-  three languages. That row used to be the project header, with the title and the add button in it
-  as well; at 1024px in German it ran 284px past its room and squeezed the title to six letters.
-  The header now carries only what belongs to the page, and the row stands above the list.
+- **The threshold is 764px of content**, which is what the busiest bar in the app needed when it was
+  measured, in German, the longest of the three languages: the row of tools above a task list, with
+  five layout buttons in it. It carries two now and the rest are in its *View* menu, so there is room
+  to spare. That row used to be the project header, with the title and the add button in it as well;
+  at 1024px in German it ran 284px past its room and squeezed the title to six letters. The header
+  carries only what belongs to the page, and the row stands above the list.
 - **Every use of the three must be inside `.main`.** A container query with no container never
   matches, so a label moved into the sidebar, or into a dialog (Radix portals those to `<body>`),
   would not turn compact — it would vanish.
 - **`container-type` does not make `.main` a containing block for `position: fixed` descendants**,
   whatever layout containment usually implies. The selection bar still positions against the
-  viewport and still carries `--sidebar-width` in its inset. This was checked in a browser after
-  being written the other way, which put the bar under the sidebar.
-- **Nothing in a one-row bar may `flex-wrap`.** `.header` is 52px tall and scrolls sideways when its
-  contents do not fit; a second row has nowhere to go and lands on whatever is beneath it.
+  viewport and still carries `--sidebar-width` in its inset — the rail and, where it stands, the
+  panel. This was checked in a browser after being written the other way, which put the bar under the
+  sidebar.
+- **Nothing in a one-row bar may `flex-wrap`.** `.header` is `--header-height` tall and scrolls
+  sideways when its contents do not fit; a second row has nowhere to go and lands on whatever is
+  beneath it. The exception is made on purpose and says so: a header given `tabs` is `.with-tabs`,
+  has the tabs beside the title where the column is wide and a second row of its own where it is not,
+  and tells everything sticky below it which of the two it is.
 - **A bar's title carries `min-w-[72px]`, never `min-w-0`.** The floor is what makes "the header
   scrolls rather than squeezing the title away" true, and a utility saying `0` silently removes it.
 
@@ -148,8 +179,7 @@ that already worked is untouched and only the ones that did not get darker.
 every value solved at exactly the floor landed on 4.48 — passing the maths and failing the check.
 
 **Touch targets**, checked on the same run: the rule is 36px, or 32 inside a dense row that is itself
-clickable. **Chips are 32px** — they were 22, which is a comfortable label and a poor button, and a
-good number of them navigate somewhere. What is left below 32 is a timeline bar, a disclosure
+clickable. **Chips are 32px** — they were 22, which is a comfortable label and a poor button. What is left below 32 is a timeline bar, a disclosure
 triangle and the sync pill: marks and indicators rather than controls, and each is reachable another
 way. A control whose *parent* carries the padding is the case to watch — the group-collapse toggle
 looked like a 35px row and answered to 19px of it.
@@ -183,7 +213,8 @@ themes. A ported screen and an unported one cannot disagree about a colour.
 | Token | Tailwind | What it is for |
 |---|---|---|
 | `--bg` | `bg` | the page |
-| `--bg-sunken` | `sunken` | what sits *behind* the content — the app frame, an empty state |
+| `--bg-sunken` | `sunken` | what sits *beside* the content — the panel, an empty state |
+| `--rail` / `--rail-on` | `rail` / `rail-on` | the strip with the areas, and the one you are in; `--rail-fg` and `--rail-on-fg` are its inks |
 | `--bg-raised` | `raised` | cards, sheets, menus, anything with an edge |
 | `--bg-hover` / `--bg-active` | `hover` / `active` | the two interaction states, never a colour of their own |
 | `--fg` | `fg` | body text and headings |
@@ -213,7 +244,9 @@ the colour, because roughly one reader in twelve cannot separate the red from th
 surface it lands on. Reused unchanged, the light theme's red measured 3.06 against the dark page and
 its green 3.92. Amber was already fine and stays. Same rule the chart pair follows.
 
-Charts get `--chart-1` and `--chart-2`, re-stepped rather than flipped for dark. See
+Charts get `--chart-1`, `--chart-2` and `--chart-3` for series that are different things, and
+`--stage-1` to `--stage-3` for steps of one thing — committed, invoiced, paid — which are one hue
+getting darker. All six are re-stepped rather than flipped for dark. See
 [`insights.md`](insights.md).
 
 ### Radius, shadow, motion
@@ -223,7 +256,7 @@ Charts get `--chart-1` and `--chart-2`, re-stepped rather than flipped for dark.
 | `rounded-xs` | `--radius-xs`, 4px | marks, swatches, code, a focus ring's corner |
 | `rounded-sm` | `--radius-sm`, 8px | controls, chips, a row's hover |
 | `rounded` | `--radius`, 12px | cards, fields, menus |
-| `rounded-lg` | `--radius-lg`, 16px | the content panel, popovers |
+| `rounded-lg` | `--radius-lg`, 16px | popovers |
 | `rounded-xl` | `--radius-xl`, 28px | sheets and dialogs |
 | `rounded-full` | — | pills, dots, avatars |
 
@@ -277,9 +310,9 @@ purpose. Each became `var(--text-…)` at the nearest step, a tie going up, and 
 14px to 13.5px. One heading could not take the nearest: a markdown `h1` (22px) and `h2` (18px) both
 round to 19px, so the `h1` went up to `text-display` to keep the two apart. What stays off the
 scale is named in `tokens.mjs` with the reason: the guide's diagrams, which draw the app in
-miniature; an emoji in a picker, sized as an icon; a canvas label counter-scaled against the zoom;
-and the tab bar's labels, which at the caption step ran "Aufgaben" into "Posteingang" on a 340px
-phone — measured, not assumed.
+miniature; an emoji in a picker, sized as an icon; and a canvas label counter-scaled against the
+zoom. The tab bar's labels were a fourth, because at the caption step "Aufgaben" ran into
+"Posteingang" on a 340px phone. The bar holds the five areas now, each one short word, and they fit.
 
 **The steps carry no line height.** Every one of them replaced an arbitrary size, and those set the
 size alone; a step that also set a line height would have moved every line of text it touched,
@@ -299,27 +332,34 @@ height measured at 13.5px held 16px text three pixels short.
 
 ## Layout
 
-Mobile-first. Two breakpoints that matter, both about the *window*, because they decide what the
+Mobile-first. Three breakpoints that matter, all about the *window*, because they decide what the
 window contains:
 
-- Below **600px**, a phone held upright: the bottom bar and full-width sheets.
-- From 600px the content is a panel set into the tinted frame, and the navigation is the folded
-  rail — a phone on its side, a tablet, a window dragged half across a laptop. The bottom bar wastes
-  a landscape screen's scarcest direction; the full sidebar would take a third of the width.
-- From **900px** the sidebar has room for words, and dialogs are centred.
+- Below **600px**, a phone held upright: the areas are the bottom bar, each opens the screen that
+  lists its places, and a sheet takes the full width.
+- From 600px the areas are the rail — a phone on its side, a tablet, a window dragged half across a
+  laptop. The bottom bar wastes a landscape screen's scarcest direction. An area's button opens its
+  panel over the work, because there is no room beside it.
+- From **1100px** the panel has room and stands there, unless somebody folds it.
+- From **1400px** a task has room beside the list it was opened from, and docks there instead of
+  opening as a sheet (`ui/pane.tsx`). Nothing behind it is locked, so what a dialog does for a
+  keyboard is done by hand: it takes the focus, Escape closes it, and the focus goes back to the row.
 
-`RAIL_QUERY` in `narrow.ts` renders the rail and the `@media` band in `app.css` lays it out; the two
-have to agree, and `check:figures` holds this paragraph to the first of them.
+`PANEL_QUERY` and `DOCK_QUERY` in `narrow.ts` render the last two and `app.css` lays all of them out;
+the two have to agree, and `check:figures` holds this list to them.
 
 Everything about whether a control fits is about the *content column* instead, and asks `.main` —
 see [Width is not the window](#width-is-not-the-window). The two are not interchangeable and the
 bug that proved it lived at 910px.
 
-The stylesheet also breaks at 699, 800 and 1000; those are accidents to be folded into 900 (or into
-Tailwind's `sm`/`lg`) as screens are ported.
+The stylesheet also breaks at 699, 800, 900 and 1000; those are accidents to be folded into the ones
+above (or into Tailwind's `sm`/`lg`) as screens are ported.
 
-Spacing is Tailwind's 4px scale. The sidebar is `--sidebar-width` (248px) and the header
-`--header-height` (52px), because two things need to agree about them.
+Spacing is Tailwind's 4px scale. The rail is `--rail-width` (80px), the panel beside it 224px, the
+two together `--sidebar-width`, and the header `--header-height` (56px), because two things need to
+agree about each of them. `--gutter` is the third: the inset of a header, a list row and a page's
+text, 14px on a phone and 28 beside a rail, so that a title and the first word of the row under it
+start on one line.
 
 **Touch targets are 36px or more**, which is what the `default` button size is. `iconSm` (32px) is
 for a control inside a dense row where the whole row is also clickable.
@@ -349,13 +389,13 @@ hamburgers that did different things**.
 
 The rule this leaves: **if two controls can appear in one row, they need two glyphs.** Adding a path
 that duplicates an existing one is a decision to make deliberately, and there is exactly one place
-to check — `PATHS` in `kernel/design-system/ui/icon.tsx`.
+to check — `ICONS` in `kernel/design-system/ui/icon.tsx`.
 
-**A property that is not set spends no words on a phone.** The task sheet's optional pickers —
-labels, cycle, module — used to say *No cycle*, *No module*, *Labels* whether or not anything was
-chosen, three chips reporting absence and taking a row of their own. Set, they say what they are;
-unset, they are their icon, and the menu behind them is unchanged. `title` still names them for a
-pointer and for a screen reader.
+**A property is its name and its value.** The task's fields are two columns of pairs, one column on
+a phone, and the value is what you press. They were a wrapping row of buttons with an icon each, and
+which of nine icons was the milestone was something you learned. The six that most tasks use are
+always there; the rest are behind *More fields* until one of them is set, so an empty field costs a
+line only where somebody asked for it.
 
 **A form is a form.** Three label-and-control pairs sit in one line on a desktop. Letting them wrap
 onto a phone gave three rows each trailing a wide empty gap — the height of a form with none of the
@@ -373,20 +413,30 @@ underneath.
 | `Tooltip` | Radix Tooltip | appears on keyboard focus, not only under a pointer |
 | `Button` | CVA | one focus ring, one disabled state, one height table |
 | `Input`/`Select`/`Textarea` | CVA | one focus treatment, and the 16px rule above |
+| `DateField`/`DateTimeField` | Radix Popover | a month that starts on Monday in every language, *today* and *tomorrow* as buttons, and arrow keys — the browser's own differs per system and starts the week where the system says |
+| `Pane` | — | a task beside its list: a region rather than a dialog, so the list still answers |
 | `DataTable`/`Th`/`Td`/`Tr` | CVA | what a cell is — `numeric`, `optional`, `wraps`, `lead` — as a prop, so a misspelling is a type error rather than a cell that looks slightly wrong |
 
-Still hand-written and still candidates, in the order they are worth doing: `Select` (a native one
-cannot be styled consistently or show an icon per option), `Checkbox`, `Tabs`, `Popover` for the
-filter and display controls.
+`Select` is still the browser's `<select>`, and is drawn as ours where the browser allows it:
+`appearance: base-select` gives the list our surface, row height and tick. Chromium has it. Safari
+and Firefox do not yet, and show their own list on the same control — nothing is lost there but the
+look, which is why this and not a listbox written by hand: typing to find an option, a phone's own
+wheel and a form's autofill come with the element.
+
+Still hand-written and still candidates: `Checkbox` and `Tabs`.
 
 ### Icons
 
-Hand-drawn paths in `kernel/design-system/ui/icon.tsx`, typed as `IconName` so a shape that does
-not exist is a compile error rather than three quiet dots. `lucide-react` is now available and is the right source for
-anything new; the hand-drawn set stays until a screen that uses it is ported.
+One name per drawing in `kernel/design-system/ui/icon.tsx`, typed as `IconName` so a shape that does
+not exist is a compile error rather than three quiet dots. The drawings are `lucide-react`'s and
+nothing else's: the set drawn by hand here had a second stroke weight and a second idea of how big a
+glyph sits in its box.
 
-One stroke weight, one size per context: 16px inline, 15px in the sidebar, 13–14px inside a small
+One size per context: 20px in the rail, 17px in the panel, 16px inline, 13–14px inside a small
 button.
+
+A project without an emoji of its own is the first letter of its name on its own colour (`ProjectMark`),
+not a folder: a column of identical folders is a column that says nothing.
 
 ## Rules that are not about looks
 
