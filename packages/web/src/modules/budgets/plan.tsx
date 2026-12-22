@@ -23,6 +23,7 @@ import { useCanWrite, useFeature } from '../../kernel/identity/session';
 import { pageBody } from '../../kernel/design-system/ui/page';
 import { cn } from '../../kernel/design-system/cn';
 import { DataTable, Td, Th, Tr, rowOpen } from '../../kernel/design-system/ui/data-table';
+import { DateField } from '../../kernel/design-system/ui/date-field';
 
 /**
  * Plan lines in the order somebody put them, with a tie-break that is not
@@ -96,7 +97,7 @@ export function Plan({ budget }: { budget: Budget }) {
       )}
 
       {!sorted.length ? (
-        <Empty emoji="🧾" title={t('budget.noLines')} hint={t('budget.noLinesHint')} />
+        <Empty icon="agenda" title={t('budget.noLines')} hint={t('budget.noLinesHint')} />
       ) : (
         <div className="table-wrap">
           <DataTable>
@@ -314,11 +315,11 @@ function LineForm({ budget, line, last, onClose }: {
       <div className={formRow}>
         <div className={cn(formField, 'flex-1 min-w-0')}>
           <label htmlFor="bl-from">{t('budget.periodStart')}</label>
-          <Input id="bl-from" type="date" value={form.starts_on} onChange={(event) => setForm({ ...form, starts_on: event.target.value })} />
+          <DateField id="bl-from" value={form.starts_on} onChange={(value) => setForm({ ...form, starts_on: value ?? '' })} />
         </div>
         <div className={cn(formField, 'flex-1 min-w-0')}>
           <label htmlFor="bl-to">{t('budget.periodEnd')}</label>
-          <Input id="bl-to" type="date" value={form.ends_on} onChange={(event) => setForm({ ...form, ends_on: event.target.value })} />
+          <DateField id="bl-to" value={form.ends_on} onChange={(value) => setForm({ ...form, ends_on: value ?? '' })} />
         </div>
       </div>
 

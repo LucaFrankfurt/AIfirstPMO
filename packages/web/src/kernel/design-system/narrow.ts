@@ -45,14 +45,24 @@ export function useNarrow(): boolean {
 }
 
 /**
- * The window band where the navigation is a rail: wider than a phone held
- * upright, narrower than the 900px where the sidebar has room for words. A
- * tablet, a phone on its side, a window dragged half across a laptop. The
- * bottom bar is a phone's answer and wastes a landscape screen's scarcest
- * direction; the full sidebar would take a third of the width. Kept in step
- * with the `@media` band of the same name in `app.css`.
+ * The window from which the panel with an area's places has room beside the
+ * content. The rail is there from 600px; between the two an area's button opens
+ * the same panel over the content instead. 1100 less the rail and the panel
+ * leaves 796px, which is what the page headers and the board need to show their
+ * words (764, `hide-sm`) — at 900, where the old sidebar started, it would
+ * leave 596. Kept in step with the `@media` block of the same number in
+ * `app.css`.
  */
-export const RAIL_QUERY = '(min-width: 600px) and (max-width: 899.98px)';
+export const PANEL_QUERY = '(min-width: 1100px)';
+
+/**
+ * The window from which something opened from a list stands beside it
+ * (`ui/pane.tsx`) instead of over it. 1400 less the rail, the panel and the
+ * pane itself leaves the list 648px, which is a title, its date and a face;
+ * at 1280 it would be 528, and a list that cuts every title in half is not a
+ * list somebody can read beside anything.
+ */
+export const DOCK_QUERY = '(min-width: 1400px)';
 
 /** Whether a media query matches, and again whenever that changes. */
 export function useMedia(query: string): boolean {

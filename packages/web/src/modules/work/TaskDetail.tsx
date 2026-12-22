@@ -1,10 +1,10 @@
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { Fragment, Suspense, lazy, useEffect, useState, type ReactNode } from 'react';
 import type { Task } from '@kolibri/shared';
 import { api } from '../../kernel/sync/api';
 import { useTabStrip } from '../../kernel/design-system/tab-strip';
 import { TabButton, TabList } from '../../kernel/design-system/ui/tabs';
 import { relativeTime, shortDate } from '../../kernel/design-system/format';
-import { useT } from '../../kernel/i18n/i18n';
+import { useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { list, useQuery, useRow } from '../../kernel/sync/store';
 import { createTask, update } from '../../kernel/sync/mutations';
 import { useCanWrite, useFeature, useMe, useMemberMap } from '../../kernel/identity/session';
@@ -12,23 +12,24 @@ import { TaskReviewPanel } from '../ai-review/task-review';
 import { TaskDecisions } from '../decisions/decision-parts';
 import { TaskAgendaOrigin } from '../meetings/meeting-parts';
 import { Markdown, MarkdownEditor } from '../pages/Markdown';
-import { Comments } from './comments';
+import { CommentBar, Comments } from './comments';
 import { Relations } from './Relations';
 import { TaskTime } from '../time/time';
 import { TaskFields } from './fields';
 import { Attachments } from '../../kernel/files/Attachments';
 import {
-  AssigneePicker, CyclePicker, DateField, LabelChips, LabelPicker, ModulePicker, ParentPicker, ParentTrail,
+  AssigneePicker, CyclePicker, LabelPicker, ModulePicker, ParentPicker, ParentTrail,
   PriorityPicker, ProjectPicker, StatePicker, stateOf, useDeleteTask,
 } from './task-parts';
 import { Avatar } from '../../kernel/design-system/ui/avatar';
 import { Empty } from '../../kernel/design-system/ui/empty';
 import { Icon } from '../../kernel/design-system/ui/icon';
 import { MenuButton } from '../../kernel/design-system/ui/menu-button';
-import { Sheet } from '../../kernel/design-system/ui/sheet';
+import { Pane } from '../../kernel/design-system/ui/pane';
+import { DateField } from '../../kernel/design-system/ui/date-field';
 import { StateDot } from '../../kernel/design-system/ui/marks';
 import { useToast } from '../../kernel/design-system/ui/toast';
-import { Input, Select } from '../../kernel/design-system/ui/field';
+import { Input, Select, Textarea } from '../../kernel/design-system/ui/field';
 import { Button } from '../../kernel/design-system/ui/button';
 import { useMinute } from '../../kernel/design-system/minute';
 
@@ -40,7 +41,97 @@ import { useMinute } from '../../kernel/design-system/minute';
  */
 const WorkProducts = lazy(() => import('../products/work-products').then((m) => ({ default: m.WorkProducts })));
 
-export function TaskDetail({ taskId, onClose, onOpen }: { taskId: string; onClose: () => void; onOpen: (task: Task) => void }) {
+/** One property: its name, and the control that is its value. */
+const Property = ({ name, children }: { name: string; children: ReactNode }) => (
+  <div className="prop">
+    <span className="prop-name">{name}</span>
+    <span className="prop-value [&>button]:justify-start max-[34rem]:[&>button]:justify-end">{children}</span>
+  </div>
+);
+
+const REPEATS: [string, TranslationKey][] = [
+  ['', 'task.repeatsNever'], ['daily', 'task.repeatsDaily'], ['weekly', 'task.repeatsWeekly'],
+  ['weekly:2', 'task.repeatsFortnightly'], ['monthly', 'task.repeatsMonthly'],
+];
+
+/**
+ * The six everybody uses, and the rest when they say something.
+ *
+ * There were eleven controls in a row that wrapped where it liked, three more
+ * in a second row, and the description under both, 480px down. A task with no
+ * module, no parent and no repeat was a third made of buttons saying so.
+ */
+function Properties({ task }: { task: Task }) {
+  const t = useT();
+  const [all, setAll] = useState(false);
+  const extra: { key: string; set: boolean; row: ReactNode }[] = [
+    { key: 'labels', set: !!task.labels?.length, row: <Property name={t('task.labels')}><LabelPicker task={task} /></Property> },
+    { key: 'module', set: !!task.module_id, row: <Property name={t('task.module')}><ModulePicker task={task} /></Property> },
+    { key: 'parent', set: !!task.parent_id, row: <Property name={t('task.parent')}><ParentPicker task={task} /></Property> },
+    {
+      key: 'repeats', set: !!task.recurrence, row: (
+        <Property name={t('task.repeats')}>
+          <Select
+            quiet aria-label={t('task.repeats')} value={task.recurrence ?? ''}
+            onChange={(event) => update('task', task.id, { recurrence: event.target.value || null })}
+          >
+            {REPEATS.map(([value, key]) => <option key={value} value={value}>{t(key)}</option>)}
+          </Select>
+        </Property>
+      ),
+    },
+  ];
+  const hidden = extra.filter((one) => !one.set).length;
+  return (
+    <div className="props">
+      <Property name={t('task.state')}><StatePicker task={task} /></Property>
+      <Property name={t('task.assignees')}><AssigneePicker task={task} /></Property>
+      <Property name={t('task.priority')}><PriorityPicker task={task} /></Property>
+      <Property name={t('task.due')}>
+        <DateField quiet label={t('task.due')} value={task.due_date} onChange={(value) => update('task', task.id, { due_date: value })} />
+      </Property>
+      <Property name={t('task.cycle')}><CyclePicker task={task} /></Property>
+      <Property name={t('task.estimate')}>
+        <Input
+          type="number" min={0} step={1} quiet aria-label={t('task.estimate')} placeholder="–"
+          value={task.estimate ?? ''}
+          onChange={(event) => update('task', task.id, { estimate: event.target.value === '' ? null : Number(event.target.value) })}
+        />
+      </Property>
+      {extra.filter((one) => all || one.set).map((one) => <Fragment key={one.key}>{one.row}</Fragment>)}
+      {hidden > 0 && (
+        <button type="button" className="props-more" aria-expanded={all} onClick={() => setAll(!all)}>
+          {t(all ? 'task.fewerFields' : 'task.moreFields')}
+          <Icon name={all ? 'chevronUp' : 'chevronDown'} size={13} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The task before and after this one on the screen behind.
+ *
+ * Read off that screen rather than worked out from the store: which tasks are
+ * listed, in which groups and in what order is what the view, its filter and
+ * its folded groups decided, and the one place all of that has come together
+ * is the list somebody is looking at.
+ */
+function neighbour(taskId: string, step: 1 | -1): string | undefined {
+  const ids = [...new Set([...document.querySelectorAll<HTMLElement>('#content [data-task]')].map((row) => row.dataset.task!))];
+  const at = ids.indexOf(taskId);
+  return at < 0 ? undefined : ids[at + step];
+}
+
+export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
+  taskId: string;
+  onClose: () => void;
+  onOpen: (task: Task) => void;
+  /** Show another task in place of this one, without a step to go back over. */
+  onStep: (taskId: string) => void;
+  /** Opened to be answered: the comment box has the keyboard. */
+  reply?: boolean;
+}) {
   useMinute(); // re-reads the ages below once a minute — `design-system/minute.ts`
   const time = useFeature('time');
   const productsOn = useFeature('products');
@@ -56,24 +147,36 @@ export function TaskDetail({ taskId, onClose, onOpen }: { taskId: string; onClos
   const [editingDescription, setEditingDescription] = useState(false);
   const [description, setDescription] = useState(task?.description ?? '');
   const [tab, setTab] = useState<'comments' | 'activity'>('comments');
+  const [expanded, setExpanded] = useState(false);
   const strip = useTabStrip(tab);
   // Kept with the task it belongs to, so switching tasks never shows the last one's trail.
   const [trail, setTrail] = useState<{ of: string; rows: any[] }>({ of: '', rows: [] });
   const activity = trail.of === taskId ? trail.rows : [];
   const [newSubtask, setNewSubtask] = useState('');
+  const [around, setAround] = useState<{ before?: string; after?: string }>({});
 
   const comments = useQuery(
     () => list('comment', (c) => c.task_id === taskId).sort((a, b) => a.created_at - b.created_at),
     [taskId],
   );
   const subtasks = useQuery(() => list('task', (t) => t.parent_id === taskId), [taskId]);
-  const state = task ? stateOf(task) : undefined;
   const hasDescription = !!task?.description?.trim();
 
   useEffect(() => {
     setTitle(task?.title ?? '');
     setDescription(task?.description ?? '');
   }, [taskId, task?.title, task?.description]);
+
+  // What was half typed belongs to the task it was typed in, and the pane shows
+  // the next one without being closed in between.
+  useEffect(() => { setEditingDescription(false); setNewSubtask(''); }, [taskId]);
+
+  // After the frame, because on a link straight to a task the list behind is
+  // drawn in the same pass as this.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setAround({ before: neighbour(taskId, -1), after: neighbour(taskId, 1) }));
+    return () => cancelAnimationFrame(frame);
+  }, [taskId, task?.state_id]);
 
   useEffect(() => {
     if (tab !== 'activity') return;
@@ -86,9 +189,9 @@ export function TaskDetail({ taskId, onClose, onOpen }: { taskId: string; onClos
 
   if (!task) {
     return (
-      <Sheet title={t('task.title')} onClose={onClose} wide>
-        <Empty emoji="🔍" title={t('task.gone')} hint={t('task.goneHint')} />
-      </Sheet>
+      <Pane of={taskId} label={t('task.title')} title={t('task.title')} onClose={onClose} expanded={expanded} onExpand={setExpanded}>
+        <Empty icon="search" title={t('task.gone')} hint={t('task.goneHint')} />
+      </Pane>
     );
   }
 
@@ -99,135 +202,92 @@ export function TaskDetail({ taskId, onClose, onOpen }: { taskId: string; onClos
     const next = title.trim();
     if (next && next !== task.title) update('task', task.id, { title: next });
   };
+  // Asked again when it is pressed: the list may have moved since it was drawn.
+  const step = (by: 1 | -1) => () => {
+    const next = neighbour(taskId, by);
+    if (next) onStep(next);
+  };
 
   return (
     <>
-      <Sheet
-        wide
-        onClose={onClose}
+      <Pane
+        of={taskId} label={`${task.identifier} ${task.title}`} onClose={onClose}
+        expanded={expanded} onExpand={setExpanded}
         title={
-          <span className="flex items-center gap-1.5">
-            <StateDot group={state?.group_key} color={state?.color} />
-            <span className="mono font-mono text-label text-muted">{task.identifier}</span>
+          <span className="flex min-w-0 items-center gap-1">
+            <span className="mono font-mono text-label font-normal text-muted">{task.identifier}</span>
+            <ProjectPicker task={task} />
           </span>
         }
+        tools={
+          <>
+            <Button variant="ghost" size="iconSm" disabled={!around.before} onClick={step(-1)} title={t('task.previous')}>
+              <Icon name="chevronUp" size={16} />
+            </Button>
+            <Button variant="ghost" size="iconSm" disabled={!around.after} onClick={step(1)} title={t('task.next')}>
+              <Icon name="chevronDown" size={16} />
+            </Button>
+            <MenuButton
+              variant="ghost" size="iconSm"
+              label={t('common.moreActions')}
+              items={[
+                { id: 'copy', label: t('action.copyLink'), icon: <Icon name="link" size={14} />, onSelect: () => {
+                  void navigator.clipboard?.writeText(`${location.origin}/t/${task.id}`);
+                  toast(t('common.copied'));
+                } },
+                { id: 'subscribe',
+                label: (task.subscribers ?? []).includes(me) ? t('task.unsubscribe') : t('task.subscribe'),
+                icon: <Icon name="bell" size={14} />,
+                selected: (task.subscribers ?? []).includes(me),
+                onSelect: () => {
+                  const current = task.subscribers ?? [];
+                  update('task', task.id, {
+                    subscribers: current.includes(me) ? current.filter((id) => id !== me) : [...current, me],
+                  });
+                } },
+              { id: 'archive', label: task.archived ? t('action.unarchive') : t('action.archive'), icon: <Icon name="archive" size={14} />,
+                  onSelect: () => update('task', task.id, { archived: task.archived ? 0 : 1 }) },
+                { id: 'delete', label: t('task.delete'), icon: <Icon name="trash" size={14} />, danger: true, onSelect: async () => {
+                  if (await removal.ask(task)) onClose();
+                } },
+              ]}
+            >
+              <Icon name="dots" size={15} />
+            </MenuButton>
+          </>
+        }
+        footer={canWrite ? <CommentBar target={{ task_id: task.id }} reply={reply} /> : undefined}
       >
         {/* Above the title, because "what is this a part of" is read before the
             title rather than after it. */}
         <ParentTrail task={task} onOpen={onOpen} />
 
-        <Input
-          className="text-headline sm:text-headline"
-          style={{ fontWeight: 600, border: 'none', padding: '2px 0', marginBottom: 10, background: 'none' }}
+        {/* A textarea, so a title of two lines is two lines and not one that
+            scrolls sideways under the cursor. Enter leaves it all the same. */}
+        <Textarea
+          rows={1}
+          className="task-title min-h-0 resize-none border-none bg-transparent px-0 py-0.5 text-headline font-semibold sm:text-headline"
           value={title}
           aria-label={t('task.titleLabel')}
-          onChange={(event) => setTitle(event.target.value)}
+          onChange={(event) => setTitle(event.target.value.replace(/\n+/g, ' '))}
           onBlur={saveTitle}
-          onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter') return;
+            event.preventDefault();
+            event.currentTarget.blur();
+          }}
         />
 
-        <div className="flex items-center flex-wrap gap-1.5 mb-3.5">
-          <StatePicker task={task} />
-          <PriorityPicker task={task} />
-          <AssigneePicker task={task} />
-          <LabelPicker task={task} />
-          <CyclePicker task={task} />
-          <ModulePicker task={task} />
-          <ParentPicker task={task} />
-          <ProjectPicker task={task} />
-          <MenuButton
-            variant="ghost" size="sm"
-            label={t('common.moreActions')}
-            items={[
-              { id: 'copy', label: t('action.copyLink'), icon: <Icon name="link" size={14} />, onSelect: () => {
-                void navigator.clipboard?.writeText(`${location.origin}/t/${task.id}`);
-                toast(t('common.copied'));
-              } },
-              { id: 'subscribe',
-              label: (task.subscribers ?? []).includes(me) ? t('task.unsubscribe') : t('task.subscribe'),
-              icon: <Icon name="bell" size={14} />,
-              selected: (task.subscribers ?? []).includes(me),
-              onSelect: () => {
-                const current = task.subscribers ?? [];
-                update('task', task.id, {
-                  subscribers: current.includes(me) ? current.filter((id) => id !== me) : [...current, me],
-                });
-              } },
-            { id: 'archive', label: task.archived ? t('action.unarchive') : t('action.archive'), icon: <Icon name="archive" size={14} />,
-                onSelect: () => update('task', task.id, { archived: task.archived ? 0 : 1 }) },
-              { id: 'delete', label: t('task.delete'), icon: <Icon name="trash" size={14} />, danger: true, onSelect: async () => {
-                if (await removal.ask(task)) onClose();
-              } },
-            ]}
-          >
-            <Icon name="dots" size={14} />
-          </MenuButton>
-        </div>
-
-        {/*
-          * Three label-and-control pairs. On a desktop they sit side by side in
-          * one line. A phone cannot fit that, and letting them wrap gave three
-          * rows each trailing a wide empty gap — the same height as a form and
-          * none of the tidiness. So on a phone they *are* a form: one row each,
-          * label at the start, control at the end, all three ends aligned.
-          */}
-        <div className="flex flex-col gap-2 mb-4 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2.5">
-          <label className="flex items-center justify-between gap-1.5 text-label sm:justify-start">
-            <span className="text-muted">{t('task.due')}</span>
-            <DateField label={t('task.due')} value={task.due_date} onChange={(value) => update('task', task.id, { due_date: value })} />
-          </label>
-          <label className="flex items-center justify-between gap-1.5 text-label sm:justify-start">
-            <span className="text-muted">{t('task.repeats')}</span>
-            <Select className="w-[150px] sm:w-[130px]"
-              value={task.recurrence ?? ''}
-              onChange={(event) => update('task', task.id, { recurrence: event.target.value || null })}
-            >
-              <option value="">{t('task.repeatsNever')}</option>
-              <option value="daily">{t('task.repeatsDaily')}</option>
-              <option value="weekly">{t('task.repeatsWeekly')}</option>
-              <option value="weekly:2">{t('task.repeatsFortnightly')}</option>
-              <option value="monthly">{t('task.repeatsMonthly')}</option>
-            </Select>
-          </label>
-          <label className="flex items-center justify-between gap-1.5 text-label sm:justify-start">
-            <span className="text-muted">{t('task.estimate')}</span>
-            <Input type="number" min={0} step={1} className="w-[150px] sm:w-[84px]"
-              value={task.estimate ?? ''}
-              onChange={(event) => update('task', task.id, { estimate: event.target.value === '' ? null : Number(event.target.value) })}
-            />
-          </label>
-        </div>
-
-        {time && <TaskTime taskId={task.id} projectId={task.project_id} />}
-
-        <TaskFields task={task} />
-
-        {/* The product this is part of, directly or through its module, cycle
-            or project — the line that tells somebody closing it what is
-            waiting on it. */}
-        {productsOn && (
-          <Suspense fallback={null}>
-            <WorkProducts kind="task" id={task.id} task={task} className="mb-[18px]" />
-          </Suspense>
-        )}
+        <Properties task={task} />
 
         {/* description */}
-        <section className="mb-[18px]">
+        <section className="mb-5">
           {/* Reading is what this section is for, so reading is what a click on
               it does. It used to open the editor — which meant a link in a
               description both navigated *and* dropped the editor over the
               screen you had just left, and a checklist could only be read by
               somebody willing to look at the markdown behind it. Editing is a
-              button now, the way it is on a page. */}
-          <div className="flex items-center gap-2 mb-1.5">
-            <strong className="text-body">{t('task.description')}</strong>
-            <span className="flex-1 min-w-0" />
-            {!editingDescription && hasDescription && (
-              <Button variant="ghost" size="sm" hidden={!canWrite} onClick={() => setEditingDescription(true)}>
-                {t('action.edit')}
-              </Button>
-            )}
-          </div>
+              button, the way it is on a page. */}
           {editingDescription ? (
             <>
               <MarkdownEditor value={description} onChange={setDescription} attachTo={{ kind: 'task', id: task.id }} autoFocus label={t('task.description')} />
@@ -246,21 +306,39 @@ export function TaskDetail({ taskId, onClose, onOpen }: { taskId: string; onClos
               </div>
             </>
           ) : hasDescription ? (
-            // A checklist in a description is meant to be ticked off without
-            // opening anything, which is what `onChange` is for.
-            <Markdown
-              source={task.description}
-              onChange={(next) => {
-                update('task', task.id, { description: next });
-                setDescription(next);
-              }}
-            />
-          ) : (
-            <Button size="sm" hidden={!canWrite} onClick={() => setEditingDescription(true)}>
+            <div className="task-text">
+              {/* A checklist in a description is meant to be ticked off without
+                  opening anything, which is what `onChange` is for. */}
+              <Markdown
+                source={task.description}
+                onChange={(next) => {
+                  update('task', task.id, { description: next });
+                  setDescription(next);
+                }}
+              />
+              {canWrite && (
+                <Button variant="ghost" size="sm" className="-ms-2.5" onClick={() => setEditingDescription(true)}>
+                  <Icon name="pencil" size={13} /> {t('task.editDescription')}
+                </Button>
+              )}
+            </div>
+          ) : canWrite && (
+            <button type="button" className="task-text-empty" onClick={() => setEditingDescription(true)}>
               {t('task.addDescription')}
-            </Button>
+            </button>
           )}
         </section>
+
+        <TaskFields task={task} />
+
+        {/* The product this is part of, directly or through its module, cycle
+            or project — the line that tells somebody closing it what is
+            waiting on it. */}
+        {productsOn && (
+          <Suspense fallback={null}>
+            <WorkProducts kind="task" id={task.id} task={task} className="mb-[18px]" />
+          </Suspense>
+        )}
 
         {/* A review sits under the description, because the description is what
             it mostly has something to say about — and above the sub-tasks,
@@ -302,6 +380,8 @@ export function TaskDetail({ taskId, onClose, onOpen }: { taskId: string; onClos
           </form>
         </section>
 
+        {time && <TaskTime taskId={task.id} projectId={task.project_id} />}
+
         <Relations task={task} onOpen={onOpen} />
 
         {/* The paperclip, which used to be written out here and is now the one
@@ -330,7 +410,7 @@ export function TaskDetail({ taskId, onClose, onOpen }: { taskId: string; onClos
           </TabList>
 
           {tab === 'comments' ? (
-            <Comments target={{ task_id: task.id }} />
+            <Comments target={{ task_id: task.id }} composer={false} empty={t('task.noComments')} />
           ) : (
             <div className="flex flex-col gap-2">
               {activity.length === 0 && <span className="text-muted text-label">{t('task.noActivity')}</span>}
@@ -365,9 +445,8 @@ export function TaskDetail({ taskId, onClose, onOpen }: { taskId: string; onClos
           {author
             ? t('task.createdByUpdated', { by: author.name, created: shortDate(task.created_at), updated: relativeTime(task.updated_at) })
             : t('task.createdUpdated', { created: shortDate(task.created_at), updated: relativeTime(task.updated_at) })}
-          {task.labels?.length ? <span className="flex items-center gap-2 flex-wrap mt-1.5"><LabelChips ids={task.labels} projectId={task.project_id} /></span> : null}
         </div>
-      </Sheet>
+      </Pane>
       {removal.dialog}
     </>
   );

@@ -6,13 +6,13 @@ import {
 } from '@kolibri/shared';
 import { byId, list, listBy, useQuery } from '../../kernel/sync/store';
 import { byOrder, moveTaskToProject, remove, restore, toggleAssignee, toggleLabel, update } from '../../kernel/sync/mutations';
-import { dueClass, dueWord, shortDate } from '../../kernel/design-system/format';
-import { groupKey, priorityKey, useT, type Translate } from '../../kernel/i18n/i18n';
-import { useMemberMap, useMembers, useSession } from '../../kernel/identity/session';
+import { dueClass, dueWord, shiftDay, shortDate, today } from '../../kernel/design-system/format';
+import { useOpenedTask } from '../../kernel/design-system/navigation';
+import { priorityKey, useT, type Translate } from '../../kernel/i18n/i18n';
+import { useCanWrite, useMemberMap, useMembers, useSession } from '../../kernel/identity/session';
 import { EMPTY_SELECTION, SelectBox, useLongPressSelect, type Selection } from '../../kernel/design-system/selection';
-import { Input } from '../../kernel/design-system/ui/field';
 import { cn } from '../../kernel/design-system/cn';
-import { Chip, chipDot, chipVariants } from '../../kernel/design-system/ui/chip';
+import { chipDot } from '../../kernel/design-system/ui/chip';
 import { Avatar, AvatarStack } from '../../kernel/design-system/ui/avatar';
 import { Icon } from '../../kernel/design-system/ui/icon';
 import { MenuButton, type MenuItem } from '../../kernel/design-system/ui/menu-button';
@@ -153,13 +153,14 @@ export function StatePicker({ task, compact }: { task: Task; compact?: boolean }
   const items: MenuItem[] = states.filter((state) => mayEnter(state.allowed_roles, role)).map((state) => ({
     id: state.id,
     label: state.name,
-    section: t(groupKey(state.group_key)),
+    // No heading per group: the drawing says it, and five headings over seven
+    // rows — "Done" over "Done" — were most of the menu.
     icon: <StateDot group={state.group_key} color={state.color} />,
     selected: state.id === task.state_id,
     onSelect: () => update('task', task.id, { state_id: state.id }),
   }));
   return (
-    <MenuButton items={items} size={compact ? 'iconSm' : 'sm'} title={current?.name ?? t('task.state')}>
+    <MenuButton items={items} variant="ghost" size={compact ? 'iconSm' : 'sm'} title={current?.name ?? t('task.state')}>
       <StateDot group={current?.group_key} color={current?.color} />
       {!compact && <span className="truncate">{current?.name ?? t('task.noState')}</span>}
     </MenuButton>
@@ -176,7 +177,7 @@ export function PriorityPicker({ task, compact }: { task: Task; compact?: boolea
     onSelect: () => update('task', task.id, { priority }),
   }));
   return (
-    <MenuButton items={items} size={compact ? 'iconSm' : 'sm'} title={t(priorityKey(task.priority))}>
+    <MenuButton items={items} variant="ghost" size={compact ? 'iconSm' : 'sm'} title={t(priorityKey(task.priority))}>
       <PriorityBars priority={task.priority} />
       {!compact && <span>{t(priorityKey(task.priority))}</span>}
     </MenuButton>
@@ -196,9 +197,9 @@ export function AssigneePicker({ task, compact }: { task: Task; compact?: boolea
   }));
   const people = (task.assignees ?? []).map((id) => members.find((m) => m.id === id)).filter(Boolean) as any[];
   return (
-    <MenuButton items={items} search size={compact ? 'iconSm' : 'sm'} title={t('task.assignees')}>
+    <MenuButton items={items} search variant="ghost" size={compact ? 'iconSm' : 'sm'} title={t('task.assignees')}>
       {people.length ? <AvatarStack users={people} size={compact ? 18 : 20} /> : <Icon name="users" size={14} />}
-      {!compact && <span className="truncate">{people.length ? people.map((p) => p.name).join(', ') : t('task.unassigned')}</span>}
+      {!compact && <span className="truncate">{people.length ? people.map((p) => p.name).join(', ') : <span className="text-muted">{t('task.unassigned')}</span>}</span>}
     </MenuButton>
   );
 }
@@ -228,14 +229,11 @@ export function LabelPicker({ task }: { task: Task }) {
   }));
   return (
     <MenuButton items={items} search variant="ghost" size="sm" title={t('task.labels')} empty={t('task.noLabelsYet')}>
-      <Icon name="bolt" size={14} />
-      {/* Set: say what it is. Unset: the icon and the menu behind it are the
-          whole of it, and a phone has better uses for the width than three
-          chips in a row reporting that nothing has been chosen. The button
-          keeps its name through `title`, which is what a screen reader reads. */}
+      {!applied.size && <Icon name="bolt" size={14} />}
+      {/* Set: the labels themselves, not how many there are. */}
       {applied.size
-        ? <span>{t('task.labelCount', { count: applied.size })}</span>
-        : <span className="hidden sm:inline">{t('task.labels')}</span>}
+        ? <span className="flex min-w-0 items-center gap-2"><LabelChips ids={[...applied]} projectId={task.project_id} /></span>
+        : <span className="text-muted">{t('task.noLabels')}</span>}
     </MenuButton>
   );
 }
@@ -283,7 +281,7 @@ export function ParentPicker({ task }: { task: Task }) {
       <Icon name="hierarchy" size={14} />
       {current
         ? <span className="truncate">{current.identifier}</span>
-        : <span className="hidden sm:inline">{t('task.noParent')}</span>}
+        : <span className="text-muted">{t('task.noParent')}</span>}
     </MenuButton>
   );
 }
@@ -380,7 +378,7 @@ export function CyclePicker({ task }: { task: Task }) {
       <Icon name="cycle" size={14} />
       {current
         ? <span className="truncate">{current.name}</span>
-        : <span className="hidden sm:inline">{t('task.noCycle')}</span>}
+        : <span className="text-muted">{t('task.noCycle')}</span>}
     </MenuButton>
   );
 }
@@ -401,7 +399,7 @@ export function ModulePicker({ task }: { task: Task }) {
       <Icon name="target" size={14} />
       {current
         ? <span className="truncate">{current.name}</span>
-        : <span className="hidden sm:inline">{t('task.noModule')}</span>}
+        : <span className="text-muted">{t('task.noModule')}</span>}
     </MenuButton>
   );
 }
@@ -419,18 +417,6 @@ export interface Implied {
   moduleId?: string;
 }
 
-export function DateField({ value, onChange, label }: { value?: string | null; onChange: (value: string | null) => void; label: string }) {
-  return (
-    <Input
-      type="date"
-      aria-label={label}
-      value={value ?? ''}
-      onChange={(event) => onChange(event.target.value || null)}
-      style={{ maxWidth: 190 }}
-    />
-  );
-}
-
 /* -------------------------------------------------------------------- rows */
 
 export function LabelChips({ ids, projectId }: { ids: string[]; projectId?: string }) {
@@ -442,9 +428,9 @@ export function LabelChips({ ids, projectId }: { ids: string[]; projectId?: stri
         const label = labels.find((l) => l.id === id);
         if (!label) return null;
         return (
-          <span className={chipVariants()} key={id}>
+          <span className="inline-flex min-w-0 items-center gap-1.5 text-label text-muted" key={id}>
             <span className={chipDot} style={{ background: label.color }} />
-            {label.name}
+            <span className="truncate">{label.name}</span>
           </span>
         );
       })}
@@ -452,6 +438,19 @@ export function LabelChips({ ids, projectId }: { ids: string[]; projectId?: stri
   );
 }
 
+/**
+ * One task in a list.
+ *
+ * The state, the key, the title, and then — as words, in columns that line up —
+ * where it belongs, when it is due and how much it matters. It was all of that
+ * in grey boxes: on one project's list, 107 of the 112 boxes drawn could not
+ * be pressed, and the title was the quietest thing in the row.
+ *
+ * The row is not itself a button. It holds one (the state) and sometimes a
+ * checkbox, and a button inside a button is a thing a screen reader cannot
+ * say; the title is the way in for a keyboard, and the rest of the row is a
+ * larger target for a pointer.
+ */
 export function TaskRow({
   task, onOpen, showProject, selection, order,
 }: {
@@ -465,52 +464,66 @@ export function TaskRow({
   const t = useT();
   const state = stateOf(task);
   const members = useMemberMap();
+  const canWrite = useCanWrite();
+  const open = useOpenedTask();
   const project = byId('project', task.project_id);
   const done = isDoneGroup(state?.group_key);
   const people = (task.assignees ?? []).map((id) => members.get(id)).filter(Boolean) as any[];
   const subtasks = useQuery(() => listBy('task', 'parent_id', task.id), [task.id]);
   const picked = !!selection?.has(task.id);
-  const press = useLongPressSelect(task.id, order ?? [task.id], selection ?? EMPTY_SELECTION);
+  const { swallowClick, ...press } = useLongPressSelect(task.id, order ?? [task.id], selection ?? EMPTY_SELECTION);
 
   return (
     <div
-      className={`task-row${done ? ' done' : ''}${picked ? ' selected' : ''}`}
-      role="button"
-      tabIndex={0}
+      className={`task-row${done ? ' done' : ''}${picked ? ' selected' : ''}${open === task.id ? ' opened' : ''}`}
+      data-task={task.id}
       {...(selection ? press : {})}
       onClick={() => {
-        if (selection && press.swallowClick()) return;
+        if (selection && swallowClick()) return;
         onOpen(task);
       }}
-      onKeyDown={(event) => (event.key === 'Enter' || event.key === ' ') && onOpen(task)}
     >
       {selection && <SelectBox id={task.id} order={order ?? [task.id]} selection={selection} label={t('select.selectRow')} />}
-      <StateDot group={state?.group_key} color={state?.color} />
-      <span className="id" title={project?.name}>{task.identifier}</span>
-      <span className="title">{task.title}</span>
+      {canWrite ? (
+        <span className="state" onClick={(event) => event.stopPropagation()}><StatePicker task={task} compact /></span>
+      ) : (
+        <span className="state" title={state?.name}><StateDot group={state?.group_key} color={state?.color} /></span>
+      )}
+      <button type="button" className="title">{task.title}</button>
+      <span className="where">
+        <span className="id">{task.identifier}</span>
+        {showProject && project && <span className="project">{project.name}</span>}
+      </span>
       <span className="meta">
-        <LabelChips ids={task.labels ?? []} projectId={task.project_id} />
-        {!!subtasks.length && <span className={chipVariants()} title={t('task.subtasks')}>⑂ {subtasks.length}</span>}
-        {task.due_date && <DueChip due={task.due_date} group={state?.group_key} />}
-        {task.priority !== 'none' && <PriorityBars priority={task.priority} />}
-        <AvatarStack users={people} size={20} />
+        <span className="labels"><LabelChips ids={task.labels ?? []} projectId={task.project_id} /></span>
+        {!!subtasks.length && (
+          <span className="inline-flex items-center gap-1 text-label text-muted" title={t('task.subtasks')}>
+            <Icon name="subtasks" size={13} /> {subtasks.length}
+          </span>
+        )}
+        {task.due_date ? <DueDate due={task.due_date} group={state?.group_key} /> : <span className="due" />}
+        <PriorityBars priority={task.priority} />
+        {/* Not on a list of one's own work, where it is the reader's face forty times. */}
+        {!showProject && <AvatarStack users={people} size={22} />}
       </span>
     </div>
   );
 }
 
-/** A due date, coloured when late or today, with a shape and a word as well (UX-10). */
-function DueChip({ due, group }: { due: string; group?: string | null }) {
+/** A due date: in words where there are some, coloured and heavier when it is late or today. */
+export function DueDate({ due, group }: { due: string; group?: string | null }) {
   const t = useT();
   const word = dueWord(due, group);
+  const tone = dueClass(due, group);
   return (
-    <span className={cn(chipVariants(), dueClass(due, group))} title={word ? t(word) : undefined}>
-      {word && <Icon name={word === 'myWork.overdue' ? 'alert' : 'clock'} size={11} />}
-      {word && <span className="sr-only">{t(word)}</span>}
-      {shortDate(due)}
+    <span className={cn('due text-label text-soft', tone, tone && 'font-semibold')} title={word ? shortDate(due) : undefined}>
+      {word ? t(word.key, { count: word.count ?? 0 }) : shortDate(due)}
     </span>
   );
 }
+
+/** A small fact with a drawing in front of it, on a card. */
+const factLine = 'inline-flex min-w-0 max-w-full items-center gap-1 text-label text-muted';
 
 export function TaskCard({
   task, onOpen, onDragStart, onDragEnd, dragging, moveTargets, onDelete, implied,
@@ -542,6 +555,7 @@ export function TaskCard({
 }) {
   const t = useT();
   const members = useMemberMap();
+  const opened = useOpenedTask();
   const refile = useRefile();
   const projects = useProjectTargets(task);
   // Through `useQuery` rather than a bare `byId`: the card is the one place on
@@ -558,7 +572,8 @@ export function TaskCard({
   const people = (task.assignees ?? []).map((id) => members.get(id)).filter(Boolean) as any[];
   return (
     <article
-      className={`task-card${dragging ? ' dragging' : ''}`}
+      className={`task-card${dragging ? ' dragging' : ''}${opened === task.id ? ' opened' : ''}`}
+      data-task={task.id}
       draggable
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
@@ -567,7 +582,6 @@ export function TaskCard({
       <div className="flex items-center gap-2 mb-1">
         <span className="mono font-mono text-label text-muted">{task.identifier}</span>
         <span className="flex-1 min-w-0" />
-        {task.priority !== 'none' && <PriorityBars priority={task.priority} />}
         {(moveTargets && moveTargets.length > 1) || projects.length || onDelete ? (
           <span onClick={(event) => event.stopPropagation()}>
             <MenuButton
@@ -630,21 +644,22 @@ export function TaskCard({
       <div className="footer">
         <LabelChips ids={task.labels ?? []} projectId={task.project_id} />
         {showCycle && (
-          <span className={chipVariants()} title={t('task.cycle')}>
-            <Icon name="cycle" size={11} />
+          <span className={factLine} title={t('task.cycle')}>
+            <Icon name="cycle" size={13} />
             <span className="truncate">{cycle.name}</span>
           </span>
         )}
         {showModule && (
-          <span className={chipVariants()} title={t('task.module')}>
-            <Icon name="target" size={11} />
+          <span className={factLine} title={t('task.module')}>
+            <Icon name="target" size={13} />
             <span className="truncate">{module.name}</span>
           </span>
         )}
-        {task.due_date && <DueChip due={task.due_date} group={state?.group_key} />}
-        {task.estimate != null && <Chip>{task.estimate}p</Chip>}
+        {task.due_date && <DueDate due={task.due_date} group={state?.group_key} />}
+        {task.estimate != null && <span className="text-label text-muted" title={t('task.estimate')}>{task.estimate}p</span>}
         <span className="flex-1 min-w-0" />
-        <AvatarStack users={people} size={20} />
+        <PriorityBars priority={task.priority} />
+        <AvatarStack users={people} size={22} />
       </div>
     </article>
   );
@@ -653,7 +668,7 @@ export function TaskCard({
 /* --------------------------------------------------------------- grouping */
 
 /** The groupings every project has. */
-export type BaseGroupBy = 'state' | 'priority' | 'assignee' | 'label' | 'cycle' | 'project' | 'none';
+export type BaseGroupBy = 'due' | 'state' | 'priority' | 'assignee' | 'label' | 'cycle' | 'project' | 'none';
 
 /**
  * `field:<id>` groups by a custom field the project invented for itself. It is
@@ -743,6 +758,49 @@ function groupByField(
   return groups;
 }
 
+/** Finished work, by the state it is in rather than by a flag of its own. */
+const finished = (task: Task): boolean => isDoneGroup(byId('state', task.state_id)?.group_key);
+
+/**
+ * Group by when it is due: late, today, tomorrow, after that, no date.
+ *
+ * The order somebody works in, which is why it is how *My work* opens. Finished
+ * tasks are one group at the end whatever their date says: "Late 4" over four
+ * things that were done in time is a count nobody can act on.
+ */
+function groupByDue(tasks: Task[], t: Translate): Group[] {
+  const day = today();
+  const next = shiftDay(day, 1);
+  const open = tasks.filter((task) => !finished(task));
+  return [
+    { id: 'late', title: t('due.groupLate'), tasks: open.filter((task) => task.due_date && task.due_date < day) },
+    { id: 'today', title: t('due.today'), tasks: open.filter((task) => task.due_date === day) },
+    { id: 'tomorrow', title: t('due.tomorrow'), tasks: open.filter((task) => task.due_date === next) },
+    { id: 'later', title: t('due.groupLater'), tasks: open.filter((task) => task.due_date && task.due_date > next) },
+    { id: 'none', title: t('due.groupNone'), tasks: open.filter((task) => !task.due_date) },
+    { id: 'done', title: t('due.groupDone'), tasks: tasks.filter(finished) },
+  ];
+}
+
+/** Where a state's group stands in a list: what is being done, before what could be. */
+const LIST_RANK: Record<string, number> = { started: 0, unstarted: 1, backlog: 2, completed: 3, cancelled: 4 };
+
+/**
+ * The groups in the order a list reads them, without the empty ones.
+ *
+ * A board is a flow, left to right, and its columns are the project's own
+ * order. A list is read from the top, and the top of that order is the backlog
+ * — so the work somebody is actually in the middle of was the third heading
+ * down. Only the state's groups move; every other grouping has an order that
+ * means something.
+ */
+export const listOrder = (groups: Group[]): Group[] =>
+  groups
+    .filter((group) => group.tasks.length)
+    .map((group, at) => ({ group, rank: (LIST_RANK[group.group ?? ''] ?? 0) * 1000 + at }))
+    .sort((a, b) => a.rank - b.rank)
+    .map((entry) => entry.group);
+
 export function groupTasks(
   tasks: Task[],
   groupBy: GroupBy,
@@ -763,6 +821,8 @@ export function groupTasks(
       tasks: tasks.filter((task) => task.state_id === state.id),
     }));
   }
+
+  if (groupBy === 'due') return groupByDue(tasks, t);
 
   if (groupBy === 'priority') {
     return PRIORITIES.map((priority) => ({

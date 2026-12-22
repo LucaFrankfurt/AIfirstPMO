@@ -12,6 +12,7 @@
  * chart you can read is worth more than one you have to trust.
  */
 import { useMemo, useState } from 'react';
+import { monthSpan } from '../../kernel/design-system/format';
 import {
   COST_CATEGORIES, FULL_SHARE, healthOf, normaliseAllocations,
   projectShare, rollUp,
@@ -40,13 +41,13 @@ import { DataTable, Td, Th, Tr } from '../../kernel/design-system/ui/data-table'
  * The word in front of it is not decoration: colour alone cannot say "under"
  * to somebody who cannot see the colour.
  */
-export function Variance({ value, currency }: { value: Minor; currency: string }) {
+export function Variance({ value, currency, short }: { value: Minor; currency: string; short?: boolean }) {
   const t = useT();
-  if (!value) return <span className="money-flat">{asMoney(0, currency)}</span>;
+  if (!value) return <span className="money-flat">{asMoney(0, currency, short)}</span>;
   const over = value < 0;
   return (
     <span className={over ? 'money-over' : 'money-under'}>
-      {asMoney(Math.abs(value), currency)} {over ? t('budget.over') : t('budget.under')}
+      {asMoney(Math.abs(value), currency, short)} {over ? t('budget.over') : t('budget.under')}
     </span>
   );
 }
@@ -230,57 +231,59 @@ export function BurnChart({ series, labels, currency, caption }: {
           </span>
         ))}
       </div>
-      <div className="chart-scale"><span>{asMoney(max, currency, true)}</span><span>{asMoney(0, currency, true)}</span></div>
-      <div
-        className="chart-plot lines"
-        style={{ height: 190 }}
-        role="img"
-        aria-label={caption}
-        onPointerLeave={() => setHover(null)}
-        onPointerMove={(event) => {
-          const box = event.currentTarget.getBoundingClientRect();
-          const ratio = (event.clientX - box.left) / box.width;
-          setHover(Math.max(0, Math.min(count - 1, Math.round(ratio * (count - 1)))));
-        }}
-      >
-        <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="lines-svg">
-          {[0, 50, 100].map((line) => (
-            <line key={line} x1="0" x2="100" y1={line} y2={line} className="grid-line" vectorEffect="non-scaling-stroke" />
-          ))}
+      <div className="chart-box">
+        <div className="chart-scale"><span>{asMoney(max, currency, true)}</span><span>{asMoney(0, currency, true)}</span></div>
+        <div
+          className="chart-plot lines"
+          style={{ height: 190 }}
+          role="img"
+          aria-label={caption}
+          onPointerLeave={() => setHover(null)}
+          onPointerMove={(event) => {
+            const box = event.currentTarget.getBoundingClientRect();
+            const ratio = (event.clientX - box.left) / box.width;
+            setHover(Math.max(0, Math.min(count - 1, Math.round(ratio * (count - 1)))));
+          }}
+        >
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="lines-svg">
+            {[0, 50, 100].map((line) => (
+              <line key={line} x1="0" x2="100" y1={line} y2={line} className="grid-line" vectorEffect="non-scaling-stroke" />
+            ))}
+            {hover !== null && (
+              <line x1={x(hover)} x2={x(hover)} y1="0" y2="100" className="crosshair" vectorEffect="non-scaling-stroke" />
+            )}
+            {series.map((line) => (
+              <polyline
+                key={line.name}
+                points={line.points.map((value, index) => `${x(index)},${y(value)}`).join(' ')}
+                fill="none"
+                stroke={line.color}
+                strokeWidth="2"
+                strokeLinejoin="round"
+                strokeLinecap="round"
+                /* Dashes in user units would stretch with the viewBox and come
+                   out as smears; `non-scaling-stroke` keeps both the width and
+                   the dash pattern in screen pixels. */
+                strokeDasharray={line.dashed ? '4 3' : undefined}
+                vectorEffect="non-scaling-stroke"
+              />
+            ))}
+          </svg>
           {hover !== null && (
-            <line x1={x(hover)} x2={x(hover)} y1="0" y2="100" className="crosshair" vectorEffect="non-scaling-stroke" />
+            <span className="chart-tip pinned" role="status" style={{ left: `${x(hover)}%` }}>
+              {labels[hover]}
+              {/* A series that has ended is left out of the tooltip rather than
+                  shown as zero — "actual €0" in November would be a figure, and
+                  there is no figure. */}
+              {series.filter((line) => line.points[hover] !== undefined)
+                .map((line) => ` · ${line.name} ${asMoney(line.points[hover], currency, true)}`)}
+            </span>
           )}
-          {series.map((line) => (
-            <polyline
-              key={line.name}
-              points={line.points.map((value, index) => `${x(index)},${y(value)}`).join(' ')}
-              fill="none"
-              stroke={line.color}
-              strokeWidth="2"
-              strokeLinejoin="round"
-              strokeLinecap="round"
-              /* Dashes in user units would stretch with the viewBox and come
-                 out as smears; `non-scaling-stroke` keeps both the width and
-                 the dash pattern in screen pixels. */
-              strokeDasharray={line.dashed ? '4 3' : undefined}
-              vectorEffect="non-scaling-stroke"
-            />
-          ))}
-        </svg>
-        {hover !== null && (
-          <span className="chart-tip pinned" role="status" style={{ left: `${x(hover)}%` }}>
-            {labels[hover]}
-            {/* A series that has ended is left out of the tooltip rather than
-                shown as zero — "actual €0" in November would be a figure, and
-                there is no figure. */}
-            {series.filter((line) => line.points[hover] !== undefined)
-              .map((line) => ` · ${line.name} ${asMoney(line.points[hover], currency, true)}`)}
-          </span>
-        )}
-      </div>
-      <div className="chart-axis">
-        <span className="flex-1">{labels[0]}</span>
-        <span style={{ flex: 1, textAlign: 'end' }}>{labels[labels.length - 1]}</span>
+        </div>
+        <div className="chart-axis">
+          <span className="flex-1">{labels[0]}</span>
+          <span style={{ flex: 1, textAlign: 'end' }}>{labels[labels.length - 1]}</span>
+        </div>
       </div>
       <figcaption>{caption}</figcaption>
       <Table
@@ -318,43 +321,45 @@ export function PlanVsActual({ rows, currency, caption }: {
         <span><i style={{ background: 'var(--chart-1)' }} aria-hidden /> {t('budget.planned')}</span>
         <span><i style={{ background: 'var(--chart-2)' }} aria-hidden /> {t('budget.actual')}</span>
       </div>
-      <div className="chart-scale"><span>{asMoney(max, currency, true)}</span><span>{asMoney(0, currency, true)}</span></div>
-      <div className="chart-plot" style={{ height: 160 }} role="img" aria-label={caption}>
-        {rows.map((row, index) => (
-          <div
-            key={row.month}
-            className="col-slot"
-            style={{ width: `${width}%` }}
-            tabIndex={0}
-            role="figure"
-            aria-label={`${row.label}: ${t('budget.planned')} ${asMoney(row.planned, currency)}, ${t('budget.actual')} ${asMoney(row.actual, currency)}`}
-            onPointerEnter={() => setHover(index)}
-            onPointerLeave={() => setHover(null)}
-            onFocus={() => setHover(index)}
-            onBlur={() => setHover(null)}
-          >
-            <span className="col-pair">
-              {/* A zero draws nothing: a stub for "no money moved" is ink that
-                  says some did. */}
-              {row.planned > 0 && (
-                <span className="col-bar" style={{ height: `${(row.planned / max) * 100}%`, background: 'var(--chart-1)' }} />
-              )}
-              {row.actual > 0 && (
-                <span className="col-bar" style={{ height: `${(row.actual / max) * 100}%`, background: 'var(--chart-2)' }} />
-              )}
-            </span>
-            {hover === index && (
-              <span className="chart-tip" role="status">
-                {row.label} · {asMoney(row.planned, currency, true)} / {asMoney(row.actual, currency, true)}
+      <div className="chart-box">
+        <div className="chart-scale"><span>{asMoney(max, currency, true)}</span><span>{asMoney(0, currency, true)}</span></div>
+        <div className="chart-plot" style={{ height: 160 }} role="img" aria-label={caption}>
+          {rows.map((row, index) => (
+            <div
+              key={row.month}
+              className="col-slot"
+              style={{ width: `${width}%` }}
+              tabIndex={0}
+              role="figure"
+              aria-label={`${row.label}: ${t('budget.planned')} ${asMoney(row.planned, currency)}, ${t('budget.actual')} ${asMoney(row.actual, currency)}`}
+              onPointerEnter={() => setHover(index)}
+              onPointerLeave={() => setHover(null)}
+              onFocus={() => setHover(index)}
+              onBlur={() => setHover(null)}
+            >
+              <span className="col-pair">
+                {/* A zero draws nothing: a stub for "no money moved" is ink that
+                    says some did. */}
+                {row.planned > 0 && (
+                  <span className="col-bar" style={{ height: `${(row.planned / max) * 100}%`, background: 'var(--chart-1)' }} />
+                )}
+                {row.actual > 0 && (
+                  <span className="col-bar" style={{ height: `${(row.actual / max) * 100}%`, background: 'var(--chart-2)' }} />
+                )}
               </span>
-            )}
-          </div>
-        ))}
-      </div>
-      <div className="chart-axis">
-        {rows.map((row, index) => (
-          <span key={row.month} style={{ width: `${width}%` }}>{index % 3 === 0 ? row.label : ''}</span>
-        ))}
+              {hover === index && (
+                <span className="chart-tip" role="status">
+                  {row.label} · {asMoney(row.planned, currency, true)} / {asMoney(row.actual, currency, true)}
+                </span>
+              )}
+            </div>
+          ))}
+        </div>
+        <div className="chart-axis">
+          {rows.map((row, index) => (
+            <span key={row.month} style={{ width: `${width}%` }}>{index % 3 === 0 ? row.label : ''}</span>
+          ))}
+        </div>
       </div>
       <figcaption>{caption}</figcaption>
       <Table
@@ -516,7 +521,7 @@ export function ProjectBudget({ projectId }: { projectId: string }) {
             {charged.map((row) => (
               <Tr key={row.budget.id}>
                 <Td lead>{row.budget.name}</Td>
-                <Td>{row.totals.period.from} → {row.totals.period.to}</Td>
+                <Td>{monthSpan(row.totals.period.from, row.totals.period.to)}</Td>
                 <Td numeric>{asMoney(row.planned, row.totals.currency)}</Td>
                 <Td numeric>{asMoney(row.actual, row.totals.currency)}</Td>
                 <Td numeric><Variance value={row.planned - row.actual} currency={row.totals.currency} /></Td>

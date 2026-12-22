@@ -462,7 +462,7 @@ Welcome to Kolibri. This page is a normal wiki page — edit it, nest pages unde
   }, { workspaceId: ws, actorId: grace, hlc: hlc(), system: true });
 
   writeEntity('view', uid(), {
-    workspace_id: ws, name: 'Urgent & unassigned', icon: '🔥', layout: 'list', owner_id: ada, shared: 1,
+    workspace_id: ws, name: 'Urgent & unassigned', icon: 'bolt', layout: 'list', owner_id: ada, shared: 1,
     filters: { priority: ['urgent', 'high'] }, group_by: 'priority', order_by: 'due_date',
   }, { workspaceId: ws, actorId: ada, hlc: hlc(), system: true });
 

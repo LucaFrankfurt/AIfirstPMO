@@ -8,12 +8,11 @@ import {
 import { byId, list, useQuery } from '../../kernel/sync/store';
 import { byOrder, create, update } from '../../kernel/sync/mutations';
 import { currentLocale, priorityKey, useT, type TranslationKey } from '../../kernel/i18n/i18n';
-import { shortDate, today } from '../../kernel/design-system/format';
-import { HORIZON_DAYS, plusDays } from './overview';
+import { HORIZON_DAYS, shiftDay, shortDate, today } from '../../kernel/design-system/format';
 import { idFrom, isDrag, startDrag, STATE_DRAG, TASK_DRAG } from '../../kernel/design-system/drag';
 import { useCanWrite, useMemberMap, useMembers } from '../../kernel/identity/session';
 import {
-  fieldGroupId, groupedField, groupTasks, LabelChips, TaskCard, TaskRow,
+  DueDate, fieldGroupId, groupedField, groupTasks, LabelChips, listOrder, TaskCard, TaskRow,
   useCycles, useDeleteTask, useLabels, useModules, useStates,
   type BaseGroupBy, type Implied, type ViewConfig,
 } from './task-parts';
@@ -28,7 +27,6 @@ import { SavedViews } from './saved-views';
 import { SelectBox, type Selection } from '../../kernel/design-system/selection';
 import { Button } from '../../kernel/design-system/ui/button';
 import { Input } from '../../kernel/design-system/ui/field';
-import { buttonVariants } from '../../kernel/design-system/ui/button';
 import { cn } from '../../kernel/design-system/cn';
 import { navCount } from '../../kernel/design-system/ui/nav';
 import { Popover, PopoverContent, PopoverTrigger } from '../../kernel/design-system/ui/popover';
@@ -36,6 +34,9 @@ import { GanttView } from '../planning/gantt';
 import { useDeleteState } from '../planning/delete-state';
 import { Segmented, SegmentedItem } from '../../kernel/design-system/ui/segmented';
 import { DataTable, Td, Th, Tr, rowOpen, tableCell } from '../../kernel/design-system/ui/data-table';
+
+/** The layouts with a button of their own. */
+const LAID_OUT: Layout[] = ['list', 'board'];
 
 const PRIORITY_RANK = Object.fromEntries(PRIORITIES.map((p, i) => [p, i]));
 
@@ -47,6 +48,7 @@ const LAYOUT_KEY: Record<string, TranslationKey> = {
 const BUILT_LAYOUTS: Layout[] = ['list', 'board', 'table', 'calendar', 'gantt'];
 
 const GROUP_BY_KEY: Record<BaseGroupBy, TranslationKey> = {
+  due: 'view.groupDue',
   state: 'view.groupState', priority: 'view.groupPriority', assignee: 'view.groupAssignee',
   label: 'view.groupLabel', cycle: 'view.groupCycle', project: 'view.groupProject', none: 'view.noGrouping',
 };
@@ -55,6 +57,8 @@ const ORDER_BY_KEY: Record<ViewConfig['orderBy'], TranslationKey> = {
   manual: 'view.orderManual', priority: 'view.orderPriority', due_date: 'view.orderDueDate',
   created_at: 'view.orderUpdatedAt', updated_at: 'view.orderUpdatedAt', title: 'view.orderTitle',
 };
+
+const ORDERS: ViewConfig['orderBy'][] = ['manual', 'priority', 'due_date', 'updated_at', 'title'];
 
 const WEEKDAY_KEYS: TranslationKey[] = [
   'view.weekdayMon', 'view.weekdayTue', 'view.weekdayWed',
@@ -72,7 +76,7 @@ export function useVisibleTasks(tasks: Task[], view: ViewConfig): Task[] {
     // The same seven days *My work* puts a figure on, borrowed rather than
     // repeated: the tile is a way into this list, and a count that disagreed
     // with the rows it opened would be worse than no tile at all.
-    const horizon = plusDays(day, HORIZON_DAYS);
+    const horizon = shiftDay(day, HORIZON_DAYS);
     // The clock and the state table, read once for the whole pass and handed
     // to the shared predicate. `groupOf` goes through `byId` as it always did;
     // what moved down is the arithmetic, not the lookup.
@@ -140,10 +144,10 @@ export function useVisibleTasks(tasks: Task[], view: ViewConfig): Task[] {
 function NoTasks({ tasks, view, onChange }: { tasks: Task[]; view: ViewConfig; onChange?: (next: ViewConfig) => void }) {
   const t = useT();
   const hidden = HIDDEN.get(tasks) ?? 0;
-  if (!hidden) return <Empty emoji="🗒️" title={t('view.emptyTitle')} hint={t('view.emptyHint')} guide="views" />;
+  if (!hidden) return <Empty icon="list" title={t('view.emptyTitle')} hint={t('view.emptyHint')} guide="views" />;
   return (
     <Empty
-      emoji="🔍"
+      icon="search"
       title={t('view.hiddenByFilters', { count: hidden })}
       action={onChange && (
         <Button size="sm" onClick={() => onChange({ ...view, filters: {}, showDone: true })}>{t('view.clearFilters')}</Button>
@@ -388,98 +392,96 @@ export function ViewControls({
 
   const activeFilters = countFilters(view.filters);
 
+  const groupings: { id: ViewConfig['groupBy']; label: string }[] = [
+    ...(['state', 'due', 'priority', 'assignee', 'label', 'cycle', 'project', 'none'] as BaseGroupBy[])
+      .map((id) => ({ id, label: t(GROUP_BY_KEY[id]) })),
+    // Only the fields whose answers come from a short list: grouping by a
+    // free-text field is one heading per task.
+    ...fields.filter((field) => isGroupable(field.kind)).map((field) => ({ id: fieldGroupId(field.id), label: field.name })),
+  ];
+
   return (
     // `list-tools` carries no style. It is the name the walkthrough finds the
     // query field by, which it used to find as "the input in the header".
     <div className={cn('list-tools flex flex-wrap items-center gap-1.5', className)}>
-      {saveable && <SavedViews view={view} onChange={onChange} projectId={projectId} />}
+      <MenuButton
+        variant="ghost" size="sm" title={t('view.filter')}
+        search
+        // Hung from the edge that stays put: the count after the first tick
+        // widens the button, and a menu hung from the edge that moves went with
+        // it and shut the drawer the tick was made in.
+        align="start"
+        items={filterItems}
+      >
+        <Icon name="filter" size={14} />
+        {/* The field beside it says the word; this is for whoever cannot see that. */}
+        <span className="sr-only">{t('view.filter')}</span>{activeFilters ? ` ${activeFilters}` : ''}
+      </MenuButton>
+
       <QueryBox
         filters={view.filters}
         projectId={projectId}
         onChange={(filters) => onChange({ ...view, filters })}
       />
-      {/* Five buttons side by side are right where there is room and too many
-          on a phone. Same choice, one button. `ms-auto` on both, since only one
-          of them is ever drawn: the layout, the filter and the display stand at
-          the far end, where the eye looks for what changes the list. */}
-      <Segmented className="not-sm ms-auto">
-        {BUILT_LAYOUTS.map((layout) => (
+      {/* The two layouts everybody uses, as words, and whichever other one is
+          on. It was five drawings in a row that somebody had to hover to tell a
+          table from a timeline; those three are named in the menu beside this. */}
+      <Segmented className="words ms-auto">
+        {[...LAID_OUT, ...(LAID_OUT.includes(view.layout) ? [] : [view.layout])].map((layout) => (
           <SegmentedItem
             key={layout}
-            className="w-8 px-0"
             pressed={view.layout === layout}
             onClick={() => onChange({ ...view, layout })}
             title={t(LAYOUT_KEY[layout])}
-            aria-label={t(LAYOUT_KEY[layout])}
           >
-            <Icon name={layout} size={14} />
+            {t(LAYOUT_KEY[layout])}
           </SegmentedItem>
         ))}
       </Segmented>
-      <MenuButton
-        className={cn(buttonVariants({ size: 'sm' }), 'only-sm ms-auto')}
-        title={t(LAYOUT_KEY[view.layout])}
-        items={BUILT_LAYOUTS.map((layout) => ({
-          id: layout,
-          label: t(LAYOUT_KEY[layout]),
-          icon: <Icon name={layout} size={14} />,
-          selected: view.layout === layout,
-          onSelect: () => onChange({ ...view, layout }),
-        }))}
-      >
-        <Icon name={view.layout} size={14} />
-      </MenuButton>
 
       <MenuButton
-        variant="secondary" size="sm"
-        search
-        // Hung from the edge that stays put: the count after the first tick
-        // widens the button leftwards, and a menu hung from the left edge
-        // jumped with it and shut the drawer the tick was made in.
+        variant="ghost" size="sm"
         align="end"
-        items={filterItems}
-      >
-        <Icon name="filter" size={14} />
-        <span className="hide-sm">{t('view.filter')}</span>{activeFilters ? ` ${activeFilters}` : ''}
-      </MenuButton>
-
-      <MenuButton
-        variant="secondary" size="sm"
+        title={t('view.display')}
         items={[
-          ...(['state', 'priority', 'assignee', 'label', 'cycle', 'project', 'none'] as BaseGroupBy[]).map((groupBy) => ({
-            id: groupBy,
-            section: t('view.groupBy'),
-            label: t(GROUP_BY_KEY[groupBy]),
-            selected: view.groupBy === groupBy,
-            onSelect: () => onChange({ ...view, groupBy }),
-          })),
-          // Only the fields whose answers come from a short list: grouping by a
-          // free-text field is one heading per task.
-          ...fields.filter((field) => isGroupable(field.kind)).map((field) => ({
-            id: fieldGroupId(field.id),
-            section: t('view.groupBy'),
-            label: field.name,
-            selected: view.groupBy === fieldGroupId(field.id),
-            onSelect: () => onChange({ ...view, groupBy: fieldGroupId(field.id) }),
-          })),
-          ...(['manual', 'priority', 'due_date', 'updated_at', 'title'] as ViewConfig['orderBy'][]).map((orderBy) => ({
-            id: `order-${orderBy}`,
-            section: t('view.orderBy'),
-            label: t(ORDER_BY_KEY[orderBy]),
-            selected: view.orderBy === orderBy,
-            onSelect: () => onChange({ ...view, orderBy }),
-          })),
+          // One row each, saying what is on. With every choice on the first
+          // level this was nineteen rows, and the last of them stood below a
+          // laptop's screen.
+          {
+            id: 'group', label: t('view.groupBy'),
+            hint: groupings.find((one) => one.id === view.groupBy)?.label,
+            items: groupings.map((one) => ({
+              id: `group-${one.id}`, label: one.label, selected: view.groupBy === one.id,
+              onSelect: () => onChange({ ...view, groupBy: one.id }),
+            })),
+          },
+          {
+            id: 'order', label: t('view.orderBy'),
+            hint: t(ORDER_BY_KEY[view.orderBy]),
+            items: ORDERS.map((orderBy) => ({
+              id: `order-${orderBy}`, label: t(ORDER_BY_KEY[orderBy]), selected: view.orderBy === orderBy,
+              onSelect: () => onChange({ ...view, orderBy }),
+            })),
+          },
           {
             id: 'done',
-            section: t('view.display'),
             label: view.showDone ? t('view.hideCompleted') : t('view.showCompleted'),
             onSelect: () => onChange({ ...view, showDone: !view.showDone }),
           },
+          ...BUILT_LAYOUTS.map((layout) => ({
+            id: `layout-${layout}`,
+            section: t('view.layout'),
+            label: t(LAYOUT_KEY[layout]),
+            icon: <Icon name={layout} size={14} />,
+            selected: view.layout === layout,
+            onSelect: () => onChange({ ...view, layout }),
+          })),
         ]}
       >
         <Icon name="sliders" size={14} />
         <span className="hide-sm">{t('view.display')}</span>
       </MenuButton>
+      {saveable && <SavedViews view={view} onChange={onChange} projectId={projectId} />}
     </div>
   );
 }
@@ -499,7 +501,7 @@ export function ListView({
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
 
   const groups = useMemo(
-    () => groupTasks(tasks, view.groupBy, { states, members, labels, t }).filter((group) => group.tasks.length),
+    () => listOrder(groupTasks(tasks, view.groupBy, { states, members, labels, t })),
     [tasks, view.groupBy, states, members, labels, t],
   );
 
@@ -518,7 +520,7 @@ export function ListView({
             <div className="task-group">
               {selection && (
                 <span
-                  className="select-box"
+                  className={`select-box${selection.count === 0 ? ' idle' : ''}`}
                   onClick={() => selection.setMany(ids, !allSelected)}
                 >
                   <input type="checkbox" checked={allSelected} aria-label={t('select.selectGroup')} onChange={() => {}} />
@@ -530,13 +532,13 @@ export function ListView({
                   phone reads as a button that sometimes works. */}
               <button
                 className="flex-1 min-w-0 flex items-center gap-2"
-                style={{ border: 'none', background: 'none', cursor: 'pointer', gap: 7, padding: '10px 0 6px', font: 'inherit', color: 'inherit' }}
+                aria-expanded={!collapsed[group.id]}
+                style={{ border: 'none', background: 'none', cursor: 'pointer', gap: 7, padding: '14px 0 8px', font: 'inherit', color: 'inherit' }}
                 onClick={() => setCollapsed((current) => ({ ...current, [group.id]: !current[group.id] }))}
               >
-                <Icon name={collapsed[group.id] ? 'chevronRight' : 'chevronDown'} size={13} />
-                {group.color && <StateDot group={group.group} color={group.color} size={10} />}
                 <span>{group.title}</span>
-                <span className={navCount}>{group.tasks.length}</span>
+                <span className="count">{group.tasks.length}</span>
+                <Icon name={collapsed[group.id] ? 'chevronRight' : 'chevronDown'} size={13} className={`twist${collapsed[group.id] ? ' folded' : ''}`} />
               </button>
             </div>
             {!collapsed[group.id] && group.tasks.map((task) => (
@@ -613,6 +615,11 @@ export function BoardView({
     };
     if (view.groupBy === 'state' || view.groupBy === 'none') patch.state_id = groupId;
     if (view.groupBy === 'priority') patch.priority = groupId;
+    // The three columns that name a day set it. "Late", "After that" and
+    // "Finished" are where a date or a state puts a card, not answers to give.
+    if (view.groupBy === 'due' && ['today', 'tomorrow', 'none'].includes(groupId)) {
+      patch.due_date = groupId === 'none' ? null : shiftDay(today(), groupId === 'today' ? 0 : 1);
+    }
     if (view.groupBy === 'cycle') patch.cycle_id = groupId === 'none' ? null : groupId;
     if (view.groupBy === 'assignee') patch.assignees = groupId === 'none' ? [] : [groupId];
     if (view.groupBy === 'label') {
@@ -721,7 +728,6 @@ export function BoardView({
             onDragStart={ownColumns ? (event) => startDrag(event, STATE_DRAG, group.id) : undefined}
             onDragEnd={() => setColumnDrop(null)}
           >
-            {group.color && <StateDot group={group.group} color={group.color} size={10} />}
             {renaming?.id === group.id ? (
               // In place, like adding a column: the name is where it is read,
               // so that is where it is changed. Enter or leaving the field
@@ -1073,7 +1079,7 @@ export function TableView({
   }, [extraKey]);
 
   const groups = useMemo(
-    () => groupTasks(tasks, view.groupBy, { states, members, labels, t }).filter((group) => group.tasks.length),
+    () => listOrder(groupTasks(tasks, view.groupBy, { states, members, labels, t })),
     [tasks, view.groupBy, states, members, labels, t],
   );
   const order = useMemo(() => groups.flatMap((group) => group.tasks.map((task) => task.id)), [groups]);
@@ -1125,7 +1131,6 @@ export function TableView({
               <tr className="border-b border-line">
                 <th colSpan={COLUMNS.length + extra.length + (selection ? 1 : 0)} className={cn(tableCell(), 'pt-3.5 text-label')}>
                   <span className="inline-flex items-center gap-1.5">
-                    {group.color && <StateDot group={group.group} color={group.color} size={9} />}
                     <span>{group.title}</span>
                     <span className={navCount}>{group.tasks.length}</span>
                   </span>
@@ -1157,7 +1162,7 @@ export function TableView({
                   <Td className="priority">
                     {task.priority !== 'none' && <><PriorityBars priority={task.priority} /> {t(priorityKey(task.priority))}</>}
                   </Td>
-                  <Td className="due_date">{task.due_date ? shortDate(task.due_date) : ''}</Td>
+                  <Td className="due_date">{task.due_date ? <DueDate due={task.due_date} group={state?.group_key} /> : ''}</Td>
                   <Td optional className="estimate">{task.estimate ?? ''}</Td>
                   <Td optional className="labels"><LabelChips ids={task.labels ?? []} projectId={task.project_id} /></Td>
                   {/* An avatar rather than a name: the table already says

@@ -13,17 +13,17 @@ import { cva } from 'class-variance-authority';
  * apart. `NavLink` sets it for free.
  */
 export const navItem = cva(
-  // "You are here" is the accent's job (design.md), so the current row is the
-  // accent's container colour, a pill: Material's active indicator. It used to
-  // be `bg-active`, the same grey as a pressed button, which said "something
-  // happened here" rather than "this is where you are".
-  'flex w-full min-h-[34px] cursor-pointer select-none items-center gap-2.5 rounded-full '
-  + 'border-none bg-transparent px-3 py-1.5 text-left text-body text-soft transition-colors '
-  + 'hover:bg-hover hover:text-fg outline-none focus-visible:ring-2 focus-visible:ring-accent/60 '
-  + 'aria-[current=page]:bg-accent-soft aria-[current=page]:font-medium aria-[current=page]:text-accent',
+  // The current row is a piece of the page laid on the panel: the content's
+  // own surface with a hairline round it, so the row and the screen it opened
+  // are the same white. Its words go to full ink and one weight up, which is
+  // the part that survives a screen that renders colours badly.
+  'flex w-full min-h-9 cursor-pointer select-none items-center gap-2.5 rounded-sm '
+  + 'border border-transparent bg-transparent px-2.5 py-1.5 text-start text-body text-soft transition-colors '
+  + 'hover:bg-active hover:text-fg outline-none focus-visible:ring-2 focus-visible:ring-accent/60 '
+  + 'aria-[current=page]:border-line aria-[current=page]:bg-bg aria-[current=page]:font-medium aria-[current=page]:text-fg',
   {
     variants: {
-      active: { true: 'bg-accent-soft font-medium text-accent hover:bg-accent-soft hover:text-accent', false: '' },
+      active: { true: 'border-line bg-bg font-medium text-fg hover:bg-bg', false: '' },
     },
     defaultVariants: { active: false },
   },
@@ -33,17 +33,17 @@ export const navItem = cva(
 export const navCount = 'ms-auto text-caption text-muted tabular-nums';
 
 /**
- * The same row with the words taken away: one square, for the folded sidebar.
+ * One of the five areas in the rail: its icon with its word under it.
  *
- * A square that centres rather than a line that fills, because a rail is as
- * wide as one icon and `navItem`'s padding and left-aligned text would push
- * the glyph off centre. The selected state is still read from `aria-current`,
- * for the reason it is there — the styling and what a screen reader announces
- * cannot come apart. Every caller must pass the name as a `title` and an
- * `aria-label`: an icon on its own names nothing.
+ * The word stays. The rail before this one was icons alone, and nine of the
+ * twenty-two places it listed shared a drawing with another — a column of
+ * squares somebody had to hover one at a time. Five things fit with their
+ * names on, which is most of why there are five.
+ *
+ * Its colours are the rail's own (`--rail-*`), in both themes; see `app.css`.
  */
-export const navRailItem =
-  'relative flex size-9 shrink-0 cursor-pointer select-none items-center justify-center '
-  + 'rounded-full border-none bg-transparent p-0 text-soft transition-colors '
-  + 'hover:bg-hover hover:text-fg outline-none focus-visible:ring-2 focus-visible:ring-accent/60 '
-  + 'aria-[current=page]:bg-accent-soft aria-[current=page]:text-accent';
+export const railItem =
+  'relative flex h-[54px] w-16 shrink-0 cursor-pointer select-none flex-col items-center justify-center gap-1 '
+  + 'rounded border-none bg-transparent p-0 text-caption text-rail-fg transition-colors '
+  + 'hover:bg-rail-on/60 hover:text-rail-on-fg outline-none focus-visible:ring-2 focus-visible:ring-rail-on-fg/80 '
+  + 'aria-[current=true]:bg-rail-on aria-[current=true]:font-semibold aria-[current=true]:text-rail-on-fg';

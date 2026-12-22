@@ -32,7 +32,7 @@ import {
 
 function SwitchedOff() {
   const t = useT();
-  return <Empty emoji="🔕" title={t('decision.offTitle')} hint={t('decision.offHint')} />;
+  return <Empty icon="offline" title={t('decision.offTitle')} hint={t('decision.offHint')} />;
 }
 
 /* ------------------------------------------------------------------ index */
@@ -59,7 +59,7 @@ export function DecisionIndex() {
       </Header>
 
       {!rows.length ? (
-        <Empty emoji="🗳️" title={t('decision.emptyTitle')} hint={t('decision.emptyHint')} />
+        <Empty icon="vote" title={t('decision.emptyTitle')} hint={t('decision.emptyHint')} />
       ) : (
         <div className="mx-auto flex max-w-[760px] flex-col gap-3 px-3 pb-20 pt-4 sm:px-6 sm:pb-16 sm:pt-5">
           {rows.map((decision) => <DecisionCard key={decision.id} decision={decision} />)}
@@ -99,7 +99,7 @@ export function DecisionDetail() {
           <Trail parts={[{ to: '/decisions', label: t('decision.title'), icon: <Icon name="check" size={13} /> }]} />
         </div>
         <Empty
-          emoji="🗳️" title={t('decision.gone')}
+          icon="vote" title={t('decision.gone')}
           action={<Button onClick={() => navigate('/decisions')}>{t('nav.backToList')}</Button>}
         />
       </>

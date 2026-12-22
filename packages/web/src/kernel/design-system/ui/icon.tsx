@@ -28,13 +28,14 @@
  */
 import type { LucideIcon } from 'lucide-react';
 import {
-  Archive, Bell, Bookmark, Calendar, ChartGantt, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp,
-  CircleAlert, CircleHelp, ClipboardList, Clock, CloudOff, Copy, CornerLeftUp, EllipsisVertical, FileText,
-  Folder, Funnel, Globe, GripVertical, Hash, Headset, House, Image, Inbox, Info, IterationCw, LayoutDashboard,
-  Layers, Link, List, LogOut, Mail, MapPin, Maximize2, Menu, MessageSquare, Milestone, Minimize2, Minus, Moon,
-  PanelLeft, Paperclip, Pause, Pencil, Play, Plus, RefreshCw, Redo2, Reply, Scan, Search, SendHorizontal,
-  Settings, ShieldCheck, SlidersHorizontal, SmilePlus, Sparkles, SquareKanban, StickyNote, Sun, Table, Tag,
-  Target, Trash2, Undo2, Users, Wallet, X, Zap,
+  Archive, Bell, BookOpen, Bookmark, Calendar, CalendarRange, ChartColumn, ChartGantt, Check, CheckCheck, ChevronDown,
+  ChevronLeft, ChevronRight, ChevronUp, CircleAlert, CircleCheck, CircleHelp, ClipboardList, Clock, CloudOff, Copy,
+  CornerLeftUp, EllipsisVertical, FileText, Flame, Folder, Funnel, Globe, GripVertical, Hash, Headset, History, House,
+  Image, Inbox, Info, IterationCw, KeyRound, LayoutDashboard, LayoutGrid, Layers, Link, List, ListTree, LogOut, Mail, MapPin,
+  Maximize2, Menu, MessageSquare, MessagesSquare, Milestone, Minimize2, Minus, Moon, Package, PanelLeft, PanelRight, PanelsTopLeft,
+  Paperclip, Pause, Pencil, Play, Plus, RefreshCw, Redo2, Reply, Scan, Search, SendHorizontal, Server, Settings,
+  ShieldCheck, SlidersHorizontal, SmilePlus, Sparkles, SquareKanban, StickyNote, Sun, SunMoon, Table, Tag, Target,
+  Timer, Trash2, Undo2, Users, Vote, Wallet, X, Zap,
 } from 'lucide-react';
 import { cn } from '../cn';
 
@@ -110,17 +111,43 @@ const ICONS = {
   wallet: Wallet,
   stack: Layers,
   tag: Tag,
-  canvas: LayoutDashboard,
+  canvas: PanelsTopLeft,
   note: StickyNote,
   pin: MapPin,
   undo: Undo2,
   redo: Redo2,
   fit: Scan,
   expand: Maximize2,
+  // The way back from it: the pane beside the list again.
+  dock: PanelRight,
   collapse: Minimize2,
   alert: CircleAlert,
   clock: Clock,
   offline: CloudOff,
+  // The five areas (`nav.ts`), and the places in them that had been sharing a
+  // drawing: *Teams* and *Team planner* were both `users`, *Portfolio* and
+  // *KPIs* both `target`, *Dashboard* was the board's columns and *Decisions*
+  // the tick of a finished task. In a column of icons that is the hamburger
+  // problem four times over.
+  talk: MessagesSquare,
+  library: BookOpen,
+  business: ChartColumn,
+  mywork: CircleCheck,
+  dashboard: LayoutDashboard,
+  portfolio: LayoutGrid,
+  planner: CalendarRange,
+  timer: Timer,
+  vote: Vote,
+  product: Package,
+  incident: Flame,
+  server: Server,
+  secret: KeyRound,
+  recent: History,
+  clearAll: CheckCheck,
+  // What is under a task. It was a `⑂`, which is a character no font agrees on.
+  subtasks: ListTree,
+  // The theme setting. `sun` is the Today area's and `moon` a dark screen's.
+  theme: SunMoon,
 } satisfies Record<string, LucideIcon>;
 
 /**
@@ -129,7 +156,7 @@ const ICONS = {
  * `sidebar` is here because the column it draws is on the start side, and
  * under right-to-left so is the sidebar.
  */
-const DIRECTIONAL = new Set(['chevronLeft', 'chevronRight', 'send', 'logout', 'reply', 'sidebar']);
+const DIRECTIONAL = new Set(['chevronLeft', 'chevronRight', 'send', 'logout', 'reply', 'sidebar', 'dock']);
 
 /**
  * The names above, as a type. `Icon` itself still takes any string — plenty of

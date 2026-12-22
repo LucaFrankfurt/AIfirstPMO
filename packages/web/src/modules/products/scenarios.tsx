@@ -45,7 +45,7 @@ export function Scenarios() {
         </div>
       )}
       {!scenarios.length ? (
-        <Empty emoji="🔮" title={t('product.noScenarios')} hint={t('product.noScenariosHint')} />
+        <Empty icon="sparkle" title={t('product.noScenarios')} hint={t('product.noScenariosHint')} />
       ) : (
         <div className="table-wrap">
           <DataTable>

@@ -26,6 +26,7 @@ import { useCanWrite } from '../../kernel/identity/session';
 import { pageBody } from '../../kernel/design-system/ui/page';
 import { cn } from '../../kernel/design-system/cn';
 import { DataTable, Td, Th, Tr, rowOpen } from '../../kernel/design-system/ui/data-table';
+import { DateField } from '../../kernel/design-system/ui/date-field';
 
 /**
  * How far real money has got, as a class. Written out for the reason
@@ -43,7 +44,7 @@ export function Actuals({ budget }: { budget: Budget }) {
   const t = useT();
   const canWrite = useCanWrite();
   const { confirm, dialog } = useConfirm();
-  const [editing, setEditing] = useState<BudgetActual | 'new' | null>(null);
+  const [editing, setEditing] = useState<BudgetActual | null>(null);
   const actuals = useQuery(() => list('budgetActual', (row) => row.budget_id === budget.id), [budget.id]);
   const lines = useQuery(() => list('budgetLine', (row) => row.budget_id === budget.id), [budget.id]);
   const lineNames = useMemo(() => new Map(lines.map((row) => [row.id, row.name])), [lines]);
@@ -56,16 +57,8 @@ export function Actuals({ budget }: { budget: Budget }) {
     <div className={pageBody}>
       {canWrite && <ConfirmPlanned budget={budget} lines={lines} actuals={actuals} />}
 
-      {canWrite && (
-        <div className="mb-3 flex justify-end">
-          <Button variant="primary" size="sm" onClick={() => setEditing('new')}>
-            <Icon name="plus" size={14} /> {t('budget.addActual')}
-          </Button>
-        </div>
-      )}
-
       {!sorted.length ? (
-        <Empty emoji="🧾" title={t('budget.noActuals')} hint={t('budget.noActualsHint')} />
+        <Empty icon="agenda" title={t('budget.noActuals')} hint={t('budget.noActualsHint')} />
       ) : (
         <div className="table-wrap">
           <DataTable>
@@ -124,7 +117,7 @@ export function Actuals({ budget }: { budget: Budget }) {
       {editing && (
         <ActualForm
           budget={budget}
-          entry={editing === 'new' ? null : editing}
+          entry={editing}
           lines={lines}
           onClose={() => setEditing(null)}
         />
@@ -289,6 +282,12 @@ function ConfirmPlanned({ budget, lines, actuals }: {
   );
 }
 
+/** What the budget's own button opens, from whichever of its tabs. */
+export function RecordSpend({ budget, onClose }: { budget: Budget; onClose: () => void }) {
+  const lines = useQuery(() => list('budgetLine', (row) => row.budget_id === budget.id), [budget.id]);
+  return <ActualForm budget={budget} entry={null} lines={lines} onClose={onClose} />;
+}
+
 function ActualForm({ budget, entry, lines, onClose }: {
   budget: Budget;
   entry: BudgetActual | null;
@@ -381,7 +380,7 @@ function ActualForm({ budget, entry, lines, onClose }: {
         </div>
         <div className={cn(formField, 'flex-1 min-w-0')}>
           <label htmlFor="ba-date">{t('budget.spentOn')}</label>
-          <Input id="ba-date" type="date" value={form.spent_on} onChange={(event) => setForm({ ...form, spent_on: event.target.value })} />
+          <DateField id="ba-date" value={form.spent_on} onChange={(value) => setForm({ ...form, spent_on: value ?? '' })} />
         </div>
       </div>
 

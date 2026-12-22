@@ -123,7 +123,7 @@ export function PagesFiles() {
           {t('files.intro', { count: files.length, size: size(total) })}
         </p>
         {!files.length ? (
-          <Empty emoji="📎" title={t('files.empty')} hint={t('files.emptyHint')} />
+          <Empty icon="attach" title={t('files.empty')} hint={t('files.emptyHint')} />
         ) : (
           <>
             <div className="flex flex-wrap items-center gap-2 mb-3">

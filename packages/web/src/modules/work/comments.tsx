@@ -33,7 +33,51 @@ import { useMinute } from '../../kernel/design-system/minute';
 /** Exactly one of the two, which is also how the row is stored. */
 export type CommentTarget = { task_id: string; page_id?: never } | { page_id: string; task_id?: never };
 
-export function Comments({ target, empty, anchor, onAnchorDone, source, active, onPick, pinLabel, suggesting = false }: {
+/** What a file dropped into a comment is filed under — see the note in `Comments`. */
+const attachTarget = (target: CommentTarget): AttachTo =>
+  (target.task_id ? { kind: 'task', id: target.task_id } : { kind: 'page', id: target.page_id! });
+
+/**
+ * The box a comment is written in, on one line until there is something in it.
+ *
+ * It stands at the foot of a task rather than under its thread: the thread was
+ * at the end of everything else a task has, so saying one sentence about it
+ * began with scrolling past all of that. The editor underneath is the chat's —
+ * `@`, `#`, a pasted screenshot — with the send button on the same line.
+ */
+export function CommentBar({ target, reply }: { target: CommentTarget; reply?: boolean }) {
+  const t = useT();
+  const me = useMe();
+  const canWrite = useCanWrite();
+  const [draft, setDraft] = useState('');
+  const key = target.task_id ?? target.page_id;
+  // A draft is about the thing it was typed under. The pane shows the next task
+  // in place of this one, and half a sentence must not follow somebody there.
+  useEffect(() => setDraft(''), [key]);
+  if (!canWrite) return null;
+  const send = () => {
+    if (!draft.trim()) return;
+    postComment(target, draft.trim(), me, null);
+    setDraft('');
+  };
+  return (
+    <div className="comment-bar">
+      <MarkdownEditor
+        key={key}
+        compact value={draft} onChange={setDraft} autoFocus={reply}
+        placeholder={t('task.writeComment')} label={t('task.comment')}
+        attachTo={attachTarget(target)} onSubmit={send}
+        actions={(
+          <Button variant="primary" size="iconSm" onClick={send} disabled={!draft.trim()} title={`${t('task.comment')} · ⌘↵`} aria-label={t('task.comment')}>
+            <Icon name="send" size={15} />
+          </Button>
+        )}
+      />
+    </div>
+  );
+}
+
+export function Comments({ target, empty, anchor, onAnchorDone, source, active, onPick, pinLabel, suggesting = false, composer = true }: {
   target: CommentTarget;
   empty?: string;
   /**
@@ -53,6 +97,8 @@ export function Comments({ target, empty, anchor, onAnchorDone, source, active, 
    * what it should say instead, and the words of the comment become optional.
    */
   suggesting?: boolean;
+  /** False where the screen has a `CommentBar` of its own. */
+  composer?: boolean;
 }) {
   useMinute(); // re-reads the ages below once a minute — `design-system/minute.ts`
   const t = useT();
@@ -102,9 +148,7 @@ export function Comments({ target, empty, anchor, onAnchorDone, source, active, 
    * the *sent* comment's own attachments carry; a paste happens before there is
    * a comment to carry anything.
    */
-  const attachTo: AttachTo = target.task_id
-    ? { kind: 'task', id: target.task_id }
-    : { kind: 'page', id: target.page_id! };
+  const attachTo = attachTarget(target);
 
   // An open editor belongs to the thread it was opened in. The draft below
   // deliberately survives a trip to another page — somebody who typed it meant
@@ -315,7 +359,7 @@ export function Comments({ target, empty, anchor, onAnchorDone, source, active, 
           </div>
         );
       })}
-      <div className="mt-2.5" ref={editor}>
+      {composer && <div className="mt-2.5" ref={editor}>
         {anchor && (
           <div className="flex items-center gap-2 quoted-draft">
             <Icon name={proposing ? 'pencil' : 'link'} size={12} />
@@ -351,7 +395,7 @@ export function Comments({ target, empty, anchor, onAnchorDone, source, active, 
             <Icon name="send" size={14} /> {proposing ? t('suggest.send') : t('task.comment')}
           </Button>
         </div>
-      </div>
+      </div>}
       {dialog}
     </>
   );

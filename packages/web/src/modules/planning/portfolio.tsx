@@ -21,6 +21,7 @@ import { Stat } from '../../kernel/design-system/ui/stat';
 import { Table } from '../../kernel/design-system/ui/table';
 import { Empty } from '../../kernel/design-system/ui/empty';
 import { Icon } from '../../kernel/design-system/ui/icon';
+import { Header } from '../../kernel/design-system/chrome';
 import { pageBody } from '../../kernel/design-system/ui/page';
 import { statRow } from '../../kernel/design-system/ui/stat';
 import { DataTable, Td, Th, Tr } from '../../kernel/design-system/ui/data-table';
@@ -236,14 +237,13 @@ export function Portfolio() {
   }, [byProject, tasks, entries]);
 
   if (!projects.length) {
-    return <Empty emoji="🗺️" title={t('portfolio.emptyTitle')} hint={t('portfolio.emptyHint')} guide="planning" />;
+    return <Empty icon="portfolio" title={t('portfolio.emptyTitle')} hint={t('portfolio.emptyHint')} guide="planning" />;
   }
 
   return (
+    <>
+    <Header title={t('portfolio.title')} />
     <div className={pageBody}>
-      {/* The screen had four numbers, three charts and nothing naming any of
-          it — the one route in the app with no heading of its own. */}
-      <h1 className="text-title m-0 mb-2.5">{t('portfolio.title')}</h1>
       <div className={statRow}>
         <Stat label={t('portfolio.projects')} value={String(projects.length)} />
         <Stat label={t('portfolio.open')} value={String(totals.open)} hint={t('portfolio.acrossAll')} />
@@ -310,5 +310,6 @@ export function Portfolio() {
         </DataTable>
       </div>
     </div>
+    </>
   );
 }

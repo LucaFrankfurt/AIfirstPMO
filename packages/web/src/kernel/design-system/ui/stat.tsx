@@ -12,7 +12,7 @@
  */
 // `kpi-row`, `stat`, `stat-label`, `stat-value` draw nothing any more: the
 // walkthrough reads My work's figures by them.
-export const statRow = 'kpi-row grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-2.5 mb-4';
+export const statRow = 'kpi-row grid grid-cols-[repeat(auto-fit,minmax(140px,1fr))] gap-2.5 mb-4';
 export const statTile = 'stat flex flex-col gap-0.5 rounded border border-line bg-bg px-3.5 py-3 '
   + '[button&]:w-full [button&]:cursor-pointer [button&]:text-start '
   + '[button&]:hover:border-line-strong [button&]:hover:bg-hover '

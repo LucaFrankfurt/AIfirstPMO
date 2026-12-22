@@ -430,7 +430,7 @@ export function Backups() {
 
       {!status.enabled ? (
         <>
-          <Empty emoji="🗄️" title={t('backup.off')} hint={t('backup.offHint')} />
+          <Empty icon="server" title={t('backup.off')} hint={t('backup.offHint')} />
           {places.map((place) => (
             <p key={place.kind} className="text-label text-danger">{t(PLACE_NAME[place.kind])}: {place.problem}</p>
           ))}

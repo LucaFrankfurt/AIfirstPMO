@@ -26,6 +26,7 @@ import { Input, Select, Textarea, checkRow, formField, formRow } from '../../ker
 import { MoneyInput } from '../../kernel/design-system/ui/money';
 import { Attachments } from '../../kernel/files/Attachments';
 import { cn } from '../../kernel/design-system/cn';
+import { DateField } from '../../kernel/design-system/ui/date-field';
 
 export const kindKey = (kind: string): TranslationKey => `estate.kind.${kind}` as TranslationKey;
 export const envKey = (env: string): TranslationKey => `estate.env.${env}` as TranslationKey;
@@ -272,11 +273,11 @@ export function ComponentForm({ component, onClose }: { component: Component | n
       <div className={formRow}>
         <div className={cn(formField, 'flex-1 min-w-0')}>
           <label htmlFor="c-from">{t('estate.liveFrom')}</label>
-          <Input id="c-from" type="date" value={form.live_from} onChange={(event) => setForm({ ...form, live_from: event.target.value })} />
+          <DateField id="c-from" value={form.live_from} onChange={(value) => setForm({ ...form, live_from: value ?? '' })} />
         </div>
         <div className={cn(formField, 'flex-1 min-w-0')}>
           <label htmlFor="c-until">{t('estate.liveUntil')}</label>
-          <Input id="c-until" type="date" value={form.live_until} onChange={(event) => setForm({ ...form, live_until: event.target.value })} />
+          <DateField id="c-until" value={form.live_until} onChange={(value) => setForm({ ...form, live_until: value ?? '' })} />
         </div>
       </div>
       <p className={`text-label ${inNoLandscape ? 'text-warn' : 'text-muted'}`}>
@@ -439,11 +440,11 @@ export function VendorForm({ vendor, onClose }: { vendor: Vendor | null; onClose
       <div className={formRow}>
         <div className={cn(formField, 'flex-1 min-w-0')}>
           <label htmlFor="v-start">{t('estate.contractStart')}</label>
-          <Input id="v-start" type="date" value={form.contract_start} onChange={(event) => setForm({ ...form, contract_start: event.target.value })} />
+          <DateField id="v-start" value={form.contract_start} onChange={(value) => setForm({ ...form, contract_start: value ?? '' })} />
         </div>
         <div className={cn(formField, 'flex-1 min-w-0')}>
           <label htmlFor="v-end">{t('estate.contractEnd')}</label>
-          <Input id="v-end" type="date" value={form.contract_end} onChange={(event) => setForm({ ...form, contract_end: event.target.value })} />
+          <DateField id="v-end" value={form.contract_end} onChange={(value) => setForm({ ...form, contract_end: value ?? '' })} />
         </div>
         <div className={cn(formField, 'flex-1 min-w-0')}>
           <label htmlFor="v-notice">{t('estate.noticeDays')}</label>
@@ -563,7 +564,7 @@ export function MoveForm({ move, onClose }: { move: Move | null; onClose: () => 
         </div>
         <div className={cn(formField, 'flex-1 min-w-0')}>
           <label htmlFor="m-date">{t('estate.targetDate')}</label>
-          <Input id="m-date" type="date" value={form.target_date} onChange={(event) => setForm({ ...form, target_date: event.target.value })} />
+          <DateField id="m-date" value={form.target_date} onChange={(value) => setForm({ ...form, target_date: value ?? '' })} />
         </div>
         <div className={cn(formField, 'flex-1 min-w-0')}>
           <label htmlFor="m-project">{t('estate.doneBy')}</label>

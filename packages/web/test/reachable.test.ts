@@ -12,11 +12,11 @@
  * phone the same day — because the sidebar and the "More" screen were two
  * hand-written lists of JSX and only one of them had been remembered.
  *
- * So `lib/nav.ts` holds the set and both navigations render it, and this test
- * holds the line: every top-level route the router registers is either in that
- * list, in the phone's bottom bar, or named below with the reason it is
- * reached some other way. Adding a screen without a way to it now fails here
- * rather than in somebody's hand.
+ * So `kernel/design-system/nav.ts` holds the set, one component draws it on
+ * every surface, and this test holds the line: every top-level route the router
+ * registers is either in that list or named below with the reason it is reached
+ * some other way. Adding a screen without a way to it now fails here rather
+ * than in somebody's hand.
  *
  * The second half of this file asks the mirror question, and it was added
  * because the answer was no six times over. A project, a cycle, a milestone, a
@@ -30,13 +30,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { DESTINATIONS } from '../src/kernel/design-system/nav.ts';
+import { AREAS, areaOf, DESTINATIONS, enabled } from '../src/kernel/design-system/nav.ts';
 
 const src = (file: string): string =>
   readFileSync(new URL(`../src/${file}`, import.meta.url).pathname, 'utf8');
-
-/** The five things the bottom bar has room for. */
-const TAB_BAR = ['/', '/inbox', '/chat', '/search', '/more'];
 
 /**
  * Routes reached some other way, each with the way written down.
@@ -45,10 +42,11 @@ const TAB_BAR = ['/', '/inbox', '/chat', '/search', '/more'];
  * lets the next screen through, so an entry here has to name the somewhere.
  */
 const REACHED_ELSEWHERE: Record<string, string> = {
-  '/portfolio': 'both navigations, but only where there is more than one project',
-  '/projects': 'the guide links to it twice; the navigations list the projects themselves',
-  '/projects/new': 'the More screen and the sidebar’s + beside the projects heading',
-  '/settings/*': 'the More screen and the account menu',
+  '/projects': 'the guide links to it twice; the Projects area lists the projects themselves',
+  '/projects/new': 'the account screen, and the + beside the projects heading in the Projects area',
+  '/search': 'the magnifier in a phone\'s header, and the palette\'s last row, which carries the words over',
+  '/more': 'the face in the header of Today on a phone; from 600px the same things are behind the face in the rail',
+  '/settings/*': 'the account screen on a phone and the account menu everywhere else',
   '/pages/new': 'a `[[link]]` to a page nobody has written, and the wiki index’s list of those',
   '/pages/tidy': 'a button in the wiki index’s header, which carries the count of what it would say',
   '/pages/knowledge': 'a button in the wiki index’s header, beside the one to the tidying screen',
@@ -67,6 +65,7 @@ const LEAVES_ELSEWHERE: Record<string, string> = {
   '/chat/:id': 'a back arrow in its own header, and from 900px the channel list is beside it',
   '/support/:id': 'the chat\'s layout: a back arrow in its own header, and from 900px the conversation list is beside it',
   '/t/:id': 'a sheet over whatever you were reading, closed rather than navigated away from',
+  '/area/:area': 'the bottom bar, which is under it the whole time and which it was opened from',
   '/pages/new': 'never rendered — it creates the page and redirects in an effect',
   '/invite/:code': 'signed out, where there is nowhere else to be',
 };
@@ -102,6 +101,14 @@ function routes(): string[] {
     .filter((path) => path !== '*' && !path.includes(':'));
 }
 
+/** One component's source, from its name to the brace that closes it. */
+function functionSource(file: string, name: string): string {
+  const body = src(file);
+  const at = body.indexOf(`function ${name}(`);
+  assert.ok(at >= 0, `${name} is no longer in ${file}`);
+  return body.slice(at, body.indexOf('\n}\n', at));
+}
+
 describe('every screen has a way to it', () => {
   it('finds the router, so a rename cannot make this test vacuous', () => {
     const found = routes();
@@ -110,72 +117,96 @@ describe('every screen has a way to it', () => {
   });
 
   it('reaches every top-level route from the phone', () => {
-    const linked = new Set([...TAB_BAR, ...DESTINATIONS.map((item) => item.to)]);
+    const linked = new Set(DESTINATIONS.map((item) => item.to));
     const orphans = routes().filter((path) => !linked.has(path) && !(path in REACHED_ELSEWHERE));
     assert.deepEqual(
       orphans,
       [],
-      `no link on a phone to: ${orphans.join(', ')}. Add it to WORKSPACE_DESTINATIONS or `
-      + 'PLANNING_DESTINATIONS in lib/nav.ts — both navigations render those — or to '
-      + 'REACHED_ELSEWHERE in this test, with the way it is reached.',
+      `no link on a phone to: ${orphans.join(', ')}. Add it to DESTINATIONS in `
+      + 'kernel/design-system/nav.ts, which every navigation draws, or to REACHED_ELSEWHERE '
+      + 'in this test, with the way it is reached.',
     );
+    const listed = new Set(routes());
+    for (const { to } of DESTINATIONS) assert.ok(listed.has(to), `nav.ts lists ${to}, which the router does not have`);
   });
 
-  it('renders the shared list on both navigations rather than repeating it', () => {
-    // The two surfaces are allowed to differ in shape and order. What they are
-    // not allowed to do is decide for themselves what is in the app.
-    for (const [file, list] of [
-      ['AppShell.tsx', 'WORKSPACE_DESTINATIONS'],
-      ['AppShell.tsx', 'PLANNING_DESTINATIONS'],
-      ['modules/work/routes/personal.tsx', 'DESTINATIONS'],
-    ] as const) {
-      assert.match(src(file), new RegExp(`\\b${list}\\b`), `${file} should render ${list}`);
+  it('says a true thing about each route it lets through', () => {
+    // The reason a route is on the list above is a claim about another file.
+    // These four were, and had stopped being true once already.
+    assert.match(src('modules/work/new-task.tsx'), /to="\/search"/, 'the magnifier no longer opens /search');
+    assert.match(src('modules/work/new-task.tsx') + src('modules/work/routes/personal.tsx'), /to="\/more"/, 'nothing opens the account screen');
+    for (const to of ['/settings', '/projects/new']) {
+      assert.match(src('Areas.tsx'), new RegExp(`to="${to}"`), `the account screen no longer links ${to}`);
     }
+  });
+
+  it('puts every destination in an area, and leaves no area empty', () => {
+    const ids = AREAS.map((area) => area.id);
+    for (const item of DESTINATIONS) assert.ok(ids.includes(item.area), `${item.to} is in no area`);
+    // With every switch off: an area that is empty then has no button, and a
+    // bar with four buttons is a different bar for no reason anybody can see.
+    const least = enabled(DESTINATIONS, () => false, 1);
+    const bare = AREAS.filter((area) => !least.some((item) => item.area === area.id)).map((area) => area.id);
+    assert.deepEqual(bare, ['business'], 'only Business is made of switches');
+    // Five, because a phone's bar holds five words side by side in German.
+    assert.ok(AREAS.length <= 5, 'the bottom bar has room for five');
+  });
+
+  it('gives each area and each destination a drawing of its own', () => {
+    for (const set of [AREAS, DESTINATIONS]) {
+      const icons = set.map((item) => item.icon);
+      assert.deepEqual(icons.filter((icon, at) => icons.indexOf(icon) !== at), []);
+    }
+  });
+
+  it('knows which area a screen is in, below its places as well as on them', () => {
+    assert.equal(areaOf('/'), 'today');
+    assert.equal(areaOf('/budgets/b1'), 'business');
+    assert.equal(areaOf('/projects/p1'), 'projects');
+    assert.equal(areaOf('/cycles/c1'), 'projects');
+    assert.equal(areaOf('/area/library'), 'library');
+    assert.equal(areaOf('/settings'), undefined);
+    // `/` is a prefix of everything and the parent of nothing.
+    assert.equal(areaOf('/nowhere'), undefined);
+  });
+
+  it('draws the shared list on every surface rather than repeating it', () => {
+    // The rail's panel, the panel that opens over a narrower window and the
+    // screen a phone gets are the same component. What none of them may do is
+    // decide for itself what is in the app.
+    assert.match(src('Areas.tsx'), /enabled\(DESTINATIONS, has, projects\)/, 'Areas.tsx should draw DESTINATIONS');
+    assert.match(src('AppShell.tsx'), /<AreaPlaces\b/, 'the panel should be AreaPlaces');
+    const shell = src('AppShell.tsx');
+    assert.equal([...shell.matchAll(/\bareas\.map\(/g)].length, 2, 'the rail and the bottom bar both draw the areas');
   });
 
   it('offers every destination in the ⌘K palette too', () => {
     // UX-06: the palette knew seven hand-written places and none of the modules.
     const body = src('CommandPalette.tsx');
-    assert.match(body, /enabled\(DESTINATIONS, has\)/, 'CommandPalette.tsx should render DESTINATIONS from nav.ts');
-    const own = [...TAB_BAR.filter((path) => path !== '/more'), '/portfolio']
-      .filter((path) => !DESTINATIONS.some((item) => item.to === path));
-    const missing = own.filter((path) => !body.includes(`'${path}'`));
-    assert.deepEqual(missing, [], `the palette offers no way to ${missing.join(', ')}`);
+    assert.match(body, /enabled\(DESTINATIONS, has/, 'CommandPalette.tsx should render DESTINATIONS from nav.ts');
     for (const { to } of DESTINATIONS) {
       assert.ok(!body.includes(`'${to}'`), `CommandPalette.tsx hard-codes ${to}; it is in nav.ts, render it from there`);
     }
   });
 
-  it('lists the modules above the project tree, so a long project list cannot push them off screen', () => {
+  it('lists the places above the project tree, so a long project list cannot push them off screen', () => {
     // UI-01: Portfolio and the planning modules sat below the projects, one row lower per project.
-    const body = src('AppShell.tsx');
-    const at = (needle: string): number[] =>
-      [...body.matchAll(new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'))].map((match) => match.index!);
-    const tree = at('nested.map(');
-    assert.equal(tree.length, 2, 'expected the project tree in the rail and in the open sidebar');
-    for (const needle of ['enabled(PLANNING_DESTINATIONS, has)', '"/portfolio"']) {
-      const found = at(needle);
-      assert.equal(found.length, 2, `expected ${needle} in the rail and in the open sidebar`);
-      found.forEach((index, n) => assert.ok(index < tree[n], `${needle} is drawn below the project tree`));
-    }
+    const body = functionSource('Areas.tsx', 'AreaPlaces');
+    assert.ok(body.indexOf('places.map(') < body.indexOf('<ProjectTree'), 'the places are drawn below the project tree');
   });
 
   it('does not hard-code a destination that the list already carries', () => {
     /*
      * The regression this file exists for, stated directly: a `to="/budgets"`
      * typed into one navigation and not the other. Anything in the shared list
-     * has to come *from* the shared list on both surfaces.
+     * has to come *from* the shared list on every surface.
      */
-    /* The bottom bar's five are exempt: they are a fixed set with their own
-       short labels and unread dots, hard-coded because they are the one part
-       of the navigation that cannot grow. */
-    const paths = DESTINATIONS.map((item) => item.to).filter((path) => !TAB_BAR.includes(path));
-    for (const file of ['AppShell.tsx', 'modules/work/routes/personal.tsx']) {
+    for (const file of ['AppShell.tsx', 'Areas.tsx']) {
       const body = src(file);
-      for (const path of paths) {
+      for (const { to } of DESTINATIONS) {
         assert.ok(
-          !body.includes(`to="${path}"`),
-          `${file} hard-codes a link to ${path}; it is in kernel/design-system/nav.ts and both navigations render that`,
+          !new RegExp(`Link\\b[^>]*to="${to}"`).test(body),
+          `${file} hard-codes a link to ${to}; it is in kernel/design-system/nav.ts and every navigation draws that`,
         );
       }
     }
@@ -188,7 +219,7 @@ describe('every screen has a way to it', () => {
  * Asserted over the source for the same reason as everything above: a detail
  * screen with no way out renders perfectly, throws nothing, and is only found
  * by somebody stuck on it. The check is coarse on purpose — that the file
- * renders a `Trail` at all — because the alternative is asserting about JSX
+ * renders a trail at all, in its header or above its text — because the alternative is asserting about JSX
  * structure, which breaks on every refactor and teaches people to delete the
  * test rather than fix the screen.
  */
@@ -202,12 +233,12 @@ describe('every detail screen has a way back', () => {
   it('draws a trail on each of them', () => {
     const missing = details()
       .filter((one) => !(one.path in LEAVES_ELSEWHERE))
-      .filter((one) => !src(fileOf(one.component)).includes('<Trail'))
+      .filter((one) => !/<Trail\b|\btrail=\{/.test(src(fileOf(one.component))))
       .map((one) => `${one.path} (${one.component})`);
     assert.deepEqual(
       missing,
       [],
-      `no way back from: ${missing.join(', ')}. Render a <Trail> from `
+      `no way back from: ${missing.join(', ')}. Give its Header a \`trail\`, or render a <Trail> from `
       + 'kernel/design-system/chrome, or add the route to LEAVES_ELSEWHERE in this test '
       + 'with the way it is left.',
     );

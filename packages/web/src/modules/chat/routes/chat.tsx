@@ -313,7 +313,7 @@ export function Chat() {
             team, one click from sending to a client. */}
         {current
           ? <Conversation key={current.id} channel={current} me={me} onBack={() => navigate('/chat')} />
-          : <Empty emoji="💬" title={t('chat.pickTitle')} hint={t('chat.pickHint')} guide="chat" />}
+          : <Empty icon="chat" title={t('chat.pickTitle')} hint={t('chat.pickHint')} guide="chat" />}
       </section>
 
       {creating && <NewChannel me={me} onClose={() => setCreating(false)} onCreated={(created) => navigate(`/chat/${created}`)} />}

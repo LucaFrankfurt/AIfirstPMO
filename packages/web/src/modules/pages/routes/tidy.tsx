@@ -221,7 +221,7 @@ export function PagesTidy() {
         )}
 
         {report.pages === 0 ? (
-          <Empty emoji="🧹" title={t('page.tidyClean')} hint={t('page.tidyCleanHint')} />
+          <Empty icon="check" title={t('page.tidyClean')} hint={t('page.tidyCleanHint')} />
         ) : findings.length === 0 ? (
           <p className="text-muted text-label">{t('page.filterNone')}</p>
         ) : (

@@ -14,7 +14,6 @@ import { useMembers, useSession } from '../../kernel/identity/session';
 import type { Selection } from '../../kernel/design-system/selection';
 import { useLabels, useStates } from './task-parts';
 import { Button } from '../../kernel/design-system/ui/button';
-import { navCount } from '../../kernel/design-system/ui/nav';
 import { Avatar } from '../../kernel/design-system/ui/avatar';
 import { Icon } from '../../kernel/design-system/ui/icon';
 import { MenuButton, type MenuEntry, type MenuItem } from '../../kernel/design-system/ui/menu-button';
@@ -191,7 +190,7 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
   return (
     <>
       <div className="selection-bar" role="region" aria-label={t('select.barLabel')}>
-        <span className={navCount}>{t('select.count', { count })}</span>
+        <span className="count">{t('select.count', { count })}</span>
 
         {soleProject ? (
           <>
@@ -199,7 +198,7 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
               <StateDot /> <span className="hide-sm">{t('task.state')}</span>
             </MenuButton>
             <MenuButton variant="secondary" size="sm" items={labelItems} search={labels.length > 8}>
-              <Icon name="target" size={14} /> <span className="hide-sm">{t('task.labels')}</span>
+              <Icon name="tag" size={14} /> <span className="hide-sm">{t('task.labels')}</span>
             </MenuButton>
             {cycles.length > 0 && (
               <MenuButton variant="secondary" size="sm" items={cycleItems}>

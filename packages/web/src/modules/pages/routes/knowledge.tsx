@@ -81,7 +81,7 @@ export function PagesKnowledge() {
         <p className="text-muted text-body" style={{ marginTop: 0 }}>{t('page.knowledgeIntro')}</p>
         {!marked ? (
           <Empty
-            emoji="🌐" title={t('page.knowledgeEmpty')} hint={t('page.knowledgeEmptyHint')}
+            icon="globe" title={t('page.knowledgeEmpty')} hint={t('page.knowledgeEmptyHint')}
             action={canWrite ? <Button variant="primary" onClick={write}>{t('page.knowledgeNew')}</Button> : undefined}
           />
         ) : (

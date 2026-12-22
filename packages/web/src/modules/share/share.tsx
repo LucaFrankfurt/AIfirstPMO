@@ -18,6 +18,7 @@ import { Input } from '../../kernel/design-system/ui/field';
 import { Icon } from '../../kernel/design-system/ui/icon';
 import { Sheet, useConfirm } from '../../kernel/design-system/ui/sheet';
 import { useToast } from '../../kernel/design-system/ui/toast';
+import { DateField } from '../../kernel/design-system/ui/date-field';
 
 export const shareUrl = (share: Share): string =>
   share.token ? `${location.origin}/s/${share.token}` : '';
@@ -116,10 +117,10 @@ export function ShareSheet({ target, onClose }: { target: ShareTarget; onClose: 
           <div className="flex items-center flex-wrap gap-3 mt-2 text-label">
             <label className="flex items-center gap-1.5">
               <span className="text-muted">{t('share.expires')}</span>
-              <Input type="date" style={{ width: 150 }}
+              <DateField className="w-[150px]"
                 value={share.expires_at ? new Date(share.expires_at).toISOString().slice(0, 10) : ''}
-                onChange={(event) => update('share', share.id, {
-                  expires_at: event.target.value ? Date.parse(`${event.target.value}T23:59:59Z`) : null,
+                onChange={(value) => update('share', share.id, {
+                  expires_at: value ? Date.parse(`${value}T23:59:59Z`) : null,
                 })}
               />
             </label>

@@ -33,6 +33,7 @@ import { useToast } from '../../kernel/design-system/ui/toast';
 import { exactTime, shortDate, today } from '../../kernel/design-system/format';
 import { api } from '../../kernel/sync/api';
 import { cn } from '../../kernel/design-system/cn';
+import { DateField } from '../../kernel/design-system/ui/date-field';
 
 /** Where each kind of work opens. A task opens over the screen it was found on. */
 const hrefOf = (kind: ProductLinkKind, id: string): string => ({
@@ -427,9 +428,9 @@ export function RoadmapForm({ product, onClose }: { product: Product; onClose: (
         </div>
         <div className={cn(formField, 'min-w-0 flex-1')}>
           <label htmlFor="rm-date">{t('roadmap.targetDate')}</label>
-          <Input
-            id="rm-date" type="date" value={form.target_date} disabled={!form.target_stage}
-            onChange={(event) => setForm({ ...form, target_date: event.target.value })}
+          <DateField
+            id="rm-date" value={form.target_date} disabled={!form.target_stage}
+            onChange={(value) => setForm({ ...form, target_date: value ?? '' })}
           />
         </div>
       </div>

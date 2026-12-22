@@ -48,10 +48,11 @@ import { statRow } from '../../../kernel/design-system/ui/stat';
 import { cn } from '../../../kernel/design-system/cn';
 import { noticeWarn } from '../../../kernel/design-system/ui/notice';
 import { DataTable, Td, Th, Tr, cellLink, rowOpen } from '../../../kernel/design-system/ui/data-table';
+import { DateField } from '../../../kernel/design-system/ui/date-field';
 
 function SwitchedOff() {
   const t = useT();
-  return <Empty emoji="🔕" title={t('kpi.offTitle')} hint={t('kpi.offHint')} />;
+  return <Empty icon="offline" title={t('kpi.offTitle')} hint={t('kpi.offHint')} />;
 }
 
 /** Live KPIs, their readings, their targets and the milestones targets hang off. */
@@ -91,7 +92,7 @@ export function KpiIndex() {
       </Header>
 
       {!rows.length ? (
-        <Empty emoji="🎯" title={t('kpi.emptyTitle')} hint={t('kpi.emptyHint')} />
+        <Empty icon="target" title={t('kpi.emptyTitle')} hint={t('kpi.emptyHint')} />
       ) : (
         <div className={pageBody}>
           <div className="table-wrap">
@@ -197,7 +198,7 @@ export function KpiDetail() {
           <Trail parts={[{ to: '/kpis', label: t('kpi.title'), icon: <Icon name="target" size={13} /> }]} />
         </div>
         <Empty
-          emoji="🎯" title={t('kpi.gone')}
+          icon="target" title={t('kpi.gone')}
           action={<Button onClick={() => navigate('/kpis')}>{t('nav.backToList')}</Button>}
         />
       </>
@@ -208,21 +209,21 @@ export function KpiDetail() {
 
   return (
     <>
-      <Header title={kpi.name}>
+      <Header
+        title={kpi.name}
+        trail={[{ to: '/kpis', label: t('kpi.title') }]}
+        tabs={(
+          <TabList ref={strip} className="tabs">
+            {TABS.map((name) => (
+              <TabButton key={name} active={tab === name} onClick={() => go(name)}>
+                {t(TAB_KEY[name])}
+              </TabButton>
+            ))}
+          </TabList>
+        )}
+      >
         {progress && <Health health={progress.health} />}
       </Header>
-      {/* Above the tabs: the tabs are places inside this KPI, the trail is the
-          way out of it, and mixing the two would read as a fifth tab. */}
-      <div className="px-3 pt-3 sm:px-6">
-        <Trail parts={[{ to: '/kpis', label: t('kpi.title'), icon: <Icon name="target" size={13} /> }]} />
-      </div>
-      <TabList ref={strip} className="tabs" style={{ padding: '0 12px' }}>
-        {TABS.map((name) => (
-          <TabButton key={name} active={tab === name} onClick={() => go(name)}>
-            {t(TAB_KEY[name])}
-          </TabButton>
-        ))}
-      </TabList>
       <div className={pageBody}>
         {tab === 'overview' && <Overview kpi={kpi} readings={readings} targets={targets} modules={modules} />}
         {tab === 'readings' && <Readings kpi={kpi} readings={readings} />}
@@ -304,7 +305,7 @@ function Overview({ kpi, readings, targets, modules }: {
           <MeasureChart actual={series.actual} target={series.target} kpi={kpi} caption={t('kpi.chartCaption', { name: kpi.name })} />
         </div>
       ) : (
-        <Empty emoji="📈" title={t('kpi.noReadings')} hint={t('kpi.noReadingsHint')} />
+        <Empty icon="business" title={t('kpi.noReadings')} hint={t('kpi.noReadingsHint')} />
       )}
 
       {/* Where the number came from. A KPI is an assertion about a measurement,
@@ -335,7 +336,7 @@ function Readings({ kpi, readings }: { kpi: Kpi; readings: KpiReading[] }) {
       )}
 
       {!sorted.length ? (
-        <Empty emoji="📈" title={t('kpi.noReadings')} hint={t('kpi.noReadingsHint')} />
+        <Empty icon="business" title={t('kpi.noReadings')} hint={t('kpi.noReadingsHint')} />
       ) : (
         <div className="table-wrap">
           <DataTable>
@@ -429,11 +430,11 @@ function ReadingForm({ kpi, entry, onClose }: { kpi: Kpi; entry: KpiReading | nu
       <div className={formRow}>
         <div className={cn(formField, 'flex-1 min-w-0')}>
           <label htmlFor="r-on">{t('kpi.measuredOn')}</label>
-          <Input
+          <DateField
             id="r-on"
-            type="date"
+           
             value={form.measured_on}
-            onChange={(event) => setForm({ ...form, measured_on: event.target.value })}
+            onChange={(value) => setForm({ ...form, measured_on: value ?? '' })}
           />
         </div>
         <div className={cn(formField, 'flex-1 min-w-0')}>
@@ -498,7 +499,7 @@ function Targets({ kpi, targets, modules }: {
       )}
 
       {!sorted.length ? (
-        <Empty emoji="🎯" title={t('kpi.noTargets')} hint={t('kpi.noTargetsHint')} />
+        <Empty icon="target" title={t('kpi.noTargets')} hint={t('kpi.noTargetsHint')} />
       ) : (
         <div className="table-wrap">
           <DataTable>
@@ -636,11 +637,11 @@ function TargetForm({ kpi, entry, modules, onClose }: {
       </div>
       <div className={formField}>
         <label htmlFor="t-due">{t('kpi.due')}</label>
-        <Input
+        <DateField
           id="t-due"
-          type="date"
+         
           value={form.due_on}
-          onChange={(event) => setForm({ ...form, due_on: event.target.value })}
+          onChange={(value) => setForm({ ...form, due_on: value ?? '' })}
         />
         {/* Which of the two dates is actually in force, while somebody is
             choosing — rather than after they have saved and wondered. */}
@@ -947,7 +948,7 @@ export function ProjectKpis({ projectId }: { projectId: string }) {
     })
     : []), [enabled, kpis, readings, targets, modules, projectId]);
   if (!rows.length) {
-    return <Empty emoji="🎯" title={t('kpi.noneHere')} hint={t('kpi.noneHereHint')} />;
+    return <Empty icon="target" title={t('kpi.noneHere')} hint={t('kpi.noneHereHint')} />;
   }
 
   return (

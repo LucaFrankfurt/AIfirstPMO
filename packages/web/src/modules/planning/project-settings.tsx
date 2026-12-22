@@ -19,6 +19,7 @@ import { SectionHeading } from '../../kernel/design-system/ui/section';
 import { chipDot, chipVariants } from '../../kernel/design-system/ui/chip';
 import { Attachments } from '../../kernel/files/Attachments';
 import { pageBody } from '../../kernel/design-system/ui/page';
+import { DateField } from '../../kernel/design-system/ui/date-field';
 
 /** Monday first, because a working week starts on one. `day` is getUTCDay. */
 const WEEKDAYS: { day: number; key: TranslationKey }[] = [
@@ -190,8 +191,8 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
           </div>
           <div className={cn(formField, 'flex-1 min-w-0')}>
             <label htmlFor="s-start">{t('project.startDate')}</label>
-            <Input id="s-start" type="date" value={project.start_date ?? ''}
-              onChange={(event) => update('project', projectId, { start_date: event.target.value || null })} />
+            <DateField id="s-start" value={project.start_date ?? ''}
+              onChange={(value) => update('project', projectId, { start_date: value })} />
           </div>
         </div>
 
@@ -205,8 +206,8 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
           </div>
           <div className={cn(formField, 'flex-1 min-w-0')}>
             <label htmlFor="s-target">{t('project.targetDate')}</label>
-            <Input id="s-target" type="date" value={project.target_date ?? ''}
-              onChange={(event) => update('project', projectId, { target_date: event.target.value || null })} />
+            <DateField id="s-target" value={project.target_date ?? ''}
+              onChange={(value) => update('project', projectId, { target_date: value })} />
           </div>
         </div>
 

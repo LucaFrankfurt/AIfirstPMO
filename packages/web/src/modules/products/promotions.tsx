@@ -21,6 +21,7 @@ import { cn } from '../../kernel/design-system/cn';
 import { noticeWarn } from '../../kernel/design-system/ui/notice';
 import { byOrder, payback } from './parts';
 import { DataTable, Td, Th, Tr, cellLink } from '../../kernel/design-system/ui/data-table';
+import { DateField } from '../../kernel/design-system/ui/date-field';
 
 export function Promotions() {
   const t = useT();
@@ -63,7 +64,7 @@ export function Promotions() {
         </p>
       )}
       {!promotions.length ? (
-        <Empty emoji="📣" title={t('product.noPromotions')} hint={t('product.noPromotionsHint')} />
+        <Empty icon="tag" title={t('product.noPromotions')} hint={t('product.noPromotionsHint')} />
       ) : (
         <div className="table-wrap">
           <DataTable>
@@ -327,11 +328,11 @@ export function PromotionForm({ promotion, products, groups, onClose }: {
       <div className={formRow}>
         <div className={cn(formField, 'flex-1 min-w-0')}>
           <label htmlFor="pm-from">{t('product.startsOn')}</label>
-          <Input id="pm-from" type="date" value={form.starts_on} onChange={(event) => setForm({ ...form, starts_on: event.target.value })} />
+          <DateField id="pm-from" value={form.starts_on} onChange={(value) => setForm({ ...form, starts_on: value ?? '' })} />
         </div>
         <div className={cn(formField, 'flex-1 min-w-0')}>
           <label htmlFor="pm-to">{t('product.endsOn')}</label>
-          <Input id="pm-to" type="date" value={form.ends_on} onChange={(event) => setForm({ ...form, ends_on: event.target.value })} />
+          <DateField id="pm-to" value={form.ends_on} onChange={(value) => setForm({ ...form, ends_on: value ?? '' })} />
         </div>
       </div>
       <div className={formField} role="group" aria-labelledby="pr-applies">

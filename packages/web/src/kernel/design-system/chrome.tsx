@@ -19,6 +19,7 @@ import { Button } from './ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
 import { useMinute } from './minute';
 import { Icon } from './ui/icon';
+import { cn } from './cn';
 
 /* ------------------------------------------------------------ sync status */
 
@@ -191,16 +192,47 @@ export function Trail({ parts }: { parts: Crumb[] }) {
   );
 }
 
-/** Page header used by every route. */
-export function Header({ title, children }: { title: React.ReactNode; children?: React.ReactNode }) {
+/**
+ * Page header used by every route.
+ *
+ * `trail` puts the way out in the header: the parents of a nested thing in
+ * front of its name where there is room, and one step back, as an arrow, on a
+ * screen that shows no panel beside it to go back to.
+ *
+ * `tabs` are the places inside the thing the header names. They stand in the
+ * same line on a wide screen and under it on a narrow one (`.with-tabs`). A
+ * strip of its own under a trail of its own under the header was a third of a
+ * laptop's height before the first row of anything.
+ */
+export function Header({ title, trail = [], tabs, children }: {
+  title: React.ReactNode; trail?: Crumb[]; tabs?: React.ReactNode; children?: React.ReactNode;
+}) {
+  const back = trail[trail.length - 1];
   return (
-    <header className="header">
+    <header className={cn('header', !!tabs && 'with-tabs')}>
+      {back && (
+        <Link to={back.to} className="header-back" aria-label={back.label} title={back.label}>
+          <Icon name="chevronLeft" size={20} />
+        </Link>
+      )}
+      {trail.length > 1 && (
+        <span className="header-parents">
+          {trail.slice(1).map((crumb) => (
+            <span key={crumb.to} className="contents">
+              <Link to={crumb.to} className="truncate">{crumb.label}</Link>
+              <span aria-hidden="true">/</span>
+            </span>
+          ))}
+        </span>
+      )}
       {/* `min-w-[72px]`, not `min-w-0`: the header scrolls sideways rather than
           squeezing, so a title that may shrink to nothing shrinks to nothing —
           which is what it did, leaving a screen with no name on it. */}
-      <h1 className="flex-1 min-w-[72px] truncate">{title}</h1>
-      {children}
+      <h1 className={cn('min-w-[72px] truncate', !tabs && 'flex-1')}>{title}</h1>
+      {tabs}
+      {tabs && <span className="spacer" />}
       <SyncPill />
+      {children}
     </header>
   );
 }

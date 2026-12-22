@@ -41,8 +41,7 @@ import {
 import { FACET_LABEL, SearchBox, useFacetOptions, useVocabulary } from '../search-box';
 // A route composes: the horizon `due = week` means is the one *My work* puts a
 // figure on, and a second count of seven days is a second answer to it.
-import { HORIZON_DAYS, plusDays } from '../../../modules/work/overview';
-import { today } from '../../design-system/format';
+import { HORIZON_DAYS, shiftDay, today } from '../../design-system/format';
 import { useSession } from '../../identity/session';
 import { pageBody } from '../../../kernel/design-system/ui/page';
 
@@ -156,7 +155,7 @@ export function Search() {
   // answer to "do these two mean the same thing".
   const filterKey = useMemo(() => printQuery(filters, vocabulary), [filters, vocabulary]);
   const at = useMemo(
-    () => ({ groupOf: (id: string) => byId('state', id)?.group_key as StateGroup | undefined, day: today(), horizon: plusDays(today(), HORIZON_DAYS) }),
+    () => ({ groupOf: (id: string) => byId('state', id)?.group_key as StateGroup | undefined, day: today(), horizon: shiftDay(today(), HORIZON_DAYS) }),
     [filterKey],
   );
   const wordKey = termsKey(terms);
@@ -389,14 +388,14 @@ export function Search() {
           waiting ? (
             <p className="py-10 text-center text-muted">{t('search.searching')}</p>
           ) : (
-            <Empty emoji="🫙" title={t('search.noResults', { query: input.trim() })} hint={t('search.noResultsHint')} />
+            <Empty icon="search" title={t('search.noResults', { query: input.trim() })} hint={t('search.noResultsHint')} />
           )
         ) : (
           <div className="mt-3.5">
             {workOnly && wanted && <p className="mb-2 text-label text-muted">{t('search.workOnly')}</p>}
             {exact.length > 0 && (
               <section className="mb-4">
-                <h2 className="mb-1 flex items-center gap-2 text-caption font-semibold uppercase tracking-wide text-muted">
+                <h2 className="mb-1 flex items-center gap-2 text-label font-semibold text-muted">
                   {t('search.groupExact')}
                 </h2>
                 {exact.map((task) => (
@@ -406,7 +405,7 @@ export function Search() {
             )}
             {sections.map((section) => (
               <section key={section.kind} className="mb-4">
-                <h2 className="mb-1 flex items-center gap-2 text-caption font-semibold uppercase tracking-wide text-muted">
+                <h2 className="mb-1 flex items-center gap-2 text-label font-semibold text-muted">
                   {t(KIND_GROUP[section.kind] ?? 'search.groupOther')}
                   <span className="font-normal normal-case tracking-normal">{section.hits.length}</span>
                 </h2>
@@ -451,13 +450,13 @@ function Result({ hit, onOpen }: { hit: Hit; onOpen: (hit: Hit) => void }) {
 function FacetChip({ facet, onRemove }: { facet: Facet; onRemove: () => void }) {
   const t = useT();
   return (
-    <Chip tone="on" className="pr-1">
+    <Chip held tone="on" className="pr-1">
       <span className="text-muted">{t(FACET_LABEL[facet.kind])}</span>
       {facet.kind === 'label' && <span className={chipDot} style={{ background: facet.color ?? 'var(--fg-muted)' }} />}
       <span className="truncate">{facet.name}</span>
       <button
         type="button"
-        className="ml-0.5 grid size-6 place-items-center rounded-full hover:bg-active"
+        className="ml-0.5 grid size-6 place-items-center rounded-xs hover:bg-active"
         aria-label={t('search.removeFilter', { name: facet.name })}
         onClick={onRemove}
       >

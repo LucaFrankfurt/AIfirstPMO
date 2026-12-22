@@ -22,6 +22,7 @@ import { cn } from '../../kernel/design-system/cn';
 import { noticeWarn } from '../../kernel/design-system/ui/notice';
 import { byOrder, termLabel } from './parts';
 import { DataTable, Td, Th, Tr } from '../../kernel/design-system/ui/data-table';
+import { DateField } from '../../kernel/design-system/ui/date-field';
 
 export function Prices({ product }: { product: Product }) {
   const t = useT();
@@ -58,7 +59,7 @@ export function Prices({ product }: { product: Product }) {
         </p>
       )}
       {!prices.length ? (
-        <Empty emoji="💶" title={t('product.noPrices')} hint={t('product.noPricesHint')} />
+        <Empty icon="wallet" title={t('product.noPrices')} hint={t('product.noPricesHint')} />
       ) : (
         <div className="table-wrap">
           <DataTable>
@@ -228,7 +229,7 @@ export function RaiseForm({ product, price, onClose }: { product: Product; price
         </div>
         <div className={cn(formField, 'flex-1 min-w-0')}>
           <label htmlFor="rp-on">{t('product.effectiveFrom')}</label>
-          <Input id="rp-on" type="date" value={on} onChange={(event) => setOn(event.target.value)} />
+          <DateField id="rp-on" value={on} onChange={(value) => setOn(value ?? '')} />
         </div>
       </div>
       {refusal && (
@@ -356,11 +357,11 @@ export function PriceForm({ product, price, onClose }: { product: Product; price
       <div className={formRow}>
         <div className={cn(formField, 'flex-1 min-w-0')}>
           <label htmlFor="pr-from">{t('product.validFrom')}</label>
-          <Input id="pr-from" type="date" value={form.valid_from} onChange={(event) => setForm({ ...form, valid_from: event.target.value })} />
+          <DateField id="pr-from" value={form.valid_from} onChange={(value) => setForm({ ...form, valid_from: value ?? '' })} />
         </div>
         <div className={cn(formField, 'flex-1 min-w-0')}>
           <label htmlFor="pr-to">{t('product.validTo')}</label>
-          <Input id="pr-to" type="date" value={form.valid_to} onChange={(event) => setForm({ ...form, valid_to: event.target.value })} />
+          <DateField id="pr-to" value={form.valid_to} onChange={(value) => setForm({ ...form, valid_to: value ?? '' })} />
         </div>
       </div>
     </Sheet>

@@ -74,7 +74,7 @@ export function SupportInbox() {
   );
   const current = useQuery(() => (id ? list('conversation', (row) => row.id === id)[0] : undefined), [id]);
 
-  if (!enabled) return <Empty emoji="💬" title={t('support.off')} hint={t('support.offHint')} />;
+  if (!enabled) return <Empty icon="chat" title={t('support.off')} hint={t('support.offHint')} />;
 
   return (
     <>
@@ -137,7 +137,7 @@ export function SupportInbox() {
         <section className="chat-main">
           {current
             ? <Answer key={current.id} conversation={current} widget={widgets.find((widget) => widget.id === current.widget_id)} onBack={() => navigate('/support')} />
-            : <Empty emoji="💬" title={t('support.pick')} hint={t('support.pickHint')} guide="support" />}
+            : <Empty icon="chat" title={t('support.pick')} hint={t('support.pickHint')} guide="support" />}
         </section>
       </div>
     </>
@@ -470,7 +470,7 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
           attached={attached.length ? (
             <div className="flex flex-wrap gap-1.5">
               {attached.map((file) => (
-                <Chip key={file.hash} className="h-7 leading-7">
+                <Chip held key={file.hash} className="h-7 leading-7">
                   <Icon name="image" size={12} /> <span className="max-w-[160px] truncate">{file.name}</span>
                   <button type="button" aria-label={t('action.remove')} onClick={() => setAttached((files) => files.filter((one) => one.hash !== file.hash))}>
                     <Icon name="close" size={11} />

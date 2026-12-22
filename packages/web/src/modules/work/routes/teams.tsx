@@ -59,7 +59,7 @@ export function Teams() {
         )}
 
         {!teams.length && (
-          <Empty emoji="👥" title={t('team.emptyTitle')} hint={t('team.emptyHint')} guide="teams" />
+          <Empty icon="users" title={t('team.emptyTitle')} hint={t('team.emptyHint')} guide="teams" />
         )}
 
         <div className="grid gap-3 sm:grid-cols-2">

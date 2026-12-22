@@ -39,6 +39,7 @@ import { byId, list, useQuery, useRow } from '../../kernel/sync/store';
 import { useCanWrite, useFeature, useMe, useMemberMap, useSession } from '../../kernel/identity/session';
 import { useCollaborativeText, type CollabTarget } from '../pages/collab';
 import { setTyping, useTypists } from '../chat/presence';
+import { DateTimeField } from '../../kernel/design-system/ui/date-field';
 
 /** Where an agenda point keeps its notes: the CRDT, and what it reads as. */
 const NOTES: CollabTarget = { entity: 'agendaItem', state: 'notes_body', text: 'notes' };
@@ -208,11 +209,10 @@ export function MeetingFields({
       </Label>
       <div className="grid gap-3 sm:grid-cols-2">
         <Label label={t('meeting.when')}>
-          <Input
-            type="datetime-local"
+          <DateTimeField
             value={asLocal(meeting.starts_at)}
             disabled={disabled}
-            onChange={(event) => onChange({ starts_at: event.target.value ? new Date(event.target.value).getTime() : null })}
+            onChange={(value) => onChange({ starts_at: value ? new Date(value).getTime() : null })}
           />
         </Label>
         <Label label={t('meeting.where')}>

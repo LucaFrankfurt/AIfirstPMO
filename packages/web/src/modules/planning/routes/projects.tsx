@@ -13,7 +13,10 @@ import { Markdown, MarkdownEditor } from '../../pages/Markdown';
 import { PageTree, usePageFolds } from '../../pages/PageTree';
 import { Empty } from '../../../kernel/design-system/ui/empty';
 import { Icon } from '../../../kernel/design-system/ui/icon';
+import { Popover, PopoverContent, PopoverTrigger } from '../../../kernel/design-system/ui/popover';
 import { Progress } from '../../../kernel/design-system/ui/progress';
+import { ProjectMark } from '../../../kernel/design-system/ui/project-mark';
+import { Segmented, SegmentedItem } from '../../../kernel/design-system/ui/segmented';
 import { useToast } from '../../../kernel/design-system/ui/toast';
 import { api } from '../../../kernel/sync/api';
 import { shortDate, today } from '../../../kernel/design-system/format';
@@ -147,7 +150,7 @@ export function ProjectList() {
         </div>
         {!projects.length && (
           <Empty
-            emoji="📁" title={t('project.emptyTitle')} hint={t('project.emptyHint')} guide="overview"
+            icon="folder" title={t('project.emptyTitle')} hint={t('project.emptyHint')} guide="overview"
             action={canWrite
               ? <Button variant="primary" onClick={() => navigate('/projects/new')}>{t('project.createCta')}</Button>
               : undefined}
@@ -200,7 +203,7 @@ export function ProjectNew() {
   // person has just said.
   const [search] = useSearchParams();
   const [form, setForm] = useState({
-    name: '', key: '', description: '', icon: '🚀', visibility: 'public',
+    name: '', key: '', description: '', icon: '', visibility: 'public',
     parent_id: search.get('parent') ?? '',
   });
   const [busy, setBusy] = useState(false);
@@ -243,7 +246,8 @@ export function ProjectNew() {
             <div className={formField} style={{ width: 60 }}>
               <label htmlFor="p-icon">{t('project.icon')}</label>
               <EmojiPicker
-                id="p-icon" value={form.icon} fallback="🚀"
+                id="p-icon" value={form.icon}
+                fallback={<ProjectMark project={{ id: form.name, name: form.name || 'K' }} size={20} />}
                 onChange={(next) => setForm({ ...form, icon: next ?? '' })}
               />
             </div>
@@ -270,7 +274,7 @@ export function ProjectNew() {
             >
               <option value="">{t('project.parentNone')}</option>
               {parents.map((other) => (
-                <option key={other.id} value={other.id}>{other.icon} {other.name}</option>
+                <option key={other.id} value={other.id}>{[other.icon, other.name].filter(Boolean).join(' ')}</option>
               ))}
             </Select>
             <span className="text-label text-muted">{t('project.parentHint')}</span>
@@ -317,7 +321,7 @@ function ContainerChildren({ projectId }: { projectId: string }) {
     return (
       <div className={pageBody}>
         <Empty
-          emoji="🗂️"
+          icon="folder"
           title={t('project.containerEmpty')}
           hint={t('project.containerEmptyHint')}
         />
@@ -370,14 +374,31 @@ function ContainerChildren({ projectId }: { projectId: string }) {
 const TABS = ['tasks', 'cycles', 'modules', 'pages', 'intake', 'insights', 'budget', 'kpis', 'settings'] as const;
 
 /**
+ * The four places a project has, and what each of them holds.
+ *
+ * It was nine tabs in one strip, and nine words of equal weight are read one by
+ * one every time: a cycle and a milestone are both the plan, and three of the
+ * nine were pictures of the same numbers. What somebody files from outside and
+ * the settings are not places a day goes to, so they are two icons beside the
+ * strip. Every old `?tab=` still names the same screen — notifications, mails
+ * and bookmarks are full of them.
+ */
+const SECTIONS: { id: string; label: TranslationKey; tabs: Tab[] }[] = [
+  { id: 'tasks', label: 'project.tabTasks', tabs: ['tasks'] },
+  { id: 'plan', label: 'project.tabPlan', tabs: ['cycles', 'modules'] },
+  { id: 'pages', label: 'project.tabPages', tabs: ['pages'] },
+  { id: 'numbers', label: 'project.tabNumbers', tabs: ['insights', 'budget', 'kpis'] },
+];
+
+/**
  * What a container shows instead.
  *
  * Cycles, modules, reports and insights are all about work, and a container has
- * none — a screen full of tabs that each say "nothing here" is worse than four
- * tabs that mean something. Pages stay, because a place to group projects is
+ * none — a screen full of tabs that each say "nothing here" is worse than two
+ * that mean something. Pages stay, because a place to group projects is
  * exactly where the note explaining the grouping belongs.
  */
-const CONTAINER_TABS = ['tasks', 'pages', 'settings'] as const;
+const CONTAINER_SECTIONS = ['tasks', 'pages'];
 
 type Tab = (typeof TABS)[number];
 
@@ -395,10 +416,12 @@ export function ProjectPage() {
   const kpis = useFeature('kpi');
   const productsOn = useFeature('products');
   // `?tab=` so a link can point at one — a notification about a report has to
-  // land on the reports, not on the task list beside them.
+  // land on the reports, not on the task list beside them. Read from the
+  // address every time: held in state, a link to the reports of the project
+  // already on screen changed the address and nothing else.
   const [search, setSearch] = useSearchParams();
-  const asked = search.get('tab');
-  const [tab, setTab] = useState<Tab>(TABS.includes(asked as Tab) ? asked as Tab : 'tasks');
+  const asked = search.get('tab') as Tab;
+  const tab: Tab = TABS.includes(asked) ? asked : 'tasks';
   const strip = useTabStrip(tab);
   const [adding, setAdding] = useState(false);
 
@@ -416,7 +439,7 @@ export function ProjectPage() {
           <Trail parts={[{ to: '/projects', label: t('nav.projects'), icon: <Icon name="board" size={13} /> }]} />
         </div>
         <Empty
-          emoji="🕳️" title={t('project.notFound')} hint={t('project.notFoundHint')}
+          icon="search" title={t('project.notFound')} hint={t('project.notFoundHint')}
           action={<Button onClick={() => navigate('/projects')}>{t('nav.backToList')}</Button>}
         />
       </>
@@ -440,97 +463,114 @@ export function ProjectPage() {
     ...ancestors.map((one) => ({ to: `/projects/${one.id}`, label: one.name, icon: one.icon })),
   ];
 
+  // Budgets and KPIs only when the workspace runs them. A tab that always says
+  // "nothing charges this project" is a tab that teaches people to stop reading
+  // the strip.
+  const open = (name: Tab) => (name !== 'budget' || budgets) && (name !== 'kpis' || kpis);
+  const sections = SECTIONS.filter((one) => !isContainer || CONTAINER_SECTIONS.includes(one.id))
+    .map((one) => ({ ...one, tabs: one.tabs.filter(open) }));
+  const section = sections.find((one) => one.tabs.includes(tab));
+  // The address follows, so a reload and a shared link both land where the
+  // person was rather than on the task list.
+  const go = (name: Tab) => setSearch(name === 'tasks' ? {} : { tab: name }, { replace: true });
+  const switcher = section && section.tabs.length > 1 ? (
+    <Segmented aria-label={t(section.label)}>
+      {section.tabs.map((name) => (
+        <SegmentedItem key={name} pressed={tab === name} onClick={() => go(name)}>{t(TAB_KEY[name])}</SegmentedItem>
+      ))}
+    </Segmented>
+  ) : null;
+
   return (
     <>
-      <Header title={<span className="flex items-center gap-2" style={{ gap: 7 }}><span>{project.icon}</span> {project.name}</span>}>
+      <Header
+        trail={crumbs}
+        title={<span className="flex items-center gap-2"><ProjectMark project={project} size={22} /> <span className="truncate">{project.name}</span></span>}
+        tabs={(
+          <TabList ref={strip} className="tabs">
+            {sections.map((one, at) => (
+              <TabButton
+                key={one.id}
+                active={section === one}
+                // Reports and the settings are open under no tab, and a strip
+                // with none chosen still has to be reachable by keyboard.
+                {...(!section && at === 0 ? { tabIndex: 0 } : {})}
+                onClick={() => { if (section !== one) go(one.tabs[0]); }}
+              >
+                {/* A container's first tab shows projects, not tasks — the label
+                    has to say what is behind it, not what it is behind on every
+                    other project. */}
+                {t(isContainer && one.id === 'tasks' ? 'nav.projects' : one.label)}
+              </TabButton>
+            ))}
+          </TabList>
+        )}
+      >
+        {!isContainer && (project.description || productsOn) && (
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button variant="ghost" size="icon" title={t('project.about')} aria-label={t('project.about')}><Icon name="info" size={17} /></Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-96 max-w-[92vw] p-4 text-body">
+              {project.description && <Markdown source={project.description} />}
+              {/* Which product this project builds: a fact about the whole
+                  project, and the one line somebody from sales opens it for. */}
+              {productsOn && (
+                <Suspense fallback={null}><WorkProducts kind="project" id={id} className={project.description ? 'mt-3' : undefined} /></Suspense>
+              )}
+            </PopoverContent>
+          </Popover>
+        )}
+        {/* Reports is always here, even for a project that will never use it.
+            Hiding it until an intake link exists would make the one screen that
+            explains how to get one the screen nobody can find. */}
+        {!isContainer && (
+          <Button
+            variant="ghost" size="icon" className={cn('relative', tab === 'intake' && 'bg-active text-fg')}
+            aria-current={tab === 'intake' ? 'page' : undefined}
+            title={t('intake.tab')} aria-label={waitingReports ? `${t('intake.tab')} · ${waitingReports}` : t('intake.tab')}
+            onClick={() => go('intake')}
+          >
+            <Icon name="inbox" size={17} />
+            {waitingReports > 0 && <span className="tab-count corner" aria-hidden="true">{waitingReports}</span>}
+          </Button>
+        )}
+        <Button
+          variant="ghost" size="icon" className={cn(tab === 'settings' && 'bg-active text-fg')}
+          aria-current={tab === 'settings' ? 'page' : undefined}
+          title={t('project.tabSettings')} aria-label={t('project.tabSettings')} onClick={() => go('settings')}
+        >
+          <Icon name="settings" size={17} />
+        </Button>
         {canWrite && (isContainer ? (
           // The button a container needs. "New task" on a screen with no board
           // is a button that files work where nobody will look for it.
-          <Button variant="primary" size="sm" onClick={() => navigate(`/projects/new?parent=${id}`)}>
-            <Icon name="plus" size={14} /> <span className="hide-sm">{t('project.newSub')}</span>
+          <Button variant="primary" title={t('project.newSub')} onClick={() => navigate(`/projects/new?parent=${id}`)}>
+            <Icon name="plus" size={16} /> <span className="hide-sm">{t('project.newSub')}</span>
           </Button>
         ) : (
-          <Button variant="primary" size="sm" onClick={() => setAdding(true)}>
-            <Icon name="plus" size={14} /> <span className="hide-sm">{t('nav.newTask')}</span>
+          <Button variant="primary" title={t('nav.newTask')} onClick={() => setAdding(true)}>
+            <Icon name="plus" size={16} /> <span className="hide-sm">{t('nav.newTask')}</span>
           </Button>
         ))}
       </Header>
 
-      {/* Above the tabs, not below: the tabs are places inside this project, and
-          the trail is the way out of it. Mixing the two would read as a tenth
-          tab. */}
-      <div className="px-3 pt-3 sm:px-6">
-        <Trail parts={crumbs} />
-        {/* Which product this project builds — under the way out rather than
-            in a tab, because it is a fact about the whole project and the one
-            line somebody from sales opens a project to find. */}
-        {productsOn && (
-          <Suspense fallback={null}><WorkProducts kind="project" id={id} className="mt-2" /></Suspense>
-        )}
-      </div>
-
-      <TabList ref={strip} className="tabs" style={{ padding: '0 12px' }}>
-        {/* Reports is always here, even for a project that will never use it.
-            Hiding it until an intake link exists would make the one screen that
-            explains how to get one the screen nobody can find. */}
-        {(isContainer ? CONTAINER_TABS : TABS)
-          // Budgets only when the workspace runs them. A tab that always says
-          // "nothing charges this project" is a tab that teaches people to stop
-          // reading the strip.
-          .filter((name) => name !== 'budget' || budgets)
-          .filter((name) => name !== 'kpis' || kpis)
-          .map((name) => (
-          <TabButton
-            key={name}
-            active={tab === name}
-            onClick={() => {
-              setTab(name);
-              // The URL follows the tab, so a reload and a back button both
-              // land where the person was rather than on the task list.
-              setSearch(name === 'tasks' ? {} : { tab: name }, { replace: true });
-            }}
-          >
-            {/* A container's first tab shows projects, not tasks — the label
-                has to say what is behind it, not what it is behind on every
-                other project. */}
-            {t(isContainer && name === 'tasks' ? 'nav.projects' : TAB_KEY[name])}
-            {name === 'intake' && waitingReports > 0 && <span className="tab-count">{waitingReports}</span>}
-          </TabButton>
-        ))}
-      </TabList>
-
-      {/*
-        The description, where the screen has room for it.
-
-        Not above a board: the board takes whatever height the screen has left
-        (`.board-screen` in `app.css`), so anything put above it is taken out of
-        every column. A board is the screen it is on. Every other layout — and a
-        container, which has no board at all — scrolls, and a project that says
-        what it is for at the top of it is worth more there than the two lines
-        it costs.
-
-        A project with no description gets nothing, which is most of them.
-      */}
-      {tab === 'tasks' && (isContainer || view.layout !== 'board') && project.description && (
-        <div className="mx-auto max-w-[1180px] px-3 pt-4 sm:px-6 sm:pt-5 text-body">
-          <Markdown source={project.description} />
-        </div>
+      {/* A container has no list to push down, so what it is for stands on it.
+          On a project it is behind the "i" beside the name: two lines above
+          every task, every day, for something read once. */}
+      {tab === 'tasks' && isContainer && project.description && (
+        <div className="px-3.5 pt-4 text-body sm:px-7 sm:pt-5"><Markdown source={project.description} /></div>
       )}
       {tab === 'tasks' && isContainer && <ContainerChildren projectId={id} />}
-      {/* Against the board's own 12px inset for a board, which runs the width
-          of the screen; inside the reading column for everything else. */}
       {tab === 'tasks' && !isContainer && (
-        <ViewControls
-          view={view} onChange={setView} projectId={id} saveable
-          className={view.layout === 'board' ? 'px-3 pt-3' : 'mx-auto max-w-[1180px] px-3 pt-4 sm:px-6'}
-        />
+        <ViewControls view={view} onChange={setView} projectId={id} saveable className="list-bar" />
       )}
       {tab === 'tasks' && !isContainer && (
         view.layout === 'board'
           ? <div className="board-screen">
             <TaskViews tasks={visible} view={view} projectId={id} onOpen={openTask} />
           </div>
-          : <div className={pageBody} style={{ paddingInline: 0 }}>
+          : <div className="pb-20">
             <TaskViews
               tasks={visible} view={view} projectId={id} onOpen={openTask}
               onChange={setView} selection={selection}
@@ -538,10 +578,11 @@ export function ProjectPage() {
           </div>
       )}
       {tab === 'tasks' && !isContainer && <SelectionBar selection={selection} tasks={visible} />}
-      {tab === 'cycles' && <Cycles projectId={id} Editor={MarkdownEditor} />}
-      {tab === 'modules' && <Modules projectId={id} Editor={MarkdownEditor} />}
+      {tab === 'cycles' && <Cycles projectId={id} Editor={MarkdownEditor} heading={switcher} />}
+      {tab === 'modules' && <Modules projectId={id} Editor={MarkdownEditor} heading={switcher} />}
       {tab === 'pages' && <ProjectPages projectId={id} />}
       {tab === 'intake' && <Triage projectId={id} />}
+      {section?.id === 'numbers' && switcher && <div className="mx-auto max-w-[1180px] px-3.5 pt-4 sm:px-7">{switcher}</div>}
       {tab === 'insights' && <ProjectInsights projectId={id} />}
       {tab === 'budget' && budgets && <Suspense fallback={null}><ProjectBudget projectId={id} /></Suspense>}
       {tab === 'kpis' && kpis && <Suspense fallback={null}><ProjectKpis projectId={id} /></Suspense>}
@@ -596,7 +637,7 @@ function ProjectPages({ projectId }: { projectId: string }) {
           </Button>
         )}
       </div>
-      {!pages.length && <Empty emoji="📄" title={t('project.noPages')} hint={t('project.noPagesHint')} guide="pages" />}
+      {!pages.length && <Empty icon="page" title={t('project.noPages')} hint={t('project.noPagesHint')} guide="pages" />}
       <PageTree pages={pages} canWrite={canWrite} folds={folds} marks />
     </div>
   );

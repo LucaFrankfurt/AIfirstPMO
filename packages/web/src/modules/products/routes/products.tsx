@@ -74,20 +74,24 @@ export function ProductIndex() {
 
   return (
     <>
-      <Header title={t('product.title')}>
+      <Header
+        title={t('product.title')}
+        tabs={(
+          <TabList ref={strip} className="tabs">
+            {INDEX_TABS.map((name) => (
+              <TabButton key={name} active={tab === name} onClick={() => go(name)}>
+                {t(INDEX_TAB_KEY[name])}
+              </TabButton>
+            ))}
+          </TabList>
+        )}
+      >
         {canWrite && (tab === 'catalogue' || tab === 'packages') && (
-          <Button variant="primary" size="sm" onClick={() => setCreating(true)}>
-            <Icon name="plus" size={14} /> <span className="hide-sm">{t('product.new')}</span>
+          <Button variant="primary" onClick={() => setCreating(true)}>
+            <Icon name="plus" size={16} /> <span className="hide-sm">{t('product.new')}</span>
           </Button>
         )}
       </Header>
-      <TabList ref={strip} className="tabs" style={{ padding: '0 12px' }}>
-        {INDEX_TABS.map((name) => (
-          <TabButton key={name} active={tab === name} onClick={() => go(name)}>
-            {t(INDEX_TAB_KEY[name])}
-          </TabButton>
-        ))}
-      </TabList>
       <div className={pageBody}>
         {tab === 'catalogue' && <Catalogue only="single" />}
         {tab === 'packages' && <Catalogue only="bundle" />}
@@ -137,7 +141,7 @@ export function ProductDetail() {
           <Trail parts={[{ to: '/products', label: t('product.title'), icon: <Icon name="tag" size={13} /> }]} />
         </div>
         <Empty
-          emoji="🏷️" title={t('product.gone')}
+          icon="tag" title={t('product.gone')}
           action={<Button onClick={() => navigate('/products')}>{t('nav.backToList')}</Button>}
         />
       </>
@@ -148,19 +152,21 @@ export function ProductDetail() {
 
   return (
     <>
-      <Header title={product.name}><Health entry={entry} /></Header>
-      {/* Above the tabs: the tabs are places inside this product, the trail is
-          the way out of it, and mixing the two would read as a sixth tab. */}
-      <div className="px-3 pt-3 sm:px-6">
-        <Trail parts={[{ to: '/products', label: t('product.title'), icon: <Icon name="tag" size={13} /> }]} />
-      </div>
-      <TabList ref={strip} className="tabs" style={{ padding: '0 12px' }}>
-        {TABS.map((name) => (
-          <TabButton key={name} active={tab === name} onClick={() => go(name)}>
-            {t(TAB_KEY[name])}
-          </TabButton>
-        ))}
-      </TabList>
+      <Header
+        title={product.name}
+        trail={[{ to: '/products', label: t('product.title') }]}
+        tabs={(
+          <TabList ref={strip} className="tabs">
+            {TABS.map((name) => (
+              <TabButton key={name} active={tab === name} onClick={() => go(name)}>
+                {t(TAB_KEY[name])}
+              </TabButton>
+            ))}
+          </TabList>
+        )}
+      >
+        <Health entry={entry} />
+      </Header>
       <div className={pageBody}>
         {tab === 'overview' && <Overview product={product} entry={entry} />}
         {tab === 'roadmap' && <ProductRoadmap product={product} actions={<BackToTopic product={product} />} />}

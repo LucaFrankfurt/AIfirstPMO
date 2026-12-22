@@ -696,7 +696,7 @@ export function MarkdownEditor({ value, onChange, placeholder, minHeight = 150, 
   );
 
   const previewToggle = (
-    <button type="button" className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), preview && 'bg-active text-fg')} onClick={() => setPreview(!preview)}>
+    <button type="button" className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), preview && 'bg-active text-fg', 'when-writing')} onClick={() => setPreview(!preview)}>
       {preview ? t('editor.write') : t('editor.preview')}
     </button>
   );
@@ -1002,7 +1002,7 @@ export function MarkdownEditor({ value, onChange, placeholder, minHeight = 150, 
         <div className="editor-foot">
           <button
             type="button"
-            className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), tools && 'bg-active text-fg')}
+            className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), tools && 'bg-active text-fg', 'when-writing')}
             title={t('editor.formatting')}
             aria-expanded={tools}
             onMouseDown={(event) => event.preventDefault()}
@@ -1012,7 +1012,7 @@ export function MarkdownEditor({ value, onChange, placeholder, minHeight = 150, 
           </button>
           {attach}
           {busy && <span className="text-muted text-label">{t('editor.uploading')}</span>}
-          <span className="flex-1 min-w-0" />
+          <span className="spacer flex-1 min-w-0" />
           {previewToggle}
           {actions}
         </div>

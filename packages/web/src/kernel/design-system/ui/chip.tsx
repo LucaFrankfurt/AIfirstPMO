@@ -3,43 +3,54 @@ import type { ComponentProps } from 'react';
 import { cn } from '../cn';
 
 /**
- * A small piece of metadata: a label, a due date, an estimate, a state.
+ * A small piece of metadata — and whether it is a fact or a control.
+ *
+ * A **fact** is plain text: a due date, a state, a count, what kind of thing
+ * this row is. It was a grey box 32px tall, the height a thumb needs, on the
+ * reasoning that some chips navigate and a row of two sizes reads as a
+ * mistake. Counted on one project screen, 112 chips were drawn and five of
+ * them did anything: the other 107 were boxes that looked pressable and were
+ * not, and every list in the app was a wall of them. A fact now looks like
+ * the sentence it is part of, and two in a row are kept apart by a dot
+ * (`.fact` in `app.css`) rather than by a box around each.
+ *
+ * A **control** — `interactive`, or `held` for something that carries its own
+ * remove button — keeps the box and the 32px, because then the box is true.
  *
  * Chips carry a colour from the data often enough that `style` stays the right
- * tool for that one property — what this settles is everything around it, so a
- * label chip and a date chip are the same shape.
- *
- * 32px tall, which is the floor for something you tap. They were 22: a fine
- * label and a poor button, and enough of them navigate — a project chip on a
- * team card, an option in a field — that the difference was real on a phone.
- * One height for all of them rather than two, because a row of chips at two
- * sizes reads as a mistake.
+ * tool for that one property.
  */
 export const chipVariants = cva(
-  // Square-ish rather than a pill, so a chip is never mistaken for a button
-  // beside it; and filled rather than outlined, so a row of five chips is five
-  // shapes and not five borders. The border stays, transparent, because the
-  // line height below was measured with it.
-  'inline-flex max-w-full items-center gap-1.5 whitespace-nowrap rounded-sm border border-transparent px-2.5 '
-  + 'text-caption leading-[30px] h-8',
+  'inline-flex max-w-full items-center gap-1.5 whitespace-nowrap',
   {
     variants: {
       tone: {
-        default: 'bg-fill text-soft',
-        // A chosen option, or a type a field applies to.
-        on: 'bg-accent-soft text-accent',
+        default: 'text-soft',
+        // A fact that is the live one of its kind; a chosen option.
+        on: 'font-medium text-accent',
       },
       interactive: {
-        true: 'cursor-pointer transition-colors hover:bg-active outline-none focus-visible:ring-2 focus-visible:ring-accent/60',
+        true: 'h-8 cursor-pointer rounded-sm border border-transparent bg-fill px-2.5 text-label leading-[30px] '
+          + 'transition-colors hover:bg-active outline-none focus-visible:ring-2 focus-visible:ring-accent/60',
+        false: '',
+      },
+      /** A thing somebody put here, with a way to take it out again inside it. */
+      held: {
+        true: 'h-8 rounded-sm border border-transparent bg-fill px-2.5 text-label leading-[30px]',
         false: '',
       },
     },
-    defaultVariants: { tone: 'default', interactive: false },
+    compoundVariants: [
+      { interactive: false, held: false, class: 'fact text-label' },
+      { interactive: true, tone: 'on', class: 'bg-accent-soft hover:bg-accent-soft/70' },
+      { held: true, tone: 'on', class: 'bg-accent-soft' },
+    ],
+    defaultVariants: { tone: 'default', interactive: false, held: false },
   },
 );
 
-export function Chip({ className, tone, interactive, ...props }: ComponentProps<'span'> & VariantProps<typeof chipVariants>) {
-  return <span className={cn(chipVariants({ tone, interactive }), className)} {...props} />;
+export function Chip({ className, tone, interactive, held, ...props }: ComponentProps<'span'> & VariantProps<typeof chipVariants>) {
+  return <span className={cn(chipVariants({ tone, interactive, held }), className)} {...props} />;
 }
 
 /** The coloured dot some chips carry — a label's colour, a state's group. */

@@ -21,6 +21,7 @@ import { LOCALE_NAMES, UNREVIEWED, currentLocale, localeLabel, roleKey, useI18n,
 import { PushToggle } from '../../../adapters/push/push';
 import { Button } from '../../../kernel/design-system/ui/button';
 import { buttonVariants } from '../../../kernel/design-system/ui/button';
+import { Segmented, SegmentedItem } from '../../../kernel/design-system/ui/segmented';
 import { cn } from '../../../kernel/design-system/cn';
 import { Input, Select, Textarea, checkRow, formField } from '../../../kernel/design-system/ui/field';
 import { SectionHeading } from '../../../kernel/design-system/ui/section';
@@ -87,14 +88,18 @@ export function Settings() {
   };
   return (
     <>
-      <Header title={t('settings.title')} />
-      <TabList ref={strip} className="tabs tabs-inset">
-        {tabs.map((name) => (
-          <TabButton key={name} active={tab === name} onClick={() => choose(name)}>
-            {t(TAB_KEY[name])}
-          </TabButton>
-        ))}
-      </TabList>
+      <Header
+        title={t('settings.title')}
+        tabs={(
+          <TabList ref={strip} className="tabs">
+            {tabs.map((name) => (
+              <TabButton key={name} active={tab === name} onClick={() => choose(name)}>
+                {t(TAB_KEY[name])}
+              </TabButton>
+            ))}
+          </TabList>
+        )}
+      />
       <div className={pageBody} style={{ maxWidth: 680 }}>
         {tab === 'profile' && <Profile />}
         {tab === 'notifications' && <Notifications />}
@@ -212,18 +217,14 @@ function Profile() {
       )}
 
       <SectionHeading>{t('profile.appearance')}</SectionHeading>
-      <div className="flex items-center gap-1.5">
+      <Segmented>
         {(['system', 'light', 'dark'] as const).map((option) => (
-          <button
-            key={option}
-            className={cn(buttonVariants({ size: 'sm' }), theme === option && 'bg-accent text-accent-fg border-accent')}
-            onClick={() => setTheme(option)}
-          >
+          <SegmentedItem key={option} pressed={theme === option} onClick={() => setTheme(option)}>
             <Icon name={option === 'dark' ? 'moon' : option === 'light' ? 'sun' : 'settings'} size={14} />
             {t(THEME_KEY[option])}
-          </button>
+          </SegmentedItem>
         ))}
-      </div>
+      </Segmented>
 
       <SectionHeading>{t('profile.password')}</SectionHeading>
       <div className="flex items-center gap-2 flex-wrap">
@@ -467,7 +468,7 @@ function Notifications() {
         <p className="text-label text-danger">{t('common.loadFailed', { reason: failed })}</p>
       ) : (
         <Empty
-          emoji="✉️"
+          icon="mail"
           title={t('notify.noRelayTitle')}
           hint={t('notify.noRelayHint')}
           guide="collab"
@@ -1190,7 +1191,7 @@ function DataSettings() {
         </Button>
       </div>
 
-      {!estimate && <Empty emoji="💾" title={t('data.storageUnavailable')} hint={t('data.storageUnavailableHint')} />}
+      {!estimate && <Empty icon="server" title={t('data.storageUnavailable')} hint={t('data.storageUnavailableHint')} />}
 
       <div className="my-2 h-px bg-line" style={{ margin: '22px 0' }} />
 

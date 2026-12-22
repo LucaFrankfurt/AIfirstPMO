@@ -66,7 +66,7 @@ export function ToastHost({ children }: { children: ReactNode }) {
               {toast.action && (
                 <button
                   type="button"
-                  className="h-9 shrink-0 rounded-full px-3 font-semibold underline-offset-4 hover:underline outline-none focus-visible:ring-2 focus-visible:ring-bg"
+                  className="h-9 shrink-0 rounded-sm px-3 font-semibold underline-offset-4 hover:underline outline-none focus-visible:ring-2 focus-visible:ring-bg"
                   onClick={() => {
                   toast.action!.run();
                   setToasts((current) => current.filter((t) => t.id !== toast.id));

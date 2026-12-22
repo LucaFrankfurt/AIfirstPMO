@@ -36,7 +36,7 @@ import {
 
 function SwitchedOff() {
   const t = useT();
-  return <Empty emoji="🔕" title={t('meeting.offTitle')} hint={t('meeting.offHint')} />;
+  return <Empty icon="offline" title={t('meeting.offTitle')} hint={t('meeting.offHint')} />;
 }
 
 const trail = (label: string) => [{ to: '/meetings', label, icon: <Icon name="agenda" size={13} /> }];
@@ -65,7 +65,7 @@ export function MeetingIndex() {
       </Header>
 
       {!open.length && !done.length ? (
-        <Empty emoji="🗓️" title={t('meeting.emptyTitle')} hint={t('meeting.emptyHint')} guide="meetings" />
+        <Empty icon="calendar" title={t('meeting.emptyTitle')} hint={t('meeting.emptyHint')} guide="meetings" />
       ) : (
         <div className="mx-auto flex max-w-[760px] flex-col gap-3 px-3 pb-20 pt-4 sm:px-6 sm:pb-16 sm:pt-5">
           {open.length > 0 && <SectionHeading tight>{t('meeting.upcoming')}</SectionHeading>}
@@ -174,7 +174,7 @@ export function MeetingDetail() {
         <Header title={t('meeting.title')} />
         <div className="px-3 pt-4 sm:px-6 sm:pt-5"><Trail parts={trail(t('meeting.title'))} /></div>
         <Empty
-          emoji="🗓️" title={t('meeting.gone')}
+          icon="calendar" title={t('meeting.gone')}
           action={<Button onClick={() => navigate('/meetings')}>{t('nav.backToList')}</Button>}
         />
       </>

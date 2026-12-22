@@ -50,7 +50,7 @@ export function WidgetSettings() {
         <p className="m-0 flex-1 text-label text-muted">{t('widgets.intro')}</p>
         <Button size="sm" variant="primary" onClick={() => setEditing('new')}>{t('widgets.new')}</Button>
       </div>
-      {!widgets.length && <Empty emoji="💬" title={t('widgets.none')} hint={t('widgets.noneHint')} />}
+      {!widgets.length && <Empty icon="chat" title={t('widgets.none')} hint={t('widgets.noneHint')} />}
       <div className="flex flex-col gap-3">
         {widgets.map((widget) => <WidgetCard key={widget.id} widget={widget} onEdit={() => setEditing(widget)} />)}
       </div>
@@ -292,7 +292,7 @@ function WidgetSheet({ widget, onClose }: { widget: Widget | null; onClose: () =
             {knowledge.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
                 {knowledge.map((id) => (
-                  <Chip key={id} className="h-7 leading-7" title={unread.has(id) ? t('widgets.notPublic') : undefined}>
+                  <Chip held key={id} className="h-7 leading-7" title={unread.has(id) ? t('widgets.notPublic') : undefined}>
                     {unread.has(id) && <Icon name="alert" size={12} className="text-warn" />}
                     <span className={`max-w-[200px] truncate${unread.has(id) ? ' line-through text-muted' : ''}`} title={whereOf(id) || undefined}>{titleOf.get(id) ?? t('widgets.untitledPage')}</span>
                     <button type="button" aria-label={t('action.remove')} onClick={() => setKnowledge((now) => now.filter((one) => one !== id))}>×</button>

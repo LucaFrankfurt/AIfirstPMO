@@ -45,13 +45,13 @@ function document_(title: string, body: string, workspace: string, writable = fa
 <meta name="robots" content="noindex, nofollow" />
 <title>${escape(title)}</title>
 <style>
-  :root { color-scheme: light dark; --fg: #14161a; --muted: #6b7280; --line: #e5e7eb; --bg: #fff; --accent: #5b5bd6; }
+  :root { color-scheme: light dark; --fg: #14161a; --muted: #6b7280; --line: #e5e7eb; --bg: #fff; --accent: #076171; }
   /* Three more, for the one piece of markup whose colour carries meaning: a
      progress bar the author marked ok, warn or danger. Same values as the
      app's tokens, written out because this document deliberately loads nothing. */
   :root { --ok: #097756; --warn: #9a580d; --danger: #ca2525; }
   @media (prefers-color-scheme: dark) {
-    :root { --fg: #e7e9ee; --muted: #9aa1ad; --line: #2a2e37; --bg: #14161a; }
+    :root { --fg: #e7e9ee; --muted: #9aa1ad; --line: #2a2e37; --bg: #14161a; --accent: #6ec7db; }
     :root { --ok: #26a27c; --warn: #d97706; --danger: #e06d6e; }
   }
   * { box-sizing: border-box; }
@@ -107,7 +107,7 @@ function document_(title: string, body: string, workspace: string, writable = fa
   @media (max-width: 520px) { .intake .two { grid-template-columns: 1fr; } }
   .intake .trap { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
   .intake button {
-    margin-top: 22px; font: inherit; font-weight: 600; color: #fff; background: var(--accent);
+    margin-top: 22px; font: inherit; font-weight: 600; color: var(--bg); background: var(--accent);
     border: 0; border-radius: 8px; padding: 10px 18px; cursor: pointer;
   }
   /* Boards: each one framed, as wide as the document allows — which is wider

@@ -49,45 +49,47 @@ function Columns({ data, caption }: { data: Column[]; caption: string }) {
     <figure className="chart">
       {/* The peak is direct-labelled; this tick carries the rest, so a column
           half the height of another can be read as such. */}
-      <div className="chart-scale"><span>{max}</span><span>0</span></div>
-      <div className="chart-plot" style={{ height: 150 }} role="img" aria-label={caption}>
-        {data.map((column, index) => {
-          const height = (column.value / max) * 100;
-          return (
-            <div
-              key={column.key}
-              className="col-slot"
-              style={{ width: `${width}%` }}
-              // Keyboard focus shows what hover shows; a tooltip that only a
-              // mouse can reach is a value only a mouse can read.
-              tabIndex={0}
-              role="figure"
-              aria-label={`${column.label}: ${column.value}`}
-              onPointerEnter={() => setHover(index)}
-              onPointerLeave={() => setHover(null)}
-              onFocus={() => setHover(index)}
-              onBlur={() => setHover(null)}
-            >
-              {(index === peak || hover === index) && column.value > 0 && (
-                <span className="col-value">{column.value}</span>
-              )}
-              {/* A zero draws nothing. A 2px stub for "no tasks finished" is
-                  ink that says there was some, which is worse than a gap. */}
-              {column.value > 0 && (
-                <span className="col-bar" style={{ height: `${height}%`, background: 'var(--chart-1)' }} />
-              )}
-              {hover === index && (
-                <span className="chart-tip" role="status">{column.label}: {column.value}</span>
-              )}
-            </div>
-          );
-        })}
-      </div>
-      <div className="chart-axis">
-        {data.map((column, index) => (
-          // Every third tick, so the labels never collide at twelve columns.
-          <span key={column.key} style={{ width: `${width}%` }}>{index % 3 === 0 ? column.label : ''}</span>
-        ))}
+      <div className="chart-box">
+        <div className="chart-scale"><span>{max}</span><span>0</span></div>
+        <div className="chart-plot" style={{ height: 150 }} role="img" aria-label={caption}>
+          {data.map((column, index) => {
+            const height = (column.value / max) * 100;
+            return (
+              <div
+                key={column.key}
+                className="col-slot"
+                style={{ width: `${width}%` }}
+                // Keyboard focus shows what hover shows; a tooltip that only a
+                // mouse can reach is a value only a mouse can read.
+                tabIndex={0}
+                role="figure"
+                aria-label={`${column.label}: ${column.value}`}
+                onPointerEnter={() => setHover(index)}
+                onPointerLeave={() => setHover(null)}
+                onFocus={() => setHover(index)}
+                onBlur={() => setHover(null)}
+              >
+                {(index === peak || hover === index) && column.value > 0 && (
+                  <span className="col-value">{column.value}</span>
+                )}
+                {/* A zero draws nothing. A 2px stub for "no tasks finished" is
+                    ink that says there was some, which is worse than a gap. */}
+                {column.value > 0 && (
+                  <span className="col-bar" style={{ height: `${height}%`, background: 'var(--chart-1)' }} />
+                )}
+                {hover === index && (
+                  <span className="chart-tip" role="status">{column.label}: {column.value}</span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <div className="chart-axis">
+          {data.map((column, index) => (
+            // Every third tick, so the labels never collide at twelve columns.
+            <span key={column.key} style={{ width: `${width}%` }}>{index % 3 === 0 ? column.label : ''}</span>
+          ))}
+        </div>
       </div>
       <figcaption>{caption}</figcaption>
       <Table caption={t('insights.tableView')} head={[t('insights.week'), t('insights.completed')]}
@@ -312,7 +314,7 @@ export function ProjectInsights({ projectId }: { projectId: string }) {
   }, [tasks, members, t]);
 
   if (!tasks.length) {
-    return <Empty emoji="📊" title={t('insights.emptyTitle')} hint={t('insights.emptyHint')} guide="planning" />;
+    return <Empty icon="business" title={t('insights.emptyTitle')} hint={t('insights.emptyHint')} guide="planning" />;
   }
 
   return (

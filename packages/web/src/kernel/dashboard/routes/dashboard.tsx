@@ -174,7 +174,7 @@ export function Dashboard() {
         )}
         {!chosen.length ? (
           <Empty
-            emoji="🧩"
+            icon="stack"
             title={t('dashboard.emptyTitle')}
             hint={t('dashboard.emptyHint')}
             action={<Button variant="primary" onClick={() => setChoosing(true)}>{t('dashboard.customize')}</Button>}

@@ -1,108 +1,144 @@
 /**
- * Every top-level place in the app, in one list.
+ * Every top-level place in the app, in one list, and the five areas they are in.
  *
- * There are two navigations here — the sidebar on a desktop and the "More"
- * screen on a phone — and for a long time they were two hand-written lists of
- * JSX. Which is a arrangement that works right up until somebody adds a
- * feature, remembers one of them, and ships a screen that a phone cannot
- * reach. It has now happened twice: chat was desktop-only for a while, and
- * budgets, the timesheet and the infrastructure register were desktop-only
- * from the day they landed. The screens existed, the routes resolved, the
- * feature switch was on — there was simply no link to them on a phone.
+ * There were two navigations here — a sidebar on a desktop and a "More" screen
+ * on a phone — and for a long time they were two hand-written lists of JSX.
+ * Which is an arrangement that works right up until somebody adds a feature,
+ * remembers one of them, and ships a screen that a phone cannot reach. It
+ * happened twice: chat was desktop-only for a while, and budgets, the timesheet
+ * and the infrastructure register were desktop-only from the day they landed.
+ * The screens existed, the routes resolved, the feature switch was on — there
+ * was simply no link to them on a phone.
  *
- * So the set lives here and both surfaces render it. They still render it
- * differently — the sidebar adds the project tree and the More screen
- * groups by card — but neither of them decides *what* is in the app, and
- * adding a destination to this list puts it on both, and in the ⌘K palette.
+ * One list fixed that and left the next problem: it was twenty-two rows long.
+ * On a laptop the first project began 954px down a column 900px tall, so the
+ * thing most people open first was below the fold of the navigation. Every
+ * place has an **area** now. The rail lists the five areas with their names,
+ * the panel beside it lists one area's places, and a phone's bottom bar is the
+ * same five — so neither surface decides what is in the app, and neither ever
+ * shows more than eight rows of it.
  *
  * `reachable.test.ts` reads the router and asserts that every top-level route
- * is in this list or in the phone's bottom bar, so the next feature cannot
- * repeat it.
+ * is in this list, so the next feature cannot ship without a way to it.
  */
 import type { WorkspaceFeatures } from '@kolibri/shared';
 import type { IconName } from './ui/icon';
 import type { TranslationKey } from '../i18n/i18n';
 
+export type AreaId = 'today' | 'projects' | 'talk' | 'library' | 'business';
+
+export interface Area {
+  id: AreaId;
+  icon: IconName;
+  /** One word, short enough for a fifth of a phone: it stands under the icon. */
+  label: TranslationKey;
+}
+
+/**
+ * The areas, by the question that takes somebody there: what needs me, where
+ * does the work stand, what are people saying, where is it written down, what
+ * does it cost and is it up.
+ */
+export const AREAS: readonly Area[] = [
+  { id: 'today', icon: 'sun', label: 'area.today' },
+  { id: 'projects', icon: 'board', label: 'area.projects' },
+  { id: 'talk', icon: 'talk', label: 'area.talk' },
+  { id: 'library', icon: 'library', label: 'area.library' },
+  { id: 'business', icon: 'business', label: 'area.business' },
+];
+
 export interface Destination {
   to: string;
   icon: IconName;
   label: TranslationKey;
+  area: AreaId;
   /**
    * Shown only where the workspace has this switched on. A link to a feature
    * nobody here uses is the clutter the switches exist to prevent — and on a
    * phone, where the list is the whole navigation, it is worse than clutter.
    */
   feature?: keyof WorkspaceFeatures;
+  /**
+   * Shown only where there is more than one project. A portfolio of one is the
+   * project again, which is a condition about data rather than about a switch.
+   */
+  several?: boolean;
 }
 
-/**
- * The everyday surfaces: things other people write to, and the reference.
- *
- * The first three are also the phone's bottom bar, which is why this list is
- * split — the More screen would otherwise repeat, one scroll below, the three
- * icons that are already on screen.
- */
-export const WORKSPACE_DESTINATIONS: readonly Destination[] = [
-  // First, because it is the one screen that answers "what needs me" across
-  // every area at once — what each person put on it, in their order.
-  { to: '/dashboard', icon: 'board', label: 'nav.dashboard' },
-  { to: '/chat', icon: 'chat', label: 'nav.chat' },
-  { to: '/pages', icon: 'page', label: 'nav.pages' },
-  { to: '/teams', icon: 'users', label: 'nav.teams' },
-  { to: '/mail', icon: 'mail', label: 'nav.mail', feature: 'mail' },
-  // Beside mail: both are where people outside the workspace reach it.
-  { to: '/support', icon: 'headset', label: 'nav.support', feature: 'support' },
-  // Beside support rather than under planning: an incident is something the
-  // team works through together, live, and the screen is opened in a hurry.
-  { to: '/incidents', icon: 'alert', label: 'nav.incidents', feature: 'incidents' },
-  // With the everyday surfaces rather than under planning: a meeting is
-  // somewhere people write together, every week, the way they do in chat and
-  // in the pages — not a report somebody opens before a steering committee.
-  { to: '/meetings', icon: 'agenda', label: 'nav.meetings', feature: 'meetings' },
-  // Beside the pages rather than under planning, because it answers the same
-  // question they do — "where is the thing I need to do my work" — and because
-  // the whole point of it is to be somewhere people already look, instead of a
-  // corner of the settings that nobody visits and everybody works around.
-  { to: '/secrets', icon: 'shield', label: 'nav.secrets', feature: 'secrets' },
-  { to: '/guide', icon: 'help', label: 'nav.guide' },
-];
+export const DESTINATIONS: readonly Destination[] = [
+  { to: '/', icon: 'mywork', label: 'nav.myWork', area: 'today' },
+  { to: '/inbox', icon: 'inbox', label: 'nav.inbox', area: 'today' },
+  // What each person put on it, in their order: the one screen that answers
+  // "what needs me" across every area at once.
+  { to: '/dashboard', icon: 'dashboard', label: 'nav.dashboard', area: 'today' },
 
-/**
- * The planning surfaces: who is doing what, what it costs, and what it runs on.
- * Both navigations list them above the projects, which grow (UI-01).
- *
- * Portfolio is not here — it appears only where there is more than one project
- * to hold a portfolio of, which is a condition about data rather than about a
- * switch, so each surface asks it itself.
- */
-export const PLANNING_DESTINATIONS: readonly Destination[] = [
-  { to: '/planner', icon: 'users', label: 'nav.planner' },
-  { to: '/timesheet', icon: 'calendar', label: 'nav.timesheet', feature: 'time' },
-  { to: '/infrastructure', icon: 'stack', label: 'nav.infrastructure', feature: 'infrastructure' },
-  { to: '/budgets', icon: 'wallet', label: 'nav.budgets', feature: 'budget' },
-  { to: '/products', icon: 'tag', label: 'nav.products', feature: 'products' },
+  { to: '/portfolio', icon: 'portfolio', label: 'nav.portfolio', area: 'projects', several: true },
+  { to: '/planner', icon: 'planner', label: 'nav.planner', area: 'projects' },
+  { to: '/timesheet', icon: 'timer', label: 'nav.timesheet', area: 'projects', feature: 'time' },
+  { to: '/teams', icon: 'users', label: 'nav.teams', area: 'projects' },
+
+  { to: '/chat', icon: 'chat', label: 'nav.chat', area: 'talk' },
+  // With the conversations rather than the reports: a meeting is somewhere
+  // people write together, every week, the way they do in chat.
+  { to: '/meetings', icon: 'agenda', label: 'nav.meetings', area: 'talk', feature: 'meetings' },
+  { to: '/decisions', icon: 'vote', label: 'nav.decisions', area: 'talk', feature: 'decisions' },
+  { to: '/mail', icon: 'mail', label: 'nav.mail', area: 'talk', feature: 'mail' },
+  // Beside mail: both are where people outside the workspace reach it.
+  { to: '/support', icon: 'headset', label: 'nav.support', area: 'talk', feature: 'support' },
+
+  { to: '/pages', icon: 'page', label: 'nav.pages', area: 'library' },
+  // Beside the pages, because it answers the same question they do — "where is
+  // the thing I need to do my work" — and because the whole point of it is to be
+  // somewhere people already look, instead of a corner of the settings that
+  // nobody visits and everybody works around.
+  { to: '/secrets', icon: 'secret', label: 'nav.secrets', area: 'library', feature: 'secrets' },
+  { to: '/guide', icon: 'help', label: 'nav.guide', area: 'library' },
+
+  { to: '/budgets', icon: 'wallet', label: 'nav.budgets', area: 'business', feature: 'budget' },
+  { to: '/kpis', icon: 'target', label: 'nav.kpis', area: 'business', feature: 'kpi' },
+  { to: '/products', icon: 'product', label: 'nav.products', area: 'business', feature: 'products' },
   // Beside the catalogue and under its switch, because it is the catalogue read
   // from the other side — how ready each product is rather than what it earns.
   // Its own entry rather than a tab in there, because the people it is for are
   // the ones who never open a price list: delivery, and sales before a demo.
-  { to: '/roadmap', icon: 'roadmap', label: 'nav.roadmap', feature: 'products' },
-  { to: '/kpis', icon: 'target', label: 'nav.kpis', feature: 'kpi' },
-  { to: '/decisions', icon: 'check', label: 'nav.decisions', feature: 'decisions' },
-];
-
-/** Both lists, for anything that needs the whole set rather than one group. */
-export const DESTINATIONS: readonly Destination[] = [
-  ...WORKSPACE_DESTINATIONS,
-  ...PLANNING_DESTINATIONS,
+  { to: '/roadmap', icon: 'roadmap', label: 'nav.roadmap', area: 'business', feature: 'products' },
+  { to: '/incidents', icon: 'incident', label: 'nav.incidents', area: 'business', feature: 'incidents' },
+  { to: '/infrastructure', icon: 'server', label: 'nav.infrastructure', area: 'business', feature: 'infrastructure' },
 ];
 
 /**
- * Narrow a list to what this workspace has switched on.
+ * Narrow the list to what this workspace has.
  *
- * Takes the predicate rather than calling `useFeature` itself, so the list
- * stays plain data that a test can read without a React tree around it.
+ * Takes the predicate and the count rather than calling the hooks itself, so
+ * the list stays plain data that a test can read without a React tree around it.
  */
 export const enabled = (
   destinations: readonly Destination[],
   has: (feature: keyof WorkspaceFeatures) => boolean,
-): Destination[] => destinations.filter((item) => !item.feature || has(item.feature));
+  projects: number,
+): Destination[] => destinations.filter((item) => (!item.feature || has(item.feature)) && (!item.several || projects > 1));
+
+/** Routes that are inside an area without being one of its listed places. */
+const INSIDE: { prefix: string; area: AreaId }[] = [
+  { prefix: '/projects', area: 'projects' },
+  { prefix: '/cycles', area: 'projects' },
+  { prefix: '/modules', area: 'projects' },
+];
+
+const under = (pathname: string, prefix: string): boolean =>
+  pathname === prefix || pathname.startsWith(`${prefix}/`);
+
+/** The listed place a path is at or below: `/budgets/b1` is Budgets. */
+export const placeOf = (pathname: string): Destination | undefined =>
+  DESTINATIONS.find((item) => (item.to === '/' ? pathname === '/' : under(pathname, item.to)));
+
+/**
+ * The area a path is in, or nothing for the few that are in none — the
+ * settings, the search. The shell keeps showing the last area there: a panel
+ * that emptied itself because somebody changed their password would have to be
+ * found again.
+ */
+export function areaOf(pathname: string): AreaId | undefined {
+  const named = AREAS.find((area) => pathname === `/area/${area.id}`);
+  return named?.id ?? placeOf(pathname)?.area ?? INSIDE.find((item) => under(pathname, item.prefix))?.area;
+}

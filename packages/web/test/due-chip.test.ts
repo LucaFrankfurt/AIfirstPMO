@@ -19,7 +19,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { join } from 'node:path';
 import { cn } from '../src/kernel/design-system/cn.ts';
-import { dueClass, dueWord, today } from '../src/kernel/design-system/format.ts';
+import { dueClass, dueWord, shiftDay, today } from '../src/kernel/design-system/format.ts';
 
 const SRC = join(import.meta.dirname, '..', 'src');
 
@@ -79,11 +79,18 @@ describe('and whether the chip lets it through', () => {
 
 // Colour alone fails anyone who cannot tell red from orange (UX-10).
 describe('and the word that goes with the colour', () => {
-  it('names late and today, and nothing else', () => {
-    assert.equal(dueWord(yesterday(), 'started'), 'myWork.overdue');
-    assert.equal(dueWord(today(), 'unstarted'), 'myWork.dueToday');
+  it('says how late, and names the two days that have a name', () => {
+    assert.deepEqual(dueWord(yesterday(), 'started'), { key: 'due.late', count: 1 });
+    assert.deepEqual(dueWord(shiftDay(today(), -12), 'started'), { key: 'due.late', count: 12 });
+    assert.deepEqual(dueWord(today(), 'unstarted'), { key: 'due.today' });
+    assert.deepEqual(dueWord(shiftDay(today(), 1), 'unstarted'), { key: 'due.tomorrow' });
+  });
+
+  it('says nothing about a date further off, or about work that is finished', () => {
+    assert.equal(dueWord(shiftDay(today(), 2), 'started'), null);
     assert.equal(dueWord('2099-01-01', 'started'), null);
     assert.equal(dueWord(yesterday(), 'completed'), null);
+    assert.equal(dueWord(shiftDay(today(), 1), 'completed'), null);
   });
 
   it('is said wherever a due date is coloured', () => {

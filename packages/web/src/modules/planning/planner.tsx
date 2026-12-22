@@ -28,6 +28,7 @@ import { Avatar } from '../../kernel/design-system/ui/avatar';
 import { Empty } from '../../kernel/design-system/ui/empty';
 import { Icon } from '../../kernel/design-system/ui/icon';
 import { StateDot } from '../../kernel/design-system/ui/marks';
+import { Header } from '../../kernel/design-system/chrome';
 import { pageBody } from '../../kernel/design-system/ui/page';
 
 const DAY_WIDTH = 12;
@@ -244,7 +245,7 @@ export function Planner() {
     }
   }
 
-  if (!members.length) return <Empty emoji="👥" title={t('planner.emptyTitle')} hint={t('planner.emptyHint')} guide="teams" />;
+  if (!members.length) return <Empty icon="users" title={t('planner.emptyTitle')} hint={t('planner.emptyHint')} guide="teams" />;
 
   const width = totalDays * DAY_WIDTH;
   // What the lanes are drawn across: the days, or the box, whichever is wider.
@@ -252,13 +253,11 @@ export function Planner() {
   const nowX = x(today());
 
   return (
+    <>
+    <Header title={t('planner.title')} />
     <div className={pageBody}>
       <div className="flex items-center flex-wrap gap-2.5 mb-2.5">
-        {/* `h1`, because this is the name of the screen. It was an `h2` and
-            the planner was the one route in the app whose heading outline
-            started halfway down. */}
-        <h1 className="text-title m-0">{t('planner.title')}</h1>
-        <span className="flex-1 min-w-0" />
+        <p className="m-0 min-w-0 flex-1 basis-80 text-label text-muted">{t('planner.hint')}</p>
         <label className="flex items-center gap-1.5 text-label">
           <span className="text-muted">{t('planner.limit')}</span>
           <Input type="number" min={1} max={20} style={{ width: 62 }}
@@ -273,8 +272,6 @@ export function Planner() {
           </Select>
         </label>
       </div>
-
-      <p className="text-label text-muted mb-2.5">{t('planner.hint')}</p>
 
       <div className="planner-scroll" ref={board}>
         <div className="planner-names">
@@ -407,5 +404,6 @@ export function Planner() {
         <p className="text-muted text-body mt-3">{t('planner.nothingDated')}</p>
       )}
     </div>
+    </>
   );
 }

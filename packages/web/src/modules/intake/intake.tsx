@@ -93,7 +93,7 @@ export function Triage({ projectId }: { projectId: string }) {
 
       {shown.length === 0 ? (
         <Empty
-          emoji="📥"
+          icon="inbox"
           title={t(tab === 'new' ? 'intake.emptyNew' : 'intake.emptyHandled')}
           hint={t('intake.emptyHint')}
         />

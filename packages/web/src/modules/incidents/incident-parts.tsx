@@ -33,6 +33,7 @@ import { create } from '../../kernel/sync/mutations';
 import { byId, list, useQuery } from '../../kernel/sync/store';
 import { useFeature, useMe, useSession } from '../../kernel/identity/session';
 import { now } from '../../kernel/sync/clock';
+import { DateTimeField } from '../../kernel/design-system/ui/date-field';
 
 export const statusKey = (status: IncidentStatus): TranslationKey => `incident.status.${status}` as TranslationKey;
 export const priorityKey = (priority: IncidentPriority): TranslationKey => `incident.priority.${priority}` as TranslationKey;
@@ -99,7 +100,7 @@ export function useApplications(): Application[] {
 }
 
 /** A row on any list of incidents: what, how bad, where it stands, who has it, how long. */
-export function IncidentRow({ incident, compact }: { incident: Incident; compact?: boolean }) {
+export function IncidentRow({ incident }: { incident: Incident }) {
   useMinute(); // the running duration moves — `design-system/minute.ts`
   const t = useT();
   const manager = incident.manager_id ? byId('user', incident.manager_id) : null;
@@ -117,10 +118,12 @@ export function IncidentRow({ incident, compact }: { incident: Incident; compact
         </Link>
         <span className="row-sub">
           {hit.length > 0 && `${hit.join(', ')} · `}
-          {clocks.running
+          {clocks.running && (clocks.impactMs ?? 0) < 60_000
+            ? t('incident.justNow')
+            : clocks.running
             ? t('incident.runningFor', { duration: formatDuration(clocks.impactMs) })
             : clocks.impactMs !== null ? t('incident.lasted', { duration: formatDuration(clocks.impactMs) }) : t('incident.noStart')}
-          {!compact && incident.major ? ` · ${t('incident.major')}` : ''}
+          {incident.major ? ` · ${t('incident.major')}` : ''}
         </span>
       </div>
       <div className="flex items-center gap-2">
@@ -135,30 +138,37 @@ export function IncidentRow({ incident, compact }: { incident: Incident; compact
 /**
  * What is still burning, on the start page.
  *
- * Nothing at all when the switch is off or nothing is active — see the
- * docblock at the top. Five at most: a sixth active incident is a bad day, and
- * the heading says how many there are and links to the rest.
+ * One red line each, and nothing at all when the switch is off or nothing is
+ * active — see the docblock at the top. It was a headed section of cards, which
+ * on a bad day put four hundred pixels of incident above the work of everybody
+ * who is not on it. The line says what, how bad and how long, and it is the
+ * way in. Three at most: the last one says how many more there are.
  */
 export function ActiveIncidents() {
+  useMinute(); // the running duration moves — `design-system/minute.ts`
   const t = useT();
   const enabled = useFeature('incidents');
   const active = useQuery(() => list('incident', (row) => !row.deleted_at && isActive(row)).sort(byIncidentUrgency), []);
   if (!enabled || !active.length) return null;
-  const critical = active.filter(isCritical).length;
+  const shown = active.slice(0, active.length > 3 ? 2 : 3);
   return (
-    <section className="mb-[18px]" aria-labelledby="active-incidents">
-      <div className="mb-1.5 flex items-center gap-2">
-        <Icon name="alert" size={15} />
-        <h2 id="active-incidents" className="text-title">{t('incident.activeTitle')}</h2>
-        <span className="text-muted text-label">
-          {t('incident.activeCount', { count: active.length })}
-          {critical > 0 && ` · ${t('incident.criticalCount', { count: critical })}`}
-        </span>
-        <Link to="/incidents" className="ml-auto inline-flex min-h-6 items-center text-label">{t('incident.showAll')}</Link>
-      </div>
-      <div className="flex flex-col gap-2">
-        {active.slice(0, 5).map((incident) => <IncidentRow key={incident.id} incident={incident} compact />)}
-      </div>
+    <section className="burning" aria-label={t('incident.activeTitle')}>
+      {shown.map((incident) => {
+        const clocks = incidentClocks(incident, now());
+        return (
+          <Link key={incident.id} to={`/incidents/${incident.id}`} className={isCritical(incident) ? 'critical' : undefined}>
+            <Icon name="alert" size={16} />
+            <strong className="truncate">{incident.summary}</strong>
+            <span className="facts truncate">
+              {[incident.identifier || t('incident.unnumbered'), t(priorityKey(incident.priority)), t(statusKey(incident.status))].join(' · ')}
+            </span>
+            {clocks.running && (clocks.impactMs ?? 0) >= 60_000 && <span className="since">{t('incident.runningFor', { duration: formatDuration(clocks.impactMs) })}</span>}
+          </Link>
+        );
+      })}
+      {active.length > shown.length && (
+        <Link to="/incidents" className="more">{t('incident.moreActive', { count: active.length - shown.length })}</Link>
+      )}
     </section>
   );
 }
@@ -323,27 +333,24 @@ export function IncidentFields({ incident, onChange, disabled }: {
       </Label>
       <div className="grid gap-3 sm:grid-cols-3">
         <Label label={t('incident.startedAt')} hint={t('incident.startedAtHint')}>
-          <Input
-            type="datetime-local"
+          <DateTimeField
             value={asLocalInput(incident.started_at)}
             disabled={disabled}
-            onChange={(event) => onChange({ started_at: fromLocalInput(event.target.value) })}
+            onChange={(value) => onChange({ started_at: fromLocalInput(value) })}
           />
         </Label>
         <Label label={t('incident.detectedAt')}>
-          <Input
-            type="datetime-local"
+          <DateTimeField
             value={asLocalInput(incident.detected_at)}
             disabled={disabled}
-            onChange={(event) => onChange({ detected_at: fromLocalInput(event.target.value) })}
+            onChange={(value) => onChange({ detected_at: fromLocalInput(value) })}
           />
         </Label>
         <Label label={t('incident.endedAt')} hint={t('incident.endedAtHint')}>
-          <Input
-            type="datetime-local"
+          <DateTimeField
             value={asLocalInput(incident.ended_at)}
             disabled={disabled}
-            onChange={(event) => onChange({ ended_at: fromLocalInput(event.target.value) })}
+            onChange={(value) => onChange({ ended_at: fromLocalInput(value) })}
           />
         </Label>
       </div>

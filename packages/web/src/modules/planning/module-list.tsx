@@ -1,6 +1,6 @@
 /** A project's modules, and the editor a module is made and changed in. */
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { coversProject, isDoneGroup, orderKey } from '@kolibri/shared';
 import { ProjectScopeField, useScopeChoice } from './scope-field';
 import type { MarkdownEditor } from '../pages/Markdown';
@@ -21,11 +21,13 @@ import { Input, formField } from '../../kernel/design-system/ui/field';
 import { chipVariants } from '../../kernel/design-system/ui/chip';
 import { pageBody } from '../../kernel/design-system/ui/page';
 import { useScopeTargets, useStranded } from './parts';
+import { DateField } from '../../kernel/design-system/ui/date-field';
 
 /** A project's modules. `Editor` is handed in by the route, as it is to `Cycles`. */
-export function Modules({ projectId, Editor }: { projectId: string; Editor: typeof MarkdownEditor }) {
+export function Modules({ projectId, Editor, heading }: {
+  projectId: string; Editor: typeof MarkdownEditor; heading?: ReactNode;
+}) {
   const t = useT();
-  const navigate = useNavigate();
   const members = useMembers();
   // This project's own, plus the ones it shares — the same rule, and the same
   // function, the Cycles tab beside it follows.
@@ -41,13 +43,13 @@ export function Modules({ projectId, Editor }: { projectId: string; Editor: type
   return (
     <div className={pageBody}>
       <div className="flex items-center gap-2 mb-3">
-        <h2 className="text-title">{t('module.title')}</h2>
+        {heading ?? <h2 className="text-title">{t('module.title')}</h2>}
         <span className="text-muted text-label">{t('module.subtitle')}</span>
         <span className="flex-1 min-w-0" />
         {canWrite && <Button size="sm" onClick={() => setEditing('new')}><Icon name="plus" size={14} /> {t('module.new')}</Button>}
       </div>
 
-      {!modules.length && <Empty emoji="🎯" title={t('module.emptyTitle')} hint={t('module.emptyHint')} guide="planning" />}
+      {!modules.length && <Empty icon="target" title={t('module.emptyTitle')} hint={t('module.emptyHint')} guide="planning" />}
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {modules.map((module) => {
@@ -55,9 +57,9 @@ export function Modules({ projectId, Editor }: { projectId: string; Editor: type
           const done = tasks.filter((task) => isDoneGroup(byId('state', task.state_id)?.group_key)).length;
           const lead = members.find((member) => member.id === module.lead_id);
           return (
-            <div className="rounded border border-line bg-raised p-3.5" key={module.id}>
+            <div className="card rounded border border-line bg-raised p-4" key={module.id}>
               <div className="flex items-center gap-2 mb-1.5">
-                <strong className="flex-1 min-w-0 truncate">{module.name}</strong>
+                <strong className="flex-1 min-w-0 truncate"><Link className="card-link" to={`/modules/${module.id}`}>{module.name}</Link></strong>
                 {/* Said on the card, because deleting a shared module takes it
                     out of every project in it and the menu beside this offers
                     exactly that. Counted when it names some: "Shared" alone
@@ -97,14 +99,13 @@ export function Modules({ projectId, Editor }: { projectId: string; Editor: type
                 <span>{done}/{tasks.length}</span>
                 <span className="flex-1 min-w-0" />
                 {canWrite ? (
-                  <Input
-                    inputSize="sm" type="date" style={{ width: 150, height: 28 }}
+                  <DateField
+                    small className="w-[150px]"
                     value={module.target_date ?? ''}
-                    onChange={(event) => update('module', module.id, { target_date: event.target.value || null })}
+                    onChange={(value) => update('module', module.id, { target_date: value })}
                   />
                 ) : module.target_date && <span>{shortDate(module.target_date)}</span>}
               </div>
-              <Button size="sm" block className="mt-2" onClick={() => navigate(`/modules/${module.id}`)}>{t('action.open')}</Button>
             </div>
           );
         })}
@@ -179,7 +180,7 @@ function ModuleEditor({ projectId, moduleId, onClose, Editor }: {
         </div>
         <div className={formField}>
           <label htmlFor="m-target">{t('module.target')}</label>
-          <Input id="m-target" type="date" value={target ?? ''} onChange={(event) => setTarget(event.target.value)} />
+          <DateField id="m-target" value={target ?? ''} onChange={(value) => setTarget(value ?? '')} />
         </div>
         <div className={formField}>
           <label htmlFor="m-desc">{t('module.description')}</label>

@@ -14,7 +14,7 @@
  *     second device, or when somebody else did the work.
  */
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { api } from '../../kernel/sync/api';
 import { LOCALE_NAMES, localeLabel, useI18n, type Locale, type TranslationKey } from '../../kernel/i18n/i18n';
 import { list, useQuery } from '../../kernel/sync/store';
@@ -30,13 +30,23 @@ import { Icon } from '../../kernel/design-system/ui/icon';
 import { Sheet } from '../../kernel/design-system/ui/sheet';
 import { useToast } from '../../kernel/design-system/ui/toast';
 import { Progress } from '../../kernel/design-system/ui/progress';
+import { Popover, PopoverContent, PopoverTrigger } from '../../kernel/design-system/ui/popover';
 
 const TOUR_KEY = 'kolibri.tour';
 const CHECKLIST_KEY = 'kolibri.setup';
 
 /** Other screens ask for the tour by event, so nothing has to own its state. */
 export const START_TOUR = 'kolibri:tour';
-export const SHOW_CHECKLIST = 'kolibri:setup';
+
+/**
+ * Un-hide the checklist. For the guide, which then goes to the Today area,
+ * where it stands.
+ *
+ * It was an event, like the tour's — but the checklist is not mounted on the
+ * guide's screen, so nobody was ever listening and the button there did
+ * nothing at all. Forgetting that it was hidden needs no listener.
+ */
+export const showChecklist = (): void => localStorage.removeItem(CHECKLIST_KEY);
 
 /* ------------------------------------------------------------------ tour */
 
@@ -254,6 +264,7 @@ export function SetupChecklist() {
   const navigate = useNavigate();
   const members = useMembers();
   const [hidden, setHidden] = useState(() => localStorage.getItem(CHECKLIST_KEY) === 'hidden');
+  const [open, setOpen] = useState(false);
   const [allowSignup, setAllowSignup] = useState<boolean | null>(null);
 
   const canManage = role === 'owner' || role === 'admin';
@@ -268,15 +279,6 @@ export function SetupChecklist() {
     if (!canManage) return;
     api.config().then((config) => setAllowSignup(config.allowSignup)).catch(() => setAllowSignup(null));
   }, [canManage]);
-
-  useEffect(() => {
-    const show = () => {
-      localStorage.removeItem(CHECKLIST_KEY);
-      setHidden(false);
-    };
-    window.addEventListener(SHOW_CHECKLIST, show);
-    return () => window.removeEventListener(SHOW_CHECKLIST, show);
-  }, []);
 
   const items: Item[] = [
     {
@@ -315,34 +317,43 @@ export function SetupChecklist() {
   if (hidden || done === items.length) return null;
 
   return (
-    <section className="rounded border border-line bg-raised p-3.5 setup" aria-label={t('setup.title')}>
-      <div className="flex items-center gap-2 mb-2.5">
-        <strong className="text-body">{t('setup.title')}</strong>
-        <span className="text-muted text-label">{t('setup.progress', { done, total: items.length })}</span>
-        <span className="flex-1 min-w-0" />
-        <Link className={buttonVariants({ variant: 'ghost', size: 'sm' })} to="/guide"><Icon name="help" size={13} /> <span className="hide-sm">{t('nav.guide')}</span></Link>
-        <Button variant="ghost" size="sm"
-          onClick={() => {
-            localStorage.setItem(CHECKLIST_KEY, 'hidden');
-            setHidden(true);
-          }}
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="setup flex w-full cursor-pointer flex-col gap-2 rounded-sm border-none bg-transparent px-2.5 py-2 text-start text-label text-soft hover:bg-active"
         >
-          {t('setup.hide')}
-        </Button>
-      </div>
-
-      <Progress value={done} total={items.length} className="mb-3" />
-
-      {items.map((item) => (
-        <div className={`setup-item${item.done ? ' done' : ''}`} key={item.id}>
-          <span className="setup-tick">{item.done && <Icon name="check" size={12} />}</span>
-          <span className="flex-1 min-w-0">
-            <span className="setup-label">{t(item.label)}</span>
-            <span className="setup-hint">{t(item.hint)}</span>
+          <span className="flex w-full items-baseline gap-2">
+            <span className="min-w-0 flex-1 truncate">{t('setup.finish')}</span>
+            <span className="text-muted">{t('setup.progress', { done, total: items.length })}</span>
           </span>
-          {!item.done && <Button size="sm" onClick={item.run}>{t(item.cta)}</Button>}
+          <Progress value={done} total={items.length} className="w-full" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent side="top" align="start" className="w-[340px] max-w-[92vw] p-3" aria-label={t('setup.title')}>
+        <div className="mb-1 flex items-center gap-2">
+          <strong className="flex-1 text-body">{t('setup.title')}</strong>
+          <Button
+            variant="ghost" size="sm"
+            onClick={() => {
+              localStorage.setItem(CHECKLIST_KEY, 'hidden');
+              setHidden(true);
+            }}
+          >
+            {t('setup.hide')}
+          </Button>
         </div>
-      ))}
-    </section>
+        {items.map((item) => (
+          <div className={`setup-item${item.done ? ' done' : ''}`} key={item.id}>
+            <span className="setup-tick">{item.done && <Icon name="check" size={12} />}</span>
+            <span className="flex-1 min-w-0">
+              <span className="setup-label">{t(item.label)}</span>
+              <span className="setup-hint">{t(item.hint)}</span>
+            </span>
+            {!item.done && <Button size="sm" onClick={() => { setOpen(false); item.run(); }}>{t(item.cta)}</Button>}
+          </div>
+        ))}
+      </PopoverContent>
+    </Popover>
   );
 }

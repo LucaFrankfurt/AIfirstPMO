@@ -22,7 +22,7 @@ export const MenuSeparator = ({ className, ...props }: ComponentProps<typeof Pri
 );
 
 export const MenuLabel = ({ className, ...props }: ComponentProps<typeof Primitive.Label>) => (
-  <Primitive.Label className={cn('px-2 pb-1 pt-2 text-caption font-semibold uppercase tracking-wide text-muted', className)} {...props} />
+  <Primitive.Label className={cn('px-2 pb-1 pt-2 text-label font-semibold text-muted', className)} {...props} />
 );
 
 /**

@@ -17,7 +17,7 @@ export const byOrder = (a: { sort_order?: string; created_at: number }, b: { sor
 /** The screen every catalogue route shows when the workspace has not switched it on. */
 export function SwitchedOff() {
   const t = useT();
-  return <Empty emoji="🔕" title={t('product.offTitle')} hint={t('product.offHint')} />;
+  return <Empty icon="offline" title={t('product.offTitle')} hint={t('product.offHint')} />;
 }
 
 /**

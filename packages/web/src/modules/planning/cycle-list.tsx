@@ -1,6 +1,6 @@
 /** A project's cycles, and the editor a cycle is made and changed in. */
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState, type ReactNode } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { addDays, coversProject, isDoneGroup } from '@kolibri/shared';
 import { ProjectScopeField, useScopeChoice } from './scope-field';
 import type { MarkdownEditor } from '../pages/Markdown';
@@ -21,13 +21,18 @@ import { Input, formField, formRow } from '../../kernel/design-system/ui/field';
 import { chipVariants } from '../../kernel/design-system/ui/chip';
 import { pageBody } from '../../kernel/design-system/ui/page';
 import { useScopeTargets, useStranded } from './parts';
+import { DateField } from '../../kernel/design-system/ui/date-field';
 
 /**
  * A project's cycles. `Editor` is the markdown editor, handed in by the route
  * that composes this tab — see `SettingsSlots` in `project-settings.tsx` for
  * why a planning file is given it rather than importing it.
  */
-export function Cycles({ projectId, Editor }: { projectId: string; Editor: typeof MarkdownEditor }) {
+export function Cycles({ projectId, Editor, heading }: {
+  projectId: string; Editor: typeof MarkdownEditor;
+  /** Stands where the title would: the switch between this and the milestones. */
+  heading?: ReactNode;
+}) {
   const t = useT();
   const navigate = useNavigate();
   // This project's own, plus the ones it shares: a cycle that names it, and a
@@ -46,20 +51,20 @@ export function Cycles({ projectId, Editor }: { projectId: string; Editor: typeo
   return (
     <div className={pageBody}>
       <div className="flex items-center gap-2 mb-3">
-        <h2 className="text-title">{t('cycle.title')}</h2>
+        {heading ?? <h2 className="text-title">{t('cycle.title')}</h2>}
         <span className="flex-1 min-w-0" />
         {canWrite && <Button size="sm" onClick={() => setEditing('new')}><Icon name="plus" size={14} /> {t('cycle.new')}</Button>}
       </div>
 
-      {!cycles.length && <Empty emoji="🔁" title={t('cycle.emptyTitle')} hint={t('cycle.emptyHint')} guide="planning" />}
+      {!cycles.length && <Empty icon="cycle" title={t('cycle.emptyTitle')} hint={t('cycle.emptyHint')} guide="planning" />}
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {cycles.map((cycle) => {
           const active = cycle.start_date && cycle.end_date && cycle.start_date <= day && cycle.end_date >= day;
           return (
-            <div className="rounded border border-line bg-raised p-3.5" key={cycle.id}>
+            <div className="card rounded border border-line bg-raised p-4" key={cycle.id}>
               <div className="flex items-center gap-2 mb-2">
-                <strong className="flex-1 min-w-0 truncate">{cycle.name}</strong>
+                <strong className="flex-1 min-w-0 truncate"><Link className="card-link" to={`/cycles/${cycle.id}`}>{cycle.name}</Link></strong>
                 {/* Said on the card rather than only in the editor: deleting a
                     shared cycle takes it out of every project that is in it,
                     and the menu below offers exactly that. The chip counts the
@@ -91,7 +96,6 @@ export function Cycles({ projectId, Editor }: { projectId: string; Editor: typeo
                 </MenuButton>
               </div>
               <CycleProgress cycleId={cycle.id} />
-              <Button size="sm" block className="mt-2.5" onClick={() => navigate(`/cycles/${cycle.id}`)}>{t('cycle.open')}</Button>
             </div>
           );
         })}
@@ -190,11 +194,11 @@ function CycleEditor({ projectId, cycleId, onClose, Editor }: {
         <div className={formRow}>
           <div className={cn(formField, 'flex-1 min-w-0')}>
             <label htmlFor="c-start">{t('cycle.starts')}</label>
-            <Input id="c-start" type="date" value={form.start_date ?? ''} onChange={(event) => setForm({ ...form, start_date: event.target.value })} />
+            <DateField id="c-start" value={form.start_date ?? ''} onChange={(value) => setForm({ ...form, start_date: value ?? '' })} />
           </div>
           <div className={cn(formField, 'flex-1 min-w-0')}>
             <label htmlFor="c-end">{t('cycle.ends')}</label>
-            <Input id="c-end" type="date" value={form.end_date ?? ''} onChange={(event) => setForm({ ...form, end_date: event.target.value })} />
+            <DateField id="c-end" value={form.end_date ?? ''} onChange={(value) => setForm({ ...form, end_date: value ?? '' })} />
           </div>
         </div>
         <div className={formField}>
@@ -243,11 +247,12 @@ function CycleProgress({ cycleId }: { cycleId: string }) {
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-center gap-2 text-label">
-        <span className="flex-1 min-w-0 truncate">{cycle?.name}</span>
+        <span className="flex-1 min-w-0 truncate text-muted">
+          {cycle?.end_date && t('cycle.endsOn', { date: shortDate(cycle.end_date) })}
+        </span>
         <span className="text-muted">{done}/{tasks.length}</span>
       </div>
       <Progress value={done} total={tasks.length} />
-      {cycle?.end_date && <span className="text-muted text-caption">{t('cycle.endsOn', { date: shortDate(cycle.end_date) })}</span>}
     </div>
   );
 }

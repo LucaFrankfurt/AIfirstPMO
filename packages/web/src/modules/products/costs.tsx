@@ -61,7 +61,7 @@ export function Costs({ product }: { product: Product }) {
         </div>
       )}
       {!costs.length ? (
-        <Empty emoji="🧾" title={t('product.noCosts')} hint={t('product.noCostsHint')} />
+        <Empty icon="agenda" title={t('product.noCosts')} hint={t('product.noCostsHint')} />
       ) : (
         <>
           <div className="table-wrap">
