@@ -1958,6 +1958,8 @@ export const en = {
   'view.groupDue': 'When it is due',
   'pane.expand': 'Open large',
   'pane.dock': 'Show beside the list',
+  'divider.label': 'Width: {name}',
+  'divider.hint': 'Drag to change the width. Double-click for the original.',
   'task.previous': 'Previous task',
   'task.next': 'Next task',
   'task.moreFields': 'More fields',

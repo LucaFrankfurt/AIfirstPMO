@@ -17,6 +17,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { useT } from '../../i18n/i18n';
 import { DOCK_QUERY, useMedia } from '../narrow';
 import { Button } from './button';
+import { Divider } from './divider';
 import { Icon } from './icon';
 import { Sheet } from './sheet';
 
@@ -98,6 +99,7 @@ export function Pane({
         onClose();
       }}
     >
+      <Divider name="pane" side="start" label={label} />
       <header className="pane-head">
         <span className="flex min-w-0 flex-1 items-center gap-1.5">{title}</span>
         {buttons}

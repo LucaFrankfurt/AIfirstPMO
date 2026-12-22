@@ -1955,6 +1955,8 @@ export const fr: Catalogue = {
   'view.groupDue': 'Échéance',
   'pane.expand': 'Ouvrir en grand',
   'pane.dock': 'Afficher à côté de la liste',
+  'divider.label': 'Largeur : {name}',
+  'divider.hint': 'Glisser pour changer la largeur. Double-cliquer pour revenir à l’originale.',
   'task.previous': 'Tâche précédente',
   'task.next': 'Tâche suivante',
   'task.moreFields': 'Plus de champs',

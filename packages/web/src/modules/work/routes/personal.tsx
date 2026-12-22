@@ -7,6 +7,7 @@ import { useSelection } from '../../../kernel/design-system/selection';
 import { SelectionBar } from '../selection-bar';
 import { Avatar } from '../../../kernel/design-system/ui/avatar';
 import { Button } from '../../../kernel/design-system/ui/button';
+import { Divider } from '../../../kernel/design-system/ui/divider';
 import { Empty } from '../../../kernel/design-system/ui/empty';
 import { Icon } from '../../../kernel/design-system/ui/icon';
 import { dayName } from '../../../kernel/design-system/format';
@@ -118,6 +119,7 @@ export function MyWork() {
         </div>
 
         <aside className="day-inbox" aria-label={t('inbox.title')}>
+          <Divider name="inbox" side="start" label={t('inbox.title')} />
           <div className="day-inbox-head">
             <h2 className="flex-1 text-title font-semibold">
               <Link to="/inbox" className="inline-flex min-h-6 items-center">{t('inbox.title')}</Link>

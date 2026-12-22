@@ -1952,6 +1952,8 @@ export const de: Catalogue = {
   'view.groupDue': 'Fälligkeit',
   'pane.expand': 'Groß öffnen',
   'pane.dock': 'Neben der Liste zeigen',
+  'divider.label': 'Breite: {name}',
+  'divider.hint': 'Ziehen ändert die Breite. Doppelklick stellt die ursprüngliche wieder her.',
   'task.previous': 'Vorherige Aufgabe',
   'task.next': 'Nächste Aufgabe',
   'task.moreFields': 'Weitere Felder',

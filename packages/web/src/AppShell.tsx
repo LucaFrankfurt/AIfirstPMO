@@ -22,6 +22,7 @@ import { useActiveProject } from './kernel/design-system/active-project';
 import { backgroundOf } from './kernel/design-system/navigation';
 import { useRecordVisits } from './kernel/search/recents';
 import { Button } from './kernel/design-system/ui/button';
+import { Divider } from './kernel/design-system/ui/divider';
 import { railItem } from './kernel/design-system/ui/nav';
 import { Popover, PopoverContent, PopoverTrigger } from './kernel/design-system/ui/popover';
 import { THEME_KEY, useTheme } from './kernel/design-system/chrome';
@@ -347,6 +348,7 @@ export function AppShell({ children, beside }: { children: React.ReactNode; /** 
             {current === 'today' && <SetupChecklist />}
           </nav>
         )}
+        {panel && <Divider name="panel" side="end" label={t('nav.sidebar')} />}
       </aside>
 
       <div className="main">
