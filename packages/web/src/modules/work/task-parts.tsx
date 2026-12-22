@@ -1,4 +1,5 @@
 import { Fragment, type ReactNode } from 'react';
+import { useCardFacts } from './card-facts';
 import {
   labelApplies,
   PRIORITIES, ancestry, coversProject, descendants, fieldKeys, isDoneGroup, mayEnter,
@@ -567,8 +568,9 @@ export function TaskCard({
   // A cycle's own board is every task in that cycle, and a module's is every
   // task in that module. Repeating it on all forty cards is a column of the
   // same word, so the chip stands down when the header has already said it.
-  const showModule = module && module.id !== implied?.moduleId;
-  const showCycle = cycle && cycle.id !== implied?.cycleId;
+  const facts = useCardFacts();
+  const showModule = facts.includes('module') && module && module.id !== implied?.moduleId;
+  const showCycle = facts.includes('cycle') && cycle && cycle.id !== implied?.cycleId;
   const people = (task.assignees ?? []).map((id) => members.get(id)).filter(Boolean) as any[];
   return (
     <article
@@ -656,7 +658,7 @@ export function TaskCard({
           </span>
         )}
         {task.due_date && <DueDate due={task.due_date} group={state?.group_key} />}
-        {task.estimate != null && <span className="text-label text-muted" title={t('task.estimate')}>{task.estimate}p</span>}
+        {facts.includes('estimate') && task.estimate != null && <span className="text-label text-muted" title={t('task.estimate')}>{task.estimate}p</span>}
         <span className="flex-1 min-w-0" />
         <PriorityBars priority={task.priority} />
         <AvatarStack users={people} size={22} />

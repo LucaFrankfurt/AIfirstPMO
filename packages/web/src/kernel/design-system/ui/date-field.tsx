@@ -16,7 +16,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { monthOf } from '@kolibri/shared';
 import { cn } from '../cn';
 import { dayLabel, longDate, mondayOf, monthName, shortDate, shiftDay, today, weeksOf } from '../format';
-import { useT, type TranslationKey } from '../../i18n/i18n';
+import { currentLocale, useT, type TranslationKey } from '../../i18n/i18n';
 import { Button } from './button';
 import { control, Input } from './field';
 import { Icon } from './icon';
@@ -218,5 +218,102 @@ export function DateTimeField({ value, onChange, label, disabled, small }: {
         onChange={(event) => { if (event.target.value) onChange(`${day || today()}T${event.target.value}`); }}
       />
     </span>
+  );
+}
+
+const MONTH_STEPS: Record<string, number> = {
+  ArrowLeft: -1, ArrowRight: 1, ArrowUp: -3, ArrowDown: 3, PageUp: -12, PageDown: 12,
+};
+
+/**
+ * A month, `2026-12` — what `<input type="month">` holds.
+ *
+ * That one was two different things: a popup in Chromium, and in Firefox and
+ * Safari a bare text box that takes `2026-12` and says nothing about it. Never
+ * empty: the one screen that asks shows a month, and there is always one.
+ */
+export function MonthField({ value, onChange, label, className }: {
+  value: string; onChange: (value: string) => void; label?: string; className?: string;
+}) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const [at, setAt] = useState(value);
+  const grid = useRef<HTMLTableElement>(null);
+  const walking = useRef(false);
+  const now = monthOf(today());
+  const step = (by: number) => monthOf(shiftMonth(`${at}-01`, by));
+  const pick = (month: string) => { onChange(month); setOpen(false); };
+  useEffect(() => { if (open) setAt(value); }, [open, value]);
+  useEffect(() => {
+    if (!walking.current) return;
+    walking.current = false;
+    grid.current?.querySelector<HTMLElement>(`[data-month="${at}"]`)?.focus();
+  }, [at]);
+
+  const year = at.slice(0, 4);
+  const months = Array.from({ length: 12 }, (_, index) => `${year}-${String(index + 1).padStart(2, '0')}`);
+  const short = new Intl.DateTimeFormat(currentLocale(), { month: 'short' });
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button" aria-label={label} role="combobox" aria-haspopup="dialog"
+          className={cn(control(), 'date-field flex cursor-pointer items-center gap-2 whitespace-nowrap text-start text-body', className)}
+        >
+          <Icon name="calendar" size={14} className="flex-none text-muted" />
+          <span className="flex-1 truncate">{monthName(value)}</span>
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start" className="w-[240px] p-2.5" aria-label={label ?? t('date.pickMonth')}
+        // On the month that is chosen, so the arrows start from it.
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          grid.current?.querySelector<HTMLElement>('[tabindex="0"]')?.focus();
+        }}
+      >
+        <div className="mb-1 flex items-center">
+          <strong className="flex-1 ps-2 text-body tabular-nums" aria-live="polite">{year}</strong>
+          <Button variant="ghost" size="iconSm" title={t('date.previousYear')} onClick={() => setAt(step(-12))}>
+            <Icon name="chevronLeft" size={16} />
+          </Button>
+          <Button variant="ghost" size="iconSm" title={t('date.nextYear')} onClick={() => setAt(step(12))}>
+            <Icon name="chevronRight" size={16} />
+          </Button>
+        </div>
+        <table
+          ref={grid} role="grid" className="month months" aria-label={year}
+          onKeyDown={(event) => {
+            const rtl = document.documentElement.dir === 'rtl';
+            const by = MONTH_STEPS[event.key];
+            if (!by) return;
+            event.preventDefault();
+            walking.current = true;
+            setAt(step(rtl && Math.abs(by) === 1 ? -by : by));
+          }}
+        >
+          <tbody>
+            {[0, 3, 6, 9].map((from) => (
+              <tr key={from}>
+                {months.slice(from, from + 3).map((month) => (
+                  <td key={month} role="gridcell" aria-selected={month === value}>
+                    <button
+                      type="button" data-month={month} tabIndex={month === at ? 0 : -1}
+                      className={cn(month === now && 'now')} aria-label={monthName(month)}
+                      aria-current={month === now ? 'date' : undefined}
+                      onClick={() => pick(month)}
+                    >
+                      {short.format(new Date(`${month}-01T00:00:00`))}
+                    </button>
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {value !== now && <Button size="sm" block className="mt-2" onClick={() => pick(now)}>{t('date.thisMonth')}</Button>}
+      </PopoverContent>
+    </Popover>
   );
 }

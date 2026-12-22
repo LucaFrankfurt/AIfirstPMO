@@ -26,7 +26,7 @@ import { useCanWrite } from '../../kernel/identity/session';
 import { pageBody } from '../../kernel/design-system/ui/page';
 import { cn } from '../../kernel/design-system/cn';
 import { DataTable, Td, Th, Tr, rowOpen } from '../../kernel/design-system/ui/data-table';
-import { DateField } from '../../kernel/design-system/ui/date-field';
+import { DateField, MonthField } from '../../kernel/design-system/ui/date-field';
 
 /**
  * How far real money has got, as a class. Written out for the reason
@@ -211,13 +211,7 @@ function ConfirmPlanned({ budget, lines, actuals }: {
     <div className="confirm-strip">
       <div className="confirm-head">
         <strong className="flex-1 min-w-0">{t('budget.confirmTitle')}</strong>
-        <Input
-          type="month"
-          className="w-auto"
-          aria-label={t('budget.month')}
-          value={month}
-          onChange={(event) => setMonth(event.target.value || monthOf(today()))}
-        />
+        <MonthField className="w-auto min-w-44" label={t('budget.month')} value={month} onChange={setMonth} />
         {/* The stage only describes something about to be written, so it is
             not offered on a month with nothing left to write. */}
         {!!open.length && (

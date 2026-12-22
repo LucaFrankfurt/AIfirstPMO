@@ -63,7 +63,7 @@ one, and every device honours it.
 
 ## How to tell what state you are in
 
-The sync indicator in the sidebar. It says *up to date*, *syncing*, or *offline, n changes
+The sync indicator in the header. It says *up to date*, *syncing*, or *offline, n changes
 waiting*. If it says the last one and you did not expect it to, you are on a network that is
 answering DNS and nothing else, which is most hotel wifi.
 

@@ -278,6 +278,7 @@ export const en = {
   'view.layout': 'Layout',
   'view.groupBy': 'Group by',
   'view.orderBy': 'Order by',
+  'view.onCards': 'Show on cards',
   'view.noGrouping': 'No grouping',
   'view.clearFilters': 'Clear all filters',
   'query.title': 'Filter as text',
@@ -1972,6 +1973,10 @@ export const en = {
   'date.nextWeek': 'Next week',
   'date.previousMonth': 'Previous month',
   'date.nextMonth': 'Next month',
+  'date.previousYear': 'Previous year',
+  'date.nextYear': 'Next year',
+  'date.pickMonth': 'Pick a month',
+  'date.thisMonth': 'This month',
   'inbox.reply': 'Reply',
   'inbox.done': 'Done',
   'inbox.nothingNew': 'Nothing new.',
@@ -2149,6 +2154,7 @@ export const en = {
 
   /* ---------------------------------------------------------------- chat */
   'chat.title': 'Chat',
+  'chat.conversations': 'Conversations',
   'chat.new': 'New channel',
   'chat.noneYet': 'No conversations yet. Start a channel, or write to somebody below.',
   'chat.people': 'People',

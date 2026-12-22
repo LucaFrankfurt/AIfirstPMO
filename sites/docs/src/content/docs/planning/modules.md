@@ -5,7 +5,7 @@ sidebar:
   order: 2
 ---
 
-*Project → Modules.* A module is a named outcome with tasks in it. Unlike a
+*Project → Plan → Modules.* A module is a named outcome with tasks in it. Unlike a
 [cycle](/planning/cycles/), it is not a window of time you fill — it is a thing that is either
 finished or not, and it may take three cycles or half of one.
 
@@ -45,7 +45,7 @@ two other answers:
 
 | | Just this project | Chosen projects | Every project |
 |---|---|---|---|
-| Appears in | Its project's Modules tab | The tab of each one, chipped **2 projects** | Every project's tab, marked **Shared** |
+| Appears in | Its project, under *Plan → Modules* | Each of them, marked **2 projects** | Every project, marked **Shared** |
 | Work in it | That project's | Any of theirs | Any project's |
 | Progress | Its own | The whole milestone's, everywhere — one module showing different numbers depending on where you opened it would be worse | The whole milestone's |
 | Deleting it | Affects one project | Takes it out of all of them | Takes it out of all of them |

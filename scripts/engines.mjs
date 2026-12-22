@@ -1,5 +1,5 @@
 /**
- * Boards in the engines nobody here runs: Firefox's and Safari's (WebKit).
+ * Boards, and dropdowns, in the engines nobody here runs: Firefox's and Safari's (WebKit).
  *
  * Everything about a board that could differ between browsers is the part no
  * unit test sees — a sandboxed frame with an opaque origin, a policy delivered
@@ -9,6 +9,7 @@
  * Safari", which is what half the phones that open a shared link are. So this
  * walks those things in each engine it is given and says which held:
  *
+ *   - a dropdown opens our list rather than the system's, by mouse and by keyboard;
  *   - a board on the seeded canvas draws, and its script runs;
  *   - the editor's frame answers a click with a selection;
  *   - the seeded board page grows to its board, with nothing scrolling inside;
@@ -136,6 +137,56 @@ async function signIn(context) {
   return page;
 }
 
+/**
+ * A dropdown opens a list of ours, by mouse and by keyboard.
+ *
+ * A browser that lets the stylesheet draw the list does (`appearance:
+ * base-select`), and one that does not gets it from `ui/select-list.tsx` on the
+ * same `<select>`. Which is which is asked of the browser and not of its name:
+ * WebKit learned it between two versions of this image. What has to hold is the
+ * same either way — it opens, a row can be taken, the form hears about it, and
+ * the keyboard is back on the field. The operating system's own list is
+ * invisible to a page, which is how a browser still showing it is told apart
+ * here: no row of ours is ever on the screen.
+ */
+async function dropdown(name, desk) {
+  await desk.goto(`${base}/projects/new`);
+  const field = desk.locator('main select').first();
+  await field.waitFor({ timeout: 10000 });
+  const chosen = () => field.evaluate((el) => el.selectedIndex);
+  const [before, count] = await field.evaluate((el) => [el.selectedIndex, el.options.length]);
+  if (count < 2) throw new Error('the new-project form has no dropdown with a choice in it');
+  const own = await desk.evaluate(() => CSS.supports('appearance', 'base-select'));
+  const drawn = () => (own
+    ? field.evaluate((el) => el.matches(':open'))
+    : desk.locator('[role=listbox] [role=option]').first().isVisible());
+
+  await field.click();
+  await desk.waitForTimeout(300);
+  const byMouse = await drawn();
+  const wanted = before === 0 ? 1 : 0;
+  if (own) await field.locator('option').nth(wanted).click();
+  else await desk.locator('[role=listbox] [role=option]').nth(wanted).click({ timeout: 3000 });
+  await desk.waitForTimeout(300);
+  const taken = await chosen();
+  const back = await field.evaluate((el) => document.activeElement === el);
+  check(name, byMouse && taken === wanted && back, `a dropdown opens our list, and a row pressed is the value (${before} → ${taken}, drawn by ${own ? 'the stylesheet' : 'the fallback'})`);
+
+  await desk.keyboard.press('Space');
+  await desk.waitForTimeout(300);
+  const byKey = await drawn();
+  await desk.keyboard.press(wanted ? 'ArrowUp' : 'ArrowDown');
+  await desk.keyboard.press('Enter');
+  await desk.waitForTimeout(300);
+  const walked = await chosen();
+  await desk.keyboard.press('Space');
+  await desk.waitForTimeout(300);
+  await desk.keyboard.press('Escape');
+  await desk.waitForTimeout(300);
+  const shut = !(await drawn());
+  check(name, byKey && walked === before && shut, `and the keyboard opens it, walks it and leaves it (${taken} → ${walked})`);
+}
+
 async function walk(name) {
   const engine = ENGINES[name];
   if (!engine) {
@@ -160,6 +211,8 @@ async function walk(name) {
       };
     });
     if (!seeded.canvas || !seeded.one) throw new Error('the seed has no canvas or board page');
+
+    await dropdown(name, desk);
 
     // A board on the canvas: the frame, its policy and the handshake.
     await desk.goto(`${base}/pages/${seeded.canvas}`);

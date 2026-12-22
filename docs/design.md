@@ -28,6 +28,14 @@ the five areas you are in. The **panel** beside it lists that area's places. The
 - **One filled button per screen, and it is in the header.** It names what this screen makes. The
   way back, the title, the tabs and that button are the header; what narrows a list is in the bar
   above the list.
+- **A list of places belongs in the panel, once.** The conversations are under *Talk* the way the
+  projects are under *Projects* (`chat/chat-list.tsx`). They were a second column on the chat's own
+  screen, beside the panel, so a laptop showed three columns of navigation before the first message.
+  Where no panel stands — a phone, a tablet, one folded away — the screen draws the same list itself;
+  `PanelStands` in `narrow.ts` is how it knows.
+- **A card says what a board is read for.** Its key, its title, its labels, when it is due, how much
+  it matters and whose it is. The cycle, the module and the points were on every card too, the same
+  word on most of them; they are in *View → Show on cards* for whoever plans by them.
 - **A row of facts is text.** A label, a date, a project or an estimate on a row is written in the
   row's own ink, a dot before it where a colour belongs to it. They were chips: one screen of tasks
   drew 112 of them, of which 5 could be pressed, and a thing that looks like a button and is not one
@@ -54,10 +62,12 @@ where they carry structure, between the rows of a list and at the edge of a colu
   quiet one has neither until the pointer is on it, and `danger` is red in ink and edge. Corners are
   `--radius-sm`. Buttons were pills on a grey fill, which next to round chips on the same fill was
   one shape for two things.
-- **Glass only over content.** Menus, popovers, the header a list scrolls under and the phone's bar
-  are `--glass`: opaque enough that the faintest ink clears 4.6:1 with solid `--fg` behind it, and
-  fully opaque for anybody who asked for less transparency or more contrast, and in a browser that
-  cannot blur. A card in the flow of the page is never glass.
+- **Glass only over content.** Menus, the header a list scrolls under and the phone's bar are
+  `--glass`, and a popover is not: it holds fields and grids of numbers, and where the blur is
+  done in software or not at all the form behind was legible between them. Glass is opaque enough
+  that the faintest ink clears 4.6:1 with solid `--fg` behind it, and fully opaque for anybody who
+  asked for less transparency or more contrast, and in a browser that cannot blur. A card in the
+  flow of the page is never glass.
 
 `/design` shows every primitive in every state, and the browser checks walk it in four modes.
 
@@ -413,15 +423,16 @@ underneath.
 | `Tooltip` | Radix Tooltip | appears on keyboard focus, not only under a pointer |
 | `Button` | CVA | one focus ring, one disabled state, one height table |
 | `Input`/`Select`/`Textarea` | CVA | one focus treatment, and the 16px rule above |
-| `DateField`/`DateTimeField` | Radix Popover | a month that starts on Monday in every language, *today* and *tomorrow* as buttons, and arrow keys — the browser's own differs per system and starts the week where the system says |
+| `DateField`/`DateTimeField`/`MonthField` | Radix Popover | a month that starts on Monday in every language, *today* and *tomorrow* as buttons, and arrow keys — the browser's own differs per system and starts the week where the system says |
 | `Pane` | — | a task beside its list: a region rather than a dialog, so the list still answers |
 | `DataTable`/`Th`/`Td`/`Tr` | CVA | what a cell is — `numeric`, `optional`, `wraps`, `lead` — as a prop, so a misspelling is a type error rather than a cell that looks slightly wrong |
 
 `Select` is still the browser's `<select>`, and is drawn as ours where the browser allows it:
-`appearance: base-select` gives the list our surface, row height and tick. Chromium has it. Safari
-and Firefox do not yet, and show their own list on the same control — nothing is lost there but the
-look, which is why this and not a listbox written by hand: typing to find an option, a phone's own
-wheel and a form's autofill come with the element.
+`appearance: base-select` gives the list our surface, row height and tick. Chromium has it, and
+WebKit has learned it. Where a browser has not — Firefox, and a Safari from before — the same list is
+opened on the same element by `ui/select-list.tsx`: the `<select>` stays, so a label, a form, a screen
+reader and `onChange` find what they always found, and only the opening is ours. A phone keeps its own
+wheel everywhere. `check:engines` opens one in all three, by mouse and by keyboard.
 
 Still hand-written and still candidates: `Checkbox` and `Tabs`.
 

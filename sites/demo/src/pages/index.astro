@@ -93,14 +93,14 @@ const SCREENS = [
   {
     name: 'task',
     title: 'A task',
-    note: 'State, priority, assignee, label, cycle and module on one row. Sub-tasks are whole tasks with their own identifiers, not checklist items — <code>WEB-2</code> below has its own place on the board.',
-    alt: 'A task open over the board: WEB-6, In Progress, with a markdown description, an acceptance checklist, one sub-task, and empty Relations and Files sections.',
+    note: 'State, priority, assignee, due date, cycle and labels as a short table at the top. It opens beside the list it came from, and the list still answers. Sub-tasks are whole tasks with their own identifiers, not checklist items — <code>WEB-2</code>, the one here, has its own place on the board.',
+    alt: 'The task WEB-1 open beside the list it was opened from: its state, priority, cycle, labels, assignee and due date as a short table, then a description, an acceptance checklist and one sub-task.',
   },
   {
     name: 'timeline',
     title: 'The timeline',
     note: 'One of the five layouts rather than a separate screen, so the filter you set on the board still applies. Drag a bar and everything it blocks moves with it, counted in the days the project actually works.',
-    alt: 'The timeline layout: eight tasks as bars across August and September 2026, with a line drawn from one bar to the task it blocks.',
+    alt: 'The timeline layout: eight tasks as bars across December 2026 and January 2027, with a line drawn from one bar to the task it blocks.',
   },
   {
     name: 'chat',
@@ -112,7 +112,7 @@ const SCREENS = [
     name: 'pages',
     title: 'Pages',
     note: 'Markdown, nested to any depth, merged character by character so two people typing at once both keep their sentences. Select any passage to comment on that passage rather than on the page.',
-    alt: 'A wiki page — API design principles — with its author and project above it and a discussion thread below.',
+    alt: 'A wiki page — Team handbook — with its author and status above it, how the team works in headings and lists, and its sub-pages.',
   },
 ] as const;
 ---
@@ -175,7 +175,7 @@ const SCREENS = [
       <Shot
         name="board"
         eager
-        alt="A Kanban board for the Website project: Backlog, Todo, In Progress and In Review columns, with cards carrying an identifier, labels, a cycle, a due date, an estimate and an assignee."
+        alt="A Kanban board for the Website project: Backlog, Todo, In Progress and In Review columns, with cards carrying an identifier, labels, a due date, a priority and an assignee."
       />
     </div>
   </section>

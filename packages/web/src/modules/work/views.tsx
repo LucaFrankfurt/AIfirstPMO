@@ -32,6 +32,7 @@ import { navCount } from '../../kernel/design-system/ui/nav';
 import { Popover, PopoverContent, PopoverTrigger } from '../../kernel/design-system/ui/popover';
 import { GanttView } from '../planning/gantt';
 import { useDeleteState } from '../planning/delete-state';
+import { CARD_FACTS, toggleCardFact, useCardFacts, type CardFact } from './card-facts';
 import { Segmented, SegmentedItem } from '../../kernel/design-system/ui/segmented';
 import { DataTable, Td, Th, Tr, rowOpen, tableCell } from '../../kernel/design-system/ui/data-table';
 
@@ -57,6 +58,8 @@ const ORDER_BY_KEY: Record<ViewConfig['orderBy'], TranslationKey> = {
   manual: 'view.orderManual', priority: 'view.orderPriority', due_date: 'view.orderDueDate',
   created_at: 'view.orderUpdatedAt', updated_at: 'view.orderUpdatedAt', title: 'view.orderTitle',
 };
+
+const CARD_FACT_KEY: Record<CardFact, TranslationKey> = { cycle: 'task.cycle', module: 'task.module', estimate: 'task.estimate' };
 
 const ORDERS: ViewConfig['orderBy'][] = ['manual', 'priority', 'due_date', 'updated_at', 'title'];
 
@@ -391,6 +394,7 @@ export function ViewControls({
   ].filter((entry) => !isMenuGroup(entry) || entry.items.length > 0);
 
   const activeFilters = countFilters(view.filters);
+  const cardFacts = useCardFacts();
 
   const groupings: { id: ViewConfig['groupBy']; label: string }[] = [
     ...(['state', 'due', 'priority', 'assignee', 'label', 'cycle', 'project', 'none'] as BaseGroupBy[])
@@ -463,6 +467,14 @@ export function ViewControls({
               onSelect: () => onChange({ ...view, orderBy }),
             })),
           },
+          ...(view.layout === 'board' ? [{
+            id: 'card', label: t('view.onCards'),
+            hint: cardFacts.length ? String(cardFacts.length) : undefined,
+            items: CARD_FACTS.map((fact) => ({
+              id: `card-${fact}`, label: t(CARD_FACT_KEY[fact]), selected: cardFacts.includes(fact), keepOpen: true,
+              onSelect: () => toggleCardFact(fact),
+            })),
+          }] : []),
           {
             id: 'done',
             label: view.showDone ? t('view.hideCompleted') : t('view.showCompleted'),

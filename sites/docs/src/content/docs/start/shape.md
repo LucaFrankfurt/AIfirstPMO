@@ -27,7 +27,7 @@ The outer container. Everything except a direct message belongs to exactly one, 
 reference across the boundary — a task in one workspace cannot be labelled with a label from
 another, and the server enforces that rather than trusting the interface.
 
-You can be a member of several and switch between them from the bottom of the sidebar. Most
+You can be a member of several and switch between them from the logo at the top left. Most
 people only ever have one.
 
 ## Team
@@ -48,7 +48,7 @@ Where the work is. A project has:
   "show me everything open" works across projects that call their columns different things.
 - **Its own labels**, its own custom fields, its own pages, its own cycles and modules.
 
-**Projects nest.** Drag one onto another in the sidebar and it lives inside it; fold a branch to
+**Projects nest.** Drag one onto another in the *Projects* panel and it lives inside it; fold a branch to
 get it out of the way. A project marked as a **container** holds only other projects and has no
 board of its own — that is how you model a programme without inventing a fake backlog for it.
 

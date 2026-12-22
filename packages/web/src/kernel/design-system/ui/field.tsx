@@ -1,6 +1,7 @@
 import { cva, type VariantProps } from 'class-variance-authority';
 import type { ComponentProps, ReactNode } from 'react';
 import { cn } from '../cn';
+import { ListedSelect, STYLED_BY_BROWSER } from './select-list';
 
 /**
  * The text controls, with one focus treatment between them.
@@ -43,13 +44,13 @@ export const Input = ({ className, inputSize, quiet, ...props }: ComponentProps<
  * a dark screen. `app.css` opts it into `appearance: base-select`, which hands
  * the popup to the stylesheet and leaves everything a select already is — the
  * keyboard, typing to find a row, the form value, what a screen reader says —
- * where it was. A browser without it shows its own list under the same closed
- * field, and a phone shows the picker its owner knows; a hundred and thirty of
- * these were not worth a second implementation of a listbox to change that.
+ * where it was. A browser without it gets the same list from `select-list.tsx`,
+ * on the same element, and a phone shows the picker its owner knows.
  */
-export const Select = ({ className, inputSize, quiet, ...props }: ComponentProps<'select'> & VariantProps<typeof control>) => (
-  <select className={cn(control({ inputSize, quiet }), 'select cursor-pointer', className)} {...props} />
-);
+export const Select = ({ className, inputSize, quiet, ...props }: ComponentProps<'select'> & VariantProps<typeof control>) => {
+  const looks = cn(control({ inputSize, quiet }), 'select cursor-pointer', className);
+  return STYLED_BY_BROWSER ? <select className={looks} {...props} /> : <ListedSelect className={looks} {...props} />;
+};
 
 export const Textarea = ({ className, ...props }: ComponentProps<'textarea'>) => (
   <textarea

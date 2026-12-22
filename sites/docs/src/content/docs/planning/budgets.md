@@ -9,7 +9,7 @@ A budget is an envelope of money over a period: what you expect to spend, what h
 gone, and what that means for the end of the year.
 
 It is **off until somebody switches it on**. An owner or admin turns it on under **Settings →
-Workspace**; until then there is no **Budgets** in the sidebar and no **Budget** tab on a
+Workspace**; until then there is no **Budgets** under *Business* and no **Budget** under *Numbers* on a
 project. Switching it off again hides the screens and keeps every figure where it was.
 
 ## The four things
@@ -178,9 +178,9 @@ add them. A portfolio spanning two currencies shows two totals, side by side.
 
 | Where | What |
 |---|---|
-| **Budgets** in the sidebar | Every budget, totalled per currency, and what each project is charged across all of them |
+| *Business →* **Budgets** | Every budget, totalled per currency, and what each project is charged across all of them |
 | A budget | Dashboard, the plan, what has gone, scenarios, settings |
-| A project → **Budget** | That project's share of every budget that charges it |
+| A project → *Numbers* → **Budget** | That project's share of every budget that charges it |
 | An assistant | `list_budgets`, `budget_status`, `create_budget`, `add_budget_line`, `record_spend`, `confirm_planned`, `project_costs` — see [the assistant](/beyond/assistant/) |
 
 Everything is worked out from rows as the screen draws, so the whole thing — charts included —

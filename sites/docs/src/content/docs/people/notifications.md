@@ -50,7 +50,7 @@ create. The Follow button on a task or page is also an unfollow button.
 
 ## The four channels
 
-**In-app inbox.** Always on. The bell in the sidebar.
+**In-app inbox.** Always on. **Inbox**, under *Today* — and beside your tasks on a wide window.
 
 **Email.** Off unless whoever runs the instance has pointed it at a mail relay — and if they have
 not, you are not missing anything, because the inbox has it. Email is **batched into one message

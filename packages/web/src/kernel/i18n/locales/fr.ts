@@ -281,6 +281,7 @@ export const fr: Catalogue = {
   'view.layout': 'Disposition',
   'view.groupBy': 'Grouper par',
   'view.orderBy': 'Trier par',
+  'view.onCards': 'Afficher sur les cartes',
   'view.noGrouping': 'Sans groupe',
   'view.clearFilters': 'Effacer tous les filtres',
   'query.title': 'Filtre en texte',
@@ -1969,6 +1970,10 @@ export const fr: Catalogue = {
   'date.nextWeek': 'Semaine prochaine',
   'date.previousMonth': 'Mois précédent',
   'date.nextMonth': 'Mois suivant',
+  'date.previousYear': 'Année précédente',
+  'date.nextYear': 'Année suivante',
+  'date.pickMonth': 'Choisir un mois',
+  'date.thisMonth': 'Ce mois-ci',
   'inbox.reply': 'Répondre',
   'inbox.done': 'Traité',
   'inbox.nothingNew': 'Rien de nouveau.',
@@ -2145,6 +2150,7 @@ export const fr: Catalogue = {
 
   /* ---------------------------------------------------------------- chat */
   'chat.title': 'Discussion',
+  'chat.conversations': 'Conversations',
   'chat.new': 'Nouveau salon',
   'chat.noneYet': 'Aucune conversation pour l’instant. Créez un salon, ou écrivez à quelqu’un ci-dessous.',
   'chat.people': 'Personnes',

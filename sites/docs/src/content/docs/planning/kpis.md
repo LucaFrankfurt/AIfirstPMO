@@ -9,7 +9,7 @@ A KPI here is a number somebody has undertaken to move: uptime, churn, lead time
 define it, you record what it reads, and you say what it has to reach and by when.
 
 It is **off until somebody switches it on**. An owner or admin turns it on under **Settings →
-Workspace**; until then there is no **KPIs** in the sidebar.
+Workspace**; until then there is no **KPIs** under *Business*.
 
 ## The three things
 
@@ -91,7 +91,7 @@ falls, so a green line climbing would be a picture arguing with itself.
 
 | Where | What |
 |---|---|
-| **KPIs** in the sidebar | Every one, worst first, with the current value, the change, the target and the pace |
+| *Business →* **KPIs** | Every one, worst first, with the current value, the change, the target and the pace |
 | A KPI | The chart, its readings, its targets, and its settings |
 | A milestone | What has to be true by the time it lands |
 | An assistant | `list_kpis`, `kpi_status`, `create_kpi`, `record_measurement`, `set_kpi_target` — see [the assistant](/beyond/assistant/) |

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { createContext, useEffect, useState } from 'react';
 
 /**
  * Whether the window has room for a menu to hang off its button.
@@ -63,6 +63,13 @@ export const PANEL_QUERY = '(min-width: 1100px)';
  * list somebody can read beside anything.
  */
 export const DOCK_QUERY = '(min-width: 1400px)';
+
+/**
+ * Whether the area's panel stands beside the screen: the window has room for it
+ * and nobody folded it away. Set by the shell. A screen whose own list is in
+ * that panel (`chat/chat-list.tsx`) draws it itself only where this is false.
+ */
+export const PanelStands = createContext(false);
 
 /** Whether a media query matches, and again whenever that changes. */
 export function useMedia(query: string): boolean {

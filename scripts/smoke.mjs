@@ -61,7 +61,7 @@ const LABELS = {
     taskParent: 'Parent',
     reviewSection: 'Review', reviewFeature: 'AI assistance',
     filter: 'Filter', module: 'Module', cycle: 'Cycle', planTab: 'Plan', projectsArea: 'Projects', libraryArea: 'Library', moreFields: 'More fields',
-    cancel: 'Cancel', confirmTitle: 'Are you sure?', moreActions: 'More actions', tasksTab: 'Tasks',
+    cancel: 'Cancel', confirmTitle: 'Are you sure?', moreActions: 'More actions', viewMenu: 'View', onCards: 'Show on cards', tasksTab: 'Tasks',
     modulesTab: 'Modules', newModule: 'New module',
     plannerWeeks: 'Weeks', plannerLimit: 'Comfortable at once',
     assignees: 'Assignees', filterBox: 'Filter…',
@@ -96,7 +96,7 @@ const LABELS = {
     taskParent: 'Übergeordnet',
     reviewSection: 'Review', reviewFeature: 'KI-Unterstützung',
     filter: 'Filter', module: 'Modul', cycle: 'Zyklus', planTab: 'Planung', projectsArea: 'Projekte', libraryArea: 'Wissen', moreFields: 'Weitere Felder',
-    cancel: 'Abbrechen', confirmTitle: 'Sicher?', moreActions: 'Weitere Aktionen', tasksTab: 'Aufgaben',
+    cancel: 'Abbrechen', confirmTitle: 'Sicher?', moreActions: 'Weitere Aktionen', viewMenu: 'Ansicht', onCards: 'Auf Karten zeigen', tasksTab: 'Aufgaben',
     modulesTab: 'Module', newModule: 'Neues Modul',
     plannerWeeks: 'Wochen', plannerLimit: 'Gleichzeitig machbar',
     assignees: 'Zuständig', filterBox: 'Filtern…',
@@ -131,7 +131,7 @@ const LABELS = {
     taskParent: 'Tâche parente',
     reviewSection: 'Relecture', reviewFeature: 'Assistance IA',
     filter: 'Filtrer', module: 'Module', cycle: 'Cycle', planTab: 'Planning', projectsArea: 'Projets', libraryArea: 'Savoir', moreFields: 'Plus de champs',
-    cancel: 'Annuler', confirmTitle: 'Confirmer ?', moreActions: 'Autres actions', tasksTab: 'Tâches',
+    cancel: 'Annuler', confirmTitle: 'Confirmer ?', moreActions: 'Autres actions', viewMenu: 'Affichage', onCards: 'Afficher sur les cartes', tasksTab: 'Tâches',
     modulesTab: 'Modules', newModule: 'Nouveau module',
     plannerWeeks: 'Semaines', plannerLimit: 'Confortable à la fois',
     assignees: 'Assignés', filterBox: 'Filtrer…',
@@ -407,6 +407,34 @@ await step('open project board', async () => {
   console.log('     board columns:', cols);
 });
 await page.screenshot({ path: `${shots}/2-board.png` });
+
+/**
+ * A card says what most people read a board for, and the rest on request.
+ *
+ * The cycle, the module and the points were on every card and are asked for in
+ * the *View* menu now. What only a browser shows is that a tick reaches the
+ * cards while the menu is still open for the next one, and that both are still
+ * there after a reload. They stay on: the steps below read them.
+ */
+await step('a card names its cycle and module once somebody asks for them', async () => {
+  const chips = (kind) => page.locator(`.task-card span[title="${LABELS[kind]}"]`);
+  const unasked = await chips('cycle').count() + await chips('module').count();
+  if (unasked) throw new Error(`${unasked} cards name a cycle or a module and nobody asked`);
+  await page.click(`.list-tools button[title="${LABELS.viewMenu}"]`);
+  await page.locator('[role=menuitem]').filter({ hasText: LABELS.onCards }).click();
+  const drawer = page.locator('[role=menu]').last();
+  for (const kind of ['cycle', 'module']) {
+    await drawer.locator('[role^=menuitem]').filter({ hasText: LABELS[kind] }).first().click();
+    await chips(kind).first().waitFor({ timeout: 3000 });
+  }
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await page.reload({ waitUntil: 'networkidle' });
+  await closeTour(page);
+  await page.click(`button[aria-pressed][title="${LABELS.board}"]`);
+  await chips('module').first().waitFor({ timeout: 5000 }).catch(() => { throw new Error('the choice did not outlive a reload'); });
+  console.log(`     off to begin with, then the cycle on ${await chips('cycle').count()} cards and the module on ${await chips('module').count()}`);
+});
 
 /**
  * The two things a card owes the board about the plan it belongs to: naming it,

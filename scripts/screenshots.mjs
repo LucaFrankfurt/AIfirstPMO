@@ -27,7 +27,7 @@
  *   npm run seed && PORT=4400 npm start &
  *   node scripts/screenshots.mjs
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -41,6 +41,9 @@ const targets = (process.env.KOLIBRI_SHOT_DIRS ?? 'sites/demo/src/assets/screens
 /* A device scale of 2 so the images stay sharp on the retina screens most of
    this will be read on. Astro downscales them into the sizes it serves. */
 const SCALE = 2;
+
+/** `KOLIBRI_SHOTS=pages,task` retakes those and leaves the rest. */
+const only = process.env.KOLIBRI_SHOTS?.split(',').map((name) => name.trim());
 
 /** sharp, from whichever site has it. Null means "write PNG and say so". */
 const sharp = await (async () => {
@@ -97,7 +100,8 @@ const SHOTS = [
   // cabinet.
   { name: 'pages', path: (ids) => `/pages/${ids.page}`, size: [1360, 700], wait: '.main' },
   { name: 'chat', path: (ids) => `/chat/${ids.channel}`, size: [1360, 700], wait: '.main' },
-  { name: 'task', path: (ids) => `/t/${ids.task}`, size: [1360, 700], wait: '.sheet' },
+  // Wide enough for the task to stand beside its list, which is how it is met.
+  { name: 'task', path: (ids) => `/t/${ids.task}`, size: [1440, 740], wait: '.pane' },
   { name: 'mobile', path: () => '/', size: [390, 720], wait: '.main' },
 ];
 
@@ -171,9 +175,10 @@ async function ids(page) {
     const channels = await read('channel');
     const pages = await read('page');
     const website = projects.find((p) => p.key === 'WEB') ?? projects[0];
-    // A task with a description, a label and an assignee makes a better
-    // picture than whichever one happens to be first.
+    // A task with a description and a sub-task makes a better picture than
+    // whichever one happens to be first.
     const task =
+      tasks.find((t) => t.project_id === website?.id && t.description && tasks.some((one) => one.parent_id === t.id)) ??
       tasks.find((t) => t.project_id === website?.id && t.description && !t.parent_id) ??
       tasks.find((t) => t.project_id === website?.id) ??
       tasks[0];
@@ -181,8 +186,9 @@ async function ids(page) {
     // an empty state, which is a true picture of an unseeded instance and a
     // useless one on a landing page.
     const channel = channels.find((c) => c.name === 'general') ?? channels[0];
-    // The longest page, which is the one with something on it to read.
-    const page = [...pages].sort((a, b) => (b.body ?? '').length - (a.body ?? '').length)[0];
+    // The handbook, or the longest page: one with something on it to read. The
+    // longest is an imported table since the seed has one.
+    const page = pages.find((p) => p.title === 'Team handbook') ?? [...pages].sort((a, b) => (b.content ?? '').length - (a.content ?? '').length)[0];
     return {
       website: website?.id,
       task: task?.identifier ?? task?.id,
@@ -193,13 +199,18 @@ async function ids(page) {
 }
 
 for (const dir of targets) mkdirSync(dir, { recursive: true });
+/* A site gets the screens it shows, and an empty directory gets them all: the
+   demo's page uses five of the nine, and the other four were files nobody
+   referred to. */
+const shows = Object.fromEntries(targets.map((dir) => [dir, new Set(readdirSync(dir))]));
+const wants = (dir, file) => !shows[dir].size || existsSync(join(dir, file));
 
 for (const theme of ['light', 'dark']) {
   const { context, page } = await open(theme);
   const seeded = await ids(page);
   console.log(`${theme}: project ${seeded.website}, task ${seeded.task}`);
 
-  for (const shot of SHOTS) {
+  for (const shot of SHOTS.filter((one) => !only || only.includes(one.name))) {
     const [width, height] = shot.size;
     await page.setViewportSize({ width, height });
     if (shot.view) {
@@ -232,7 +243,7 @@ for (const theme of ['light', 'dark']) {
        difference in bytes is a factor of ten. */
     const bytes = sharp ? await sharp(png).webp({ quality: 88 }).toBuffer() : png;
     const file = `${shot.name}-${theme}.${sharp ? 'webp' : 'png'}`;
-    for (const dir of targets) writeFileSync(join(dir, file), bytes);
+    for (const dir of targets) if (wants(dir, file)) writeFileSync(join(dir, file), bytes);
     console.log(`  ${file}  ${width}×${height}  ${Math.round(bytes.length / 1024)}kB`);
   }
 

@@ -24,7 +24,7 @@ import { list, useQuery } from '../../kernel/sync/store';
 import { Icon } from '../../kernel/design-system/ui/icon';
 import { Chip } from '../../kernel/design-system/ui/chip';
 import { Button } from '../../kernel/design-system/ui/button';
-import { Input } from '../../kernel/design-system/ui/field';
+import { Input, Select } from '../../kernel/design-system/ui/field';
 import { Table } from '../../kernel/design-system/ui/table';
 import { asMoney } from '../../kernel/design-system/ui/money';
 import { pageBody } from '../../kernel/design-system/ui/page';
@@ -110,8 +110,8 @@ export function AllocationEditor({ value, projects, onChange }: {
     <div className="alloc">
       {rows.map((row, index) => (
         <div className="alloc-row" key={`${row.project_id}-${index}`}>
-          <select
-            className="alloc-project"
+          <Select
+            inputSize="sm" className="min-w-0 flex-1"
             value={row.project_id}
             aria-label={t('budget.allocProject')}
             onChange={(event) => set(index, { project_id: event.target.value })}
@@ -119,7 +119,7 @@ export function AllocationEditor({ value, projects, onChange }: {
             {projects.map((project) => (
               <option key={project.id} value={project.id}>{project.name}</option>
             ))}
-          </select>
+          </Select>
           <Input
             className="alloc-share"
             type="number"

@@ -12,7 +12,10 @@ import { floatingSurface } from './surface';
  * popover holds whatever it is given and is sized by its content.
  *
  * Same borders, same shadow, same open animation as the menu: this is a
- * different shape, not a different look.
+ * different shape, not a different look. Solid, though, where a menu is glass.
+ * A menu is a column of words read for a second; this holds fields and a grid
+ * of numbers, and on a machine that blurs in software or not at all the form
+ * underneath was legible between them.
  */
 export const Popover = Primitive.Root;
 export const PopoverTrigger = Primitive.Trigger;
@@ -29,7 +32,7 @@ export function PopoverContent({ className, sideOffset = 6, ...props }: Componen
         sideOffset={sideOffset}
         collisionPadding={10}
         className={cn(
-          'z-50 p-1', floatingSurface,
+          'z-50 p-1', floatingSurface, 'bg-raised backdrop-blur-none',
           'data-[state=open]:animate-in data-[state=closed]:animate-out motion-reduce:animate-none',
           className,
         )}

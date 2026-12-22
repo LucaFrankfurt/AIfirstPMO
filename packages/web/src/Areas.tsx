@@ -26,6 +26,7 @@ import { Icon } from './kernel/design-system/ui/icon';
 import { navCount, navItem } from './kernel/design-system/ui/nav';
 import { pageBody } from './kernel/design-system/ui/page';
 import { useRecents } from './kernel/search/recents';
+import { ChatList } from './modules/chat/chat-list';
 import { useUnreadMessages } from './modules/chat/unread';
 import { SetupChecklist } from './modules/guide/tour';
 import { PhoneTools } from './modules/work/new-task';
@@ -61,7 +62,7 @@ export function useWaiting(): Record<string, number> {
 }
 
 const Place = ({ to, icon, label, count }: { to: string; icon: string; label: string; count?: number }) => (
-  <NavLink to={to} className={navItem()} end={to === '/'}>
+  <NavLink to={to} className={navItem()} end={to === '/' || to === '/chat'}>
     <Icon name={icon} size={17} />
     <span className="flex-1 min-w-0 truncate">{label}</span>
     {count ? <span className={navCount}>{count}</span> : null}
@@ -92,6 +93,7 @@ export function AreaPlaces({ area }: { area: AreaId }) {
         />
       ))}
       {area === 'today' && <><SavedViewLinks /><Recents /></>}
+      {area === 'talk' && <ChatList />}
       {area === 'projects' && <><ProjectTree />{project && <SavedViewLinks projectId={project} />}</>}
     </>
   );
@@ -129,7 +131,7 @@ function Recents() {
 /* ----------------------------------------------------------------- phone */
 
 /** Rows a thumb can hit; the panel's are sized for a pointer. */
-const touchRows = 'flex flex-col gap-0.5 [&_a]:min-h-[46px] [&_a]:text-title [&_.nav-section]:text-label';
+const touchRows = 'flex flex-col gap-0.5 [&_a]:min-h-[46px] [&_a]:text-title [&_.chat-list>button]:min-h-[46px] [&_.chat-list>button]:text-title [&_.nav-section]:text-label';
 
 /**
  * An area on a phone: what the panel shows, as a screen.

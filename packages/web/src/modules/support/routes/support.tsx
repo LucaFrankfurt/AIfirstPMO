@@ -101,7 +101,7 @@ export function SupportInbox() {
       {/* The chat's own layout classes: one column on a phone, list beside the
           conversation from 900px, and the page itself never scrolls. */}
       <div className="px-3 pb-2.5 pt-4 sm:px-6 chat">
-        <aside className="chat-list" aria-label={t('support.title')}>
+        <aside className="chat-side" aria-label={t('support.title')}>
           {widgets.length > 0 && (
             <Input
               className="mb-1.5 w-full"
