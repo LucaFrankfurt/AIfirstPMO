@@ -5,7 +5,7 @@ sidebar:
   order: 8
 ---
 
-*Settings → Workspace → Meetings*, then **Meetings** in the sidebar. Off by default.
+*Settings → Workspace → Meetings*, then **Meetings** under *Talk*. Off by default.
 
 | | |
 |---|---|

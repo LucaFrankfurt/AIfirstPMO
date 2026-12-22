@@ -261,7 +261,7 @@ That needs the credentials and a phone.
     circle Android *guarantees* rather than the one a launcher usually shows, so it may read small
     beside other apps. One number in `brand.py`, with the trade-off written beside it.
   - Whether the launch screen hands over to the app without a flash. Splash, WebView ground and the
-    web manifest are all `#0b0d12`, so a dark-mode start should be one colour throughout and a
+    web manifest are all `#12272c`, so a dark-mode start should be one colour throughout and a
     light-mode one should change once at the end — but nobody has watched it happen.
 
 - **`npm audit`, as of this writing:** six moderate advisories, every one reached through

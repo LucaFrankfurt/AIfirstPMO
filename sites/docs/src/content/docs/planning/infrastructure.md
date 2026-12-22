@@ -5,7 +5,7 @@ sidebar:
   order: 7
 ---
 
-**Infrastructure** in the sidebar is a register of the estate: servers, the
+**Infrastructure**, under *Business*, is a register of the estate: servers, the
 instances running on them, SaaS subscriptions, and the suppliers behind all of
 it.
 

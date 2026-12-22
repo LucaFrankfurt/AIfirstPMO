@@ -5,7 +5,7 @@ sidebar:
   order: 5
 ---
 
-Visitors write through a button on your website. The team answers from **Support** in the sidebar.
+Visitors write through a button on your website. The team answers from **Support**, under *Talk*.
 
 | | |
 |---|---|

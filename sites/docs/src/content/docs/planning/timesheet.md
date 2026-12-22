@@ -5,7 +5,7 @@ sidebar:
   order: 6
 ---
 
-**Timesheet** in the sidebar shows a week of logged time: a row per person or
+**Timesheet**, under *Projects*, shows a week of logged time: a row per person or
 per project, a column per day.
 
 All seven days are there, including the ones nobody logged against. A blank

@@ -50,7 +50,7 @@ writes JSON another Kolibri can read. See [bringing a backlog in](/beyond/import
 
 ## Printing and PDF
 
-**Print** in the page menu. The print stylesheet drops the sidebar, the header and every
+**Print** in the page menu. The print stylesheet drops the navigation, the header and every
 control, expands anything collapsed, and prints link targets after the link text so a printed
 page is still usable. *Save as PDF* in the print dialog is how you get a PDF; there is no
 separate PDF exporter.

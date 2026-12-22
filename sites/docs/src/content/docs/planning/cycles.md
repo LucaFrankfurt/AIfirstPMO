@@ -5,7 +5,7 @@ sidebar:
   order: 1
 ---
 
-*Project → Cycles.* A cycle is a start date, an end date and the tasks that are in it. Sprint,
+*Project → Plan → Cycles.* A cycle is a start date, an end date and the tasks that are in it. Sprint,
 iteration, week — the word does not matter; the line around a promise does.
 
 ## Making one
@@ -66,9 +66,9 @@ month, and each project then draws a burn-up of a thing nobody planned per proje
 
 | | Just this project | Chosen projects | Every project |
 |---|---|---|---|
-| Appears in | Its project's Cycles tab | The Cycles tab of each one, chipped **2 projects** | Every project's Cycles tab, marked **Shared** |
+| Appears in | Its project, under *Plan → Cycles* | Each of them, marked **2 projects** | Every project, marked **Shared** |
 | Work in it | That project's | Any of theirs | Any project's |
-| Progress shown | Its own | The whole cycle's, on every tab — the same cycle showing different numbers depending on where you opened it would be worse | The whole cycle's |
+| Progress shown | Its own | The whole cycle's, in every project — the same cycle showing different numbers depending on where you opened it would be worse | The whole cycle's |
 | Deleting it | Affects one project | Takes it out of all of them | Takes it out of all of them |
 
 **The scope is fixed when you create it**, in the interface. There is no dropdown to re-scope a

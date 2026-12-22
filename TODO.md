@@ -2209,7 +2209,7 @@ Things nobody has measured yet, so treat any claim about them as a guess:
   on iOS; how large the adaptive launcher icon reads beside other apps, its fill being derived from
   the circle Android *guarantees* rather than the one a launcher usually shows; and whether the
   launch screen hands over without a flash, which should hold in dark mode and change once at the
-  end in light, because splash, WebView ground and web manifest are all `#0b0d12`.
+  end in light, because splash, WebView ground and web manifest are all `#12272c`.
 - Behaviour when the disk fills up mid-write.
 - Real SMTP relays (Postmark, SES, Gmail) — the client is tested against a server written for the
   test, which cannot catch a provider's quirks or a deliverability problem.

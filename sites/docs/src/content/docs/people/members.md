@@ -32,7 +32,7 @@ If the instance also allows open signup, turn that off once your team is in —
 
 ## Private projects
 
-A project can be private, in which case only its members see it — it is not in the sidebar, not
+A project can be private, in which case only its members see it — it is not in the *Projects* panel, not
 in search, not in the portfolio, and not reachable by URL for anybody else.
 
 Two consequences that catch people out:

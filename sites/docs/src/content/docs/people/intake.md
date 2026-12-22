@@ -5,7 +5,7 @@ sidebar:
   order: 3
 ---
 
-*Project → Reports → The link.* You get a URL. Anybody who opens it sees a form.
+*Project → Reports* (the tray in its header) *→ The link.* You get a URL. Anybody who opens it sees a form.
 
 No session, no account, no script — it works on any phone, including one on a building site with
 one bar of signal. That is who it is for: the person reporting the thing, who does not work here
@@ -13,10 +13,10 @@ and should not have to be onboarded to tell you about it.
 
 ## What happens to what arrives
 
-It goes into the project's **Reports** tab, not onto the board — under **Waiting** until somebody
+It goes into the project's **Reports**, not onto the board — under **Waiting** until somebody
 deals with it, and **Dealt with** afterwards.
 
-Somebody on the team opens that tab, reads the submission, and either accepts it — which creates a
+Somebody on the team opens them, reads the submission, and either accepts it — which creates a
 real task — or declines it. A declined report stays in the list, marked, so nobody triages it
 twice. **Nothing from outside becomes a task on its own.**
 

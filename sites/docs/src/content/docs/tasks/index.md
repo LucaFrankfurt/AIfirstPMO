@@ -48,11 +48,7 @@ The full table, including the relative offsets and what happens over MCP, is in
 [the quick-add reference](/reference/quick-add/).
 :::
 
-## The other six ways
-
-**From the board.** Every column on a Kanban board has an add button at its foot, which creates
-the task already in that state. On the list and table layouts the same thing sits at the end of
-each group — so adding to a group grouped by assignee assigns it.
+## The other five ways
 
 **From a template.** *Settings → Templates & rules*, or the template picker in the quick-add
 sheet. A template is a task written in advance: title, description, priority and a checklist that

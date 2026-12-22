@@ -17,22 +17,22 @@
 
 :root {
   /* Kolibri's own names, kept so the rules further down read like the app's. */
-  --kol-bg: #0e1014;
-  --kol-bg-sunken: #0a0c10;
-  --kol-bg-raised: #15181e;
-  --kol-bg-hover: #1b1f27;
-  --kol-fg: #e8eaef;
-  --kol-fg-soft: #a7adba;
-  --kol-fg-muted: #8a909c;
-  --kol-line: #22262f;
-  --kol-line-strong: #2e333e;
-  --kol-accent: #7c7cf0;
-  --kol-accent-soft: #1d1f3d;
-  --kol-ok: #26a27c;
-  --kol-warn: #d97706;
-  --kol-danger: #e06d6e;
+  --kol-bg: #12272c;
+  --kol-bg-sunken: #0d1e22;
+  --kol-bg-raised: #172e33;
+  --kol-bg-hover: #183238;
+  --kol-fg: #e7f0f2;
+  --kol-fg-soft: #bdccd0;
+  --kol-fg-muted: #9fb2b7;
+  --kol-line: #213a40;
+  --kol-line-strong: #365057;
+  --kol-accent: #6ec7db;
+  --kol-accent-soft: #1a454e;
+  --kol-ok: #6ccb97;
+  --kol-warn: #e3a654;
+  --kol-danger: #f1938e;
 
-  --sl-color-white: #f4f6fa;
+  --sl-color-white: #f3f9fa;
   --sl-color-gray-1: var(--kol-fg);
   --sl-color-gray-2: var(--kol-fg);
   --sl-color-gray-3: var(--kol-fg-soft);
@@ -43,10 +43,10 @@
 
   --sl-color-accent-low: var(--kol-accent-soft);
   --sl-color-accent: var(--kol-accent);
-  /* Link text on a dark page. The accent itself is 5.4:1 there, which passes,
+  /* Link text on a dark page. The accent itself is 8.1:1 there, which passes,
      but a link is the one thing on a page that has to be found without being
      looked for — so it is lifted rather than left at the floor. */
-  --sl-color-accent-high: #bcbcf9;
+  --sl-color-accent-high: #a5deeb;
 
   /* The app puts its chrome on a *sunken* surface and its content on a raised
      one. Starlight's default does the opposite — a sidebar lighter than the
@@ -71,10 +71,10 @@
   --sl-color-red-high: #f2a9aa;
   --sl-color-red-low: #3d1f20;
   --sl-color-purple: var(--kol-accent);
-  --sl-color-purple-high: #bcbcf9;
+  --sl-color-purple-high: #a5deeb;
   --sl-color-purple-low: var(--kol-accent-soft);
   --sl-color-blue: var(--kol-accent);
-  --sl-color-blue-high: #bcbcf9;
+  --sl-color-blue-high: #a5deeb;
   --sl-color-blue-low: var(--kol-accent-soft);
 
   --sl-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
@@ -97,21 +97,21 @@
 
 :root[data-theme='light'] {
   --kol-bg: #ffffff;
-  --kol-bg-sunken: #f7f7f9;
+  --kol-bg-sunken: #f0f5f6;
   --kol-bg-raised: #ffffff;
-  --kol-bg-hover: #f2f3f5;
-  --kol-fg: #14161c;
-  --kol-fg-soft: #4a4f5a;
-  --kol-fg-muted: #646872;
-  --kol-line: #e5e6eb;
-  --kol-line-strong: #d3d5dc;
-  --kol-accent: #5b5bd6;
-  --kol-accent-soft: #eeeefc;
-  --kol-ok: #097756;
-  --kol-warn: #9a580d;
-  --kol-danger: #ca2525;
+  --kol-bg-hover: #edf3f4;
+  --kol-fg: #132024;
+  --kol-fg-soft: #405155;
+  --kol-fg-muted: #58686c;
+  --kol-line: #e1e7e9;
+  --kol-line-strong: #c8d1d4;
+  --kol-accent: #076171;
+  --kol-accent-soft: #dcedf2;
+  --kol-ok: #1c7547;
+  --kol-warn: #8a5208;
+  --kol-danger: #be2f2b;
 
-  --sl-color-white: #0b0d12;
+  --sl-color-white: #0b1518;
   --sl-color-gray-1: var(--kol-fg);
   --sl-color-gray-2: var(--kol-fg);
   --sl-color-gray-3: var(--kol-fg-soft);
@@ -123,7 +123,7 @@
 
   --sl-color-accent-low: var(--kol-accent-soft);
   --sl-color-accent: var(--kol-accent);
-  --sl-color-accent-high: #3b3ba6;
+  --sl-color-accent-high: #054a56;
 
   --sl-color-bg-nav: var(--kol-bg-sunken);
   --sl-color-bg-sidebar: var(--kol-bg-sunken);
@@ -142,10 +142,10 @@
   --sl-color-red-high: #9d1d1d;
   --sl-color-red-low: #fbe6e6;
   --sl-color-purple: var(--kol-accent);
-  --sl-color-purple-high: #3b3ba6;
+  --sl-color-purple-high: #054a56;
   --sl-color-purple-low: var(--kol-accent-soft);
   --sl-color-blue: var(--kol-accent);
-  --sl-color-blue-high: #3b3ba6;
+  --sl-color-blue-high: #054a56;
   --sl-color-blue-low: var(--kol-accent-soft);
 
   --sl-shadow-sm: 0 1px 2px rgb(15 18 25 / 6%);
@@ -162,7 +162,7 @@
  * lands.
  */
 @layer starlight.core {
-  /* The mark is a bird with a black keyline, and black on `#0a0c10` is
+  /* The mark is a bird with a black keyline, and black on `#0d1e22` is
      nothing at all. The app reached the same conclusion first — `.auth-mark
      img` sets a white tile — so this matches a decision rather than making a
      second one. */
