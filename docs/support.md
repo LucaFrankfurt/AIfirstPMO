@@ -86,12 +86,19 @@ measured, never typed in (`usualReplyMinutes`): the middle wait of the last thir
 question, or from the hand-over where the assistant answered first. Under five answers, or past a day,
 it is left out.
 
+**The open chat stands above everything the page has.** On a phone it is the whole screen, and a site
+may have a corner button on the highest `z-index` there is: a feedback button stood on top of *Send* on
+the first real phone the window was opened on (22 December 2026). A higher number does not exist, so the
+open panel is put in the browser's top layer (`popover="manual"`); the small preview is not, and stays
+under the site's own dialogs. `check:engines` opens the window beside such a button.
+
 **Light or dark is the page's, not the visitor's.** The window followed the visitor's own setting and
 stood dark on white shops. The loader reads the page's background — the first that is not see-through,
 from the body up — and says so; `theme` in its options overrules it.
 
 **The site's colour does four jobs** and is only used raw for one, the fill. Its tint, its words and
-the ring around the field are derived and checked against what they stand on
+the ring around the field are derived and checked against what they stand on — a colour too pale to be
+seen on the page is its own tint, and leaves the buttons to its darker words
 (`adapters/widget/site.ts`); `widget-site.test.ts` walks 216 colours in both modes.
 
 **Signed-in visitors are proven by their own site.** The host signs a short-lived HS256 JWT on its

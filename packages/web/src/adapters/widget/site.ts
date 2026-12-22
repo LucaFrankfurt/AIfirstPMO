@@ -51,20 +51,31 @@ export function wordsOf(hex: string, ground: string): string {
 /** The window's own grounds, as `app.css` has them; what the tint is mixed into. */
 const GROUND = { light: '#ffffff', dark: '#12272c' } as const;
 
+/**
+ * Below this a colour cannot be told from the page: `#fff7ed`, which a site
+ * uses for its visitors' own lines, stands at 1.06 on white.
+ */
+const SEEN = 1.25;
+
 /** What the window sets on its root for a site's colour. Nothing for a widget without one: it keeps Kolibri's. */
 export function siteColours(hex: string | null, dark: boolean): Record<string, string> {
   if (!hex) return {};
   const ground = dark ? GROUND.dark : GROUND.light;
-  const tint = mix(hex, ground, dark ? 0.22 : 0.11);
+  // A colour that pale is the tint already: a tenth of it was no tint at all,
+  // and the site's letter stood in a square nobody could see. And a button in
+  // it looked switched off, so what is pressed takes the colour as words.
+  const faint = contrast(hex, ground) < SEEN;
+  const tint = faint ? hex : mix(hex, ground, dark ? 0.22 : 0.11);
+  const fill = faint ? wordsOf(hex, hex) : hex;
   const ink = inkFor(hex);
   return {
     // The app's own names, so links, rings and tints inside a message follow without knowing.
     '--accent': wordsOf(hex, tint),
     '--accent-soft': tint,
     '--accent-fg': dark ? '#000000' : '#ffffff',
-    '--thread-accent': hex,
+    '--thread-accent': fill,
     '--thread-ring': wordsOf(hex, ground),
-    '--thread-accent-fg': ink,
+    '--thread-accent-fg': inkFor(fill),
     '--thread-mine-bg': hex,
     '--thread-mine-fg': ink,
     '--thread-mine-meta': ink === '#ffffff' ? 'rgb(255 255 255 / 75%)' : 'rgb(0 0 0 / 60%)',

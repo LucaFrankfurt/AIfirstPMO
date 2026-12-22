@@ -200,6 +200,11 @@ async function dropdown(name, desk) {
  * whether it keeps the visitor's session between two pages of the site, and
  * the sheet it is on a phone. The host is a real server, for the reason the
  * walkthrough's is.
+ *
+ * The host has a corner button of its own on the highest layer a page can ask
+ * for, put there after the chat's: a site's feedback button stood like that on
+ * top of "send", on the first real phone the window was opened on. The chat is
+ * on the left, as it was there; on a phone it is the whole width all the same.
  */
 async function chatWindow(name, browser, desk) {
   await switchOnSupport(desk);
@@ -207,7 +212,12 @@ async function chatWindow(name, browser, desk) {
   const host = createServer((_, response) => {
     response.setHeader('content-type', 'text/html');
     response.end(`<!doctype html><meta name="viewport" content="width=device-width"><body style="background:#fff"><h1>A shop</h1>
-      <script>window.kolibriChat = { widget: '${widgetId}' };</script><script src="${base}/widget.js" async></script>`);
+      <script>window.kolibriChat = { widget: '${widgetId}', position: 'left' };</script><script src="${base}/widget.js" async></script>
+      <script>addEventListener('load', () => setTimeout(() => {
+        const own = document.body.appendChild(document.createElement('button'));
+        own.id = 'own';
+        own.style.cssText = 'position:fixed;right:16px;bottom:16px;width:44px;height:44px;z-index:2147483647';
+      }, 100));</script>`);
   });
   await new Promise((done) => host.listen(0, 'localhost', done));
   const address = `http://localhost:${host.address().port}`;
@@ -226,6 +236,7 @@ async function chatWindow(name, browser, desk) {
       const context = await browser.newContext({ viewport, locale: 'en-US' });
       const page = await context.newPage();
       await page.goto(address);
+      await page.locator('#own').waitFor();
       await page.locator('.launcher').click();
       const chat = page.frameLocator('iframe');
       const field = chat.locator('textarea');
@@ -234,6 +245,9 @@ async function chatWindow(name, browser, desk) {
       const ready = await field.evaluate((el) => document.activeElement === el && document.hasFocus());
       const question = `Is this ${name}, on ${where}?`;
       await page.keyboard.type(question);
+      const send = await chat.locator('button[aria-label=Send]').boundingBox();
+      const free = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.hasAttribute('data-kolibri-chat') === true,
+        [send.x + send.width / 2, send.y + send.height / 2]);
       // Drawn at once and sent a moment later: the next page is asked about a line that has arrived.
       const arrived = page.waitForResponse((one) => one.url().endsWith('/messages') && one.request().method() === 'POST', { timeout: 10000 });
       await page.keyboard.press('Enter');
@@ -243,8 +257,8 @@ async function chatWindow(name, browser, desk) {
       await page.goto(`${address}/next`);
       const kept = await chat.locator('.thread [data-line]', { hasText: question }).waitFor({ state: 'attached', timeout: 10000 }).then(() => true, () => false);
       const quiet = !(await page.locator('.panel').isVisible());
-      check(name, ready && said && over <= 0 && kept && quiet,
-        `the chat on another site, on ${where}: cursor in its field ${ready}, sent ${said}, ${over}px too wide, there on the next page ${kept} and unasked ${quiet}`);
+      check(name, ready && free && said && over <= 0 && kept && quiet,
+        `the chat on another site, on ${where}: cursor in its field ${ready}, nothing over "send" ${free}, sent ${said}, ${over}px too wide, there on the next page ${kept} and unasked ${quiet}`);
       await context.close();
     }
   } finally {

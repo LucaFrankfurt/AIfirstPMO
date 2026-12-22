@@ -87,6 +87,25 @@
     badge.hidden = !count;
   }
 
+  // The open chat above everything the page has, in the browser's top layer.
+  // Not by a higher z-index: a site's own corner button may sit on the highest
+  // there is, and on a phone, where the chat is the whole screen, one did — a
+  // feedback button on top of "send" (22 December 2026). Only while the chat is
+  // open: the small preview nobody asked for stays under the site's dialogs. A
+  // browser without it keeps the highest z-index, and the later of two wins.
+  function raise(on) {
+    if (typeof panel.showPopover !== 'function') return;
+    try {
+      if (!on) panel.removeAttribute('popover');
+      // Asked first: a site may call `open()` on an open chat, and showing one
+      // that is shown is an error in some browsers.
+      else if (!panel.hasAttribute('popover')) {
+        panel.setAttribute('popover', 'manual');
+        panel.showPopover();
+      }
+    } catch (error) { panel.removeAttribute('popover'); }
+  }
+
   // An answer nobody has seen: the same frame, small, beside the button. It is
   // drawn in there and not here, so that not a word of the conversation is ever
   // in the site's own page, where the site's other scripts could read it.
@@ -144,6 +163,7 @@
     peeking = false;
     panel.classList.remove('peek');
     panel.hidden = false;
+    raise(true);
     launcher.classList.add('open');
     launcher.setAttribute('aria-expanded', 'true');
     setBadge(0);
@@ -162,6 +182,7 @@
   function close() {
     if (!panel) return;
     opened = false;
+    raise(false);
     panel.hidden = true;
     launcher.classList.remove('open');
     launcher.setAttribute('aria-expanded', 'false');
@@ -267,11 +288,13 @@
       '.badge{position:absolute;top:-6px;' + (left ? 'left' : 'right') + ':-6px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;' +
       'background:#17191c;color:#fff;box-shadow:0 0 0 2px #fff;font:600 12px/22px system-ui,sans-serif;text-align:center}' +
       '.launcher.open .badge{display:none}' +
-      '.panel{position:fixed;bottom:92px;' + side + ':20px;z-index:2147483000;width:384px;height:650px;max-height:calc(100vh - 112px);' +
+      // `margin`, `border`, `padding` and the two free sides said outright: a
+      // popover brings its own, and would be centred in a frame of its own.
+      '.panel{position:fixed;top:auto;' + (left ? 'right' : 'left') + ':auto;bottom:92px;' + side + ':20px;z-index:2147483647;margin:0;border:0;padding:0;width:384px;height:650px;max-height:calc(100vh - 112px);' +
       'border-radius:20px;overflow:hidden;box-shadow:0 0 0 1px rgba(15,20,25,.07),0 24px 56px -16px rgba(15,20,25,.38);background:' + (isDark() ? '#12272c' : '#fff') + '}' +
       '.panel[hidden]{display:none}' +
       '.panel.full{inset:0;width:auto;height:auto;max-height:none;border-radius:0}' +
-      '.panel.peek{bottom:20px;' + side + ':90px;width:320px;max-width:calc(100vw - 110px);height:80px;border-radius:18px}' +
+      '.panel.peek{z-index:2147483000;bottom:20px;' + side + ':90px;width:320px;max-width:calc(100vw - 110px);height:80px;border-radius:18px}' +
       '.shade{display:none}' +
       'iframe{border:0;width:100%;height:100%;display:block}' +
       // On a phone the panel comes up from the foot of the page: a sheet for the
