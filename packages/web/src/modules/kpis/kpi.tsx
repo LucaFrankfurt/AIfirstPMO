@@ -208,9 +208,13 @@ export function MeasureChart({ actual, target, kpi, caption }: {
               strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke"
             />
             {/* A single reading has no line to draw, and a dot is the honest
-                picture of one measurement. */}
+                picture of one measurement. A line of no length with round ends,
+                because a circle here is stretched with the plot. */}
             {actual.length === 1 && (
-              <circle cx={x(actual[0].on)} cy={y(actual[0].value)} r="2.5" fill="var(--chart-1)" vectorEffect="non-scaling-stroke" />
+              <line
+                x1={x(actual[0].on)} x2={x(actual[0].on)} y1={y(actual[0].value)} y2={y(actual[0].value)}
+                stroke="var(--chart-1)" strokeWidth="9" strokeLinecap="round" vectorEffect="non-scaling-stroke"
+              />
             )}
           </svg>
           {hover !== null && actual[hover] && (

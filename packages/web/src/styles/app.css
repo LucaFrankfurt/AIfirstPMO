@@ -1423,6 +1423,9 @@ p { margin: 0 0 0.75em; }
 .lines-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .lines-svg .grid-line { stroke: var(--line); stroke-width: 1; }
 .lines-svg .crosshair { stroke: var(--line-strong); stroke-width: 1; }
+/* The markers stand past the last day, and the room for them is the plot's: they
+   stood on the card's edge with the number outside it. */
+.chart-plot:has(> .line-end), .chart-plot:has(> .line-end) + .chart-axis { margin-right: 34px; }
 /* The end marker carries a surface ring so it stays legible where the two
    lines cross each other. */
 .line-end {
