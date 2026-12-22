@@ -8,17 +8,26 @@
  * URL), or the visitor themselves on an anonymous widget, who may leave a name
  * and an address.
  *
- * The host page and this frame say four things to each other, all as
- * `kolibri-chat:*` messages: "give me a token" and the answer, whether the
- * panel is open, how many answers are unread while it is not, and "close me".
+ * The window opens on a start page (`home.tsx`): a field, what others ask, the
+ * visitor's own chats. Nothing is asked of them first — the session is opened
+ * by their first line, and an address is asked for once they have to wait.
+ *
+ * The host page and this frame talk in `kolibri-chat:*` messages: "give me a
+ * token" and the answer; whether the panel is open and whether the page is a
+ * dark one; how many answers are unread while it is not, and whether to show the
+ * newest small, beside the button; whether to keep listening on the site's next
+ * page; "close me". Never a word of the conversation: the host page has scripts
+ * of its own and of others, and this frame is what they cannot read.
  */
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { SUPPORT_TYPING_MS, modelMayAnswer, type ConversationFile, type WidgetIdentity } from '@kolibri/shared';
-import { Composer, Thread, type ThreadLine } from '../../kernel/design-system/conversation';
+import { Composer, SEND_ON_ENTER, Thread, type ThreadLine } from '../../kernel/design-system/conversation';
 import { Icon } from '../../kernel/design-system/ui/icon';
-import { Button } from '../../kernel/design-system/ui/button';
-import { Input } from '../../kernel/design-system/ui/field';
 import { RichText } from '../../kernel/design-system/rich-text';
+import { Face, SiteMark } from './faces';
+import { ChatRows, Home, type Summary, type Team } from './home';
+import { More, Offer, Peek, Reach, Sources, TalkBar, Tool, type MenuRow } from './talk';
+import { siteColours } from './site';
 import { widgetLocale, widgetWords } from './words';
 
 interface Config {
@@ -27,6 +36,25 @@ interface Config {
   greeting: string | null;
   color: string | null;
   identity: WidgetIdentity;
+  questions: string[];
+  hours: string | null;
+}
+
+/** What the window is told before anybody is known. */
+interface Opening {
+  widget: Config;
+  team: Team | null;
+  assistant: { answers: boolean };
+}
+
+/** The conversation as the server says it, beside its lines. */
+interface Thereof {
+  agent_read_at: number | null;
+  visitor_read_at?: number | null;
+  handover_at?: number | null;
+  handover_by?: string | null;
+  status: string;
+  reachable?: boolean;
 }
 
 interface Line {
@@ -47,18 +75,9 @@ interface Line {
   failed?: boolean;
 }
 
-type Stage = 'loading' | 'unavailable' | 'signin' | 'introduce' | 'ready' | 'ended';
-
-/** One of the visitor's own chats, as the list of earlier ones shows it. */
-interface Summary {
-  id: string;
-  status: 'open' | 'resolved';
-  created_at: number;
-  last_message_at: number | null;
-  said: string;
-  unread: number;
-  current: boolean;
-}
+type Stage = 'loading' | 'unavailable' | 'signin' | 'ready' | 'ended';
+/** Where in the window they are: the start page, the conversation, or the list of all their chats. */
+type View = 'home' | 'talk' | 'chats';
 
 const widgetId = decodeURIComponent(window.location.pathname.split('/')[2] ?? '');
 const base = `/w/${encodeURIComponent(widgetId)}`;
@@ -128,21 +147,6 @@ function storedSession(): string {
 }
 
 /**
- * Black or white, whichever has more contrast on the site's colour.
- *
- * Compared, not cut at a guess: the cut used to be at luminance 0.4, which put
- * white on a mid red (#e5383b) at 4.2:1 — below what text needs — where black
- * reads at 5:1. Pure black and white, because whichever wins then clears 4.5:1
- * on every colour there is.
- */
-function inkFor(hex: string): string {
-  const [r, g, b] = [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255)
-    .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-  const light = 0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05;
-  return light / 0.05 > 1.05 / light ? '#000000' : '#ffffff';
-}
-
-/**
  * How long the stream may take to echo the visitor's own line before the
  * window stops trusting it, and how often it then asks for the thread itself.
  *
@@ -162,16 +166,48 @@ const POLL_MS = 3000;
 const merge = (lines: Line[], line: Line): Line[] =>
   [...lines.filter((one) => one.id !== line.id), line].sort((a, b) => a.created_at - b.created_at || a.seq - b.seq);
 
+/**
+ * A line the server knows, into what the window shows. The visitor's own can
+ * arrive before the post that sent it has answered — on the stream, or in the
+ * first reading of a conversation that line has just opened. It replaces the
+ * pending copy, or the window shows it twice until the answer arrives.
+ */
+const hear = (lines: Line[], line: Line): Line[] => merge(
+  line.author === 'visitor' ? lines.filter((one) => !(one.pending && one.body === line.body)) : lines,
+  line,
+);
+
+/** What the loader said in the address, before it could say anything else: the page this window stands on is dark, or is not. */
+const askedTheme = new URLSearchParams(window.location.search).get('theme');
+const startsDark = askedTheme ? askedTheme === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+
 export function VisitorChat() {
   const [config, setConfig] = useState<Config | null>(null);
+  const [team, setTeam] = useState<Team | null>(null);
   const [stage, setStage] = useState<Stage>('loading');
+  const [view, setView] = useState<View>('home');
+  /** Whether the first reading of the conversation is in, and with it where to begin. */
+  const [settled, setSettled] = useState(false);
   const [session, setSession] = useState('');
+  /** The same, for what runs between two drawings: a line and its picture may go in one breath. */
+  const held = useRef('');
+  const hold = (next: string) => { held.current = next; setSession(next); };
+  /** An address the visitor's answers can go to is known. */
+  const [reachable, setReachable] = useState(false);
+  /** The one they just gave, to say back. */
+  const [leftAt, setLeftAt] = useState('');
+  const [dark, setDark] = useState(startsDark);
   const [lines, setLines] = useState<Line[]>([]);
   const [agentRead, setAgentRead] = useState<number | null>(null);
   const [agentTyping, setAgentTyping] = useState(false);
   const [attached, setAttached] = useState<ConversationFile[]>([]);
   const [notice, setNotice] = useState('');
-  const [open, setOpen] = useState(true);
+  /**
+   * Whether the panel is showing. Unknown until the loader says: a frame may
+   * have been put on a page quietly, to listen, and an answer read out to a
+   * closed panel is an answer nobody saw.
+   */
+  const [open, setOpen] = useState<boolean | null>(framed ? null : true);
   /**
    * Whether the host's panel fills the screen, and whether its loader can.
    * The loader says both: it owns the panel, and a site still serving an older
@@ -184,6 +220,10 @@ export function VisitorChat() {
   // (`navigate` in the loader's options). Until it says so, a screen the
   // assistant names is its words.
   const [canNavigate, setCanNavigate] = useState(false);
+  /** The panel is the small one beside the button: the newest answer, and nothing to do but read it. */
+  const [peeking, setPeeking] = useState(false);
+  /** The answer waved away; the next one shows again. */
+  const dismissed = useRef('');
   const [images, setImages] = useState<Record<string, string>>({});
   /** Bumped to open the stream again after it closed for a reason that was not the session. */
   const [attempt, setAttempt] = useState(0);
@@ -199,9 +239,8 @@ export function VisitorChat() {
   const [assistant, setAssistant] = useState<{ answers: boolean; sees: string[] }>({ answers: false, sees: [] });
   /** Resolved by the team or by the visitor; writing on reopens it. */
   const [resolved, setResolved] = useState(false);
-  /** The visitor's chats with this widget, this one among them; the list shows when `browsing`. */
+  /** The visitor's chats with this widget, this one among them. */
   const [earlier, setEarlier] = useState<Summary[]>([]);
-  const [browsing, setBrowsing] = useState(false);
   const retried = useRef(0);
   const readUpTo = useRef(0);
   const unread = useRef(0);
@@ -217,28 +256,42 @@ export function VisitorChat() {
   const begin = async (widget: Config) => {
     if (widget.identity === 'anonymous') {
       const kept = storedSession();
-      setSession(kept);
-      setStage(kept ? 'ready' : 'introduce');
+      hold(kept);
+      // Nobody known, and nobody asked: their first line opens the session.
+      setSettled(!kept);
+      setStage('ready');
       return;
     }
     const token = await askToken();
     if (!token) return setStage('signin');
     try {
       const opened = await call<{ session: string }>('/session', '', { method: 'POST', body: JSON.stringify({ token }) });
-      setSession(opened.session);
+      hold(opened.session);
       setStage('ready');
     } catch {
       setStage('signin');
     }
   };
 
+  /** Forget an anonymous visitor's session: over, and the next line opens a new one. */
+  const forget = () => {
+    try { localStorage.removeItem(STORE); } catch { /* storage refused */ }
+    hold('');
+    setReachable(false);
+    setLeftAt('');
+  };
+
   /** The session ran out: a signed visitor asks the host again, once; an anonymous one starts over. */
   const ended = () => {
     if (!config) return;
     if (config.identity === 'anonymous') {
-      try { localStorage.removeItem(STORE); } catch { /* storage refused */ }
-      setSession('');
-      setStage('introduce');
+      forget();
+      setLines([]);
+      setResolved(false);
+      setHandedOver(null);
+      setHandedBy(null);
+      setView('home');
+      setSettled(true);
     } else if (retried.current++ < 1) {
       setStage('loading');
       void begin(config);
@@ -247,11 +300,17 @@ export function VisitorChat() {
     }
   };
 
+  const settleOpening = ({ widget, team: here, assistant: model }: Opening) => {
+    setConfig(widget);
+    setTeam(here ?? null);
+    setAssistant((now) => ({ ...now, answers: !!model?.answers }));
+  };
+
   useEffect(() => {
-    call<{ widget: Config }>('/config')
-      .then(({ widget }) => {
-        setConfig(widget);
-        return begin(widget);
+    call<Opening>('/config')
+      .then((opening) => {
+        settleOpening(opening);
+        return begin(opening.widget);
       })
       .catch(() => setStage('unavailable'));
     // The host says whether the panel is showing; an answer that arrives while
@@ -259,6 +318,8 @@ export function VisitorChat() {
     const heard = (event: MessageEvent) => {
       if (event.source !== window.parent || event.data?.type !== 'kolibri-chat:visibility') return;
       setOpen(!!event.data.open);
+      setPeeking(!!event.data.peek);
+      if (typeof event.data.dark === 'boolean') setDark(event.data.dark);
       setFull(!!event.data.full);
       setCanExpand(!!event.data.canExpand);
       setCanNavigate(!!event.data.canNavigate);
@@ -267,8 +328,43 @@ export function VisitorChat() {
     // Asked rather than waited for: the loader's own message, sent when it
     // opened the panel, may have arrived before this page was listening.
     tell({ type: 'kolibri-chat:hello' });
-    return () => window.removeEventListener('message', heard);
+    // A loader from before it answered: the frame it made was always one
+    // somebody had just opened.
+    const assume = window.setTimeout(() => setOpen((now) => now ?? true), 1500);
+    return () => {
+      window.clearTimeout(assume);
+      window.removeEventListener('message', heard);
+    };
   }, []);
+
+  // The page's own light or dark, and the site's colour in it.
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.theme = dark ? 'dark' : 'light';
+    const colours = siteColours(config?.color ?? null, dark);
+    for (const [name, value] of Object.entries(colours)) root.style.setProperty(name, value);
+    return () => { for (const name of Object.keys(colours)) root.style.removeProperty(name); };
+  }, [config?.color, dark]);
+
+  // Who is here may have changed since the panel was last open.
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (open && !wasOpen.current && config) void call<Opening>('/config').then(settleOpening).catch(() => undefined);
+    wasOpen.current = !!open;
+    // Hidden, a thread cannot follow its newest line; shown again, it starts there.
+    if (open) document.querySelector('.thread')?.scrollTo({ top: Number.MAX_SAFE_INTEGER });
+    // The keyboard goes to the field the panel is for — not on a phone, where it would cover the page it opened on.
+    if (open && SEND_ON_ENTER) document.querySelector<HTMLTextAreaElement>('textarea')?.focus();
+  }, [open]);
+
+  /** What the server says about the conversation, beside its lines. */
+  const thereof = (said: Thereof) => {
+    setAgentRead(said.agent_read_at);
+    setHandedOver(said.handover_at ?? null);
+    setHandedBy(said.handover_by ?? null);
+    setResolved(said.status === 'resolved');
+    setReachable(!!said.reachable);
+  };
 
   // The thread, then the stream of what is said next.
   useEffect(() => {
@@ -276,20 +372,20 @@ export function VisitorChat() {
     let source: EventSource | null = null;
     let alive = true;
     let typingTimer = 0;
-    call<{
-      messages: Line[];
-      conversation: { agent_read_at: number | null; handover_at?: number | null; handover_by?: string | null; status: string };
-      assistant?: { answers: boolean; sees: string[] };
-    }>('/messages', session)
+    call<{ messages: Line[]; conversation: Thereof; assistant?: { answers: boolean; sees: string[] } }>('/messages', session)
       .then((history) => {
         if (!alive) return;
-        setLines(history.messages);
+        // Kept: a line of theirs still on its way. The first one opens the
+        // session this is the first reading of.
+        setLines((now) => history.messages.reduce(hear, now.filter((line) => line.pending || line.failed)));
         setAssistant(history.assistant ?? { answers: false, sees: [] });
-        setAgentRead(history.conversation.agent_read_at);
-        setHandedOver(history.conversation.handover_at ?? null);
-        setHandedBy(history.conversation.handover_by ?? null);
-        setResolved(history.conversation.status === 'resolved');
-        readUpTo.current = Math.max(readUpTo.current, ...history.messages.map((line) => line.created_at), 0);
+        thereof(history.conversation);
+        readUpTo.current = history.conversation.visitor_read_at ?? 0;
+        if (!settled) {
+          // Where they left off, if they were in the middle of something.
+          setView(history.messages.length && history.conversation.status !== 'resolved' ? 'talk' : 'home');
+          setSettled(true);
+        }
         const after = Math.max(0, ...history.messages.map((line) => line.seq));
         source = new EventSource(`${base}/stream?session=${encodeURIComponent(session)}&after=${after}`);
         // Anything the stream says is a sign it is getting through.
@@ -300,13 +396,7 @@ export function VisitorChat() {
         for (const type of ['message', 'gone', 'read', 'handover', 'status', 'elsewhere', 'typing']) source.addEventListener(type, heard);
         source.addEventListener('message', (event) => {
           const line = JSON.parse((event as MessageEvent).data) as Line;
-          // The visitor's own line can come back on the stream before the post
-          // that sent it has answered. It replaces the pending copy here, or the
-          // window shows it twice until the answer arrives.
-          setLines((now) => merge(
-            line.author === 'visitor' ? now.filter((one) => !(one.pending && one.body === line.body)) : now,
-            line,
-          ));
+          setLines((now) => hear(now, line));
           if (line.author !== 'visitor') setAgentTyping(false);
         });
         source.addEventListener('gone', (event) => {
@@ -359,17 +449,11 @@ export function VisitorChat() {
     if (!stalled || stage !== 'ready' || !session) return undefined;
     let alive = true;
     const poll = () => {
-      call<{
-        messages: Line[];
-        conversation: { agent_read_at: number | null; handover_at?: number | null; handover_by?: string | null; status: string };
-      }>('/messages', session)
+      call<{ messages: Line[]; conversation: Thereof }>('/messages', session)
         .then((history) => {
           if (!alive) return;
-          setLines((now) => history.messages.reduce(merge, now));
-          setAgentRead(history.conversation.agent_read_at);
-          setHandedOver(history.conversation.handover_at ?? null);
-          setHandedBy(history.conversation.handover_by ?? null);
-          setResolved(history.conversation.status === 'resolved');
+          setLines((now) => history.messages.reduce(hear, now));
+          thereof(history.conversation);
         })
         .catch((error) => { if (error instanceof Ended && alive) ended(); });
     };
@@ -397,20 +481,38 @@ export function VisitorChat() {
     if (open && stage === 'ready') listChats();
   }, [open]);
 
-  // Read while it is on screen; counted as unread for the host's badge while it is not.
+  // Read while it is on screen; counted as unread for the host's badge while it
+  // is not — and the newest of them shown small, unless it was waved away.
   useEffect(() => {
-    const newest = lines.filter((line) => line.author !== 'visitor').reduce((at, line) => Math.max(at, line.created_at), 0);
-    if (!newest || newest <= readUpTo.current) return;
-    if (open && document.visibilityState === 'visible') {
+    const heard = lines.filter((line) => line.author !== 'visitor');
+    const newest = heard.reduce((at, line) => Math.max(at, line.created_at), 0);
+    if (!newest || newest <= readUpTo.current || open === null) return;
+    if (open && view === 'talk' && document.visibilityState === 'visible') {
       readUpTo.current = newest;
       unread.current = 0;
       tell({ type: 'kolibri-chat:unread', count: 0 });
       void call('/read', session, { method: 'POST', body: '{}' }).catch(() => undefined);
     } else {
-      unread.current = lines.filter((line) => line.author !== 'visitor' && line.created_at > readUpTo.current).length;
-      tell({ type: 'kolibri-chat:unread', count: unread.current });
+      unread.current = heard.filter((line) => line.created_at > readUpTo.current).length;
+      tell({ type: 'kolibri-chat:unread', count: unread.current, peek: heard[heard.length - 1].id !== dismissed.current });
     }
-  }, [lines, open, session]);
+  }, [lines, open, view, session]);
+
+  /**
+   * Whether the loader should listen on the site's next page.
+   *
+   * A page load takes the frame with it, and the answer that came after it
+   * went unseen until somebody pressed the button again. So a visitor who has
+   * written, and whose chat is not finished, is listened for; anybody else
+   * still costs the site nothing before the press.
+   */
+  const waitingFor = stage === 'ready' && settled && !resolved && lines.some((line) => line.author === 'visitor');
+  useEffect(() => {
+    if (stage === 'ready' && settled) tell({ type: 'kolibri-chat:remember', on: waitingFor });
+  }, [waitingFor, stage, settled]);
+
+  // A phone gives a conversation the whole screen and a start page a sheet.
+  useEffect(() => { tell({ type: 'kolibri-chat:view', talk: view !== 'home' }); }, [view]);
 
   // Pictures come through this session, so they are fetched with it and shown from memory.
   useEffect(() => {
@@ -456,22 +558,75 @@ export function VisitorChat() {
     await call('/context', session, { method: 'POST', body: JSON.stringify({ token }) }).catch(() => undefined);
   };
 
-  const send = async (body: string, files = attached, replacing?: string) => {
+  /** The field no person sees and a program fills in; sent with the session it would open. */
+  const trap = useRef<HTMLInputElement>(null);
+  const opening = useRef<Promise<string> | null>(null);
+
+  /**
+   * The session to write under: the one there is, or one opened now.
+   *
+   * Opened by the first line — or the first picture — rather than by a form
+   * before it. Once, however many ask while it is on its way.
+   */
+  const toWrite = async (): Promise<string> => {
+    // From the start page, after the last chat was finished: a new chat, not
+    // another line under "resolved".
+    if (held.current && view === 'home' && resolved && lines.length) return await switchTo('/conversations', 'home') || held.current;
+    if (held.current) return held.current;
+    opening.current ??= call<{ session: string; expiresAt: number }>('/session', '', {
+      method: 'POST', body: JSON.stringify({ website: trap.current?.value ?? '' }),
+    }).then((opened) => {
+      keep(opened);
+      hold(opened.session);
+      return opened.session;
+    }).finally(() => { opening.current = null; });
+    return opening.current;
+  };
+
+  const send = async (body: string, files = attached, replacing?: string, again = false): Promise<void> => {
     setAttached([]);
     setNotice('');
+    const temp = replacing ?? `local-${Date.now()}`;
+    const draw = () => setLines((now) => merge(now, {
+      id: temp, author: 'visitor', agent: null, body, files, created_at: Date.now(), seq: 0, pending: true,
+    }));
+    const from = view;
+    // A new chat clears the old one's lines, so the new line is drawn after it.
+    if (from !== 'home' || !resolved) draw();
+    let under: string;
+    try {
+      under = await toWrite();
+    } catch {
+      draw();
+      setView('talk');
+      setLines((now) => now.map((line) => (line.id === temp ? { ...line, pending: false, failed: true } : line)));
+      return;
+    }
+    draw();
     // Writing into a resolved chat reopens it; the server does the same.
     setResolved(false);
-    const temp = replacing ?? `local-${Date.now()}`;
-    setLines((now) => merge(now, { id: temp, author: 'visitor', agent: null, body, files, created_at: Date.now(), seq: 0, pending: true }));
+    setView('talk');
     await freshenContext();
     // Taken before the post: the echo can arrive before the post has answered.
     const sentAt = Date.now();
     try {
-      const { message } = await call<{ message: Line }>('/messages', session, { method: 'POST', body: JSON.stringify({ body, files }) });
+      // `keepalive`: sent, and on to the site's next page before it has arrived.
+      // A page takes its requests with it when it goes; this one is finished.
+      const { message } = await call<{ message: Line }>('/messages', under, { method: 'POST', body: JSON.stringify({ body, files }), keepalive: true });
       setLines((now) => merge(now.filter((line) => line.id !== temp), message));
       window.setTimeout(() => { if (heardAt.current < sentAt) setStalled(true); }, STREAM_GRACE_MS);
     } catch (error) {
-      if (error instanceof Ended) return ended();
+      if (error instanceof Ended) {
+        // A session that ran out is no reason to lose what they wrote: an
+        // anonymous visitor's next one asks nothing of them. The pictures were
+        // signed for the conversation that is gone.
+        if (config?.identity === 'anonymous' && !again) {
+          forget();
+          setLines((now) => now.filter((line) => line.id === temp));
+          return send(body, [], temp, true);
+        }
+        return ended();
+      }
       setLines((now) => now.map((line) => (line.id === temp ? { ...line, pending: false, failed: true } : line)));
     }
   };
@@ -479,13 +634,14 @@ export function VisitorChat() {
   const attach = async (file: File) => {
     setNotice('');
     try {
+      const under = await toWrite();
       const response = await fetch(`${base}/files`, {
         method: 'POST',
         body: file,
         headers: {
           'content-type': file.type || 'image/png',
           'x-filename': encodeURIComponent(file.name || 'screenshot.png'),
-          'x-widget-session': session,
+          'x-widget-session': under,
         },
       });
       if (response.status === 401) return ended();
@@ -496,6 +652,20 @@ export function VisitorChat() {
       setAttached((now) => [...now, stored]);
     } catch {
       setNotice(words.uploadFailed);
+    }
+  };
+
+  /** An address for the answer, given once they have to wait for one. */
+  const leave = async (email: string): Promise<boolean> => {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return false;
+    try {
+      await call('/contact', held.current, { method: 'POST', body: JSON.stringify({ email }) });
+      setReachable(true);
+      setLeftAt(email);
+      return true;
+    } catch (error) {
+      if (error instanceof Ended) ended();
+      return false;
     }
   };
 
@@ -513,349 +683,264 @@ export function VisitorChat() {
    * under a session of its own. The stream and the thread follow the session;
    * an anonymous visitor's next page opens this one.
    */
-  const switchTo = async (path: string) => {
+  const switchTo = async (path: string, then: View): Promise<string> => {
     setNotice('');
     try {
-      const opened = await call<{ session: string; expiresAt: number }>(path, session, { method: 'POST', body: '{}' });
+      const opened = await call<{ session: string; expiresAt: number }>(path, held.current, { method: 'POST', body: '{}' });
       if (config?.identity === 'anonymous') keep(opened);
       setLines([]);
       // A picture waiting to go was signed for the conversation being left.
       setAttached([]);
       setAgentRead(null);
       setHandedOver(null);
+      setHandedBy(null);
       setResolved(false);
-      setBrowsing(false);
-      setSession(opened.session);
+      setView(then);
+      hold(opened.session);
+      return opened.session;
     } catch (error) {
       if (error instanceof Ended) ended();
       else setNotice(words.unavailable);
+      return '';
     }
   };
-  const startOver = () => switchTo('/conversations');
-  const others = earlier.filter((chat) => !chat.current);
+  const openChat = (chat: Summary) => {
+    if (chat.current) setView('talk');
+    else void switchTo(`/conversations/${encodeURIComponent(chat.id)}/open`, 'talk');
+  };
 
-  const accent = config?.color ?? null;
-  // The site's colour on the send button, the header and the visitor's own lines.
-  const ink = accent ? inkFor(accent) : '';
-  const style = (accent ? {
-    '--thread-accent': accent,
-    '--thread-accent-fg': ink,
-    '--thread-mine-bg': accent,
-    '--thread-mine-fg': ink,
-    '--thread-mine-meta': ink === '#ffffff' ? 'rgb(255 255 255 / 75%)' : 'rgb(0 0 0 / 60%)',
-  } : {}) as CSSProperties;
+  /* ------------------------------------------------- what is being waited for */
 
-  const threadLines: ThreadLine[] = [
-    ...(config?.greeting || stage === 'ready' ? [{
-      id: 'greeting',
-      mine: false,
-      author: config?.name,
-      avatar: <TeamMark />,
-      body: config?.greeting || words.welcome,
-      at: lines[0]?.created_at ?? Date.now(),
-    }] : []),
-    ...lines.map((line): ThreadLine => ({
-      id: line.id,
-      mine: line.author === 'visitor',
-      author: line.author === 'bot' ? words.assistant : (line.agent ?? words.team),
-      avatar: <TeamMark />,
-      // The team's and the assistant's lines may hold a table or a chart, and
-      // the team's a link; the visitor's own stay exactly the text they typed.
-      body: line.author === 'visitor' || !line.body
-        ? line.body
-        : (
-          <RichText
-            source={line.body}
-            tableLabel={words.chartTable}
-            locale={locale}
-            teamLinks={line.author === 'agent'}
-            linkAllow={line.author === 'bot' ? line.links : undefined}
-            onAppLink={line.author === 'bot' && canNavigate ? (path) => tell({ type: 'kolibri-chat:navigate', path }) : undefined}
-          />
-        ),
-      at: line.created_at,
-      pending: line.pending,
-      below: line.sources?.length
-        ? <span className="mt-0.5 px-1 text-caption text-muted">{words.sources}: <Sources line={line} /></span>
-        : undefined,
-      failed: line.failed ? (
-        <button type="button" className="underline" onClick={() => void send(line.body, line.files, line.id)}>
-          {words.sendFailed} {words.retry}
-        </button>
-      ) : undefined,
-      files: line.files.map((file) => ({
-        key: file.hash, name: file.name, type: file.type, src: images[file.hash] || null, width: file.width, height: file.height,
-      })),
-    })),
+  const asked = lines.some((line) => line.author === 'visitor');
+  const answered = [...lines].reverse().find((line) => line.author !== 'visitor');
+  /**
+   * A person has answered since one was asked for. *Not before* the hand-over
+   * and not only after it: a member who steps in unasked is the hand-over, so
+   * the two are one moment — and asking for a later line left "a person will
+   * answer here" standing under the person's answer.
+   */
+  const personCame = lines.some((line) => line.author === 'agent' && line.created_at >= (handedOver ?? 0));
+  const modelAnswers = assistant.answers && modelMayAnswer({ handover_at: handedOver, handover_by: handedBy });
+  const waiting = asked && !resolved && !personCame && (!!handedOver || !assistant.answers);
+  /** Nobody of the team is there: known only where the widget says who is. */
+  const away = !!team && !team.here.length;
+  const last = lines[lines.length - 1];
+  const askPerson = () => {
+    setHandedOver(Date.now());
+    void call('/handover', session, { method: 'POST', body: '{}' }).catch(() => undefined);
+  };
+
+  const site = config?.name ?? '';
+  const threadLines: ThreadLine[] = lines.flatMap((line, index): ThreadLine[] => {
+    const person = line.author === 'agent' ? line.agent ?? words.team : null;
+    // The first line of a colleague's who has not spoken here yet: they came in.
+    const arrives = !!person && !lines.slice(0, index).some((before) => before.author === 'agent' && before.agent === line.agent);
+    // The assistant's newest answer, nobody asked for yet: did it help, or is it a person's question.
+    const offers = line.author === 'bot' && line === last && !handedOver && !resolved;
+    const sources = line.source_links ?? (line.sources ?? []).map((title) => ({ title, url: null }));
+    return [
+      ...(arrives ? [{ id: `${line.id}-joined`, note: true, mine: false, at: line.created_at, body: words.joined.replace('{name}', person) }] : []),
+      {
+        id: line.id,
+        mine: line.author === 'visitor',
+        open: line.author === 'bot',
+        author: line.author === 'bot' ? words.assistant : person ?? undefined,
+        avatar: person ? <Face name={person} /> : <SiteMark name={site} />,
+        // The team's and the assistant's lines may hold a table or a chart, and
+        // the team's a link; the visitor's own stay exactly the text they typed.
+        body: line.author === 'visitor' || !line.body
+          ? line.body
+          : (
+            <RichText
+              source={line.body}
+              tableLabel={words.chartTable}
+              locale={locale}
+              teamLinks={line.author === 'agent'}
+              linkAllow={line.author === 'bot' ? line.links : undefined}
+              onAppLink={line.author === 'bot' && canNavigate ? (path) => tell({ type: 'kolibri-chat:navigate', path }) : undefined}
+            />
+          ),
+        at: line.created_at,
+        pending: line.pending,
+        below: sources.length || offers ? (
+          <>
+            {sources.length > 0 && <Sources sources={sources} label={words.sources} />}
+            {offers && (
+              <div className="mt-2.5 flex flex-wrap gap-2">
+                <Offer onClick={resolve}>{words.helped}</Offer>
+                <Offer onClick={askPerson}>{words.person}</Offer>
+              </div>
+            )}
+          </>
+        ) : undefined,
+        failed: line.failed ? (
+          <button type="button" className="underline" onClick={() => void send(line.body, line.files, line.id)}>
+            {words.sendFailed} {words.retry}
+          </button>
+        ) : undefined,
+        files: line.files.map((file) => ({
+          key: file.hash, name: file.name, type: file.type, src: images[file.hash] || null, width: file.width, height: file.height,
+        })),
+      },
+    ];
+  });
+
+  const person = answered?.author === 'agent' ? answered.agent ?? words.team : null;
+  const notice1 = assistant.answers
+    ? [words.aiNotice, assistant.sees.length ? words.aiSees.replace('{fields}', assistant.sees.join(', ')) : ''].filter(Boolean).join(' ')
+    : words.replyByEmail;
+  const closer = framed && <Tool icon="chevronDown" label={words.close} onClick={() => tell({ type: 'kolibri-chat:close' })} />;
+  const more: MenuRow[] = [
+    ...(asked && !resolved ? [{ label: words.resolve, icon: 'check' as const, run: resolve }] : []),
+    ...(framed && canExpand ? [{ label: full ? words.collapse : words.expand, icon: full ? 'collapse' as const : 'expand' as const, run: () => expand(!full) }] : []),
   ];
+  const pictures = attached.length ? (
+    <div className="flex flex-wrap gap-1.5 text-label text-muted">
+      {attached.map((file) => (
+        <span key={file.hash} className="inline-flex items-center gap-1 rounded-sm border border-line px-2 py-0.5">
+          <Icon name="image" size={12} /> <span className="max-w-[160px] truncate">{file.name}</span>
+        </span>
+      ))}
+    </div>
+  ) : undefined;
+  const typing = (now: boolean) => {
+    if (session) void call('/typing', session, { method: 'POST', body: JSON.stringify({ typing: now }) }).catch(() => undefined);
+  };
+  const troubled = notice && <p className="m-0 px-5 pb-1 text-label text-danger" role="alert">{notice}</p>;
+  /** Nothing to talk in yet, or no more: said under the site's name, with the way out. */
+  const alone = (said: string) => (
+    <>
+      <header className="flex min-h-[60px] flex-none items-center gap-2 ps-5 pe-3">
+        <strong className="min-w-0 flex-1 truncate text-title font-bold text-accent">{site}</strong>
+        {closer}
+      </header>
+      <Middle>{said}</Middle>
+    </>
+  );
 
   return (
-    <div className="flex h-full flex-col bg-bg" style={style}>
-      <header
-        className="flex flex-none items-center gap-2 px-4 py-3"
-        style={{ background: 'var(--thread-accent, var(--accent))', color: 'var(--thread-accent-fg, var(--accent-fg))' }}
-      >
-        <strong className="min-w-0 flex-1 truncate text-title">{config?.name ?? ''}</strong>
-        {stage === 'ready' && others.length > 0 && !browsing && (
-          <button
-            type="button"
-            className="relative inline-flex size-8 items-center justify-center rounded-full hover:bg-black/10"
-            aria-label={words.earlier}
-            title={words.earlier}
-            onClick={() => { listChats(); setBrowsing(true); }}
-          >
-            <Icon name="clock" size={16} />
-            {/* An answer in an earlier chat would otherwise reach them only by email. */}
-            {others.some((chat) => chat.unread > 0) && (
-              <span className="absolute right-1 top-1 size-2 rounded-full bg-danger ring-2 ring-white" />
-            )}
-          </button>
-        )}
-        {stage === 'ready' && !browsing && !resolved && lines.length > 0 && (
-          <button
-            type="button"
-            className="inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-label font-medium hover:bg-black/10"
-            title={words.resolve}
-            onClick={resolve}
-          >
-            <Icon name="check" size={14} /> {words.done}
-          </button>
-        )}
-        {framed && canExpand && (
-          <button
-            type="button"
-            className="inline-flex size-8 items-center justify-center rounded-full hover:bg-black/10"
-            aria-label={full ? words.collapse : words.expand}
-            aria-pressed={full}
-            title={full ? words.collapse : words.expand}
-            onClick={() => expand(!full)}
-          >
-            <Icon name={full ? 'collapse' : 'expand'} size={16} />
-          </button>
-        )}
-        {framed && (
-          <button
-            type="button"
-            className="inline-flex size-8 items-center justify-center rounded-full hover:bg-black/10"
-            aria-label={words.close}
-            title={words.close}
-            onClick={() => tell({ type: 'kolibri-chat:close' })}
-          >
-            <Icon name="close" size={16} />
-          </button>
-        )}
-      </header>
+    <>
+    {peeking && answered && (
+      <Peek
+        line={answered} site={site} words={words}
+        onRead={() => { setView('talk'); tell({ type: 'kolibri-chat:open' }); }}
+        onDismiss={() => { dismissed.current = answered.id; tell({ type: 'kolibri-chat:dismiss' }); }}
+      />
+    )}
+    {/* Kept while the small one shows, with whatever is half written in it. */}
+    <main className={peeking ? 'hidden' : 'flex h-full flex-col bg-bg text-title text-fg'}>
+      {/* A program filling in every input it finds fills in this one too, and the server turns it away. */}
+      <input
+        ref={trap} type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" defaultValue=""
+        style={{ position: 'absolute', left: '-10000px', width: 200 }}
+      />
+      {stage === 'loading' && alone(words.connecting)}
+      {stage === 'ready' && !settled && alone(words.connecting)}
+      {stage === 'unavailable' && alone(words.unavailable)}
+      {stage === 'signin' && alone(words.notSignedIn)}
+      {stage === 'ended' && alone(words.ended)}
 
-      <main className="flex min-h-0 flex-1 flex-col">
-      {stage === 'loading' && <Middle>{words.connecting}</Middle>}
-      {stage === 'unavailable' && <Middle>{words.unavailable}</Middle>}
-      {stage === 'signin' && <Middle>{words.notSignedIn}</Middle>}
-      {stage === 'ended' && <Middle>{words.ended}</Middle>}
-      {stage === 'introduce' && config && (
-        <Introduce
-          greeting={config.greeting || words.welcome}
-          onStart={async (values) => {
-            const opened = await call<{ session: string; expiresAt: number }>('/session', '', { method: 'POST', body: JSON.stringify(values) });
-            keep(opened);
-            setSession(opened.session);
-            setStage('ready');
-          }}
+      {stage === 'ready' && settled && view === 'home' && config && (
+        <Home
+          name={site}
+          greeting={config.greeting}
+          hours={config.hours ?? null}
+          team={team}
+          questions={config.questions ?? []}
+          chats={earlier}
+          notice={notice1}
+          words={words}
+          close={closer}
+          onAsk={(question) => void send(question, [])}
+          onOpen={openChat}
+          onAll={() => setView('chats')}
+          composer={(
+            <>
+              {troubled}
+              <Composer
+                words={words}
+                inside="card"
+                className="border-t-0 bg-transparent px-4 pt-0 pb-0"
+                placeholder={words.askHere}
+                autoFocus={SEND_ON_ENTER}
+                onSend={(body) => send(body)}
+                onAttach={(file) => void attach(file)}
+                attached={pictures}
+              />
+            </>
+          )}
         />
       )}
-      {stage === 'ready' && browsing && (
-        <Chats chats={earlier} onBack={() => setBrowsing(false)} onOpen={(chat) => void (chat.current ? setBrowsing(false) : switchTo(`/conversations/${encodeURIComponent(chat.id)}/open`))} />
-      )}
-      {stage === 'ready' && !browsing && (
+
+      {stage === 'ready' && settled && view === 'chats' && (
         <>
-          {assistant.answers && modelMayAnswer({ handover_at: handedOver, handover_by: handedBy }) && (
-            <p className="m-0 px-4 pt-2 text-center text-label text-muted" role="note">
-              {words.aiNotice}
-              {assistant.sees.length > 0 && ` ${words.aiSees.replace('{fields}', assistant.sees.join(', '))}`}
-            </p>
-          )}
-          <Thread words={words} lines={threadLines} typing={agentTyping ? words.team : false} seenAt={agentRead} />
-          {/* While the model is answering, a person is one click away; once one
-              is coming, the visitor is told rather than left to wonder. */}
-          {!handedOver && lines.some((line) => line.author === 'bot') && (
-            <div className="flex justify-center pb-1">
-              <button
-                type="button"
-                className="rounded-full border border-line px-3 py-1 text-label text-soft hover:bg-hover"
-                onClick={() => {
-                  setHandedOver(Date.now());
-                  void call('/handover', session, { method: 'POST', body: '{}' }).catch(() => undefined);
-                }}
-              >
-                {words.person}
-              </button>
+          <header className="flex-none border-b border-line">
+            <div className="mx-auto flex min-h-[60px] w-full max-w-[720px] items-center gap-1 py-2 pe-3 ps-1.5">
+              <Tool icon="chevronLeft" label={words.home} onClick={() => setView('home')} />
+              <h1 className="m-0 min-w-0 flex-1 truncate text-title font-semibold">{words.earlier}</h1>
+              {closer}
             </div>
-          )}
-          {!!handedOver && !lines.some((line) => line.author === 'agent' && line.created_at > handedOver) && lines.some((line) => line.author === 'bot') && (
-            <p className="m-0 px-4 pb-1 text-center text-label text-muted">{words.personComing}</p>
-          )}
-          {/* Resolved — by the team or by the visitor — is said, not left to be
-              guessed from silence. Writing on reopens it; a new chat starts clean. */}
-          {resolved && (
-            <div className="mx-3 mb-1.5 flex flex-col items-center gap-2 rounded border border-line bg-raised px-3 py-2.5 text-center" role="status">
-              <p className="m-0 text-label text-soft">{words.resolvedNotice}</p>
-              <button
-                type="button"
-                className="rounded-full px-3 py-1 text-label font-medium"
-                style={{ background: 'var(--thread-accent, var(--accent))', color: 'var(--thread-accent-fg, var(--accent-fg))' }}
-                onClick={() => void startOver()}
-              >
-                {words.newChat}
-              </button>
-            </div>
-          )}
-          {notice && <p className="m-0 px-4 pb-1 text-label text-danger">{notice}</p>}
+          </header>
+          <div className="mx-auto min-h-0 w-full max-w-[720px] flex-1 overflow-y-auto px-5 py-2">
+            <ChatRows chats={earlier} site={site} words={words} onOpen={openChat} />
+          </div>
+        </>
+      )}
+
+      {stage === 'ready' && settled && view === 'talk' && (
+        <>
+          <TalkBar
+            site={site} person={person} assistant={!waiting && (modelAnswers || answered?.author === 'bot')} team={team} hours={config?.hours ?? null} words={words}
+            onBack={() => { listChats(); setView('home'); }}
+          >
+            <More rows={more} label={words.more} />
+            {closer}
+          </TalkBar>
+          <Thread
+            words={words}
+            quiet
+            lines={threadLines}
+            typing={agentTyping ? words.team : false}
+            typingFace={person ? <Face name={person} /> : <SiteMark name={site} />}
+            seenAt={agentRead}
+            after={(waiting || resolved) && (
+              <>
+                {/* Said, not left to be guessed from silence. */}
+                {waiting && !away && <p className="thread-note">{words.personComing}</p>}
+                {waiting && config?.identity === 'anonymous' && !reachable && (
+                  <Reach away={away} hours={config.hours ?? null} words={words} onLeave={leave} />
+                )}
+                {waiting && away && reachable && <p className="thread-note">{[words.nobodyHere, config?.hours].filter(Boolean).join(' ')}</p>}
+                {waiting && leftAt && <p className="thread-note">{words.goesTo.replace('{email}', leftAt)}</p>}
+                {/* Resolved, by the team or by them. Writing on reopens it; a new chat starts clean. */}
+                {resolved && (
+                  <div className="mt-6 flex flex-col items-center gap-3 pb-2 text-center" role="status">
+                    <span className="inline-flex size-9 items-center justify-center rounded-full bg-accent-soft text-accent"><Icon name="check" size={18} /></span>
+                    <p className="m-0 text-balance text-title text-soft">{words.resolvedNotice}</p>
+                    <Offer onClick={() => { listChats(); setView('home'); }}>{words.newChat}</Offer>
+                  </div>
+                )}
+              </>
+            )}
+          />
+          {troubled}
           <Composer
             words={words}
-            autoFocus
+            inside="row"
+            className="mx-auto w-full max-w-[720px] border-t-0 px-3.5 pt-1"
+            autoFocus={SEND_ON_ENTER}
             onSend={(body) => send(body)}
             onAttach={(file) => void attach(file)}
-            onTyping={(typing) => void call('/typing', session, { method: 'POST', body: JSON.stringify({ typing }) }).catch(() => undefined)}
-            attached={attached.length ? (
-              <div className="flex flex-wrap gap-1.5 text-label text-muted">
-                {attached.map((file) => (
-                  <span key={file.hash} className="inline-flex items-center gap-1 rounded-full border border-line px-2 py-0.5">
-                    <Icon name="image" size={12} /> <span className="max-w-[160px] truncate">{file.name}</span>
-                  </span>
-                ))}
-              </div>
-            ) : undefined}
+            onTyping={typing}
+            attached={pictures}
           />
         </>
       )}
-      </main>
-    </div>
-  );
-}
-
-/** The visitor's chats with this widget, newest first: when, the last thing said, done or open, unread. */
-function Chats({ chats, onBack, onOpen }: { chats: Summary[]; onBack: () => void; onOpen: (chat: Summary) => void }) {
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <button type="button" className="flex flex-none items-center gap-1.5 border-b border-line px-4 py-2.5 text-left text-body text-soft hover:bg-hover" onClick={onBack}>
-        <Icon name="chevronLeft" size={14} /> {words.back}
-      </button>
-      <ul className="m-0 flex-1 list-none overflow-y-auto p-2">
-        {chats.map((chat) => (
-          <li key={chat.id}>
-            <button
-              type="button"
-              aria-current={chat.current ? 'true' : undefined}
-              className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-hover aria-[current=true]:bg-active"
-              onClick={() => onOpen(chat)}
-            >
-              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="flex items-center gap-2 text-label text-muted">
-                  <span className="min-w-0 flex-1 truncate">{chat.current ? words.thisChat : words.exact(chat.last_message_at ?? chat.created_at)}</span>
-                  <span className="flex-none">{chat.status === 'resolved' ? words.done : words.stillOpen}</span>
-                </span>
-                <span className={chat.unread ? 'truncate text-body font-semibold text-fg' : 'truncate text-body text-soft'}>
-                  {chat.said || words.noMessages}
-                </span>
-              </span>
-              {chat.unread > 0 && (
-                <span className="mt-1.5 size-2 flex-none rounded-full bg-danger"><span className="sr-only">{words.unread}</span></span>
-              )}
-            </button>
-          </li>
-        ))}
-      </ul>
-    </div>
+    </main>
+    </>
   );
 }
 
 function Middle({ children }: { children: ReactNode }) {
   return <div className="flex flex-1 items-center justify-center p-6 text-center text-body text-muted">{children}</div>;
-}
-
-/** The team's face on its lines: the widget's colour, a chat mark. */
-function TeamMark() {
-  return (
-    <span
-      className="inline-flex size-7 items-center justify-center rounded-full"
-      style={{ background: 'var(--thread-accent, var(--accent))', color: 'var(--thread-accent-fg, var(--accent-fg))' }}
-    >
-      <Icon name="chat" size={14} />
-    </span>
-  );
-}
-
-/**
- * An anonymous visitor, before the first word: a name and an address, both
- * optional, and a field no person can see. A program filling in every input
- * it finds fills in that one too, and the server turns it away.
- */
-function Introduce({ greeting, onStart }: { greeting: string; onStart: (values: Record<string, string>) => Promise<void> }) {
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [website, setWebsite] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
-  return (
-    <form
-      className="flex flex-1 flex-col justify-end gap-3 p-4"
-      onSubmit={async (event) => {
-        event.preventDefault();
-        setBusy(true);
-        setFailed(false);
-        try {
-          await onStart({ name, email, website });
-        } catch {
-          setFailed(true);
-        } finally {
-          setBusy(false);
-        }
-      }}
-    >
-      <p className="m-0 rounded-lg border border-line bg-raised px-3 py-2 text-body">{greeting}</p>
-      <p className="m-0 text-label text-muted">{words.introduce}</p>
-      <Input value={name} autoComplete="name" placeholder={words.name} aria-label={words.name} onChange={(event) => setName(event.target.value)} />
-      <Input type="email" value={email} autoComplete="email" placeholder={words.email} aria-label={words.email} onChange={(event) => setEmail(event.target.value)} />
-      <input
-        type="text"
-        name="website"
-        tabIndex={-1}
-        autoComplete="off"
-        aria-hidden="true"
-        value={website}
-        onChange={(event) => setWebsite(event.target.value)}
-        style={{ position: 'absolute', left: '-10000px', width: 200 }}
-      />
-      {failed && <p className="m-0 text-label text-danger">{words.unavailable}</p>}
-      <Button
-        type="submit"
-        variant="primary"
-        disabled={busy}
-        style={{ background: 'var(--thread-accent, var(--accent))', color: 'var(--thread-accent-fg, var(--accent-fg))' }}
-      >
-        {words.start}
-      </Button>
-      <p className="m-0 text-center text-caption text-muted">{words.replyByEmail}</p>
-    </form>
-  );
-}
-
-/**
- * What a model's answer rests on: each page by the title it had then, and a
- * link where the page has a public address — a help centre's article the
- * visitor can open. A page with none stays its title, as every source was.
- */
-function Sources({ line }: { line: Line }) {
-  const linked = line.source_links ?? (line.sources ?? []).map((title) => ({ title, url: null }));
-  return (
-    <>
-      {linked.map((source, at) => (
-        <span key={`${source.title}-${at}`}>
-          {at > 0 && ', '}
-          {source.url
-            ? <a className="underline" href={source.url} target="_blank" rel="noopener noreferrer">{source.title}</a>
-            : source.title}
-        </span>
-      ))}
-    </>
-  );
 }

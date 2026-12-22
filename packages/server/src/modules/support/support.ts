@@ -374,6 +374,63 @@ export function teamOf(widget: Row, conversation: Row): string[] {
   return [];
 }
 
+/** How far back the usual answer time looks, and how many answers it takes before there is a "usual". */
+const REPLY_WINDOW_MS = 30 * 86_400_000;
+const REPLY_SAMPLES_MIN = 5;
+/** Past this the honest thing to say is nothing: "usually answers in 40 hours" helps nobody. */
+const REPLY_SAY_MAX_MS = 24 * 3600_000;
+const REPLY_CACHE_MS = 10 * 60_000;
+const replyTimes = new Map<string, { at: number; minutes: number | null }>();
+
+/**
+ * How many minutes a visitor of this widget usually waits for a person, or
+ * null where there is nothing honest to say.
+ *
+ * Measured, never typed in: from the visitor's first line — or, where a model
+ * answered first, from the moment a person was asked for — to a member's first
+ * answer, the middle one of the last thirty days. The middle and not the
+ * average, because one question left over a weekend would otherwise speak for
+ * all of them. Fewer than five answers is not a habit yet.
+ *
+ * Kept for ten minutes: every window that opens asks, and the answer moves by
+ * the day.
+ */
+export function usualReplyMinutes(widgetId: string, now = Date.now()): number | null {
+  const kept = replyTimes.get(widgetId);
+  if (kept && now - kept.at < REPLY_CACHE_MS) return kept.minutes;
+  const waits = all<Row>(
+    `SELECT c.handover_at,
+            (SELECT MIN(m.created_at) FROM conversation_messages m
+              WHERE m.conversation_id = c.id AND m.author = 'visitor' AND m.deleted_at IS NULL) AS asked,
+            (SELECT MIN(m.created_at) FROM conversation_messages m
+              WHERE m.conversation_id = c.id AND m.author = 'agent' AND m.deleted_at IS NULL) AS answered
+       FROM conversations c
+      WHERE c.widget_id = ? AND c.deleted_at IS NULL AND c.created_at >= ?
+      ORDER BY c.created_at DESC LIMIT 200`,
+    widgetId, now - REPLY_WINDOW_MS,
+  ).filter((row) => row.asked && row.answered)
+    // A member who steps in unasked is the takeover itself: the wait before it began with the question.
+    .map((row) => Number(row.answered) - (row.handover_at && Number(row.handover_at) < Number(row.answered)
+      ? Number(row.handover_at) : Number(row.asked)))
+    .filter((wait) => wait >= 0)
+    .sort((a, b) => a - b);
+  const middle = waits[Math.floor(waits.length / 2)];
+  const minutes = waits.length < REPLY_SAMPLES_MIN || middle > REPLY_SAY_MAX_MS ? null : Math.max(1, Math.round(middle / 60_000));
+  replyTimes.set(widgetId, { at: now, minutes });
+  return minutes;
+}
+
+/**
+ * Where an answer should go when nobody is there to give it now: typed into the
+ * window after the question, where it was asked for before it.
+ */
+export function leaveAddress(widget: Row, conversation: Row, email: string, name: string | null): void {
+  writeEntity('conversation', String(conversation.id), {
+    visitor_email: email,
+    ...(name && !conversation.visitor_name ? { visitor_name: name } : {}),
+  }, asWidget(widget));
+}
+
 /**
  * How long a visitor's burst of messages counts as one.
  *

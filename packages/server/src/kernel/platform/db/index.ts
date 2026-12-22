@@ -311,6 +311,15 @@ for (const [table, column, definition] of [
   // commit as the code that writes them — `decision_id` above says why.
   ['activities', 'product_id', 'TEXT'],
   ['notifications', 'product_id', 'TEXT'],
+  /*
+   * The start page of a chat window: what it offers to ask, whether it says who
+   * is here, and when that is. Nothing on every widget before them — the window
+   * opens on its greeting and a field, and no colleague's name is on it until
+   * an admin says so. Widgets have synced, so the screen reads them defensively.
+   */
+  ['widgets', 'questions', `TEXT NOT NULL DEFAULT '[]'`],
+  ['widgets', 'show_team', 'INTEGER NOT NULL DEFAULT 0'],
+  ['widgets', 'hours', 'TEXT'],
 ] as const) {
   const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
   if (!columns.some((c) => c.name === column)) {

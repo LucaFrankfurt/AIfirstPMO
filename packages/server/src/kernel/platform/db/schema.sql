@@ -2469,6 +2469,12 @@ CREATE TABLE IF NOT EXISTS widgets (
   -- JSON object per language: what the host's app calls a name the knowledge
   -- writes, e.g. {"de": {"Add Staff": "Mitarbeiter hinzufügen"}}.
   terms        TEXT NOT NULL DEFAULT '{}',
+  -- JSON list of what the window's start page offers to ask.
+  questions    TEXT NOT NULL DEFAULT '[]',
+  -- 1: the start page says who is here and how long an answer usually takes.
+  show_team    INTEGER NOT NULL DEFAULT 0,
+  -- When the team is there, in the admin's words.
+  hours        TEXT,
   created_by   TEXT,
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL,

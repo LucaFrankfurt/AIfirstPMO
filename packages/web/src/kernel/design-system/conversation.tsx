@@ -15,8 +15,10 @@
  *
  * Colours: your own lines take `--thread-mine-bg` / `--thread-mine-fg` when a
  * surrounding element sets them (a widget sets its site's colour), and the
- * accent's tint otherwise. The send button and the focused field take
- * `--thread-accent` / `--thread-accent-fg`, or the app's accent.
+ * accent's tint otherwise. The send button takes `--thread-accent` /
+ * `--thread-accent-fg`, or the app's accent; the focused field takes
+ * `--thread-ring`, because a ring has to be seen on white and a yellow site's
+ * yellow is not.
  */
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { cn } from './cn';
@@ -90,12 +92,18 @@ export interface ThreadLine {
   meta?: ReactNode;
   /** Under the bubble: reactions, a way back into context. */
   below?: ReactNode;
+  /** On the page itself rather than in a bubble: an answer read like a page, with its sources under it. */
+  open?: boolean;
+  /** Nobody's line: a sentence between them, "Grace joined". Its `body` is drawn, nothing else. */
+  note?: boolean;
   /** What can be done to the line: shown on hover and focus, and behind a dot-button on a touch screen. */
   actions?: ReactNode;
 }
 
 /** Lines from one side within this long of each other read as one block. */
 const BLOCK_MS = 5 * 60_000;
+/** In a quiet thread, a silence this long is worth a time; the minutes inside a conversation are not. */
+const PAUSE_MS = 60 * 60_000;
 
 function dayOf(at: number, words: ThreadWords): string {
   const now = new Date();
@@ -115,25 +123,35 @@ const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Dat
  * your own line always brings you down. The team chat steers its own scrolling
  * (it reaches back sixty lines at a time and jumps to a search hit), so it
  * turns that off with `follow={false}` and holds the box through `boxRef`.
+ *
+ * `quiet` is the visitor's window: no clock in every bubble, only a line where
+ * a day or an hour has passed, and the other side's bubbles filled rather than
+ * outlined. A team reading twenty threads needs the times; a customer with one
+ * question was reading four clocks around two sentences.
  */
 export function Thread({
-  words, lines, typing, seenAt, empty, before, grouped = true, days = true, follow = true, boxRef, onScroll, className,
+  words, lines, typing, typingFace, seenAt, empty, before, after, grouped = true, days = true, follow = true, quiet, boxRef, onScroll, className,
 }: {
   words: ThreadWords;
   lines: ThreadLine[];
   /** The other side is typing: who, or `true` for "somebody". */
   typing?: string | boolean;
+  /** The face beside the dots; without one they stand where a face would leave room. */
+  typingFace?: ReactNode;
   /** The other side has read everything up to here. */
   seenAt?: number | null;
   /** Shown while there is nothing yet: a greeting, a hint. */
   empty?: ReactNode;
   /** Above the lines: the way further back, a note about a search. */
   before?: ReactNode;
+  /** Under the lines and scrolled with them: what the conversation is waiting for. */
+  after?: ReactNode;
   /** Off while searching: two hits an hour apart are not one block. */
   grouped?: boolean;
   /** Off while searching, for the same reason. */
   days?: boolean;
   follow?: boolean;
+  quiet?: boolean;
   boxRef?: Ref<HTMLDivElement>;
   onScroll?: () => void;
   className?: string;
@@ -154,21 +172,21 @@ export function Thread({
     const el = box.current;
     if (!follow || !el) return;
     if (atBottom.current || last?.mine) el.scrollTop = el.scrollHeight;
-  }, [follow, lines.length, last?.id, last?.mine, typing]);
+  }, [follow, lines.length, last?.id, last?.mine, typing, !!after]);
 
   // The last line of yours the other side has read — the one place "seen" is said.
   const newestMine = [...lines].reverse().find((line) => line.mine);
   const seen = seenAt && newestMine && !newestMine.pending && newestMine.at <= seenAt ? newestMine.id : undefined;
 
   const joins = (a?: ThreadLine, b?: ThreadLine) =>
-    grouped && !!a && !!b && !b.breaks && a.mine === b.mine && a.author === b.author
+    grouped && !!a && !!b && !b.breaks && !a.note && !b.note && a.mine === b.mine && a.author === b.author
     && Math.abs(b.at - a.at) < BLOCK_MS && sameDay(a.at, b.at);
 
   return (
     <div
       ref={attach}
       role="log"
-      className={cn('thread', className)}
+      className={cn('thread', quiet && 'quiet', className)}
       onScroll={() => {
         const el = box.current;
         if (el) atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
@@ -179,7 +197,15 @@ export function Thread({
       {!lines.length && empty}
       {lines.map((line, index) => {
         const previous = lines[index - 1];
-        const newDay = days && (!previous || !sameDay(previous.at, line.at));
+        const newDay = days && (quiet
+          ? (previous ? line.at - previous.at > PAUSE_MS : !sameDay(line.at, Date.now()))
+          : !previous || !sameDay(previous.at, line.at));
+        const when = newDay && (
+          <div className="thread-day" role="separator">
+            <span>{!quiet ? dayOf(line.at, words) : sameDay(line.at, Date.now()) ? words.clock(line.at) : `${dayOf(line.at, words)}, ${words.clock(line.at)}`}</span>
+          </div>
+        );
+        if (line.note) return <Fragment key={line.id}>{when}<p className="thread-note">{line.body}</p></Fragment>;
         const first = newDay || !joins(previous, line);
         const said = line.body !== null && line.body !== undefined && line.body !== false && line.body !== '';
         const time = (
@@ -190,9 +216,9 @@ export function Thread({
         );
         return (
           <Fragment key={line.id}>
-            {newDay && <div className="thread-day" role="separator"><span>{dayOf(line.at, words)}</span></div>}
+            {when}
             <div
-              className={cn('thread-line', !first && 'grouped', line.mine && 'mine', tapped === line.id && 'tapped')}
+              className={cn('thread-line', !first && 'grouped', line.mine && 'mine', line.open && 'open', tapped === line.id && 'tapped')}
               data-line={line.id}
             >
               {/* Only the other side gets a face: yours is not news to you, and
@@ -209,11 +235,11 @@ export function Thread({
                     {typeof line.body === 'string'
                       ? <div className="md"><p className="whitespace-pre-wrap break-words">{line.body}</p></div>
                       : line.body}
-                    {time}
+                    {!quiet && time}
                   </div>
                 )}
                 {/* A line that is only a picture still says when. */}
-                {!said && <span className="mt-0.5 flex gap-1.5 px-1 text-caption text-muted">{line.meta}{line.pending ? words.sending : words.clock(line.at)}</span>}
+                {!said && !quiet && <span className="mt-0.5 flex gap-1.5 px-1 text-caption text-muted">{line.meta}{line.pending ? words.sending : words.clock(line.at)}</span>}
                 {line.failed && <div className="mt-1 px-1 text-caption text-danger">{line.failed}</div>}
                 {line.id === seen && <span className="mt-0.5 px-1 text-caption text-muted">{words.seen}</span>}
                 {line.below}
@@ -239,10 +265,11 @@ export function Thread({
       })}
       {typing && (
         <div className="thread-line" aria-label={typeof typing === 'string' ? words.typingNamed(typing) : words.typing}>
-          <span className="thread-gutter" />
+          {typingFace ?? <span className="thread-gutter" />}
           <TypingDots />
         </div>
       )}
+      {after}
     </div>
   );
 }
@@ -316,7 +343,7 @@ const TYPING_EVERY_MS = 3000;
  */
 export function Composer({
   words, onSend, onTyping, onAttach, attached, placeholder, disabled, autoFocus, className, status, field, canSend: allowed,
-  value, onValueChange,
+  value, onValueChange, inside,
 }: {
   words: ThreadWords;
   /** With `field`, called with an empty string: the caller holds the text. */
@@ -339,6 +366,12 @@ export function Composer({
   /** The text, when the caller holds it — so it can put a draft in the box. */
   value?: string;
   onValueChange?: (text: string) => void;
+  /**
+   * The buttons inside the field instead of beside it: `row`, one line that
+   * grows, or `card`, two lines tall with the buttons under the words. The
+   * field stays the thing that is focused, so the ring still stands on it.
+   */
+  inside?: 'row' | 'card';
 }) {
   const [ownText, setOwnText] = useState('');
   const text = value ?? ownText;
@@ -426,12 +459,15 @@ export function Composer({
         // The field is the pill, with the buttons beside it, so the focus ring
         // sits on the element that has the focus — where a keyboard user looks
         // for it, and where `check:a11y` measures it.
-        <div className="flex items-end gap-1.5">
+        <div className={inside ? 'relative flex' : 'flex items-end gap-1.5'}>
           {onAttach && (
             <>
               <button
                 type="button"
-                className="inline-flex size-9 flex-none items-center justify-center rounded-full text-muted hover:bg-hover hover:text-fg disabled:opacity-50"
+                className={cn(
+                  'inline-flex size-9 flex-none items-center justify-center rounded-full text-muted hover:bg-hover hover:text-fg disabled:opacity-50',
+                  inside && 'absolute bottom-1.5 start-1.5 rounded-sm',
+                )}
                 aria-label={words.attach}
                 title={words.attach}
                 disabled={disabled}
@@ -469,7 +505,11 @@ export function Composer({
             // line, which is the only line a one-row field has.
             className={cn(
               'max-h-40 min-h-9 min-w-0 flex-1 resize-none rounded-lg border border-line-strong bg-raised px-3.5 py-2 text-input sm:text-body leading-[1.4] text-fg placeholder:text-muted placeholder:truncate',
-              'focus-visible:border-[var(--thread-accent,var(--accent))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--thread-accent,var(--accent))]',
+              'focus-visible:border-[var(--thread-ring,var(--accent))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--thread-ring,var(--accent))]',
+              // A finger keeps the 16px iOS wants, whatever the frame's width; a pointer gets the text's own size.
+              inside && 'sm:text-input [@media(pointer:fine)]:text-title [@media(pointer:fine)]:sm:text-title',
+              inside === 'row' && cn('min-h-12 py-[13px] pe-13', onAttach ? 'ps-12' : 'ps-4'),
+              inside === 'card' && 'min-h-[98px] px-4 pb-12 pt-3',
             )}
             onChange={(event) => typed(event.target.value)}
             onPaste={(event) => {
@@ -487,7 +527,7 @@ export function Composer({
               }
             }}
           />
-          {sendButton}
+          {inside ? <span className="absolute bottom-1.5 end-1.5 flex">{sendButton}</span> : sendButton}
         </div>
       )}
     </div>

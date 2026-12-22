@@ -7,8 +7,8 @@
  */
 import { useEffect, useState } from 'react';
 import {
-  ASSISTANT_STYLE_MAX, TERMS_MAX, WIDGET_ASSISTANTS, WIDGET_IDENTITIES, appScreensText, cleanAppScreens, cleanContextFields, cleanOrigins,
-  cleanTerms, KNOWLEDGE_PAGE_CHARS, contextFieldsText, isWidgetColor, pathOf, termsText, widgetSnippet,
+  ASSISTANT_STYLE_MAX, TERMS_MAX, WIDGET_ASSISTANTS, WIDGET_HOURS_CHARS, WIDGET_IDENTITIES, WIDGET_QUESTIONS_MAX, appScreensText, cleanAppScreens, cleanContextFields, cleanOrigins,
+  cleanQuestions, cleanTerms, KNOWLEDGE_PAGE_CHARS, contextFieldsText, isWidgetColor, pathOf, termsText, widgetSnippet,
   type Widget, type WidgetAssistant, type WidgetIdentity,
 } from '@kolibri/shared';
 import { Empty } from '../../kernel/design-system/ui/empty';
@@ -133,6 +133,10 @@ function WidgetSheet({ widget, onClose }: { widget: Widget | null; onClose: () =
   const [sites, setSites] = useState(listOf<string>(widget?.origins).join('\n'));
   const [greeting, setGreeting] = useState(widget?.greeting ?? '');
   const [color, setColor] = useState(widget?.color ?? '');
+  // Read defensively, as below: a widget synced before these columns has none of them.
+  const [questions, setQuestions] = useState(listOf<string>(widget?.questions).join('\n'));
+  const [hours, setHours] = useState(widget?.hours ?? '');
+  const [showTeam, setShowTeam] = useState(!!Number(widget?.show_team ?? 0));
   const [agents, setAgents] = useState<string[]>(listOf<string>(widget?.agents));
   const [enabled, setEnabled] = useState(widget ? !!widget.enabled : true);
   // Read defensively: a widget synced before these columns existed has none of them.
@@ -172,6 +176,7 @@ function WidgetSheet({ widget, onClose }: { widget: Widget | null; onClose: () =
       name: name.trim(), project_id: projectId, identity, origins, greeting: greeting.trim() || null,
       color: isWidgetColor(color) ? color : null, agents, enabled: enabled ? 1 : 0,
       reply_to: replyTo.trim() || null,
+      questions: cleanQuestions(questions), hours: hours.trim() || null, show_team: showTeam ? 1 : 0,
       assistant, knowledge, knowledge_subpages: subpages ? 1 : 0, assistant_budget: Math.max(0, Math.round(Number(budget) || 0)),
       context_fields: cleanContextFields(customerFields),
       assistant_style: style.trim().slice(0, ASSISTANT_STYLE_MAX) || null,
@@ -229,9 +234,22 @@ function WidgetSheet({ widget, onClose }: { widget: Widget | null; onClose: () =
         <Label label={t('widgets.greeting')} hint={t('widgets.greetingHint')}>
           <Textarea rows={2} maxLength={500} value={greeting} onChange={(event) => setGreeting(event.target.value)} />
         </Label>
+        <Label label={t('widgets.questions')} hint={t('widgets.questionsHint', { max: WIDGET_QUESTIONS_MAX })}>
+          <Textarea rows={3} value={questions} placeholder={t('widgets.questionsPlaceholder')} onChange={(event) => setQuestions(event.target.value)} />
+        </Label>
+        <Label label={t('widgets.hours')} hint={t('widgets.hoursHint')}>
+          <Input value={hours} maxLength={WIDGET_HOURS_CHARS} placeholder={t('widgets.hoursPlaceholder')} onChange={(event) => setHours(event.target.value)} />
+        </Label>
+        <label className={checkRow}>
+          <input type="checkbox" checked={showTeam} onChange={(event) => setShowTeam(event.target.checked)} />
+          <span>
+            <span>{t('widgets.showTeam')}</span>
+            <span className="text-label text-muted">{t('widgets.showTeamHint')}</span>
+          </span>
+        </label>
         <Label label={t('widgets.color')} hint={t('widgets.colorHint')}>
           <span className="flex items-center gap-2">
-            <input type="color" value={isWidgetColor(color) ? color : '#4f46e5'} aria-label={t('widgets.color')} onChange={(event) => setColor(event.target.value)} />
+            <input type="color" value={isWidgetColor(color) ? color : '#076171'} aria-label={t('widgets.color')} onChange={(event) => setColor(event.target.value)} />
             {isWidgetColor(color) && <Button size="sm" variant="ghost" onClick={() => setColor('')}>{t('widgets.defaultColor')}</Button>}
           </span>
         </Label>

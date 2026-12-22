@@ -27,6 +27,8 @@ const { resetRateLimits } = await import('../src/kernel/identity/ratelimit.ts');
 const { replyTag, replyText, takeReply } = await import('../src/adapters/widget/mail.ts');
 const { writeEntity } = await import('../src/kernel/write-path/repo.ts');
 const { serverClock } = await import('../src/kernel/write-path/bootstrap.ts');
+const { usualReplyMinutes } = await import('../src/modules/support/support.ts');
+const { leave, touch } = await import('../src/modules/chat/presence.ts');
 
 let base = '';
 let cookie = '';
@@ -365,6 +367,102 @@ describe('an anonymous widget', () => {
     assert.equal((await visit(`/w/${prospects.id}/config`)).status, 404);
     await ok(`/api/workspaces/${workspaceId}`, { features: { support: true } }, 'PATCH');
     assert.equal((await visit(`/w/${prospects.id}/config`)).status, 200);
+  });
+});
+
+describe('the start page of a window', () => {
+  let desk: any;
+
+  before(async () => {
+    resetRateLimits();
+    desk = await ok(`/api/workspaces/${workspaceId}/widgets`, {
+      project_id: projectId, name: 'Front desk', identity: 'anonymous', origins: ['example.com'],
+      questions: '  Which tent   fits two? \n\nwhich tent fits two?\nHow does a rental work?', hours: '  Mon–Fri,  9:00–17:00 ',
+    });
+  });
+
+  it('offers the questions the widget lists, tidied and each once, and says the hours', async () => {
+    assert.deepEqual(desk.questions, ['Which tent fits two?', 'How does a rental work?']);
+    const { json } = await visit(`/w/${desk.id}/config`);
+    assert.deepEqual(json.widget.questions, desk.questions);
+    assert.equal(json.widget.hours, 'Mon–Fri, 9:00–17:00');
+    assert.equal(json.assistant.answers, false, 'whether a model answers first is said before a session exists');
+    const six = await ok(`/api/widgets/${desk.id}`, { questions: ['1', '2', '3', '4', '5', '6'] }, 'PATCH');
+    assert.equal(six.questions.length, 5);
+  });
+
+  it('says who is here only once an admin switches that on, and then a first name and no more', async () => {
+    const me = get<any>(`SELECT id FROM users WHERE email = 'ada@example.com'`).id;
+    run(`UPDATE users SET name = 'Ada King Lovelace' WHERE id = ?`, me);
+    touch(me);
+    assert.equal((await visit(`/w/${desk.id}/config`)).json.team, null, 'off is off, whoever is online');
+    await ok(`/api/widgets/${desk.id}`, { show_team: true }, 'PATCH');
+    assert.deepEqual((await visit(`/w/${desk.id}/config`)).json.team, { here: [{ name: 'Ada', initials: 'AL' }], reply_minutes: null });
+    leave(me);
+    assert.deepEqual((await visit(`/w/${desk.id}/config`)).json.team.here, [], 'nobody is here');
+    run(`UPDATE users SET name = 'Ada' WHERE id = ?`, me);
+  });
+
+  it('takes no name before the first line, and an address after it', async () => {
+    const opened = await visit(`/w/${desk.id}/session`, {});
+    assert.equal(opened.status, 200);
+    assert.equal(opened.json.conversation.reachable, false);
+    const { session } = opened.json;
+    await visit(`/w/${desk.id}/messages`, { body: 'Can you mend a pole?' }, session);
+    assert.equal((await visit(`/w/${desk.id}/contact`, { email: 'not an address' }, session)).status, 400);
+    assert.equal((await visit(`/w/${desk.id}/contact`, { email: 'linus@example.com', name: 'Linus' }, session)).status, 200);
+    const row = get<any>(`SELECT visitor_email, visitor_name, verified FROM conversations WHERE id = ?`, opened.json.conversation.id);
+    assert.deepEqual({ ...row }, { visitor_email: 'linus@example.com', visitor_name: 'Linus', verified: 0 });
+    assert.equal((await visit(`/w/${desk.id}/messages`, undefined, session)).json.conversation.reachable, true);
+    assert.equal((await visit(`/w/${desk.id}/contact`, { email: 'x@example.com' })).status, 401, 'nobody without a session');
+  });
+
+  it('lets no signed-in visitor type an address over their site\'s', async () => {
+    const opened = await visit(`/w/${widget.id}/session`, {
+      token: hostToken(secret, { sub: 'merchant-contact', name: 'Ida', email: 'ida@example.com', exp: inAnHour() }),
+    });
+    assert.equal((await visit(`/w/${widget.id}/contact`, { email: 'other@example.com' }, opened.json.session)).status, 400);
+  });
+
+  it('names who spoke last in a visitor\'s own list of chats', async () => {
+    const opened = await visit(`/w/${desk.id}/session`, {});
+    await visit(`/w/${desk.id}/messages`, { body: 'Hello?' }, opened.json.session);
+    await ok(`/api/workspaces/${workspaceId}/conversation-messages`, { conversation_id: opened.json.conversation.id, body: 'Hi there.' });
+    const [chat] = (await visit(`/w/${desk.id}/conversations`, undefined, opened.json.session)).json.conversations;
+    assert.equal(chat.author, 'agent');
+    assert.equal(chat.agent, 'Ada');
+  });
+
+  it('dates a member stepping in unasked by their own first line', async () => {
+    // The window says "a person will answer here" until a person has. It asks
+    // for a line no older than the hand-over, so the two have to be the same
+    // moment — and a window that asked for a *later* line went on promising a
+    // person under the person's answer.
+    const opened = await visit(`/w/${desk.id}/session`, {});
+    await visit(`/w/${desk.id}/messages`, { body: 'Anybody there?' }, opened.json.session);
+    const line = await ok(`/api/workspaces/${workspaceId}/conversation-messages`, { conversation_id: opened.json.conversation.id, body: 'Yes.' });
+    const { conversation } = (await visit(`/w/${desk.id}/messages`, undefined, opened.json.session)).json;
+    assert.equal(conversation.handover_by, 'member');
+    assert.equal(conversation.handover_at, line.created_at);
+  });
+
+  it('knows how long an answer usually takes, from answers and not from hope', async () => {
+    const paced = await ok(`/api/workspaces/${workspaceId}/widgets`, { project_id: projectId, name: 'Paced', identity: 'anonymous', show_team: true });
+    const now = Date.now();
+    const waited = async (minutes: number) => {
+      resetRateLimits();
+      const { session, conversation } = (await visit(`/w/${paced.id}/session`, {})).json;
+      const asked = (await visit(`/w/${paced.id}/messages`, { body: 'How long?' }, session)).json.message.id;
+      const answer = await ok(`/api/workspaces/${workspaceId}/conversation-messages`, { conversation_id: conversation.id, body: 'This long.' });
+      run(`UPDATE conversation_messages SET created_at = ? WHERE id = ?`, now - minutes * 60_000, asked);
+      run(`UPDATE conversation_messages SET created_at = ? WHERE id = ?`, now, answer.id);
+      run(`UPDATE conversations SET handover_at = ? WHERE id = ?`, now, conversation.id);
+    };
+    for (const minutes of [2, 3, 4, 9]) await waited(minutes);
+    assert.equal(usualReplyMinutes(paced.id, now), null, 'four answers are not a habit');
+    await waited(2000);
+    // Past the ten minutes the first answer is kept for; and the weekend one does not speak for the rest.
+    assert.equal(usualReplyMinutes(paced.id, now + 11 * 60_000), 4);
   });
 });
 

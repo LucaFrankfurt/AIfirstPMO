@@ -1,0 +1,227 @@
+/**
+ * The parts of a conversation that are not its lines: who you are talking to,
+ * what an answer rests on, and what happens when nobody is there.
+ */
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { excerpt } from '@kolibri/shared';
+import { Icon, type IconName } from '../../kernel/design-system/ui/icon';
+import { Input } from '../../kernel/design-system/ui/input';
+import { cn } from '../../kernel/design-system/cn';
+import { Face, SiteMark } from './faces';
+import type { Team } from './home';
+import type { WidgetWords } from './words';
+
+/** A round-cornered square under a pointer, 44px under a finger. */
+export function Tool({ icon, label, onClick, ...rest }: {
+  icon: IconName; label: string; onClick: () => void; 'aria-expanded'?: boolean; 'aria-haspopup'?: 'menu';
+}) {
+  return (
+    <button
+      type="button"
+      className="inline-flex size-9 flex-none items-center justify-center rounded-sm text-soft hover:bg-active hover:text-fg [@media(pointer:coarse)]:size-11"
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      {...rest}
+    >
+      <Icon name={icon} size={20} />
+    </button>
+  );
+}
+
+export interface MenuRow { label: string; icon: IconName; run: () => void }
+
+/**
+ * What else can be done, behind one button.
+ *
+ * Its own few lines and not the app's menu: that one brings the app's
+ * catalogue with it, three thousand strings for two rows. Escape and a press
+ * elsewhere close it, and the arrows walk it.
+ */
+export function More({ rows, label }: { rows: MenuRow[]; label: string }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    box.current?.querySelector<HTMLElement>('[role=menuitem]')?.focus();
+    const away = (event: PointerEvent) => { if (!box.current?.contains(event.target as Node)) setOpen(false); };
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [open]);
+  if (!rows.length) return null;
+  return (
+    <div
+      ref={box}
+      className="relative flex-none"
+      onKeyDown={(event) => {
+        if (!open) return;
+        const items = [...(box.current?.querySelectorAll<HTMLElement>('[role=menuitem]') ?? [])];
+        const at = items.indexOf(document.activeElement as HTMLElement);
+        if (event.key === 'Escape') {
+          setOpen(false);
+          box.current?.querySelector('button')?.focus();
+        } else if (event.key === 'ArrowDown') items[(at + 1) % items.length]?.focus();
+        else if (event.key === 'ArrowUp') items[(at - 1 + items.length) % items.length]?.focus();
+        else return;
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+    >
+      <Tool icon="dots" label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} />
+      {open && (
+        <div role="menu" aria-label={label} className="absolute end-0 top-full z-10 mt-1 min-w-52 rounded border border-line-strong bg-raised p-1 shadow">
+          {rows.map((row) => (
+            <button
+              key={row.label} type="button" role="menuitem"
+              className="flex min-h-10 w-full items-center gap-2.5 rounded-sm px-2.5 text-start text-title hover:bg-hover"
+              onClick={() => { setOpen(false); row.run(); }}
+            >
+              <Icon name={row.icon} size={16} className="text-muted" /> {row.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The bar over a conversation: the way back, and who is answering.
+ *
+ * It names whoever spoke last, so a person taking over from the assistant
+ * changes the one thing that is always on the screen.
+ */
+export function TalkBar({ site, person, assistant, team, hours, words, onBack, children }: {
+  site: string;
+  /** The colleague answering, once there is one. */
+  person: string | null;
+  assistant: boolean;
+  team: Team | null;
+  hours: string | null;
+  words: WidgetWords;
+  onBack: () => void;
+  children: ReactNode;
+}) {
+  const title = person ?? (assistant ? words.assistant : site);
+  const first = person?.split(/\s+/)[0] ?? '';
+  const isHere = !!person && !!team?.here.some((one) => one.name === first);
+  const under = person ? (isHere ? words.hereNow : words.fromTeam) : assistant ? words.atOnce : hours ?? words.team;
+  return (
+    <header className="flex-none border-b border-line">
+      <div className="mx-auto flex min-h-[60px] w-full max-w-[720px] items-center gap-2.5 py-2 pe-3 ps-1.5">
+        <span className="-me-1.5"><Tool icon="chevronLeft" label={words.home} onClick={onBack} /></span>
+        {person ? <Face name={person} size={34} /> : <SiteMark name={site} size={34} />}
+        <div className="min-w-0 flex-1 leading-[1.3]">
+          <h1 className="m-0 truncate text-title font-semibold">{title}</h1>
+          <p className="m-0 truncate text-label text-muted">{under}</p>
+        </div>
+        {children}
+      </div>
+    </header>
+  );
+}
+
+/**
+ * What a model's answer rests on: each page by the title it had then, opened
+ * where it has a public address — a help centre's article the visitor can
+ * read. A page with none is its title.
+ */
+export function Sources({ sources, label }: { sources: { title: string; url: string | null }[]; label: string }) {
+  const box = 'flex min-h-10 items-center gap-2.5 rounded-sm border border-line px-3 py-1.5 text-body text-fg';
+  return (
+    <ul className="m-0 mt-2.5 flex w-full list-none flex-col gap-1.5 p-0" aria-label={label}>
+      {sources.map((source, at) => (
+        <li key={`${source.title}-${at}`}>
+          {source.url ? (
+            <a className={cn(box, 'no-underline hover:bg-hover')} href={source.url} target="_blank" rel="noopener noreferrer">
+              <Icon name="page" size={16} className="text-muted" />
+              <span className="min-w-0 flex-1">{source.title}</span>
+              <Icon name="chevronRight" size={16} className="text-muted" />
+            </a>
+          ) : (
+            <span className={box}><Icon name="page" size={16} className="text-muted" /><span className="min-w-0 flex-1">{source.title}</span></span>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** An answer that arrived while the panel was shut: who, the first words, and a way to wave it off. */
+export function Peek({ line, site, words, onRead, onDismiss }: {
+  line: { author: string; agent: string | null; body: string; files: { name: string }[] };
+  site: string; words: WidgetWords; onRead: () => void; onDismiss: () => void;
+}) {
+  const person = line.author === 'agent' ? line.agent ?? words.team : null;
+  return (
+    <div data-peek className="flex h-full items-center bg-raised text-fg" role="status">
+      <button type="button" className="flex h-full min-w-0 flex-1 items-center gap-3 ps-3.5 text-start text-body leading-[1.35]" onClick={onRead}>
+        {person ? <Face name={person} size={36} /> : <SiteMark name={site} size={36} />}
+        <span className="min-w-0">
+          <span className="block truncate font-semibold">{person ?? words.assistant}</span>
+          <span className="line-clamp-2">{excerpt(line.body, 90) || line.files.map((file) => file.name).join(', ')}</span>
+        </span>
+      </button>
+      <Tool icon="close" label={words.dismiss} onClick={onDismiss} />
+    </div>
+  );
+}
+
+/** A quiet button under an answer. */
+export function Offer({ children, onClick }: { children: ReactNode; onClick: () => void }) {
+  return (
+    <button type="button" className="inline-flex min-h-9 items-center rounded-sm border border-line-strong bg-bg px-3 text-body font-medium hover:bg-hover [@media(pointer:coarse)]:min-h-11" onClick={onClick}>
+      {children}
+    </button>
+  );
+}
+
+/**
+ * "Where should the answer go?"
+ *
+ * Asked once somebody has to wait for a person, and not before: on the form
+ * this window used to open with, an email address was the price of asking
+ * whether a shop is open. Gone again as soon as a person answers.
+ */
+export function Reach({ away, hours, words, onLeave }: {
+  /** Whether nobody is there — known only where the widget says who is. */
+  away: boolean;
+  hours: string | null;
+  words: WidgetWords;
+  onLeave: (email: string) => Promise<boolean>;
+}) {
+  const [email, setEmail] = useState('');
+  const [problem, setProblem] = useState(false);
+  const [busy, setBusy] = useState(false);
+  return (
+    <form
+      noValidate
+      className="mt-4 flex flex-none flex-col gap-2.5 rounded-lg bg-accent-soft p-4"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        setBusy(true);
+        setProblem(!await onLeave(email.trim()));
+        setBusy(false);
+      }}
+    >
+      {away && <p className="m-0 text-body text-soft">{[words.nobodyHere, hours].filter(Boolean).join(' ')}</p>}
+      <label htmlFor="reach" className="text-title font-semibold">{away ? words.whereTo : words.whereToLeave}</label>
+      <div className="flex gap-2">
+        <Input
+          id="reach" type="email" autoComplete="email" className="min-w-0 flex-1" placeholder={words.email} value={email}
+          aria-invalid={problem || undefined} aria-describedby={problem ? 'reach-problem' : undefined}
+          onChange={(event) => { setEmail(event.target.value); setProblem(false); }}
+        />
+        <button
+          type="submit" disabled={busy || !email.trim()}
+          className="inline-flex flex-none items-center rounded-sm px-3.5 text-body font-semibold disabled:opacity-50"
+          style={{ background: 'var(--thread-accent, var(--accent))', color: 'var(--thread-accent-fg, var(--accent-fg))' }}
+        >
+          {words.sendThere}
+        </button>
+      </div>
+      {problem && <p id="reach-problem" className="m-0 text-label text-danger">{words.badEmail}</p>}
+      <p className="m-0 text-label text-soft">{words.orLook}</p>
+    </form>
+  );
+}

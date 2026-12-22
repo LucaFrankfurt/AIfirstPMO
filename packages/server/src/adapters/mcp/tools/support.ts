@@ -16,8 +16,8 @@
  */
 import {
   APP_SCREENS_MAX, ASSISTANT_STYLE_MAX, CONTEXT_FIELDS_MAX, CONTEXT_LONG_FIELDS_MAX, CONTEXT_LONG_VALUE_MAX, CONTEXT_VALUE_MAX, SUPPORT_MESSAGE_MAX,
-  TERMS_MAX, TERM_CHARS, WIDGET_ASSISTANTS, WIDGET_IDENTITIES, WRITTEN_LANGUAGES, awaitsReply, cleanAppScreens, cleanContextFields, cleanOrigins,
-  cleanTerms, isAppPath, isWrittenLanguage, modelMayAnswer, termCounts,
+  TERMS_MAX, TERM_CHARS, WIDGET_ASSISTANTS, WIDGET_HOURS_CHARS, WIDGET_IDENTITIES, WIDGET_QUESTIONS_MAX, WIDGET_QUESTION_CHARS, WRITTEN_LANGUAGES, awaitsReply, cleanAppScreens, cleanContextFields, cleanOrigins,
+  cleanQuestions, cleanTerms, isAppPath, isWrittenLanguage, modelMayAnswer, termCounts,
   excerpt, unreadByTeam, visitorLabel, widgetSnippet, type Conversation, type WidgetIdentity,
 } from '@kolibri/shared';
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
@@ -136,6 +136,9 @@ function widgetView(row: Row) {
     who_may_write: row.identity,
     sites: widget.origins ?? [],
     greeting: row.greeting ?? null,
+    questions: widget.questions ?? [],
+    hours: row.hours ?? null,
+    show_team: !!Number(row.show_team),
     live: !!Number(row.enabled),
     assistant: row.assistant ?? 'off',
     model_ready: env.aiEnabled && hasFeature(String(row.workspace_id), 'ai'),
@@ -215,7 +218,17 @@ const WIDGET_SETTINGS = {
   },
   sites: { type: 'array', items: { type: 'string' }, description: 'The whole list of sites the widget may be embedded on, e.g. https://app.example.com' },
   live: { type: 'boolean', description: 'false switches the widget off: the window says so and no visitor can write' },
-  greeting: { type: 'string', description: 'The first line a visitor reads; "" for none' },
+  greeting: { type: 'string', description: 'The first line a visitor reads; "" for none. A short one is the start page\'s heading' },
+  questions: {
+    type: 'array',
+    items: { type: 'string' },
+    description: `The whole list of questions the window's start page offers, sent as they stand when a visitor presses one; at most ${WIDGET_QUESTIONS_MAX}, ${WIDGET_QUESTION_CHARS} characters each; [] for none`,
+  },
+  hours: { type: 'string', description: `When the team is there, in your words — "Mon–Fri, 9:00–17:00", at most ${WIDGET_HOURS_CHARS} characters; "" for none` },
+  show_team: {
+    type: 'boolean',
+    description: 'true lets the start page say who of the team is here (first names) and how long an answer usually takes, to anybody who opens the window. Off by default',
+  },
   assistant: { type: 'string', enum: [...WIDGET_ASSISTANTS] },
   knowledge: { type: 'array', items: { type: 'string' }, description: 'Page ids or exact titles, in order' },
   include_subpages: {
@@ -291,6 +304,24 @@ function widgetPatch(args: Record<string, any>, workspaceId: string, ctx: McpCtx
     patch.enabled = args.live ? 1 : 0;
   }
   if (args.greeting !== undefined) patch.greeting = str(args.greeting) ?? null;
+  if (args.questions !== undefined) {
+    if (!Array.isArray(args.questions)) throw new McpError('questions is a list of lines');
+    const questions = cleanQuestions(args.questions);
+    // Said rather than cut: half a question is worse on a start page than none.
+    const long = args.questions.filter((one: unknown) => String(one ?? '').trim().length > WIDGET_QUESTION_CHARS);
+    if (long.length) throw new McpError(`A question is at most ${WIDGET_QUESTION_CHARS} characters — not ${long.map((one: unknown) => JSON.stringify(one)).join(', ')}`);
+    if (questions.length !== args.questions.length) throw new McpError(`At most ${WIDGET_QUESTIONS_MAX} questions, none empty and none twice`);
+    patch.questions = questions;
+  }
+  if (args.hours !== undefined) {
+    const hours = str(args.hours) ?? '';
+    if (hours.length > WIDGET_HOURS_CHARS) throw new McpError(`hours is at most ${WIDGET_HOURS_CHARS} characters; this is ${hours.length}`);
+    patch.hours = hours || null;
+  }
+  if (args.show_team !== undefined) {
+    if (typeof args.show_team !== 'boolean') throw new McpError('show_team is true or false');
+    patch.show_team = args.show_team ? 1 : 0;
+  }
   if (args.assistant !== undefined) {
     if (!(WIDGET_ASSISTANTS as readonly unknown[]).includes(args.assistant)) {
       throw new McpError('assistant is off, suggest or answer');
@@ -631,7 +662,7 @@ export const supportTools: ToolDef[] = [
     title: 'Set up a widget',
     description:
       'Rename a widget, change who may write in (`who_may_write`: `signed` or `anonymous` — changing it ends every open visitor session), '
-      + 'the `sites` it may be embedded on (the whole list), switch it off or on (`live`), change its greeting, switch its model (`off`, `suggest` drafts replies for the team, '
+      + 'the `sites` it may be embedded on (the whole list), switch it off or on (`live`), change its greeting, the `questions` its start page offers, its `hours` and whether it says who is here (`show_team`), switch its model (`off`, `suggest` drafts replies for the team, '
       + '`answer` answers visitors first and hands over when unsure), set how many times a day the model may be asked (a hand-over counts), '
       + 'or replace the pages it reads. `knowledge` is the whole list, in the order to read them — page ids or '
       + 'exact titles, at most 20 — and every page must be marked as public knowledge first (`update_page` '
