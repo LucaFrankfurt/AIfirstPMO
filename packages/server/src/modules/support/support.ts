@@ -511,6 +511,31 @@ export function onTyping(listener: (conversationId: string) => void): () => void
   return () => typingListeners.delete(listener);
 }
 
+/**
+ * What the model has written of an answer that is not out yet, by
+ * conversation. In memory beside "typing", and for the same reason: it is not
+ * a line of the conversation until it is finished, checked and written, and
+ * then it is that line — under the id it carries here, so a window that was
+ * drawing the one goes on with the other.
+ */
+export interface Draft { id: string; text: string }
+const drafts = new Map<string, Draft>();
+const draftListeners = new Set<(conversationId: string) => void>();
+
+export function setDraft(conversationId: string, draft: Draft | null): void {
+  if (!draft && !drafts.has(conversationId)) return;
+  if (draft) drafts.set(conversationId, draft);
+  else drafts.delete(conversationId);
+  for (const listener of draftListeners) listener(conversationId);
+}
+
+export const draftIn = (conversationId: string): Draft | null => drafts.get(conversationId) ?? null;
+
+export function onDraft(listener: (conversationId: string) => void): () => void {
+  draftListeners.add(listener);
+  return () => draftListeners.delete(listener);
+}
+
 /* ------------------------------------------------------------ into a task */
 
 /**

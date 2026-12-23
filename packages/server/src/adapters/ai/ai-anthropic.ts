@@ -16,7 +16,7 @@
  * needs.
  */
 import { env } from '../../kernel/platform/env.ts';
-import { AiError, askProvider, cacheCuts, cachedParts, detailOf, permanentStatus, tokens, type AiRequest } from './ai.ts';
+import { AiError, askProvider, cacheCuts, cachedParts, detailOf, isStream, permanentStatus, streamed, tokens, type AiRequest } from './ai.ts';
 
 const DEFAULT_URL = 'https://api.anthropic.com';
 export const DEFAULT_MODEL = 'claude-opus-5-5';
@@ -70,6 +70,35 @@ interface Usage {
 }
 interface Reply { content?: Block[]; stop_reason?: string; model?: string; usage?: Usage }
 
+/**
+ * A streamed reply, put back together in the shape a whole one has.
+ *
+ * Its text is every text block, joined: with fallbacks on, a model that
+ * declines half-way closes its block and the next one goes on from there, on
+ * the same stream — where a whole reply leaves the first half out. The input
+ * is counted when the message starts and the output when it ends.
+ */
+async function assembled(response: Response, request: AiRequest): Promise<Reply> {
+  const reply: Reply = {};
+  let text = '';
+  for await (const chunk of streamed(response, 'Anthropic', request.timeoutMs)) {
+    const { type, message, delta, usage, error } = chunk as {
+      type?: string; message?: Reply; delta?: { type?: string; text?: string; stop_reason?: string | null }; usage?: Usage; error?: { message?: string };
+    };
+    if (type === 'error') throw new AiError(`Anthropic failed while it was answering${error?.message ? `: ${error.message}` : ''}`, false);
+    if (type === 'message_start') reply.usage = message?.usage;
+    if (type === 'message_delta') {
+      reply.usage = { ...reply.usage, ...usage };
+      reply.stop_reason = delta?.stop_reason ?? reply.stop_reason;
+    }
+    if (type === 'content_block_delta' && delta?.type === 'text_delta' && delta.text) {
+      text += delta.text;
+      request.onText?.(text);
+    }
+  }
+  return { ...reply, content: [{ type: 'text', text }] };
+}
+
 export async function reviewWithAnthropic(request: AiRequest): Promise<string> {
   const base = env.ai.baseUrl || DEFAULT_URL;
   const model = request.model || env.ai.model || DEFAULT_MODEL;
@@ -85,6 +114,7 @@ export async function reviewWithAnthropic(request: AiRequest): Promise<string> {
     body: JSON.stringify({
       model,
       max_tokens: request.maxTokens,
+      ...(request.onText ? { stream: true } : {}),
       system: request.system,
       output_config: {
         effort: request.effort ?? 'low',
@@ -103,7 +133,7 @@ export async function reviewWithAnthropic(request: AiRequest): Promise<string> {
     );
   }
 
-  const reply = await response.json().catch(() => null) as Reply | null;
+  const reply = isStream(response) ? await assembled(response, request) : await response.json().catch(() => null) as Reply | null;
   // Counted before the reply is judged: a refusal or a reply cut off at the
   // ceiling was billed like any other. The Messages API bills no price of its
   // own, so the cost is left to whoever knows the rates.

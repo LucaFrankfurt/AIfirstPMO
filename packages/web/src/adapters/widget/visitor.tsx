@@ -28,7 +28,9 @@ import { Face, SiteMark } from './faces';
 import { ChatRows, Home, type Summary, type Team } from './home';
 import { More, Offer, Peek, Reach, Sources, TalkBar, Tool, type MenuRow } from './talk';
 import { siteColours } from './site';
+import { soFar } from './so-far';
 import { widgetLocale, widgetWords } from './words';
+import { Written } from './written';
 
 interface Config {
   id: string;
@@ -163,6 +165,23 @@ function storedSession(): string {
 const STREAM_GRACE_MS = 4000;
 const POLL_MS = 3000;
 
+/**
+ * How long the dots stand for a model's answer that nothing else is heard of.
+ * The server gives up on its two calls after a minute each, and says so.
+ */
+const ANSWER_MS = 120_000;
+/**
+ * The dots are up before the server knows of the question, so it has to be
+ * able to take them down: this long after the question arrived without the
+ * word that somebody is writing, on a stream that is otherwise heard, nobody
+ * is. A visitor told a moment ago that a person will reply gets no second
+ * sentence for their next line, and would have looked at dots for two minutes.
+ */
+const NOBODY_MS = 2500;
+
+/** Somebody who asked for less motion gets the answer when it is there, and still dots until then. */
+const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 const merge = (lines: Line[], line: Line): Line[] =>
   [...lines.filter((one) => one.id !== line.id), line].sort((a, b) => a.created_at - b.created_at || a.seq - b.seq);
 
@@ -200,6 +219,14 @@ export function VisitorChat() {
   const [lines, setLines] = useState<Line[]>([]);
   const [agentRead, setAgentRead] = useState<number | null>(null);
   const [agentTyping, setAgentTyping] = useState(false);
+  /** When the model was asked something it has not answered: the dots are up from the moment of sending. */
+  const [awaiting, setAwaiting] = useState(0);
+  /** What the model has written of its answer so far, under the id the answer will have. */
+  const [draft, setDraft] = useState<{ id: string; text: string } | null>(null);
+  /** The answer that is still appearing on the screen, though all of it is here. */
+  const [appearing, setAppearing] = useState('');
+  /** An answer a person's line came before: whatever else is written of it is not shown. */
+  const dropped = useRef('');
   const [attached, setAttached] = useState<ConversationFile[]>([]);
   const [notice, setNotice] = useState('');
   /**
@@ -246,6 +273,8 @@ export function VisitorChat() {
   const unread = useRef(0);
   /** When the stream last said anything; a line it did not echo makes it `stalled`. */
   const heardAt = useRef(0);
+  /** When it last said that somebody is writing, or showed what. */
+  const typedAt = useRef(0);
   const [stalled, setStalled] = useState(false);
 
   /** Keep an anonymous visitor's session in this frame's storage, so the next page finds the chat. */
@@ -366,12 +395,23 @@ export function VisitorChat() {
     setReachable(!!said.reachable);
   };
 
+  /** Whether the visitor is looking at the conversation: an answer appears only before somebody's eyes. */
+  const watching = useRef(false);
+  watching.current = !!open && !peeking && view === 'talk';
+  /** The answer is out, or there will be none. */
+  const settle = () => {
+    setAgentTyping(false);
+    setAwaiting(0);
+    setDraft(null);
+  };
+
   // The thread, then the stream of what is said next.
   useEffect(() => {
     if (stage !== 'ready' || !session) return undefined;
     let source: EventSource | null = null;
     let alive = true;
     let typingTimer = 0;
+    let writing = { id: '', text: '' };
     call<{ messages: Line[]; conversation: Thereof; assistant?: { answers: boolean; sees: string[] } }>('/messages', session)
       .then((history) => {
         if (!alive) return;
@@ -393,11 +433,21 @@ export function VisitorChat() {
           heardAt.current = Date.now();
           setStalled(false);
         };
-        for (const type of ['message', 'gone', 'read', 'handover', 'status', 'elsewhere', 'typing']) source.addEventListener(type, heard);
+        for (const type of ['message', 'gone', 'read', 'handover', 'status', 'elsewhere', 'typing', 'draft']) source.addEventListener(type, heard);
         source.addEventListener('message', (event) => {
           const line = JSON.parse((event as MessageEvent).data) as Line;
           setLines((now) => hear(now, line));
-          if (line.author !== 'visitor') setAgentTyping(false);
+          if (line.author === 'visitor') return;
+          if (line.author === 'agent') dropped.current = writing.id;
+          else if (!calm && watching.current && document.visibilityState === 'visible') setAppearing(line.id);
+          writing = { id: '', text: '' };
+          settle();
+        });
+        source.addEventListener('draft', (event) => {
+          const said = JSON.parse((event as MessageEvent).data) as { id: string | null; from?: number; text?: string };
+          if (said.id) typedAt.current = Date.now();
+          writing = said.id ? { id: said.id, text: (said.id === writing.id ? writing.text.slice(0, said.from ?? 0) : '') + (said.text ?? '') } : { id: '', text: '' };
+          if (!calm) setDraft(writing.id && writing.id !== dropped.current ? writing : null);
         });
         source.addEventListener('gone', (event) => {
           const { id } = JSON.parse((event as MessageEvent).data) as { id: string };
@@ -415,6 +465,8 @@ export function VisitorChat() {
         source.addEventListener('typing', (event) => {
           const typing = !!JSON.parse((event as MessageEvent).data).agent;
           setAgentTyping(typing);
+          if (typing) typedAt.current = Date.now();
+          else setAwaiting(0);
           window.clearTimeout(typingTimer);
           if (typing) typingTimer = window.setTimeout(() => setAgentTyping(false), SUPPORT_TYPING_MS);
         });
@@ -444,6 +496,15 @@ export function VisitorChat() {
     };
   }, [stage, session, attempt]);
 
+  // Not for ever, whatever became of the question.
+  useEffect(() => {
+    if (!awaiting) return undefined;
+    const timer = window.setTimeout(() => setAwaiting(0), ANSWER_MS);
+    return () => window.clearTimeout(timer);
+  }, [awaiting]);
+  // An answer they turned away from is there, whole, when they come back.
+  useEffect(() => { if (view !== 'talk') setAppearing(''); }, [view]);
+
   // A stream that did not echo the visitor's line: ask for the thread until it speaks again.
   useEffect(() => {
     if (!stalled || stage !== 'ready' || !session) return undefined;
@@ -452,6 +513,8 @@ export function VisitorChat() {
       call<{ messages: Line[]; conversation: Thereof }>('/messages', session)
         .then((history) => {
           if (!alive) return;
+          // The answer to what they wrote last came this way: the dots have done their job.
+          if (history.messages.at(-1)?.author !== 'visitor') settle();
           setLines((now) => history.messages.reduce(hear, now));
           thereof(history.conversation);
         })
@@ -606,6 +669,9 @@ export function VisitorChat() {
     // Writing into a resolved chat reopens it; the server does the same.
     setResolved(false);
     setView('talk');
+    // Before anything is asked of anybody: the host's fresh token may take
+    // seconds, and all that time their own line was the last thing that moved.
+    if (modelAnswers) setAwaiting(Date.now());
     await freshenContext();
     // Taken before the post: the echo can arrive before the post has answered.
     const sentAt = Date.now();
@@ -615,7 +681,9 @@ export function VisitorChat() {
       const { message } = await call<{ message: Line }>('/messages', under, { method: 'POST', body: JSON.stringify({ body, files }), keepalive: true });
       setLines((now) => merge(now.filter((line) => line.id !== temp), message));
       window.setTimeout(() => { if (heardAt.current < sentAt) setStalled(true); }, STREAM_GRACE_MS);
+      window.setTimeout(() => { if (heardAt.current >= sentAt && typedAt.current < sentAt) setAwaiting(0); }, NOBODY_MS);
     } catch (error) {
+      setAwaiting(0);
       if (error instanceof Ended) {
         // A session that ran out is no reason to lose what they wrote: an
         // anonymous visitor's next one asks nothing of them. The pictures were
@@ -689,6 +757,8 @@ export function VisitorChat() {
       const opened = await call<{ session: string; expiresAt: number }>(path, held.current, { method: 'POST', body: '{}' });
       if (config?.identity === 'anonymous') keep(opened);
       setLines([]);
+      settle();
+      setAppearing('');
       // A picture waiting to go was signed for the conversation being left.
       setAttached([]);
       setAgentRead(null);
@@ -722,6 +792,12 @@ export function VisitorChat() {
   const personCame = lines.some((line) => line.author === 'agent' && line.created_at >= (handedOver ?? 0));
   const modelAnswers = assistant.answers && modelMayAnswer({ handover_at: handedOver, handover_by: handedBy });
   const waiting = asked && !resolved && !personCame && (!!handedOver || !assistant.answers);
+  /** The answer that is being written, once there is a word of it to show. */
+  const growing: Line | null = draft && !lines.some((line) => line.id === draft.id) && soFar(draft.text)
+    ? { id: draft.id, author: 'bot', agent: null, body: draft.text, files: [], created_at: lines[lines.length - 1]?.created_at ?? 0, seq: 0 }
+    : null;
+  /** Somebody is, or as good as: the model has been asked and has not begun. */
+  const isTyping = !growing && !appearing && (agentTyping || (!!awaiting && modelAnswers));
   /** Nobody of the team is there: known only where the widget says who is. */
   const away = !!team && !team.here.length;
   const last = lines[lines.length - 1];
@@ -731,13 +807,25 @@ export function VisitorChat() {
   };
 
   const site = config?.name ?? '';
-  const threadLines: ThreadLine[] = lines.flatMap((line, index): ThreadLine[] => {
+  /** An answer drawn, or as much of one as has been written. */
+  const rich = (line: Line, source: string) => (
+    <RichText
+      source={source}
+      tableLabel={words.chartTable}
+      locale={locale}
+      teamLinks={line.author === 'agent'}
+      linkAllow={line.author === 'bot' ? line.links ?? [] : undefined}
+      onAppLink={line.author === 'bot' && canNavigate ? (path) => tell({ type: 'kolibri-chat:navigate', path }) : undefined}
+    />
+  );
+  const threadLines: ThreadLine[] = [...lines, ...(growing ? [growing] : [])].flatMap((line, index): ThreadLine[] => {
+    const unfinished = line === growing || line.id === appearing;
     const person = line.author === 'agent' ? line.agent ?? words.team : null;
     // The first line of a colleague's who has not spoken here yet: they came in.
     const arrives = !!person && !lines.slice(0, index).some((before) => before.author === 'agent' && before.agent === line.agent);
     // The assistant's newest answer, nobody asked for yet: did it help, or is it a person's question.
-    const offers = line.author === 'bot' && line === last && !handedOver && !resolved;
-    const sources = line.source_links ?? (line.sources ?? []).map((title) => ({ title, url: null }));
+    const offers = line.author === 'bot' && line === last && !unfinished && !handedOver && !resolved;
+    const sources = unfinished ? [] : line.source_links ?? (line.sources ?? []).map((title) => ({ title, url: null }));
     return [
       ...(arrives ? [{ id: `${line.id}-joined`, note: true, mine: false, at: line.created_at, body: words.joined.replace('{name}', person) }] : []),
       {
@@ -750,16 +838,15 @@ export function VisitorChat() {
         // the team's a link; the visitor's own stay exactly the text they typed.
         body: line.author === 'visitor' || !line.body
           ? line.body
-          : (
-            <RichText
-              source={line.body}
-              tableLabel={words.chartTable}
-              locale={locale}
-              teamLinks={line.author === 'agent'}
-              linkAllow={line.author === 'bot' ? line.links : undefined}
-              onAppLink={line.author === 'bot' && canNavigate ? (path) => tell({ type: 'kolibri-chat:navigate', path }) : undefined}
-            />
-          ),
+          : unfinished
+            // Which of its links stand is known when the server has read the whole: until then a link is its words.
+            ? (
+              <Written text={line.body} done={line !== growing} onDone={() => setAppearing('')}>
+                {(shown) => rich(line, line === growing ? shown.replace(/\[([^\]\n]*)\]\([^)\n]*\)/g, '$1') : shown)}
+              </Written>
+            )
+            : rich(line, line.body),
+        growing: unfinished,
         at: line.created_at,
         pending: line.pending,
         below: sources.length || offers ? (
@@ -900,8 +987,9 @@ export function VisitorChat() {
             words={words}
             quiet
             lines={threadLines}
-            typing={agentTyping ? words.team : false}
-            typingFace={person ? <Face name={person} /> : <SiteMark name={site} />}
+            typing={isTyping && (modelAnswers ? words.assistant : person ?? words.team)}
+            typingFace={person && !modelAnswers ? <Face name={person} /> : <SiteMark name={site} />}
+            typingOpen={modelAnswers}
             seenAt={agentRead}
             after={(waiting || resolved) && (
               <>

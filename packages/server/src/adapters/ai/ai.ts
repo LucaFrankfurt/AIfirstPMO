@@ -65,6 +65,55 @@ export async function detailOf(response: Response): Promise<string> {
   return body.trim().slice(0, 300);
 }
 
+/** A call that did not finish in its time, or did not get there: a bad moment rather than a bad question. */
+function notThere(error: unknown, who: string, timeoutMs: number): AiError {
+  const why = error instanceof Error && error.name === 'TimeoutError'
+    ? `did not answer within ${Math.round(timeoutMs / 1000)}s`
+    : `could not be reached: ${error instanceof Error ? error.message : String(error)}`;
+  return new AiError(`${who} ${why}`, false);
+}
+
+/** Whether the reply is a stream. One that was asked for may not be: a gateway may answer whole all the same. */
+export const isStream = (response: Response): boolean =>
+  /\btext\/event-stream\b/i.test(response.headers.get('content-type') ?? '');
+
+/**
+ * A reply as it is written: every `data:` of a server-sent stream, parsed.
+ *
+ * All three providers stream this way, and each names its events in the data
+ * as well, so the `event:` line is not needed. A comment is a provider saying
+ * "still here" (OpenRouter sends one while a model thinks), `[DONE]` is
+ * OpenAI's way of ending, and a line that is no JSON is passed over rather
+ * than taking the answer with it. The timeout given to `askProvider` runs on
+ * while this is read: it is the time for the whole reply.
+ */
+export async function* streamed(
+  response: Response, who: string, timeoutMs: number = env.ai.timeoutMs,
+): AsyncGenerator<Record<string, unknown>> {
+  const decoder = new TextDecoder();
+  let rest = '';
+  const read = function* (block: string): Generator<Record<string, unknown>> {
+    const data = block.split(/\r?\n/).filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trim()).join('\n');
+    if (!data || data === '[DONE]') return;
+    try {
+      const said = JSON.parse(data) as unknown;
+      if (said && typeof said === 'object') yield said as Record<string, unknown>;
+    } catch { /* not for us */ }
+  };
+  try {
+    // Node's body is one of these; the types are a browser's, where it is not everywhere.
+    for await (const chunk of (response.body ?? []) as unknown as AsyncIterable<Uint8Array>) {
+      rest += decoder.decode(chunk, { stream: true });
+      const blocks = rest.split(/\r?\n\r?\n/);
+      rest = blocks.pop() ?? '';
+      for (const block of blocks) yield* read(block);
+    }
+  } catch (error) {
+    throw notThere(error, who, timeoutMs);
+  }
+  yield* read(rest);
+}
+
 /** One fetch, one timeout, one classification of not-getting-there. */
 export async function askProvider(
   url: string,
@@ -75,11 +124,7 @@ export async function askProvider(
   try {
     return await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
   } catch (error) {
-    // A timeout, a refused connection, DNS. Nothing about the request is known
-    // to be wrong, so this is a bad moment rather than a bad question.
-    const why = error instanceof Error && error.name === 'TimeoutError'
-      ? `did not answer within ${Math.round(timeoutMs / 1000)}s`
-      : `could not be reached: ${error instanceof Error ? error.message : String(error)}`;
-    throw new AiError(`${who} ${why}`, false);
+    // A timeout, a refused connection, DNS.
+    throw notThere(error, who, timeoutMs);
   }
 }

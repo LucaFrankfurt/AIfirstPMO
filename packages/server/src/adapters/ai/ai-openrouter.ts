@@ -10,7 +10,7 @@
  * hundreds of models and picking one for somebody is picking their bill.
  */
 import { env } from '../../kernel/platform/env.ts';
-import { AiError, askProvider, cacheCuts, cachedParts, detailOf, permanentStatus, tokens, type AiRequest } from './ai.ts';
+import { AiError, askProvider, cacheCuts, cachedParts, detailOf, isStream, permanentStatus, streamed, tokens, type AiRequest } from './ai.ts';
 
 const DEFAULT_URL = 'https://openrouter.ai/api';
 export const DEFAULT_MODEL = 'anthropic/claude-opus-4.5';
@@ -91,6 +91,32 @@ interface Reply {
   usage?: Usage;
 }
 
+/**
+ * A streamed reply, put back together in the shape a whole one has, so that
+ * what is judged below is judged once. The count comes in a chunk of its own
+ * at the end; a failure half-way is a chunk with an `error` in it, the status
+ * having long been 200.
+ */
+async function assembled(response: Response, request: AiRequest): Promise<Reply> {
+  const reply: Reply = {};
+  let text = '';
+  let finish: string | undefined;
+  for await (const chunk of streamed(response, 'OpenRouter', request.timeoutMs)) {
+    const { choices, error, usage } = chunk as {
+      choices?: { delta?: { content?: string | null }; finish_reason?: string | null }[]; error?: Reply['error']; usage?: Usage | null;
+    };
+    if (error) reply.error = { message: error.message || 'the model failed while it was answering' };
+    if (usage) reply.usage = usage;
+    finish = choices?.[0]?.finish_reason ?? finish;
+    const more = choices?.[0]?.delta?.content;
+    if (typeof more === 'string' && more) {
+      text += more;
+      request.onText?.(text);
+    }
+  }
+  return { ...reply, choices: [{ message: { content: text }, finish_reason: finish }] };
+}
+
 export async function reviewWithOpenRouter(request: AiRequest): Promise<string> {
   const base = env.ai.baseUrl || DEFAULT_URL;
   const model = request.model || env.ai.model || DEFAULT_MODEL;
@@ -107,6 +133,8 @@ export async function reviewWithOpenRouter(request: AiRequest): Promise<string> 
     body: JSON.stringify({
       model,
       max_tokens: request.maxTokens,
+      // `include_usage` is OpenAI's: without it a gateway of that shape streams an answer and no count.
+      ...(request.onText ? { stream: true, stream_options: { include_usage: true } } : {}),
       ...formatOf(request, model),
       // The operator's order, others as fallbacks: a cache is a backend's own,
       // so calls spread over several each write their own (env.ts).
@@ -126,7 +154,7 @@ export async function reviewWithOpenRouter(request: AiRequest): Promise<string> 
     );
   }
 
-  const reply = await response.json().catch(() => null) as Reply | null;
+  const reply = isStream(response) ? await assembled(response, request) : await response.json().catch(() => null) as Reply | null;
   if (reply?.usage) {
     const read = tokens(reply.usage.prompt_tokens_details?.cached_tokens);
     const written = tokens(reply.usage.prompt_tokens_details?.cache_write_tokens);

@@ -207,6 +207,13 @@ tokens a model that thought first was cut off, and a question the pages answered
 It is given at least a minute as well, whatever `KOLIBRI_AI_TIMEOUT_MS` says, because a reply cut
 off by the clock is the same hand-over.
 
+**An answer somebody is waiting for is streamed.** A caller that passes `onText` is told what the model
+has written so far, each time there is more; only the support chat's answers do. The three adapters
+read their provider's server-sent events (`streamed` in `ai.ts`) and put them back together in the
+shape a whole reply has, so what decides about an answer — declined, cut off, empty, what it cost — is
+the same code either way. A gateway behind `KOLIBRI_AI_BASE_URL` that answers whole although it was
+asked to stream is read as before. The timeout is for the whole reply, not for its first word.
+
 **A declined request is passed on, not lost.** On a model that takes it — the current Fable, Opus
 and Sonnet, named in `ai-anthropic.ts` rather than guessed from a prefix — the Anthropic adapter asks
 for the API's own fallback (`fallbacks: 'default'`, beta `server-side-fallback-2026-07-01`): a request
