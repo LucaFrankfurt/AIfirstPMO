@@ -610,3 +610,115 @@ describe('reading a model’s answer', () => {
 });
 
 after(() => rmSync(`/tmp/kolibri-ai-${process.pid}`, { recursive: true, force: true }));
+
+/* ----------------------------------------------------------- as it writes */
+
+describe('an answer that is watched while it is written', () => {
+  /** A provider that streams these events, in lumps that fall wherever they fall. */
+  async function streaming(events: unknown[], size: number, { end = '', hang = false } = {}): Promise<Fake> {
+    const seen: Fake['seen'] = [];
+    const server = createServer((req, res) => {
+      let raw = '';
+      req.on('data', (chunk) => { raw += chunk; });
+      req.on('end', async () => {
+        seen.push({ path: req.url ?? '', headers: req.headers as Record<string, string>, body: JSON.parse(raw) });
+        res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8' });
+        const bytes = Buffer.from(`: still here\n\n${events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join('')}${end}`);
+        for (let at = 0; at < bytes.length; at += size) {
+          res.write(bytes.subarray(at, at + size));
+          await new Promise((done) => setImmediate(done));
+        }
+        if (!hang) res.end();
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    return { server, seen };
+  }
+
+  /** An umlaut and an emoji, so that a lump ends inside a character. */
+  const PIECES = ['{"answer":"Grü', 'ße 👋, das ', 'geht so."', ',"handover":false}'];
+  const WHOLE = PIECES.join('');
+  const PROVIDERS = [
+    {
+      name: 'OpenRouter', review: reviewWithOpenRouter, path: '/v1/chat/completions', end: 'data: [DONE]\n\n',
+      write: (text: string) => ({ choices: [{ delta: { content: text }, finish_reason: null }] }),
+      close: (why: string | null) => [
+        { choices: [{ delta: { content: '' }, finish_reason: why ?? 'stop' }] },
+        { choices: [{ delta: {}, finish_reason: why ?? 'stop' }], usage: { prompt_tokens: 100, completion_tokens: 20, cost: 0.002, prompt_tokens_details: { cached_tokens: 60 } } },
+      ],
+      cut: 'length', costUsd: 0.002, fail: { error: { code: 502, message: 'upstream gone' }, choices: [{ delta: { content: '' }, finish_reason: 'error' }] },
+    },
+    {
+      name: 'Anthropic', review: reviewWithAnthropic, path: '/v1/messages', end: '',
+      open: { type: 'message_start', message: { content: [], usage: { input_tokens: 40, cache_read_input_tokens: 60, output_tokens: 1 } } },
+      write: (text: string) => ({ type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text } }),
+      close: (why: string | null) => [{ type: 'message_delta', delta: { stop_reason: why ?? 'end_turn' }, usage: { output_tokens: 20 } }, { type: 'message_stop' }],
+      cut: 'max_tokens', costUsd: null, fail: { type: 'error', error: { type: 'overloaded_error', message: 'upstream gone' } },
+    },
+    {
+      name: 'Gemini', review: reviewWithGemini, path: '/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse', end: '',
+      write: (text: string) => ({ candidates: [{ content: { parts: [{ text: 'thinking aloud', thought: true }, { text }] } }], usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 3 } }),
+      close: (why: string | null) => [{ candidates: [{ finishReason: why ?? 'STOP' }], usageMetadata: { promptTokenCount: 100, cachedContentTokenCount: 60, candidatesTokenCount: 20 } }],
+      cut: 'MAX_TOKENS', costUsd: null, fail: { error: { code: 503, message: 'upstream gone' } },
+    },
+  ];
+
+  for (const one of PROVIDERS) {
+    const events = (last: unknown[]) => [...(one.open ? [one.open] : []), ...PIECES.map((text): unknown => one.write(text)), ...last];
+
+    it(`${one.name} says what there is so far, and returns the whole with its count`, async () => {
+      for (const size of [1, 7, 4096]) {
+        const fake = await streaming(events(one.close(null)), size, { end: one.end });
+        await withProvider(fake, {}, async () => {
+          const heard: string[] = [];
+          const used: any[] = [];
+          assert.equal(await one.review({ ...ask, onText: (text) => heard.push(text), onUsage: (usage) => used.push(usage) }), WHOLE, `in lumps of ${size}`);
+          assert.deepEqual(heard, PIECES.map((_, at) => PIECES.slice(0, at + 1).join('')), 'everything so far, each time there is more, and no thinking');
+          assert.deepEqual(used, [{ input: 40, cacheRead: 60, cacheWrite: 0, output: 20, costUsd: one.costUsd }]);
+          assert.equal(fake.seen[0].path, one.path);
+        });
+      }
+    });
+
+    it(`${one.name} is asked as before by a caller with nobody watching`, async () => {
+      const fake = await fakeProvider(() => ({ json: {} }));
+      await withProvider(fake, {}, async () => {
+        await one.review(ask).catch(() => undefined);
+        assert.equal(fake.seen[0].body.stream, undefined);
+        assert.doesNotMatch(fake.seen[0].path, /stream/);
+      });
+    });
+
+    it(`${one.name} cut off, or failing half-way, is no answer, however much of it was seen`, async () => {
+      for (const [last, why, permanent] of [[one.close(one.cut), /ran out of tokens/, true], [[one.fail], /upstream gone/, false]] as const) {
+        const fake = await streaming(events([...last]), 64);
+        await withProvider(fake, {}, async () => {
+          let heard = '';
+          await assert.rejects(one.review({ ...ask, onText: (text) => { heard = text; } }), (error: AiError) => {
+            assert.match(error.message, why);
+            assert.equal(error.permanent, permanent);
+            return true;
+          });
+          assert.equal(heard, WHOLE);
+        });
+      }
+    });
+  }
+
+  it('is not waited for longer than an answer may take', async () => {
+    const fake = await streaming([PROVIDERS[0].write('{"answer":"Gr')], 4096, { hang: true });
+    await withProvider(fake, {}, async () => {
+      await assert.rejects(reviewWithOpenRouter({ ...ask, timeoutMs: 300, onText: () => undefined }), /did not answer within/);
+    });
+    fake.server.closeAllConnections();
+  });
+
+  it('comes whole from a gateway that does not stream', async () => {
+    const fake = await fakeProvider(() => ({ json: { choices: [{ message: { content: WHOLE } }] } }));
+    await withProvider(fake, {}, async () => {
+      let heard = '';
+      assert.equal(await reviewWithOpenRouter({ ...ask, onText: (text) => { heard = text; } }), WHOLE);
+      assert.equal(heard, '', 'and nothing is said on the way');
+    });
+  });
+});

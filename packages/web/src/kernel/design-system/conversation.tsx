@@ -80,6 +80,8 @@ export interface ThreadLine {
   body: ReactNode;
   at: number;
   files?: ThreadFile[];
+  /** Still being written, and appearing as it is: the view follows it. */
+  growing?: boolean;
   /** Still on its way. */
   pending?: boolean;
   /** Could not be sent; the caller says what to do about it. */
@@ -130,7 +132,7 @@ const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Dat
  * question was reading four clocks around two sentences.
  */
 export function Thread({
-  words, lines, typing, typingFace, seenAt, empty, before, after, grouped = true, days = true, follow = true, quiet, boxRef, onScroll, className,
+  words, lines, typing, typingFace, typingOpen, seenAt, empty, before, after, grouped = true, days = true, follow = true, quiet, boxRef, onScroll, className,
 }: {
   words: ThreadWords;
   lines: ThreadLine[];
@@ -138,6 +140,8 @@ export function Thread({
   typing?: string | boolean;
   /** The face beside the dots; without one they stand where a face would leave room. */
   typingFace?: ReactNode;
+  /** What they are writing will be an `open` line. */
+  typingOpen?: boolean;
   /** The other side has read everything up to here. */
   seenAt?: number | null;
   /** Shown while there is nothing yet: a greeting, a hint. */
@@ -174,6 +178,30 @@ export function Thread({
     if (atBottom.current || last?.mine) el.scrollTop = el.scrollHeight;
   }, [follow, lines.length, last?.id, last?.mine, typing, !!after]);
 
+  /*
+   * A line that is still being written is followed down, until its first words
+   * reach the top. Following it to the end would take the beginning off the
+   * screen while it is being read; whoever wants the rest scrolls, as they
+   * would in any text. Once more when it is finished, for what comes under it.
+   */
+  const growing = last?.growing ? last.id : '';
+  useEffect(() => {
+    const el = box.current;
+    const line = growing && el?.querySelector<HTMLElement>(`[data-line="${CSS.escape(growing)}"]`);
+    if (!follow || !el || !line) return undefined;
+    const down = () => {
+      if (!atBottom.current) return;
+      const top = line.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - 12;
+      el.scrollTop = Math.min(el.scrollHeight - el.clientHeight, top);
+    };
+    const watch = new ResizeObserver(down);
+    watch.observe(line);
+    return () => {
+      watch.disconnect();
+      requestAnimationFrame(down);
+    };
+  }, [follow, growing]);
+
   // The last line of yours the other side has read — the one place "seen" is said.
   const newestMine = [...lines].reverse().find((line) => line.mine);
   const seen = seenAt && newestMine && !newestMine.pending && newestMine.at <= seenAt ? newestMine.id : undefined;
@@ -186,6 +214,8 @@ export function Thread({
     <div
       ref={attach}
       role="log"
+      // Read out when it is finished, not word by word as it grows.
+      aria-busy={growing ? true : undefined}
       className={cn('thread', quiet && 'quiet', className)}
       onScroll={() => {
         const el = box.current;
@@ -264,9 +294,18 @@ export function Thread({
         );
       })}
       {typing && (
-        <div className="thread-line" aria-label={typeof typing === 'string' ? words.typingNamed(typing) : words.typing}>
+        <div className={cn('thread-line typing', typingOpen && 'open')}>
           {typingFace ?? <span className="thread-gutter" />}
-          <TypingDots />
+          {/* In a quiet thread it is the line that is coming: the name, and the
+              dots where its first words will stand, so that nothing moves when
+              they do. */}
+          {quiet && typeof typing === 'string' ? (
+            <div className="thread-body"><div className="thread-bubble">
+              <span className="thread-who" aria-hidden="true">{typing}</span>
+              <TypingDots />
+            </div></div>
+          ) : <TypingDots />}
+          <span className="sr-only">{typeof typing === 'string' ? words.typingNamed(typing) : words.typing}</span>
         </div>
       )}
       {after}
@@ -303,19 +342,9 @@ function Files({ files, mine }: { files: ThreadFile[]; mine: boolean }) {
   );
 }
 
-/** Three dots, breathing. Still when somebody asked for less motion. */
+/** Three dots, hopping one after the other. Still when somebody asked for less motion. */
 export function TypingDots() {
-  return (
-    <span className="inline-flex items-center gap-1 rounded-lg border border-line bg-raised px-3 py-2.5">
-      {[0, 1, 2].map((dot) => (
-        <span
-          key={dot}
-          className="size-1.5 rounded-full bg-muted motion-safe:animate-pulse"
-          style={{ animationDelay: `${dot * 180}ms` }}
-        />
-      ))}
-    </span>
-  );
+  return <span className="typing-dots" aria-hidden="true"><i /><i /><i /></span>;
 }
 
 /**

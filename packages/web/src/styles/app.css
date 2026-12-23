@@ -3769,6 +3769,24 @@ mark.anchor.active { background: color-mix(in srgb, var(--accent) 18%, transpare
 .thread.quiet .thread-line.open .thread-bubble { padding: 4px 0 0; border: 0; border-radius: 0; background: none; }
 .thread.quiet .thread-day { justify-content: center; }
 .thread.quiet .thread-day::before, .thread.quiet .thread-day::after { content: none; }
+/*
+ * Somebody is writing. Comes in after a breath, so that an answer that is
+ * there at once is not announced first, and hops rather than fades: a fading
+ * dot reads as one going out.
+ */
+.typing-dots { display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 13px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-raised); }
+.typing-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--fg-muted); }
+.thread.quiet .typing-dots { display: flex; padding: 0 2px; border: 0; background: none; height: 1.55em; }
+@media (prefers-reduced-motion: no-preference) {
+  .thread-line.typing { animation: fade .2s .15s both; }
+  .typing-dots i { animation: typing-hop 1.2s infinite ease-in-out; }
+  .typing-dots i:nth-child(2) { animation-delay: .15s; }
+  .typing-dots i:nth-child(3) { animation-delay: .3s; }
+}
+@keyframes typing-hop {
+  0%, 55%, 100% { transform: none; opacity: .45; }
+  28% { transform: translateY(-5px); opacity: 1; }
+}
 .thread-note { margin: 14px 0 0; text-align: center; font-size: var(--text-label); line-height: 1.45; color: var(--fg-muted); text-wrap: balance; }
 
 /* Where a jumped-to message lands: bright for a moment, then not. Long enough

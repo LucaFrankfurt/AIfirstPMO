@@ -28,7 +28,7 @@ import { storeFile } from '../../../kernel/files/uploads.ts';
 import { displayName } from '../../../kernel/write-path/repo.ts';
 import {
   contextFieldsOf, contextOf, conversationFor, conversationsOfVisitor, keepContext, leaveAddress, liveWidget, markVisitorRead, messagesOf,
-  newConversation, onTyping, parseFiles, postVisitorMessage, resolveByVisitor, setTyping, typingIn, unreadByVisitor,
+  draftIn, newConversation, onDraft, onTyping, parseFiles, postVisitorMessage, resolveByVisitor, setTyping, typingIn, unreadByVisitor,
   teamOf, usualReplyMinutes, visitorsOwn, widgetSecret, type Visitor,
 } from '../../../modules/support/support.ts';
 import { assistantReady, handOver, respondTo } from '../../../modules/support/assistant.ts';
@@ -585,21 +585,62 @@ export function registerWidgetRoutes(router: Router): void {
     };
 
     const unsubscribe = subscribe(String(conversation.workspace_id), catchUp);
-    const unwatch = onTyping((changed) => {
-      if (changed === id) send('typing', { agent: typingIn(id).agent });
-    });
+    /*
+     * "Typing", and what the model has written so far. Said when the stream
+     * opens as well as when it changes: a visitor's first line opens their
+     * session, and by the time this stream is there the model is at work —
+     * their first question was the one that showed nothing at all.
+     *
+     * Ended only after whatever has been written has gone out. The line comes
+     * by the change feed, a moment later than the word that nobody is writing,
+     * and a window would be empty for that moment.
+     */
+    let agentWas = false;
+    const sayTyping = () => {
+      const { agent } = typingIn(id);
+      if (agentWas && !agent) catchUp();
+      if (stopped || (!agent && !agentWas)) return;
+      agentWas = agent;
+      send('typing', { agent });
+    };
+    // Only what is new of it: `from` is how much of what was sent still stands.
+    let drawn = { id: '', text: '' };
+    const sayDraft = () => {
+      const draft = draftIn(id);
+      if (!draft) {
+        if (!drawn.id) return;
+        catchUp();
+        if (stopped) return;
+        drawn = { id: '', text: '' };
+        send('draft', { id: null });
+        return;
+      }
+      let from = 0;
+      if (draft.id === drawn.id) while (from < drawn.text.length && drawn.text[from] === draft.text[from]) from += 1;
+      if (draft.id === drawn.id && from === draft.text.length && from === drawn.text.length) return;
+      drawn = { ...draft };
+      send('draft', { id: draft.id, from, text: draft.text.slice(from) });
+    };
+    const unwatch = [
+      onTyping((changed) => { if (changed === id) sayTyping(); }),
+      onDraft((changed) => { if (changed === id) sayDraft(); }),
+    ];
     const keepAlive = setInterval(() => ctx.res.write(': ping\n\n'), 25_000);
     function stop() {
       if (stopped) return;
       stopped = true;
       clearInterval(keepAlive);
       unsubscribe();
-      unwatch();
+      for (const off of unwatch) off();
       ctx.res.end();
     }
     ctx.req.on('close', stop);
     ctx.req.on('error', stop);
     catchUp();
+    if (!stopped) {
+      sayTyping();
+      sayDraft();
+    }
     return undefined;
   });
 

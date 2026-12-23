@@ -65,6 +65,16 @@ export interface AiRequest {
    * for the count — a task review, a board — is not changed by it.
    */
   onUsage?: (usage: AiUsage) => void;
+  /**
+   * Told what the model has written so far, all of it, each time there is
+   * more — for a caller with somebody waiting. A provider asked this way
+   * streams; one that cannot, or a gateway in front of it that will not, says
+   * nothing, and the answer comes whole as it always did.
+   *
+   * Not the answer. That is what the call returns, and only that has been
+   * judged: a model can be cut off, or decline, after half a page.
+   */
+  onText?: (soFar: string) => void;
 }
 
 /**

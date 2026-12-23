@@ -12,7 +12,7 @@
  * current Gemini model fail in a way that reads like something else entirely.
  */
 import { env } from '../../kernel/platform/env.ts';
-import { AiError, askProvider, detailOf, permanentStatus, tokens, type AiRequest } from './ai.ts';
+import { AiError, askProvider, detailOf, isStream, permanentStatus, streamed, tokens, type AiRequest } from './ai.ts';
 
 const DEFAULT_URL = 'https://generativelanguage.googleapis.com';
 export const DEFAULT_MODEL = 'gemini-2.5-flash';
@@ -74,11 +74,35 @@ interface Reply {
   usageMetadata?: UsageMetadata;
 }
 
+/**
+ * A streamed reply, put back together in the shape a whole one has: each chunk
+ * is a reply of its own, with the next parts in it, and the last words on why
+ * it ended and what it used are the ones that count.
+ */
+async function assembled(response: Response, request: AiRequest): Promise<Reply> {
+  const parts: Part[] = [];
+  let finishReason: string | undefined;
+  let usageMetadata: UsageMetadata | undefined;
+  for await (const chunk of streamed(response, 'Gemini', request.timeoutMs)) {
+    const { error, candidates, usageMetadata: used } = chunk as Reply & { error?: { message?: string } };
+    if (error) throw new AiError(`Gemini failed while it was answering${error.message ? `: ${error.message}` : ''}`, false);
+    usageMetadata = used ?? usageMetadata;
+    finishReason = candidates?.[0]?.finishReason ?? finishReason;
+    const more = candidates?.[0]?.content?.parts ?? [];
+    parts.push(...more);
+    if (more.some((part) => !part.thought && part.text)) {
+      request.onText?.(parts.filter((part) => !part.thought).map((part) => part.text ?? '').join(''));
+    }
+  }
+  return { candidates: [{ content: { parts }, finishReason }], usageMetadata };
+}
+
 export async function reviewWithGemini(request: AiRequest): Promise<string> {
   const base = env.ai.baseUrl || DEFAULT_URL;
   const model = request.model || env.ai.model || DEFAULT_MODEL;
   const thinkingConfig = thinkingConfigFor(model);
-  const response = await askProvider(`${base}/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+  const how = request.onText ? 'streamGenerateContent?alt=sse' : 'generateContent';
+  const response = await askProvider(`${base}/v1beta/models/${encodeURIComponent(model)}:${how}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-goog-api-key': env.ai.key },
     body: JSON.stringify({
@@ -103,7 +127,7 @@ export async function reviewWithGemini(request: AiRequest): Promise<string> {
     );
   }
 
-  const reply = await response.json().catch(() => null) as Reply | null;
+  const reply = isStream(response) ? await assembled(response, request) : await response.json().catch(() => null) as Reply | null;
   const usage = reply?.usageMetadata;
   if (usage) {
     const read = tokens(usage.cachedContentTokenCount);

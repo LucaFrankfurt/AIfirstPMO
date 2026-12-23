@@ -84,7 +84,8 @@ Once. After that the button opens the task. Delete the task, and the button make
   are not done. Signed-in widgets show it once the window is opened.
 - With the assistant answering first: a line saying an AI assistant answers first and a person takes
   over on request — and, for a signed-in visitor, which of their facts it sees. Its lines read
-  *AI assistant*.
+  *AI assistant*. Dots show that it is at work from the moment the question is sent, and the answer
+  appears as it is written.
 - **That helped** and **Talk to a person** under the assistant's answer.
 - **Mark as resolved** and **Full screen** in the window's menu.
 

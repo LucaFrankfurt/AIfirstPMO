@@ -23,7 +23,7 @@ const { server } = await import('../src/index.ts');
 const { all, get, run } = await import('../src/kernel/platform/db/index.ts');
 const { resetRateLimits } = await import('../src/kernel/identity/ratelimit.ts');
 const { provideModel, AiError } = await import('../src/modules/ai-review/model.ts');
-const { parseAnswer, parseChoice, plainLabels, settled } = await import('../src/modules/support/assistant.ts');
+const { answerSoFar, parseAnswer, parseChoice, plainLabels, settled } = await import('../src/modules/support/assistant.ts');
 const { knowledgeOf, withoutRelated } = await import('../src/modules/support/knowledge.ts');
 const { visitorLanguage, writtenLanguage } = await import('../src/modules/support/language.ts');
 const { CONTEXT_LONG_VALUE_MAX, TERMS_MAX, appScreensText, awaitsReply, cleanTerms, contextFieldsText, isAppPath, termsFor, termsText } = await import('@kolibri/shared');
@@ -45,6 +45,9 @@ let reply: () => string = () => '{"answer":"","sources":[],"handover":true}';
 let choice: () => string = () => '{"pages":[]}';
 /** How long the fake model takes, so that two lines can arrive while it is still answering one. */
 let thinking = 0;
+/** What the fake model writes on the way to its answer, one after the other, and how long each takes. */
+let pieces: string[] = [];
+let pieceMs = 30;
 /** What the fake provider says a call used; null says nothing, as a provider with no count does. */
 let used: { input: number; cacheRead: number; cacheWrite: number; output: number; costUsd: number | null } | null = null;
 provideModel('anthropic', () => ({
@@ -55,6 +58,10 @@ provideModel('anthropic', () => ({
       cachePrefix: request.cachePrefix, cacheBreaks: request.cacheBreaks,
     });
     if (thinking) await new Promise((done) => setTimeout(done, thinking));
+    for (const piece of pieces) {
+      request.onText?.(piece);
+      await new Promise((done) => setTimeout(done, pieceMs));
+    }
     if (used) request.onUsage?.(used);
     return request.shape?.name === 'support_pages' ? choice() : reply();
   },
@@ -1831,5 +1838,142 @@ describe('what the knowledge is used for', () => {
     assert.ok(coverage.sources[prices] >= 1, 'the page the answer named is counted');
     assert.ok(coverage.answers >= coverage.sources[prices]);
     assert.ok(coverage.unanswered.some((one: any) => one.question === 'Can I pay in Bitcoin?'), 'the question nobody answered is kept');
+  });
+});
+
+describe('while it writes', () => {
+  /** Everything the visitor's stream says from here on, as [event, data]. */
+  async function listen(session: string, after = 0) {
+    const controller = new AbortController();
+    const stream = await fetch(`${base}/w/${widget.id}/stream?session=${encodeURIComponent(session)}&after=${after}`, { signal: controller.signal });
+    const said: [string, any][] = [];
+    const reading = (async () => {
+      const decoder = new TextDecoder();
+      let rest = '';
+      for await (const chunk of stream.body as unknown as AsyncIterable<Uint8Array>) {
+        const blocks = (rest + decoder.decode(chunk, { stream: true })).split('\n\n');
+        rest = blocks.pop() ?? '';
+        for (const block of blocks) {
+          const found = /^event: (\w+)\ndata: (.*)$/s.exec(block);
+          if (found) said.push([found[1], JSON.parse(found[2])]);
+        }
+      }
+    })().catch(() => undefined);
+    const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+    // The server too is waited for: a stream it closes only once the next test
+    // has a clock of its own would leave its timer running in this one.
+    return { said, stop: async () => { await wait(120); controller.abort(); await reading; await wait(80); } };
+  }
+  /** What a window that follows the drafts has in front of it after each. */
+  const drawn = (said: [string, any][]) => {
+    let text = '';
+    return said.filter(([event]) => event === 'draft').map(([, data]) => (data.id ? (text = text.slice(0, data.from) + data.text) : (text = '')));
+  };
+  const open = async () => {
+    resetRateLimits();
+    return (await visit(`/w/${widget.id}/session`, { name: 'Grace', email: 'grace@example.com' })).json as { session: string; conversation: { id: string } };
+  };
+
+  it('reads the answer out of a reply that is half there', () => {
+    const whole = '```json\n{"answer":"Gr\\u00fc\\u00dfe \\ud83d\\udc4b\\n- \\"so\\" geht es","sources":[]}';
+    const shown = [...whole].map((_, at) => answerSoFar(whole.slice(0, at + 1)));
+    assert.equal(shown.at(-1), 'Grüße 👋\n- "so" geht es');
+    for (const text of shown) assert.ok('Grüße 👋\n- "so" geht es'.startsWith(text), `${JSON.stringify(text)} is not the beginning of it`);
+    assert.equal(answerSoFar('Certainly! Here is'), '', 'prose is no answer, as it never was');
+    assert.equal(answerSoFar('{"handover":true,"answer":"x'), '', 'nor is one whose answer does not come first');
+    assert.equal(answerSoFar('{"answer":"First"} Correction: {"answer":"Sec'), 'Sec', 'written again, the second is the one that counts');
+  });
+
+  it('shows the visitor the answer as it is written, and then the same line, finished', async () => {
+    const { session, conversation } = await open();
+    const heard = await listen(session);
+    pieces = ['{"answer":"**The pl', '{"answer":"**The plan:**\\nIt costs 29', '{"answer":"**The plan:**\\nIt costs 29 EUR a month.","sources":["Pri'];
+    reply = () => '{"answer":"**The plan:**\\nIt costs 29 EUR a month.","sources":["Prices"],"handover":false,"person":false}';
+    try {
+      await visit(`/w/${widget.id}/messages`, { body: 'What does the shop plan cost?' }, session);
+      await settled();
+    } finally {
+      pieces = [];
+    }
+    await heard.stop();
+    assert.deepEqual(drawn(heard.said), ['**The pl', 'The plan:\nIt costs 29', 'The plan:\nIt costs 29 EUR a month.', '']);
+    const line = linesOf(conversation.id).at(-1);
+    assert.equal(line.body, 'The plan:\nIt costs 29 EUR a month.');
+    const order = heard.said.filter(([event, data]) => event !== 'message' || data.author === 'bot').map(([event, data]) => (event === 'typing' ? `typing ${data.agent}` : event));
+    assert.deepEqual(order, ['typing true', 'draft', 'draft', 'draft', 'message', 'draft', 'typing false'], 'nothing is taken away before the answer is there');
+    const ids = heard.said.filter(([event, data]) => event === 'draft' && data.id).map(([, data]) => data.id);
+    assert.deepEqual([...new Set(ids)], [line.id], 'one line from its first word on');
+    const sent = heard.said.filter(([event]) => event === 'draft').map(([, data]) => data.text ?? '').join('').length;
+    assert.ok(sent < 70, `only what is new is sent: ${sent} characters for an answer of ${line.body.length}`);
+  });
+
+  it('says so to a window that opens when the model is already at work', async () => {
+    const { session } = await open();
+    pieces = ['{"answer":"It costs', '{"answer":"It costs 29 EUR.'];
+    pieceMs = 150;
+    reply = () => '{"answer":"It costs 29 EUR.","sources":["Prices"],"handover":false,"person":false}';
+    try {
+      await visit(`/w/${widget.id}/messages`, { body: 'And the shop plan?' }, session);
+      const late = await listen(session);
+      await settled();
+      await late.stop();
+      assert.deepEqual(late.said.find(([event]) => event === 'typing')?.[1], { agent: true });
+      assert.equal(drawn(late.said)[0], 'It costs', 'from its beginning, though that was said before');
+    } finally {
+      pieces = [];
+      pieceMs = 30;
+    }
+  });
+
+  it('goes on saying "typing" for as long as it takes', async (t) => {
+    const { typingIn } = await import('../src/modules/support/support.ts');
+    t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.now() });
+    const { session, conversation } = await open();
+    thinking = 60;
+    try {
+      await visit(`/w/${widget.id}/messages`, { body: 'Is there a yearly price?' }, session);
+      for (let seconds = 0; seconds < 20; seconds += 1) {
+        assert.equal(typingIn(conversation.id).agent, true, `after ${seconds} seconds`);
+        t.mock.timers.tick(1000);
+      }
+      await settled();
+      assert.equal(typingIn(conversation.id).agent, false, 'and no longer');
+    } finally {
+      thinking = 0;
+    }
+  });
+
+  it('takes back what it had written when the answer comes to nothing', async () => {
+    const { session, conversation } = await open();
+    const heard = await listen(session);
+    pieces = ['{"answer":"It costs about'];
+    reply = () => { throw new AiError('cut off', true); };
+    const error = console.error;
+    console.error = () => undefined;
+    try {
+      await visit(`/w/${widget.id}/messages`, { body: 'And for ten shops?' }, session);
+      await settled();
+    } finally {
+      pieces = [];
+      console.error = error;
+    }
+    await heard.stop();
+    assert.deepEqual(drawn(heard.said), ['It costs about', '']);
+    assert.doesNotMatch(linesOf(conversation.id).at(-1).body, /about/, 'the visitor is told that a person will reply, and nothing half');
+  });
+
+  it('is nobody else\'s to see', async () => {
+    const [one, other] = [await open(), await open()];
+    const heard = await listen(other.session);
+    pieces = ['{"answer":"For Grace alone'];
+    reply = () => '{"answer":"For Grace alone.","sources":["Prices"],"handover":false,"person":false}';
+    try {
+      await visit(`/w/${widget.id}/messages`, { body: 'Mine?' }, one.session);
+      await settled();
+    } finally {
+      pieces = [];
+    }
+    await heard.stop();
+    assert.equal(heard.said.filter(([event]) => event === 'draft' || event === 'typing').length, 0);
   });
 });

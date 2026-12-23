@@ -180,8 +180,8 @@ a scanner that passes a response on only once it has ended — can hold the stre
 else gets through, and a stream never ends. Reported on 2 December 2026: a question written, no
 "typing", no answer, both there after a reload. The window now takes the echo of the visitor's own
 line as the test — it always comes, in 0.1 s on the live instance — and without it after four
-seconds asks for the thread itself every three, until the stream speaks again: the answer arrives,
-"typing" does not. Measured locally behind a proxy that holds `text/event-stream` and nothing else:
+seconds asks for the thread itself every three, until the stream speaks again: the answer arrives
+whole, and the dots the window put up itself stand until it does. Measured locally behind a proxy that holds `text/event-stream` and nothing else:
 a team reply never reached the window before, and reached it in 3.5 s after, without a reload.
 
 **The app's service worker leaves the window alone.** The widget's window is on the instance's own
@@ -392,6 +392,31 @@ will answer you" line a colleague would then send.
 **Answer first.** The model answers a visitor's line itself, with "typing" while it writes, and names
 the pages it used under the answer. It answers one call at a time per conversation: lines that arrive
 while it is answering are answered together once it has, rather than one call a line.
+
+**The answer is seen being written.** Reported on 23 December 2026: after sending, nothing moved until
+the answer was there all at once. Three things were in the way. The dots came from the server, after
+the host's fresh token (up to 3 s) and the post; now they are up in the frame the line is sent in,
+because the window knows that a model answers. "Typing" was said once and is stale after six seconds,
+so a longer answer lost its dots half-way, and a visitor's first question never had any — their stream
+opened after the word was out. It is said again every three seconds now, and once to a stream that
+opens late. And the answer came whole: it is streamed now, provider to server to window.
+
+- **What is shown is a draft and nothing more.** The server reads as much of the string `answer` as is
+  there (`answerSoFar`), keeps it in memory beside "typing" (`setDraft`) and sends what is new of it on
+  the visitor's own stream (`draft`). It becomes a line of the conversation when the whole reply has
+  been read and checked as before, under the id the draft had, so the window goes on with the same line.
+  An answer that comes to nothing — cut off, unreadable, a person was faster — is taken back.
+- **Nobody sees the markings.** An unfinished bold name is bold from its first letter, a link is its
+  words until its address has been checked, a table comes by whole rows and a chart when it is whole
+  (`so-far.ts`, asked at every length of an answer by its test).
+- **It is written at an even pace**, a word at a time and at most 0.6 s behind what has arrived; an
+  answer from a gateway that does not stream is written in 1.4 s. Somebody who asked their system for
+  less motion gets still dots and then the answer.
+- The view follows the text until its first line reaches the top, not to its end, and a screen reader
+  is given the finished answer rather than each word.
+
+Measured with a stand-in provider that thinks for 2.5 s and then writes: dots after 61 ms, the first
+word after 2.6 s, the last after 4.6 s, in 57 steps, in Chromium, Firefox and WebKit alike.
 
 **Handing over is of a question, or of the conversation.** A person is asked for — the team is told
 at once, and only once however often — in two ways, recorded as who asked (`handover_by`):

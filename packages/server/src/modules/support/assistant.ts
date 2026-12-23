@@ -27,7 +27,7 @@
  */
 import { createHmac, randomBytes } from 'node:crypto';
 import {
-  SUPPORT_MESSAGE_MAX, cleanAppScreens, cleanTerms, modelMayAnswer, pickContext, termsFor, visitorLabel, type Conversation,
+  SUPPORT_MESSAGE_MAX, SUPPORT_TYPING_MS, cleanAppScreens, cleanTerms, modelMayAnswer, pickContext, termsFor, visitorLabel, type Conversation,
   type WidgetAppScreen, type WidgetTerms,
 } from '@kolibri/shared';
 import { all, get, run, type Row } from '../../kernel/platform/db/index.ts';
@@ -40,7 +40,7 @@ import { AiError, modelFor, type AiRequest, type AiUsage } from '../ai-review/mo
 import { USAGE_DAYS, dayOf, firstDayOf, totalsByKind, usageColumns, type UsageTotal } from '../ai-review/usage.ts';
 import { LOCALES, defaultLocale, translate, type Locale } from '../../kernel/i18n/i18n.ts';
 import { LANGUAGE_NAMES, visitorLanguage, writtenLanguage, type WrittenLanguage } from './language.ts';
-import { contextFieldsOf, contextOf, setTyping, tellTeam } from './support.ts';
+import { contextFieldsOf, contextOf, setDraft, setTyping, tellTeam } from './support.ts';
 import {
   CHOSEN_PAGES, addressesOf, checkLinks, given, indexText, knowledgeOf, knowledgeText, listed,
   type Knowledge, type KnowledgeMode, type KnowledgePage,
@@ -344,6 +344,42 @@ export function parseAnswer(text: string, titles: string[], asked = false): Answ
   }
 }
 
+const ESCAPES: Record<string, string> = { n: '\n', t: '\t', r: '\r', b: '\b', f: '\f' };
+
+/**
+ * The answer in a reply that is still being written: as much of the string
+ * "answer" as is there, or nothing yet.
+ *
+ * For showing somebody who is waiting, and for nothing else — whether it is an
+ * answer at all is known when `parseAnswer` has read the whole. From the last
+ * object that begins with an answer, for the reason `answerObject` gives: a
+ * model may write it twice. An escape cut in half waits for its other half.
+ */
+export function answerSoFar(raw: string): string {
+  const start = [...raw.matchAll(/\{\s*"answer"\s*:\s*"/g)].at(-1);
+  if (!start) return '';
+  let text = '';
+  for (let at = (start.index ?? 0) + start[0].length; at < raw.length && raw[at] !== '"'; at += 1) {
+    if (raw[at] !== '\\') {
+      text += raw[at];
+      continue;
+    }
+    const kind = raw[at + 1];
+    if (kind === undefined) break;
+    if (kind === 'u') {
+      const code = raw.slice(at + 2, at + 6);
+      if (!/^[0-9a-f]{4}$/i.test(code)) break;
+      text += String.fromCharCode(parseInt(code, 16));
+      at += 5;
+    } else {
+      text += ESCAPES[kind] ?? kind;
+      at += 1;
+    }
+  }
+  // The first half of an emoji is a character of its own, and a wrong one.
+  return text.replace(/[\ud800-\udbff]$/, '').trimStart().slice(0, SUPPORT_MESSAGE_MAX);
+}
+
 /**
  * A line that is nothing but a bold label, written plain.
  *
@@ -511,7 +547,7 @@ function termsBlock(pages: KnowledgePage[], terms: WidgetTerms, language: Writte
 
 async function ask(
   widget: Row, transcript: string, forTeam: boolean, kind: UsageKind, facts: Fact[] = [], only?: string,
-  previous: string[] = [], asked = false, language: WrittenLanguage | null = null,
+  previous: string[] = [], asked = false, language: WrittenLanguage | null = null, onSoFar?: (text: string) => void,
 ): Promise<Asked> {
   const model = modelFor(env.aiProvider);
   if (!model) throw new AiError('No model is configured', true);
@@ -565,6 +601,7 @@ async function ask(
     cacheBreaks: [read.length],
     maxTokens: MAX_TOKENS,
     shape: ANSWER_SHAPE,
+    ...(onSoFar ? { onText: (raw) => onSoFar(plainLabels(answerSoFar(raw))) } : {}),
     ...settings,
   });
   const parsed = parseAnswer(reply, pages.map((page) => page.title), asked);
@@ -987,23 +1024,45 @@ function tellAboutNewest(widget: Row, conversation: Row): void {
   if (newest) tellTeam(widget, conversation, newest);
 }
 
+/**
+ * The model's answer to what the visitor wrote last, or the hand-over.
+ *
+ * "Typing" is said until there is one, however long that takes. It was said
+ * once, and a word that is stale after `SUPPORT_TYPING_MS` left the visitor
+ * looking at their own question for the rest of a ten-second answer. And from
+ * the first words on, the answer is shown as it is written (`setDraft`).
+ *
+ * Both are taken back last, after the line is written: a window told first
+ * that nobody is writing would be empty for a moment before the answer.
+ */
 async function answerFirst(widget: Row, conversation: Row): Promise<void> {
   const id = String(conversation.id);
   if (!reserveCall(widget)) {
     handOverAloud(conversation, widget);
     return;
   }
-  setTyping(id, 'agent', true);
-  let answer: Asked;
+  const say = () => setTyping(id, 'agent', true);
+  say();
+  const saying = setInterval(say, SUPPORT_TYPING_MS / 2);
+  saying.unref();
   try {
-    const asked = conversation.handover_by === 'visitor';
-    const transcript = transcriptText(conversation, asked);
-    answer = await ask(
-      widget, transcript.text, false, 'answer', contextOf(widget, conversation), undefined, lastSources(id), asked, transcript.language,
-    );
+    await answerAs(uid(), widget, conversation);
   } finally {
+    clearInterval(saying);
+    setDraft(id, null);
     setTyping(id, 'agent', false);
   }
+}
+
+/** The answer itself, written under `lineId` — the id it was already shown under while it was being written. */
+async function answerAs(lineId: string, widget: Row, conversation: Row): Promise<void> {
+  const id = String(conversation.id);
+  const asked = conversation.handover_by === 'visitor';
+  const transcript = transcriptText(conversation, asked);
+  const answer = await ask(
+    widget, transcript.text, false, 'answer', contextOf(widget, conversation), undefined, lastSources(id), asked, transcript.language,
+    (text) => { if (text) setDraft(id, { id: lineId, text }); },
+  );
   // A person may have taken it while the model was thinking: they win. A
   // person asked for, by the model or the visitor, is no such thing — not yet.
   const now = get<Row>(`SELECT handover_at, handover_by, deleted_at FROM conversations WHERE id = ?`, id);
@@ -1023,7 +1082,7 @@ async function answerFirst(widget: Row, conversation: Row): Promise<void> {
   }
   // Handed over before, by the model: this is one more question for the team.
   if (answer.handover && !handOver(conversation, widget, by)) handedOnAgain(widget, conversation);
-  const { row: line } = writeEntity('conversationMessage', uid(), {
+  const { row: line } = writeEntity('conversationMessage', lineId, {
     workspace_id: conversation.workspace_id,
     conversation_id: id,
     author: 'bot',
