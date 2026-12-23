@@ -48,6 +48,9 @@
   var script = document.currentScript;
   var origin = script && script.src ? new URL(script.src, window.location.href).origin : window.location.origin;
   var frame = null;
+  // The widget the frame was opened for. A site whose pages change without
+  // reloading keeps this script, and the frame, from page to page.
+  var frameWidget = null;
   var panel = null;
   var badge = null;
   var launcher = null;
@@ -147,10 +150,27 @@
     return false;
   }
 
+  // The frame for the widget the page asks for now. A site that changes pages
+  // without reloading may ask for another one — its public chat on the front
+  // page, the signed-in one behind the login — and the frame used to stay the
+  // first one opened: a merchant who had only looked at the front page's chat
+  // was then answered in the dashboard by the public one, without their
+  // account and without the dashboard's names (23 December 2026). The old frame
+  // goes, with what it had to say on the button; the button's own looks stay,
+  // being read once when it is drawn.
   function load() {
+    var widget = config().widget;
+    if (frame && frameWidget !== widget) {
+      if (frame.parentNode) frame.parentNode.removeChild(frame);
+      frame = null;
+      peeking = false;
+      panel.classList.remove('peek', 'talk');
+      setBadge(0);
+    }
     if (frame) return;
     frame = document.createElement('iframe');
-    frame.src = origin + '/w/' + encodeURIComponent(config().widget) + '?theme=' + (isDark() ? 'dark' : 'light');
+    frameWidget = widget;
+    frame.src = origin + '/w/' + encodeURIComponent(widget) + '?theme=' + (isDark() ? 'dark' : 'light');
     frame.title = 'Chat';
     frame.allow = 'clipboard-write';
     panel.appendChild(frame);
