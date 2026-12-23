@@ -2805,6 +2805,71 @@ await step('support: resolved is heard, a new chat keeps the old one, a task lin
 });
 
 /**
+ * Who of the team answered.
+ *
+ * The team is one side of the conversation, and its lines were drawn like
+ * one's own: no name, no face. Two colleagues in one chat were two unsigned
+ * bubbles, and the list said "You:" before either's (23 December 2026).
+ */
+await step('support: an answer says who of the team wrote it, in the chat and in the list', async () => {
+  await closeSheets(page);
+  const { widgetId } = await switchOnSupport(page);
+  const conversation = await page.evaluate(async (widget) => {
+    const json = { 'content-type': 'application/json' };
+    const session = await (await fetch(`/w/${widget}/session`, { method: 'POST', headers: json, body: JSON.stringify({ name: 'Two answers' }) })).json();
+    await fetch(`/w/${widget}/messages`, { method: 'POST', headers: { ...json, 'x-widget-session': session.session }, body: JSON.stringify({ body: 'Is anybody there?' }) });
+    return session.conversation.id;
+  }, widgetId);
+  const answer = (from, body) => from.evaluate(async ({ id, body }) => {
+    const workspace = (await (await fetch('/api/session')).json()).workspaces[0].id;
+    const reply = await fetch(`/api/workspaces/${workspace}/conversation-messages`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ conversation_id: id, body }),
+    });
+    if (!reply.ok) throw new Error(`the answer was refused: ${reply.status}`);
+  }, { id: conversation, body });
+
+  const second = await browser.newContext({ viewport: { width: 1100, height: 800 }, locale });
+  try {
+    const grace = await second.newPage();
+    await grace.goto(base, { waitUntil: 'networkidle' });
+    await grace.fill('#email', 'grace@kolibri.dev');
+    await grace.fill('#password', 'kolibri-demo');
+    await grace.click('button[type="submit"]');
+    await grace.waitForSelector('.shell', { timeout: 15000 });
+    await answer(page, 'Ada here.');
+    await answer(page, 'One moment.');
+    await answer(grace, 'I have it.');
+  } finally {
+    await second.close();
+  }
+
+  await page.goto(`${base}/support/${conversation}`, { waitUntil: 'networkidle' });
+  await page.locator('.thread [data-line]', { hasText: 'I have it.' }).waitFor({ timeout: 10000 });
+  const lines = await page.locator('.thread [data-line]').evaluateAll((all) => all.map((line) => ({
+    said: line.querySelector('.md')?.textContent.trim(),
+    who: line.querySelector('.thread-who')?.textContent.trim() ?? '',
+    face: line.querySelector('.avatar')?.getAttribute('aria-label') ?? '',
+  })));
+  const wanted = [['Is anybody there?', 'Two answers'], ['Ada here.', 'Ada Lovelace'], ['One moment.', ''], ['I have it.', 'Grace Hopper']];
+  for (const [said, who] of wanted) {
+    const line = lines.find((one) => one.said === said);
+    if (line?.who !== who || line.face !== who) throw new Error(`"${said}" should be signed "${who}" and is ${JSON.stringify(line)}`);
+  }
+  // The newest one stays in sight while an answer to it is written.
+  await page.locator('.chat-main textarea').fill('one\ntwo\nthree\nfour\nfive');
+  await page.waitForTimeout(300);
+  const under = await page.locator('.thread').evaluate((box) => {
+    const last = [...box.querySelectorAll('[data-line]')].at(-1);
+    return Math.round(last.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom);
+  });
+  await page.locator('.chat-main textarea').fill('');
+  if (under > 0) throw new Error(`with five lines written the newest message is ${under}px under the edge`);
+  const row = (await page.locator('.chat-row[aria-current=true] .chat-row-said').innerText()).trim();
+  if (!row.includes('Grace') || !row.includes('I have it.')) throw new Error(`the list says "${row}" of Grace's answer`);
+  console.log(`     ${lines.map((line) => line.who || '〃').join(', ')} · list: ${row}`);
+});
+
+/**
  * The chat window where it lives: on somebody else's site.
  *
  * A site of its own, on a port of its own, with this instance's loader in it —

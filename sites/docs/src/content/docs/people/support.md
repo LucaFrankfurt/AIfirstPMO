@@ -33,6 +33,8 @@ Who sees a conversation: whoever can see the widget's project.
 ## Answering
 
 - **Enter** sends. Pictures by pasting or with the picture button.
+- Every answer carries the name and face of whoever wrote it — you, a colleague or the *AI assistant* —
+  and the list says who answered last.
 - *Seen* under your line once the visitor has read it. Typing shows both ways.
 - Answering a conversation marks it read for the whole team.
 
