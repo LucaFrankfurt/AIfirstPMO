@@ -57,6 +57,14 @@ it).
 one request to the instance before the click — `widget.js` itself. No cookie, no beacon, no frame.
 The walkthrough counts it on every run.
 
+**A site that changes pages without reloading** keeps the loader, and the frame, from one screen to
+the next. When such a site names another widget — a public chat on its front page, a signed-in one
+behind its login — the next press opens a frame for that one; the old frame goes, with its count on
+the button. It used to stay: on 23 December 2026 a merchant who had only opened the front page's
+chat, then signed in, was answered in the dashboard by the public widget, without their account and
+without the dashboard's names. The button's own looks (colour, side, label) are still read once,
+when it is drawn. The walkthrough switches widgets on a page with no reload and expects the second.
+
 **One exception, for somebody who has written.** A page load takes the frame with it, so an answer
 that came after it went unseen until the visitor pressed the button again: measured on 22 December
 2026, the count on the button was gone on the site's next page. While an anonymous visitor's chat is

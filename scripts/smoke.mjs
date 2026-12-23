@@ -2891,6 +2891,65 @@ await step('support: asked on another site, answered on its next page', async ()
 });
 
 /**
+ * A site whose pages change without reloading, and ask for another widget.
+ *
+ * The loader stays on the page from one screen to the next, and so did the
+ * frame it had opened: a merchant who had only looked at the front page's
+ * public chat was answered in the dashboard by that one (23 December 2026).
+ * Here the page opens one widget's chat, then — as a router would, with no
+ * reload — names another, and the next press has to open that one.
+ */
+await step('support: a site that changes its widget without reloading opens the new one', async () => {
+  const { widgetId } = await switchOnSupport(page);
+  const host = createServer((_, response) => {
+    response.setHeader('content-type', 'text/html');
+    response.end(`<!doctype html><title>An app</title><body style="background:#fff"><h1>An app</h1>
+      <script>window.kolibriChat = { widget: '${widgetId}' };</script><script src="${base}/widget.js" async></script>`);
+  });
+  await new Promise((done) => host.listen(0, 'localhost', done));
+  const address = `http://localhost:${host.address().port}`;
+  const made = await page.evaluate(async ({ first, address }) => {
+    const json = { 'content-type': 'application/json' };
+    const workspace = (await (await fetch('/api/session')).json()).workspaces[0].id;
+    const widgets = await (await fetch(`/api/workspaces/${workspace}/widgets`)).json();
+    const one = widgets.find((row) => row.id === first);
+    await fetch(`/api/widgets/${first}`, { method: 'PATCH', headers: json, body: JSON.stringify({ origins: [address] }) });
+    const second = await (await fetch(`/api/workspaces/${workspace}/widgets`, {
+      method: 'POST', headers: json,
+      body: JSON.stringify({ project_id: one.project_id, name: 'Behind the login', identity: 'anonymous', origins: [address] }),
+    })).json();
+    return { before: one.origins, second: second.id };
+  }, { first: widgetId, address });
+  const site = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale });
+  try {
+    const app = await site.newPage();
+    await app.goto(`${address}/`);
+    await app.locator('.launcher').click();
+    const frames = () => app.evaluate(() =>
+      [...document.querySelector('[data-kolibri-chat]').shadowRoot.querySelectorAll('iframe')].map((frame) => new URL(frame.src).pathname));
+    const first = await frames();
+    if (first.join() !== `/w/${widgetId}`) throw new Error(`the first press opened ${first.join(', ')}`);
+    await app.locator('.launcher').click();
+
+    // The router moves on and names the other widget; nothing reloads.
+    await app.evaluate((id) => { window.kolibriChat = { widget: id }; }, made.second);
+    await app.locator('.launcher').click();
+    const then = await frames();
+    if (then.join() !== `/w/${made.second}`) throw new Error(`after the switch the chat is ${then.join(', ') || 'none'}, one frame for /w/${made.second} expected`);
+    await app.frameLocator('iframe').locator('textarea').waitFor({ timeout: 10000 });
+    console.log('     the first widget, then — with no reload — the one the page names now, in a single frame');
+  } finally {
+    await site.close();
+    await page.evaluate(async ({ first, before, second }) => {
+      const json = { 'content-type': 'application/json' };
+      await fetch(`/api/widgets/${first}`, { method: 'PATCH', headers: json, body: JSON.stringify({ origins: before }) });
+      await fetch(`/api/widgets/${second}`, { method: 'DELETE' });
+    }, { first: widgetId, before: made.before, second: made.second });
+    host.close();
+  }
+});
+
+/**
  * The editor's conveniences, and a checkbox that can actually be ticked.
  *
  * `shared/src/modules/pages/editor.ts` is tested as what it is — pure rewrites of a string —
