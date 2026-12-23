@@ -228,7 +228,9 @@ window: grouped lines with the speaker's corner squared off, the time in the bub
 per day, "seen", typing dots, pictures, the bar of actions on hover and behind a dot-button on a
 phone, and a field that grows and sends on Enter. The team chat hands in its own markdown editor,
 with its mention and reference menus, and its own scrolling. The visitor's window is the calmer of the
-three (`quiet`): no clock in every bubble, a time only after an hour's silence. The visitor's lines
+three (`quiet`): no clock in every bubble, a time only after an hour's silence. In the inbox the team's
+side is several people and an assistant, so its lines are `signed`: name and face on the first of each
+block, as the visitor's are, and the list names who answered last. It said "You:" for everybody. The visitor's lines
 take the site's colour. The words come in as a prop, so the visitor's page needs none of the app's catalogue.
 
 ## For the host site

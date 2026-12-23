@@ -31,7 +31,7 @@ import { Chip } from '../../../kernel/design-system/ui/chip';
 import { Input, Select } from '../../../kernel/design-system/ui/field';
 import { navItem } from '../../../kernel/design-system/ui/nav';
 import { useI18n, useT } from '../../../kernel/i18n/i18n';
-import { useCanWrite, useFeature, useMe, useMemberMap, useMembers, useSession } from '../../../kernel/identity/session';
+import { useCanWrite, useFeature, useMe, useMemberMap, useMembers, usePeople, useSession } from '../../../kernel/identity/session';
 import { api } from '../../../kernel/sync/api';
 import { now } from '../../../kernel/sync/clock';
 import { create, update } from '../../../kernel/sync/mutations';
@@ -159,8 +159,13 @@ function ConversationRow({ conversation, widget, active, onOpen }: {
     [conversation.id],
   );
   const unread = unreadByTeam(conversation);
-  const said = last ? (last.body || filesOf(last).map((file) => file.name).join(', ')) : '';
-  const who = last?.author === 'agent' ? `${t('support.you')} ` : '';
+  const me = useMe();
+  const people = usePeople();
+  const body = last ? (last.body || filesOf(last).map((file) => file.name).join(', ')) : '';
+  // Who of us said it: it read "You:" before a colleague's answer as well.
+  const name = last?.author === 'bot' ? t('support.assistantLabel')
+    : last?.author === 'agent' ? (people.get(last.author_id ?? '')?.name ?? t('common.someone')).split(/\s+/)[0] : '';
+  const said = !name ? body : last?.author_id === me ? `${t('support.you')} ${body}` : t('chat.quoted', { name, said: body });
   return (
     <button type="button" onClick={onOpen} aria-current={active ? 'true' : undefined} className={cn(navItem({ active }), 'chat-row', unread && 'unread')}>
       <Avatar card={false} user={{ id: conversation.visitor_id, name: visitorLabel(conversation) }} size={22} />
@@ -170,7 +175,7 @@ function ConversationRow({ conversation, widget, active, onOpen }: {
           <span className="chat-row-when">{briefWhen(conversation.last_message_at ?? conversation.created_at)}</span>
         </span>
         {(said || widget) && (
-          <span className="chat-row-said truncate">{[widget, `${who}${said}`.trim()].filter(Boolean).join(' · ')}</span>
+          <span className="chat-row-said truncate">{[widget, said].filter(Boolean).join(' · ')}</span>
         )}
       </span>
       {unread && <span className="size-2 flex-none rounded-full bg-accent" aria-label={t('support.unread')} />}
@@ -210,6 +215,8 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
   const canWrite = useCanWrite();
   const { workspaceId } = useSession();
   const members = useMemberMap();
+  // Whoever answered, and not only who is still in the workspace.
+  const known = usePeople();
   const everybody = useMembers();
   /*
    * Whom the conversation may be given to: everybody who can see its project.
@@ -272,7 +279,7 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
   const lines: ThreadLine[] = messages.map((message) => {
     const bot = message.author === 'bot';
     const agent = message.author === 'agent' || (!message.author && !!message.author_id);
-    const author = agent ? members.get(message.author_id ?? '') : undefined;
+    const author = agent ? known.get(message.author_id ?? '') : undefined;
     const sources = Array.isArray(message.sources) ? message.sources : [];
     // Read defensively: a line synced before these columns has neither.
     const sourceIds = Array.isArray(message.source_ids) ? message.source_ids : [];
@@ -280,10 +287,17 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
     return {
       id: message.id,
       // The model writes for the team, so its lines are on the team's side,
-      // marked as its own.
+      // marked as its own. And that side is a team: each line says who of it
+      // wrote, or nobody can tell a colleague's promise from their own.
       mine: agent || bot,
-      author: agent ? author?.name : visitorLabel(conversation),
-      avatar: agent
+      signed: true,
+      author: bot ? t('support.assistantLabel') : agent ? author?.name ?? t('common.someone') : visitorLabel(conversation),
+      authorId: author?.id,
+      avatar: bot ? (
+        <span className="grid size-[26px] flex-none place-items-center rounded-full bg-accent-soft text-accent" aria-hidden="true">
+          <Icon name="sparkle" size={14} />
+        </span>
+      ) : agent
         ? <Avatar user={author} size={26} />
         : <Avatar card={false} user={{ id: conversation.visitor_id, name: visitorLabel(conversation) }} size={26} />,
       // Ours and the assistant's may hold a table or a chart; the visitor's
@@ -292,7 +306,6 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
         ? <RichText source={message.body} tableLabel={t('insights.tableView')} locale={locale} teamLinks={agent} linkAllow={bot ? links : undefined} />
         : message.body,
       at: message.created_at,
-      meta: bot ? <span>{t('support.assistantLabel')}</span> : undefined,
       // The pages an answer rests on, each a way to the page itself — by id,
       // so a page renamed since still opens.
       below: sources.length ? (

@@ -65,6 +65,12 @@ export interface ThreadLine {
   id: string;
   /** This side of the conversation: drawn on the right, in the accent's tint. */
   mine: boolean;
+  /**
+   * This side is more than one person, so its lines say whose they are too:
+   * the name and the face, as the other side's do. In the support inbox `mine`
+   * is the whole team and its assistant.
+   */
+  signed?: boolean;
   /** Whose line it is, named on the first line of a block from the other side. Leave it out to name nobody. */
   author?: string;
   /**
@@ -179,6 +185,21 @@ export function Thread({
   }, [follow, lines.length, last?.id, last?.mine, typing, !!after]);
 
   /*
+   * And stays there when the box itself gets smaller: a second line in the
+   * field under it, a row that arrives late, a phone's keyboard. None of them
+   * is a scroll or a new line, and each slid the newest message under the edge
+   * — by 27px on opening a conversation in the inbox, by 95 with four lines
+   * written.
+   */
+  useEffect(() => {
+    const el = box.current;
+    if (!follow || !el || typeof ResizeObserver === 'undefined') return undefined;
+    const watch = new ResizeObserver(() => { if (atBottom.current) el.scrollTop = el.scrollHeight; });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [follow]);
+
+  /*
    * A line that is still being written is followed down, until its first words
    * reach the top. Following it to the end would take the beginning off the
    * screen while it is being read; whoever wants the rest scrolls, as they
@@ -193,6 +214,9 @@ export function Thread({
       if (!atBottom.current) return;
       const top = line.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - 12;
       el.scrollTop = Math.min(el.scrollHeight - el.clientHeight, top);
+      // Stopped at the top of it, this is no longer the bottom — said here,
+      // because not moving is not a scroll and nothing else would say so.
+      atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
     };
     const watch = new ResizeObserver(down);
     watch.observe(line);
@@ -207,7 +231,7 @@ export function Thread({
   const seen = seenAt && newestMine && !newestMine.pending && newestMine.at <= seenAt ? newestMine.id : undefined;
 
   const joins = (a?: ThreadLine, b?: ThreadLine) =>
-    grouped && !!a && !!b && !b.breaks && !a.note && !b.note && a.mine === b.mine && a.author === b.author
+    grouped && !!a && !!b && !b.breaks && !a.note && !b.note && a.mine === b.mine && a.author === b.author && a.authorId === b.authorId
     && Math.abs(b.at - a.at) < BLOCK_MS && sameDay(a.at, b.at);
 
   return (
@@ -237,6 +261,7 @@ export function Thread({
         );
         if (line.note) return <Fragment key={line.id}>{when}<p className="thread-note">{line.body}</p></Fragment>;
         const first = newDay || !joins(previous, line);
+        const named = !line.mine || line.signed;
         const said = line.body !== null && line.body !== undefined && line.body !== false && line.body !== '';
         const time = (
           <span className="thread-meta">
@@ -251,14 +276,14 @@ export function Thread({
               className={cn('thread-line', !first && 'grouped', line.mine && 'mine', line.open && 'open', tapped === line.id && 'tapped')}
               data-line={line.id}
             >
-              {/* Only the other side gets a face: yours is not news to you, and
-                  on a phone it is a third of the width of the line. */}
-              {!line.mine && (first && line.avatar ? line.avatar : <span className="thread-gutter" />)}
+              {/* Your own face is not news to you, and on a phone it is a third
+                  of the width of the line; a colleague's is. */}
+              {named && (first && line.avatar ? line.avatar : <span className="thread-gutter" />)}
               <div className="thread-body">
                 {!!line.files?.length && <Files files={line.files} mine={line.mine} />}
                 {said && (
                   <div className="thread-bubble" title={words.exact(line.at)} style={line.pending ? { opacity: 0.65 } : undefined}>
-                    {first && !line.mine && line.author && (
+                    {first && named && line.author && (
                       <span className="thread-who" {...(line.authorId ? { 'data-user': line.authorId, tabIndex: 0 } : {})}>{line.author}</span>
                     )}
                     {line.quote}
@@ -269,7 +294,7 @@ export function Thread({
                   </div>
                 )}
                 {/* A line that is only a picture still says when. */}
-                {!said && !quiet && <span className="mt-0.5 flex gap-1.5 px-1 text-caption text-muted">{line.meta}{line.pending ? words.sending : words.clock(line.at)}</span>}
+                {!said && !quiet && <span className="mt-0.5 flex gap-1.5 px-1 text-caption text-muted">{first && line.signed && line.author}{line.meta}{line.pending ? words.sending : words.clock(line.at)}</span>}
                 {line.failed && <div className="mt-1 px-1 text-caption text-danger">{line.failed}</div>}
                 {line.id === seen && <span className="mt-0.5 px-1 text-caption text-muted">{words.seen}</span>}
                 {line.below}
