@@ -127,9 +127,11 @@ export function MyWork() {
             </h2>
             {unread.length > 0 && <Button size="sm" variant="ghost" onClick={() => markAllRead(me)}>{t('inbox.markAllRead')}</Button>}
           </div>
-          {unread.length > 0
-            ? <InboxList items={unread} />
-            : <p className="px-4 py-3 text-label text-muted">{t('inbox.nothingNew')}</p>}
+          <div className="day-inbox-list">
+            {unread.length > 0
+              ? <InboxList items={unread} />
+              : <p className="px-4 py-3 text-label text-muted">{t('inbox.nothingNew')}</p>}
+          </div>
         </aside>
       </div>
     </>
