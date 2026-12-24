@@ -3222,6 +3222,58 @@ await step('a connector can be authorised in a browser', async () => {
   }
 });
 
+/**
+ * The same button, for a client whose callback is not the end of the line.
+ *
+ * Gemini registers a relay: it takes the code and forwards the browser to
+ * another origin. Chrome holds `form-action` against that hop too, so a policy
+ * naming only the registered address let the step above pass while everybody
+ * adding this instance to Gemini sat on a consent page that did not move.
+ *
+ * Two real loopback servers rather than routes, because Playwright does not
+ * route the target of a redirect and the second hop is the whole question.
+ * `localhost` and `127.0.0.1` are two origins, which is all it takes.
+ */
+await step('a connector whose callback forwards elsewhere can be authorised too', async () => {
+  const serve = (handler) => new Promise((resolve) => {
+    const server = createServer(handler).listen(0, () => resolve(server));
+  });
+  const app = await serve((_, res) => res.writeHead(200, { 'content-type': 'text/html' }).end('<h1>connected</h1>'));
+  const finish = `http://127.0.0.1:${app.address().port}/done`;
+  let code = '';
+  const relay = await serve((req, res) => {
+    code = new URL(req.url, 'http://localhost').searchParams.get('code') ?? code;
+    res.writeHead(302, { location: finish }).end();
+  });
+  const redirect = `http://localhost:${relay.address().port}/r/smoke`;
+  const popup = await browser.newContext({ viewport: { width: 900, height: 800 }, locale, storageState: await ctx.storageState() });
+  try {
+    const client = await (await fetch(`${base}/oauth/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ client_name: 'Smoke relay', redirect_uris: [redirect] }),
+    })).json();
+    const query = new URLSearchParams({
+      response_type: 'code', client_id: client.client_id, redirect_uri: redirect,
+      code_challenge: createHash('sha256').update('smoke-relay-verifier').digest('base64url'),
+      code_challenge_method: 'S256', scope: 'read write', state: 'smoke',
+    });
+    const view = await popup.newPage();
+    await view.goto(`${base}/oauth/authorize?${query}`);
+    await view.waitForSelector('.box form', { timeout: 10000 });
+    await view.locator('button.primary').click({ noWaitAfter: true });
+    await view.waitForURL(finish, { timeout: 10000 }).catch(() => {
+      throw new Error(`the browser stopped at ${new URL(view.url()).pathname} ${code ? 'after the relay had the code' : 'before the relay was asked'} — check the consent page's form-action policy`);
+    });
+    if (!code) throw new Error('the browser arrived, but the relay was never given a code');
+    console.log('     through the relay and on to another origin');
+  } finally {
+    await popup.close();
+    relay.close();
+    app.close();
+  }
+});
+
 await step('command palette', async () => {
   await page.keyboard.press('Control+k');
   await page.waitForSelector('.palette input');

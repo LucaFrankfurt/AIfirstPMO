@@ -51,31 +51,41 @@ const s256 = (verifier: string): string =>
   createHash('sha256').update(verifier).digest('base64url');
 
 /**
- * Render a page, and let its form reach where it has to.
+ * Render a page, and let its form lead wherever the client takes it.
  *
  * The instance sends `form-action 'self'` on everything, which is right for an
- * app that never posts anywhere else — and wrong for exactly this page. Pressing
- * Allow posts here and is then redirected to the client's callback, and a
- * browser checks `form-action` against the *redirect target* too: without the
- * client's origin named, Chrome refuses to send the form at all and the flow
- * stops on a page that looks fine. Which is how this was found, and why the
- * walkthrough clicks the button in a real browser rather than posting the form
- * with fetch.
+ * app that never posts anywhere else — and wrong for exactly the consent page.
+ * Pressing Allow posts here and is then redirected to the client's callback,
+ * and Chrome checks `form-action` against **every redirect that follows**, not
+ * only against where the form was sent.
  *
- * Only the origin of a redirect URI the client actually registered is added, so
- * this widens the policy by exactly the one address the consent is about.
+ * This used to name the origin of the registered redirect URI, which is enough
+ * for a callback that answers by itself — Claude's does. Google's documented one
+ * for Gemini, `oauth-redirect.googleusercontent.com`, is a relay. Somebody
+ * pressed Allow five times on a page that did not move while the log said `302`
+ * to every one of them, and a callback that forwards to another origin does
+ * exactly that in Chromium: the second hop is refused, and the whole navigation
+ * with it. (Where Google forwards to is sealed in its `state`; it was inferred
+ * from the log and reproduced with a relay of our own, not watched.)
+ *
+ * Where a relay forwards to is the client's business and nothing it registers
+ * says, so there is no list to write down. The consent page therefore carries
+ * no `form-action` at all. What that gives up is small: the directive guards
+ * against a form *injected* into the page, and here every value is escaped,
+ * scripts are still refused, and the fields hold nothing secret. Who may receive
+ * a code is not decided by this header and never was — it is `registered()`,
+ * compared whole.
  */
-const html = (ctx: Ctx, status: number, body: string, formTarget?: string): void => {
+const html = (ctx: Ctx, status: number, body: string, { formLeaves = false } = {}): void => {
   const headers: Record<string, string> = {
     'content-type': 'text/html; charset=utf-8',
     'cache-control': 'no-store',
   };
-  if (formTarget) {
-    try {
-      headers['content-security-policy'] = `${buildCsp(env.storage).replace("form-action 'self'", `form-action 'self' ${new URL(formTarget).origin}`)}`;
-    } catch {
-      /* not a URL we can widen for; the default policy stands */
-    }
+  if (formLeaves) {
+    headers['content-security-policy'] = buildCsp(env.storage)
+      .split('; ')
+      .filter((directive) => !directive.startsWith('form-action'))
+      .join('; ');
   }
   ctx.res.writeHead(status, headers);
   ctx.res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${body}`);
@@ -110,6 +120,41 @@ const escape = (text: string): string =>
 const registered = (client: Row, uri: string): boolean => {
   try {
     return (JSON.parse(client.redirect_uris) as string[]).includes(uri);
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The hosts Google's connected apps are called back on, Gemini among them.
+ * The live one and its two rehearsals, as Google's own documentation lists them.
+ */
+const GOOGLE_CALLBACKS = [
+  'oauth-redirect.googleusercontent.com',
+  'oauth-redirect-sandbox.googleusercontent.com',
+  'oauth-redirect-test.googleusercontent.com',
+];
+
+/**
+ * Whether this client is handed its refresh token back unchanged.
+ *
+ * Everybody else's rotates, and should: a leaked copy is then worth one race.
+ * Google asks for the opposite in as many words — "return the exact same
+ * Refresh Token" — because a rotated one can be lost on the way. Here the old
+ * one is dead by the time the answer is sent, so an answer that never arrives
+ * ends the connection for good, an hour or a week after it was made, with
+ * nothing on either side saying why.
+ *
+ * Told by the callback the client registered rather than by its name, which is
+ * whatever it says it is. One is enough: a client that names Google's callback
+ * beside its own gains nothing, since rotation protects the people using an
+ * honest client from a leak, not anybody from the client itself.
+ */
+const keepsRefreshToken = (clientId: string): boolean => {
+  const client = get<Row>(`SELECT redirect_uris FROM oauth_clients WHERE id = ?`, clientId);
+  try {
+    return (JSON.parse(String(client?.redirect_uris ?? '[]')) as string[])
+      .some((uri) => GOOGLE_CALLBACKS.includes(new URL(uri).host));
   } catch {
     return false;
   }
@@ -358,7 +403,7 @@ function pruneClients(): void {
         <button class="primary" type="submit" name="decision" value="allow">Allow</button>
         <button class="plain" type="submit" name="decision" value="deny">Cancel</button>
       </form>
-      <p class="muted" style="margin-top:14px">You can revoke this at any time in Settings &rarr; API &amp; MCP.</p>`), redirectUri);
+      <p class="muted" style="margin-top:14px">You can revoke this at any time in Settings &rarr; API &amp; MCP.</p>`), { formLeaves: true });
     return undefined;
   });
 
@@ -416,6 +461,10 @@ function pruneClients(): void {
       const presented = form.get('refresh_token') ?? '';
       const row = get<Row>(`SELECT * FROM api_tokens WHERE refresh_hash = ? AND revoked_at IS NULL`, hashToken(presented));
       if (!row) return void oauthError(ctx, 400, 'invalid_grant', 'That refresh token is not valid');
+      if (keepsRefreshToken(String(row.client_id ?? ''))) {
+        send(ctx.res, 200, renew(row, presented), { 'cache-control': 'no-store' });
+        return undefined;
+      }
       // Rotated: the old refresh token stops working the moment it is used, so
       // a leaked copy is worth one race and then nothing.
       const issued = issue(String(row.user_id), row.workspace_id as string | null, String(row.scopes), String(row.client_id ?? ''), String(row.name));
@@ -466,14 +515,35 @@ function issue(userId: string, workspaceId: string | null, scopes: string, clien
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     uid(), userId, workspaceId, workspaceId ? 1 : 0, clientName, hashToken(access), access.slice(0, 12), scopes, clientId, hashToken(refresh), now, expires,
   );
-  return {
-    access_token: access,
-    token_type: 'Bearer',
-    expires_in: ACCESS_TOKEN_MINUTES * 60,
-    refresh_token: refresh,
-    scope: scopes.split(',').join(' '),
-  };
+  return granted(access, refresh, scopes);
 }
+
+/**
+ * A new access token on the grant that is already there.
+ *
+ * The same row rather than a second one, so Settings goes on showing one
+ * connection and its Revoke button goes on stopping both halves of it. The
+ * access token it replaces stops at once, as it does when a token rotates; two
+ * refreshes that cross each other leave the later one standing, and whoever
+ * holds the earlier is told 401 and can ask again with the token it still has.
+ */
+function renew(row: Row, refresh: string): Record<string, unknown> {
+  const access = `kol_${token(24)}`;
+  run(
+    `UPDATE api_tokens SET token_hash = ?, prefix = ?, expires_at = ? WHERE id = ?`,
+    hashToken(access), access.slice(0, 12), Date.now() + ACCESS_TOKEN_MINUTES * 60_000, row.id,
+  );
+  return granted(access, refresh, String(row.scopes));
+}
+
+/** What the token endpoint answers with, whichever way the token came about. */
+const granted = (access: string, refresh: string, scopes: string): Record<string, unknown> => ({
+  access_token: access,
+  token_type: 'Bearer',
+  expires_in: ACCESS_TOKEN_MINUTES * 60,
+  refresh_token: refresh,
+  scope: scopes.split(',').join(' '),
+});
 
 const oauthError = (ctx: Ctx, status: number, error: string, description: string): void => {
   send(ctx.res, status, { error, error_description: description }, { 'cache-control': 'no-store' });
