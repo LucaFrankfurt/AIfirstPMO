@@ -345,16 +345,19 @@ describe('the consent screen', () => {
     assert.match(body, /Allow/);
   });
 
-  it('lets the form reach the client, which the instance-wide policy would not', async () => {
+  it('lets the form lead wherever the client takes it, which the instance-wide policy would not', async () => {
     // `form-action 'self'` is right for the app and wrong for exactly this
     // page: pressing Allow posts here and is then redirected to the client, and
-    // a browser checks form-action against the redirect target too. Without the
-    // client's origin named, Chrome refuses to send the form and the flow stops
-    // on a page that looks perfectly fine. It did, until a real browser tried.
+    // Chrome checks form-action against every redirect that follows. Naming the
+    // client's origin was not enough — Gemini's callback is a relay, and
+    // one that forwards to another origin stops the flow on a page that looks
+    // perfectly fine. What a browser makes of it is the walkthrough's to prove.
     const response = await fetch(`${base}/oauth/authorize?${authorizeQuery()}`, { headers: { cookie } });
     const policy = response.headers.get('content-security-policy') ?? '';
-    assert.match(policy, /form-action 'self' https:\/\/claude\.ai(;|$)/);
-    assert.match(policy, /default-src 'self'/, 'and the rest of the policy is untouched');
+    assert.doesNotMatch(policy, /form-action/, 'any origin named here is a guess about the next hop');
+    for (const kept of [/default-src 'self'/, /script-src 'self'(;|$)/, /frame-ancestors 'none'/, /base-uri 'self'/]) {
+      assert.match(policy, kept, 'and the rest of the policy is untouched');
+    }
   });
 
   it('does not widen the policy for a page with no form on it', async () => {

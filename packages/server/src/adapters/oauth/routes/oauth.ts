@@ -51,31 +51,41 @@ const s256 = (verifier: string): string =>
   createHash('sha256').update(verifier).digest('base64url');
 
 /**
- * Render a page, and let its form reach where it has to.
+ * Render a page, and let its form lead wherever the client takes it.
  *
  * The instance sends `form-action 'self'` on everything, which is right for an
- * app that never posts anywhere else — and wrong for exactly this page. Pressing
- * Allow posts here and is then redirected to the client's callback, and a
- * browser checks `form-action` against the *redirect target* too: without the
- * client's origin named, Chrome refuses to send the form at all and the flow
- * stops on a page that looks fine. Which is how this was found, and why the
- * walkthrough clicks the button in a real browser rather than posting the form
- * with fetch.
+ * app that never posts anywhere else — and wrong for exactly the consent page.
+ * Pressing Allow posts here and is then redirected to the client's callback,
+ * and Chrome checks `form-action` against **every redirect that follows**, not
+ * only against where the form was sent.
  *
- * Only the origin of a redirect URI the client actually registered is added, so
- * this widens the policy by exactly the one address the consent is about.
+ * This used to name the origin of the registered redirect URI, which is enough
+ * for a callback that answers by itself — Claude's does. Google's documented one
+ * for Gemini, `oauth-redirect.googleusercontent.com`, is a relay. Somebody
+ * pressed Allow five times on a page that did not move while the log said `302`
+ * to every one of them, and a callback that forwards to another origin does
+ * exactly that in Chromium: the second hop is refused, and the whole navigation
+ * with it. (Where Google forwards to is sealed in its `state`; it was inferred
+ * from the log and reproduced with a relay of our own, not watched.)
+ *
+ * Where a relay forwards to is the client's business and nothing it registers
+ * says, so there is no list to write down. The consent page therefore carries
+ * no `form-action` at all. What that gives up is small: the directive guards
+ * against a form *injected* into the page, and here every value is escaped,
+ * scripts are still refused, and the fields hold nothing secret. Who may receive
+ * a code is not decided by this header and never was — it is `registered()`,
+ * compared whole.
  */
-const html = (ctx: Ctx, status: number, body: string, formTarget?: string): void => {
+const html = (ctx: Ctx, status: number, body: string, { formLeaves = false } = {}): void => {
   const headers: Record<string, string> = {
     'content-type': 'text/html; charset=utf-8',
     'cache-control': 'no-store',
   };
-  if (formTarget) {
-    try {
-      headers['content-security-policy'] = `${buildCsp(env.storage).replace("form-action 'self'", `form-action 'self' ${new URL(formTarget).origin}`)}`;
-    } catch {
-      /* not a URL we can widen for; the default policy stands */
-    }
+  if (formLeaves) {
+    headers['content-security-policy'] = buildCsp(env.storage)
+      .split('; ')
+      .filter((directive) => !directive.startsWith('form-action'))
+      .join('; ');
   }
   ctx.res.writeHead(status, headers);
   ctx.res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${body}`);
@@ -358,7 +368,7 @@ function pruneClients(): void {
         <button class="primary" type="submit" name="decision" value="allow">Allow</button>
         <button class="plain" type="submit" name="decision" value="deny">Cancel</button>
       </form>
-      <p class="muted" style="margin-top:14px">You can revoke this at any time in Settings &rarr; API &amp; MCP.</p>`), redirectUri);
+      <p class="muted" style="margin-top:14px">You can revoke this at any time in Settings &rarr; API &amp; MCP.</p>`), { formLeaves: true });
     return undefined;
   });
 

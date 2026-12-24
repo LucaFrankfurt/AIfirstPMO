@@ -95,12 +95,18 @@ whether write access was asked for, and lets somebody pick which workspace — t
 **confined** to it, and its refreshes are too: every other workspace answers as though the account
 were not in it, even one the account is a member of.
 
-One detail that cost an afternoon and is worth remembering: the instance sends
-`form-action 'self'` on every response, and a browser applies that to where a form's **redirect**
-lands, not just where it posts. The consent page therefore serves a policy naming the client's
-origin — widened by exactly the one address the consent is about. Without it Chrome silently refuses
-to submit the form and the flow stops on a page that looks perfectly fine. No server-side test can
-see that, which is why the walkthrough presses the button in a real browser.
+One detail that cost an afternoon, twice, and is worth remembering: the instance sends
+`form-action 'self'` on every response, and Chrome applies that to **every redirect** that follows a
+form, not just to where it posts. The consent page therefore carries no `form-action`; the rest of
+the policy stays. It used to name the origin of the client's registered redirect URI, which is
+enough for a callback that answers by itself, as Claude's does. Google's for Gemini,
+`oauth-redirect.googleusercontent.com`, is a relay, and a callback that forwards the browser to
+another origin is refused at that second hop: the log showed `POST /oauth/authorize → 302` for every press of Allow, the
+page did not move, and no `POST /oauth/token` ever followed. No server-side test can see that, which
+is why the walkthrough presses the button in a real browser, once for each kind of callback.
+
+What decides who may receive a code is the redirect URI, compared whole against what the client
+registered. That is unchanged.
 
 Verify from a shell:
 
