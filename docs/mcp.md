@@ -83,7 +83,10 @@ detail:
 - **A code is single use and lives for a minute.** It travels through a browser redirect, which
   means through an address bar and a history. Redeeming it — successfully or not — burns it.
 - **A refresh token rotates.** Using one revokes it and issues the next, so a leaked copy is worth
-  one race and then nothing.
+  one race and then nothing. **Google is the one exception**: its connected apps, Gemini among them,
+  ask for "the exact same Refresh Token" back, because an answer lost on the way would otherwise end
+  the connection for good. A client that registered one of Google's callback hosts therefore keeps
+  its refresh token until somebody presses Revoke, and only the access token changes.
 
 What comes out is an **ordinary API token**. It appears in *Settings → API & MCP* beside the
 hand-made ones with the connector's name on it, and the same Revoke button stops it. One place to

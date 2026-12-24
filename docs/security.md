@@ -263,7 +263,9 @@ the provider only when the provider marks it verified.
 
 The MCP endpoint is an OAuth 2.1 authorization server: RFC 9728 protected-resource metadata, RFC
 8414 authorization-server metadata whose `issuer` must match the URL it was fetched from, RFC 7591
-dynamic client registration that returns every registered field, PKCE S256, rotating refresh tokens.
+dynamic client registration that returns every registered field, PKCE S256, rotating refresh tokens —
+except for clients called back on Google's hosts, which ask to keep theirs: a leaked one is good
+until it is revoked, and [`mcp.md`](mcp.md) says why that was the better half of the bargain.
 
 ## What the reviews found
 

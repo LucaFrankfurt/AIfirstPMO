@@ -125,6 +125,41 @@ const registered = (client: Row, uri: string): boolean => {
   }
 };
 
+/**
+ * The hosts Google's connected apps are called back on, Gemini among them.
+ * The live one and its two rehearsals, as Google's own documentation lists them.
+ */
+const GOOGLE_CALLBACKS = [
+  'oauth-redirect.googleusercontent.com',
+  'oauth-redirect-sandbox.googleusercontent.com',
+  'oauth-redirect-test.googleusercontent.com',
+];
+
+/**
+ * Whether this client is handed its refresh token back unchanged.
+ *
+ * Everybody else's rotates, and should: a leaked copy is then worth one race.
+ * Google asks for the opposite in as many words — "return the exact same
+ * Refresh Token" — because a rotated one can be lost on the way. Here the old
+ * one is dead by the time the answer is sent, so an answer that never arrives
+ * ends the connection for good, an hour or a week after it was made, with
+ * nothing on either side saying why.
+ *
+ * Told by the callback the client registered rather than by its name, which is
+ * whatever it says it is. One is enough: a client that names Google's callback
+ * beside its own gains nothing, since rotation protects the people using an
+ * honest client from a leak, not anybody from the client itself.
+ */
+const keepsRefreshToken = (clientId: string): boolean => {
+  const client = get<Row>(`SELECT redirect_uris FROM oauth_clients WHERE id = ?`, clientId);
+  try {
+    return (JSON.parse(String(client?.redirect_uris ?? '[]')) as string[])
+      .some((uri) => GOOGLE_CALLBACKS.includes(new URL(uri).host));
+  } catch {
+    return false;
+  }
+};
+
 const page = (title: string, body: string): string => `
 <title>${escape(title)}</title>
 <style>
@@ -426,6 +461,10 @@ function pruneClients(): void {
       const presented = form.get('refresh_token') ?? '';
       const row = get<Row>(`SELECT * FROM api_tokens WHERE refresh_hash = ? AND revoked_at IS NULL`, hashToken(presented));
       if (!row) return void oauthError(ctx, 400, 'invalid_grant', 'That refresh token is not valid');
+      if (keepsRefreshToken(String(row.client_id ?? ''))) {
+        send(ctx.res, 200, renew(row, presented), { 'cache-control': 'no-store' });
+        return undefined;
+      }
       // Rotated: the old refresh token stops working the moment it is used, so
       // a leaked copy is worth one race and then nothing.
       const issued = issue(String(row.user_id), row.workspace_id as string | null, String(row.scopes), String(row.client_id ?? ''), String(row.name));
@@ -476,14 +515,35 @@ function issue(userId: string, workspaceId: string | null, scopes: string, clien
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     uid(), userId, workspaceId, workspaceId ? 1 : 0, clientName, hashToken(access), access.slice(0, 12), scopes, clientId, hashToken(refresh), now, expires,
   );
-  return {
-    access_token: access,
-    token_type: 'Bearer',
-    expires_in: ACCESS_TOKEN_MINUTES * 60,
-    refresh_token: refresh,
-    scope: scopes.split(',').join(' '),
-  };
+  return granted(access, refresh, scopes);
 }
+
+/**
+ * A new access token on the grant that is already there.
+ *
+ * The same row rather than a second one, so Settings goes on showing one
+ * connection and its Revoke button goes on stopping both halves of it. The
+ * access token it replaces stops at once, as it does when a token rotates; two
+ * refreshes that cross each other leave the later one standing, and whoever
+ * holds the earlier is told 401 and can ask again with the token it still has.
+ */
+function renew(row: Row, refresh: string): Record<string, unknown> {
+  const access = `kol_${token(24)}`;
+  run(
+    `UPDATE api_tokens SET token_hash = ?, prefix = ?, expires_at = ? WHERE id = ?`,
+    hashToken(access), access.slice(0, 12), Date.now() + ACCESS_TOKEN_MINUTES * 60_000, row.id,
+  );
+  return granted(access, refresh, String(row.scopes));
+}
+
+/** What the token endpoint answers with, whichever way the token came about. */
+const granted = (access: string, refresh: string, scopes: string): Record<string, unknown> => ({
+  access_token: access,
+  token_type: 'Bearer',
+  expires_in: ACCESS_TOKEN_MINUTES * 60,
+  refresh_token: refresh,
+  scope: scopes.split(',').join(' '),
+});
 
 const oauthError = (ctx: Ctx, status: number, error: string, description: string): void => {
   send(ctx.res, status, { error, error_description: description }, { 'cache-control': 'no-store' });

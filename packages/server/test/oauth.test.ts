@@ -533,3 +533,70 @@ describe('the code, and the token it becomes', () => {
       'a refresh widened the token');
   });
 });
+
+/**
+ * Google asks for the refresh token back unchanged, and everybody else's
+ * rotates. The exception is by the callback a client registered, so the tests
+ * hold both edges of it: what Gemini needs, and that nobody else gets it.
+ */
+describe('a client that has to keep its refresh token', () => {
+  const connect = async (redirect: string, extra: string[] = []) => {
+    resetRateLimits();
+    const { body: client } = await json('/oauth/register', { client_name: 'Relay', redirect_uris: [redirect, ...extra] });
+    const query = Object.fromEntries(authorizeQuery({ client_id: client.client_id, redirect_uri: redirect }));
+    const allowed = await form('/oauth/authorize', { ...query, workspace_id: workspaceId, decision: 'allow' });
+    const { body } = await form('/oauth/token', {
+      grant_type: 'authorization_code', code: new URL(allowed.location).searchParams.get('code') ?? '',
+      client_id: client.client_id, redirect_uri: redirect, code_verifier: verifier,
+    });
+    return { id: client.client_id as string, access: body.access_token as string, refresh: body.refresh_token as string };
+  };
+  const renewed = (client: { id: string; refresh: string }) =>
+    form('/oauth/token', { grant_type: 'refresh_token', refresh_token: client.refresh, client_id: client.id });
+  const reaches = async (access: string) => (await fetch(`${base}/mcp`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${access}` },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+  })).status;
+  const listed = async () => ((await json('/api/tokens')).body as any[]).filter((row) => row.name === 'Relay');
+
+  const GOOGLE = 'https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-1';
+
+  it('gives Google the same one back, however often it is used', async () => {
+    const before = (await listed()).length;
+    const client = await connect(GOOGLE, ['https://oauth-redirect-sandbox.googleusercontent.com/r/user_bound_custom-mcp-1']);
+
+    // The second is the case that matters: an answer that never arrived is a
+    // client coming back with the token it already used.
+    const first = await renewed(client);
+    const second = await renewed(client);
+    for (const { status, body } of [first, second]) {
+      assert.equal(status, 200, 'a lost answer has to be survivable');
+      assert.equal(body.refresh_token, client.refresh);
+      assert.equal(body.scope, 'read write');
+      assert.ok(body.expires_in > 0);
+    }
+    assert.equal(await reaches(second.body.access_token), 200);
+    assert.equal(await reaches(first.body.access_token), 401, 'one live access token per connection');
+    assert.equal(await reaches(client.access), 401);
+    assert.equal((await listed()).length, before + 1, 'refreshing is not another connection in Settings');
+  });
+
+  it('and Revoke still ends it, refresh token included', async () => {
+    const client = await connect(GOOGLE);
+    const { body } = await renewed(client);
+    const row = (await listed()).find((one) => one.prefix === body.access_token.slice(0, 12));
+    assert.ok(row, 'the prefix in Settings is the one of the token in use');
+    await json(`/api/tokens/${row.id}`, undefined, 'DELETE');
+    assert.equal(await reaches(body.access_token), 401);
+    assert.equal((await renewed(client)).status, 400, 'a token that never rotates has to be one that can be stopped');
+  });
+
+  it('while a host that only looks like it goes on rotating', async () => {
+    const client = await connect('https://oauth-redirect.googleusercontent.com.evil.example/r/1');
+    const { status, body } = await renewed(client);
+    assert.equal(status, 200);
+    assert.notEqual(body.refresh_token, client.refresh);
+    assert.equal((await renewed(client)).status, 400);
+  });
+});
