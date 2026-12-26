@@ -16,7 +16,7 @@ import { after, before, describe, it } from 'node:test';
 import type { AddressInfo } from 'node:net';
 
 const { server } = await import('../src/index.ts');
-const { get } = await import('../src/kernel/platform/db/index.ts');
+const { all, get } = await import('../src/kernel/platform/db/index.ts');
 
 let base = '';
 let cookie = '';
@@ -157,17 +157,22 @@ describe('a date set over the API', () => {
     assert.deepEqual(dates(b.id), [null, null], 'an undated task is not on the chart at all');
   });
 
-  it('is not an edit anybody made, so it leaves no activity trail of its own', async () => {
+  /*
+   * This used to say the opposite — that the schedule is not a person editing,
+   * so it leaves no trail at all. The reason still holds for rules and webhooks,
+   * which is why it stays a system write; it never held for the person whose
+   * deadline is a week later and who could not find out why. One line, then,
+   * and it says what did it. Who is told is in `task-news.test.ts`.
+   */
+  it('leaves one line in the trail, which says the schedule did it and for which blocker', async () => {
     const a = await makeTask('Sign the contract', '2026-12-01', '2026-12-02');
     const b = await makeTask('Start the work', '2026-12-03', '2026-12-04');
     await ok(`/api/workspaces/${workspaceId}/relations`, { task_id: a.id, related_task_id: b.id, kind: 'blocks' });
     await patch(`/api/tasks/${a.id}`, { due_date: '2026-12-10' });
 
     assert.deepEqual(dates(b.id), ['2026-12-11', '2026-12-12'], 'it did move');
-    assert.equal(
-      get(`SELECT id FROM activities WHERE task_id = ? AND field = 'start_date'`, b.id), undefined,
-      'the schedule moving a task is not a person editing it',
-    );
+    const lines = all<any>(`SELECT field, via, cause_name FROM activities WHERE task_id = ? AND verb = 'updated'`, b.id);
+    assert.deepEqual(lines.map((line) => ({ ...line })), [{ field: 'due_date', via: 'cascade', cause_name: a.identifier }]);
   });
 
   it('stops at the guard rather than spinning on a circular plan', async () => {

@@ -1,4 +1,5 @@
 import { Fragment, type ReactNode } from 'react';
+import { useBlockedBy } from './blocked';
 import { useCardFacts } from './card-facts';
 import {
   labelApplies,
@@ -471,6 +472,7 @@ export function TaskRow({
   const done = isDoneGroup(state?.group_key);
   const people = (task.assignees ?? []).map((id) => members.get(id)).filter(Boolean) as any[];
   const subtasks = useQuery(() => listBy('task', 'parent_id', task.id), [task.id]);
+  const blockedBy = useBlockedBy(task);
   const picked = !!selection?.has(task.id);
   const { swallowClick, ...press } = useLongPressSelect(task.id, order ?? [task.id], selection ?? EMPTY_SELECTION);
 
@@ -494,6 +496,10 @@ export function TaskRow({
       <span className="where">
         <span className="id">{task.identifier}</span>
         {showProject && project && <span className="project">{project.name}</span>}
+        {/* Text, like every fact on a row, and beside where the task belongs
+            rather than among the columns: most rows have none, and a gap that
+            wide between a title and its date is a table with a hole in it. */}
+        {blockedBy && <span className="blocked">{t('task.blockedBy', { tasks: blockedBy })}</span>}
       </span>
       <span className="meta">
         <span className="labels"><LabelChips ids={task.labels ?? []} projectId={task.project_id} /></span>
@@ -572,6 +578,7 @@ export function TaskCard({
   const showModule = facts.includes('module') && module && module.id !== implied?.moduleId;
   const showCycle = facts.includes('cycle') && cycle && cycle.id !== implied?.cycleId;
   const people = (task.assignees ?? []).map((id) => members.get(id)).filter(Boolean) as any[];
+  const blockedBy = useBlockedBy(task);
   return (
     <article
       className={`task-card${dragging ? ' dragging' : ''}${opened === task.id ? ' opened' : ''}`}
@@ -644,6 +651,7 @@ export function TaskCard({
         {task.title}
       </div>
       <div className="footer">
+        {blockedBy && <span className="truncate text-label text-muted">{t('task.blockedBy', { tasks: blockedBy })}</span>}
         <LabelChips ids={task.labels ?? []} projectId={task.project_id} />
         {showCycle && (
           <span className={factLine} title={t('task.cycle')}>

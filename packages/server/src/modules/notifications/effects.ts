@@ -18,31 +18,44 @@ import { translatorFor } from '../../kernel/i18n/i18n.ts';
 
 type Translator = ReturnType<typeof translatorFor>;
 import {
-  canSeeChannel, canSeeProject, canSeeSubject, displayName, findMentions, onCommitted, parseIds, workspacePeople, writeEntity,
-  type WriteOpts,
+  canSeeChannel, canSeeProject, canSeeSubject, displayName, findMentions, onCommitted, onWrite, parseIds, workspacePeople,
+  writeEntity, type WriteOpts,
 } from '../../kernel/write-path/repo.ts';
+import { cameAbout, didItThemselves, faceFor, isNews } from './audience.ts';
 import { createNotification } from './notify.ts';
+import { aboutState, tellFreed } from './task-news.ts';
 import { hasFeature } from '../../kernel/platform/features.ts';
 
 /**
  * Notification titles are written in the recipient's language, not the actor's:
  * a row belongs to exactly one person, so it can be rendered once, at the
  * moment it is created, and never needs translating again.
+ *
+ * Whoever acted is left out, and which question that is depends on the branch:
+ * `didItThemselves` where something is put on somebody or happens to their
+ * work, the plain actor where it does not. `audience.ts` says why.
  */
 function notify(entity: EntityName, row: Row, before: Row | undefined, changed: Record<string, unknown>, opts: WriteOpts): void {
+  if (!isNews(opts)) return;
   const targets = new Map<string, { kind: string; title: (t: Translator) => string; body: string | null; channelId?: string }>();
 
   if (entity === 'task' && changed.assignees !== undefined) {
     const now = parseIds(row.assignees);
     const previous = new Set(parseIds(before?.assignees));
     for (const userId of now) {
-      if (previous.has(userId) || userId === opts.actorId) continue;
+      if (previous.has(userId) || didItThemselves(userId, opts)) continue;
       targets.set(userId, {
         kind: 'assigned',
         title: (t) => t('notify.assigned', { identifier: row.identifier, title: row.title }),
         body: null,
       });
     }
+  }
+
+  // Finished, dropped or sent back. Over an assignment in the same write,
+  // because what became of the task is the newer half of it.
+  if (entity === 'task' && before) {
+    for (const [userId, notice] of aboutState(row, before, changed, opts)) targets.set(userId, { ...notice, body: null });
   }
 
   // Where a mention can be written: a comment, a task's description, a page's
@@ -60,7 +73,7 @@ function notify(entity: EntityName, row: Row, before: Row | undefined, changed: 
     // one, and only to somebody who may open the page.
     const already = new Set(before ? findMentions(opts.workspaceId, withoutAssignees(String(before[mentionField] ?? ''))) : []);
     for (const userId of findMentions(opts.workspaceId, withoutAssignees(String(mentionSource ?? '')))) {
-      if (userId === opts.actorId || already.has(userId)) continue;
+      if (didItThemselves(userId, opts) || already.has(userId)) continue;
       targets.set(userId, {
         kind: 'mention',
         title: (t) => t('notify.mentionedIn', { context: context?.identifier ?? context?.title ?? 'Kolibri' }),
@@ -185,7 +198,7 @@ function notify(entity: EntityName, row: Row, before: Row | undefined, changed: 
 
   if (entity === 'task' && !before && parseIds(row.assignees).length) {
     for (const userId of parseIds(row.assignees)) {
-      if (userId === opts.actorId) continue;
+      if (didItThemselves(userId, opts)) continue;
       targets.set(userId, {
         kind: 'assigned',
         title: (t) => t('notify.assigned', { identifier: row.identifier, title: row.title }),
@@ -267,6 +280,7 @@ function notify(entity: EntityName, row: Row, before: Row | undefined, changed: 
   const subject = entity === 'page' || entity === 'task' || entity === 'comment' ? entity : null;
   for (const [userId, payload] of targets) {
     if (subject && !canSeeSubject(userId, subject, String(row.id))) continue;
+    const t = translatorFor(userId);
     createNotification({
       // A notification about a direct message has to reach somebody who may
       // not be in this workspace, so it belongs outside one exactly as the
@@ -277,12 +291,14 @@ function notify(entity: EntityName, row: Row, before: Row | undefined, changed: 
       workspaceId: (row.workspace_id === undefined ? opts.workspaceId : row.workspace_id) as string | null,
       userId,
       kind: payload.kind,
-      title: payload.title(translatorFor(userId)),
-      body: payload.body,
+      title: payload.title(t),
+      // A notice with no words of its own says how it came about: "Assigned"
+      // from your own assistant is a sentence with the interesting half missing.
+      body: payload.body ?? cameAbout(t, opts),
       taskId: entity === 'task' ? row.id : row.task_id ?? null,
       pageId: entity === 'page' ? row.id : row.page_id ?? null,
       channelId: payload.channelId ?? null,
-      actorId: opts.actorId,
+      actorId: faceFor(userId, opts),
     });
   }
 }
@@ -315,7 +331,7 @@ function tellLineOwners(
   const lines = assignedLines(now, people);
   const earlier = was.includes('{@') ? assignedLines(was, people) : [];
   for (const [userId, count] of assignmentCounts(now, people)) {
-    if (userId === opts.actorId || count <= (held.get(userId) ?? 0)) continue;
+    if (didItThemselves(userId, opts) || count <= (held.get(userId) ?? 0)) continue;
     const known = new Set(earlier.filter((line) => line.people.includes(userId)).map((line) => line.text));
     const theirs = lines.filter((line) => line.people.includes(userId));
     const fresh = theirs.filter((line) => !known.has(line.text));
@@ -425,7 +441,7 @@ function tellResponsible(row: Row, before: Row | undefined, opts: WriteOpts): vo
       : null;
   const previous = new Set(parseIds(earlier));
   for (const userId of parseIds(row.assignees)) {
-    if (previous.has(userId) || userId === opts.actorId) continue;
+    if (previous.has(userId) || didItThemselves(userId, opts)) continue;
     createNotification({
       workspaceId: String(row.workspace_id),
       userId,
@@ -433,7 +449,7 @@ function tellResponsible(row: Row, before: Row | undefined, opts: WriteOpts): vo
       title: translatorFor(userId)('notify.agenda', { title: String(row.title), meeting: String(meeting.title) }),
       body: (row.description as string | null) ?? null,
       meetingId: String(meeting.id),
-      actorId: opts.actorId,
+      actorId: faceFor(userId, opts),
     });
   }
 }
@@ -451,7 +467,7 @@ function tellIncidentPeople(row: Row, before: Row | undefined, opts: WriteOpts):
   if (row.deleted_at || !row.workspace_id || !hasFeature(String(row.workspace_id), 'incidents')) return;
   if (['resolved', 'closed', 'cancelled'].includes(String(row.status))) return;
   const tell = (userId: string, key: 'notify.incidentManager' | 'notify.incidentResponder') => {
-    if (userId === opts.actorId) return;
+    if (didItThemselves(userId, opts)) return;
     createNotification({
       workspaceId: String(row.workspace_id),
       userId,
@@ -459,7 +475,7 @@ function tellIncidentPeople(row: Row, before: Row | undefined, opts: WriteOpts):
       title: translatorFor(userId)(key, { identifier: String(row.identifier), summary: String(row.summary) }),
       body: (row.description as string | null) ? excerpt(String(row.description), 200) : null,
       incidentId: String(row.id),
-      actorId: opts.actorId,
+      actorId: faceFor(userId, opts),
     });
   };
 
@@ -548,5 +564,8 @@ function commentContext(row: Row): Row | undefined {
   return undefined;
 }
 
-/** Hung off the write path by `wiring.ts`. */
-export const installNotifications = (): void => onCommitted(notify);
+/** Hung off the write path by `wiring.ts`. `tellFreed` says why it is the one that does not wait. */
+export const installNotifications = (): void => {
+  onCommitted(notify);
+  onWrite(tellFreed);
+};

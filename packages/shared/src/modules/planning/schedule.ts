@@ -194,6 +194,35 @@ export function reschedule(
 }
 
 /**
+ * Which blocker a task's dates hang on: of everything it waits for, the one
+ * that lets it start last.
+ *
+ * Asked after a `reschedule`, over the dates that came out of it, by whoever
+ * has to say *why* a date moved. In a chain that is the task directly before
+ * this one, not the one somebody dragged: "because WEB-9 blocks it" has to
+ * name a link that is really there.
+ */
+export function heldBy(
+  id: string,
+  tasks: Scheduled[],
+  dependencies: Dependency[],
+  options?: ScheduleOptions,
+): string | null {
+  const byId = new Map(tasks.map((task) => [task.id, task]));
+  const days = workdaysOf(options, id);
+  let latest: { from: string; start: string } | null = null;
+  for (const link of dependencies) {
+    if (link.to !== id) continue;
+    const blocker = byId.get(link.from);
+    const bounds = blocker && span(blocker);
+    if (!bounds) continue;
+    const start = addWorkingDays(bounds.end, 1 + Math.max(0, Math.round(link.lag ?? 0)), days);
+    if (!latest || start > latest.start) latest = { from: link.from, start };
+  }
+  return latest?.from ?? null;
+}
+
+/**
  * What a move would do, without doing it: the task itself plus everything that
  * follows. Used by the Gantt to write one batch after a drag.
  */

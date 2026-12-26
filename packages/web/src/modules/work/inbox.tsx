@@ -29,10 +29,11 @@ export function useInbox(): Notification[] {
   );
 }
 
-/** What stands where a face would, on a notification no person sent. */
+/** What stands where a face would, on a notification no person sent — a reminder, a rule, the reader's own assistant. */
 const KIND_ICON: Record<string, IconName> = {
   assigned: 'mywork', due_soon: 'clock', overdue: 'clock', page_changed: 'page', decision: 'vote', agenda: 'calendar',
   incident: 'incident', incident_major: 'alert', support: 'headset', intake: 'inbox', product: 'product',
+  finished: 'check', dropped: 'close', sent_back: 'undo', unblocked: 'play', date_moved: 'gantt',
 };
 
 /** The kinds that are somebody saying something, and so can be answered. */

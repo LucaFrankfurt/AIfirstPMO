@@ -792,27 +792,38 @@ const PRODUCT_TRACKED = new Set([
   'name', 'stage', 'target_stage', 'target_date', 'kind', 'status', 'archived', 'roadmap_hidden',
 ]);
 
+/**
+ * One line of the trail, as whoever the options say and through the door they name.
+ *
+ * Exported for the one writer that is not `afterWrite`: the schedule moves a
+ * date as a system write, which starts no rule and no webhook and so leaves no
+ * line either — and somebody's deadline that is two weeks later than it was
+ * needs one. `cascadeSchedule` in the planning rules writes it.
+ */
+export function recordLine(
+  entity: EntityName, row: Row, verb: string, field: string | null, oldValue: unknown, newValue: unknown,
+  opts: WriteOpts,
+): void {
+  run(
+    `INSERT INTO activities (id, workspace_id, project_id, task_id, page_id, product_id, actor_id, verb, field, old_value, new_value, via, cause_id, cause_name, created_at, updated_at, seq, clocks)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}')`,
+    uid(), opts.workspaceId,
+    entity === 'project' ? row.id : entity === 'product' ? null : row.project_id ?? null,
+    entity === 'task' ? row.id : null,
+    entity === 'page' ? row.id : null,
+    entity === 'product' ? row.id : null,
+    opts.actorId,
+    verb, field, oldValue == null ? null : String(oldValue), newValue == null ? null : String(newValue),
+    opts.cause?.door ?? null, opts.cause?.ref ?? null, opts.cause?.name ?? null,
+    Date.now(), Date.now(), nextSeq(),
+  );
+}
+
 function recordActivity(entity: EntityName, row: Row, before: Row | undefined, changed: Record<string, unknown>, opts: WriteOpts): void {
   if (entity !== 'task' && entity !== 'page' && entity !== 'project' && entity !== 'product') return;
   const tracked = entity === 'product' ? PRODUCT_TRACKED : TRACKED_FIELDS;
-  const base = {
-    workspace_id: opts.workspaceId,
-    project_id: entity === 'project' ? row.id : entity === 'product' ? null : row.project_id ?? null,
-    task_id: entity === 'task' ? row.id : null,
-    page_id: entity === 'page' ? row.id : null,
-    product_id: entity === 'product' ? row.id : null,
-    actor_id: opts.actorId,
-  };
-  const push = (verb: string, field: string | null, oldValue: unknown, newValue: unknown) => {
-    run(
-      `INSERT INTO activities (id, workspace_id, project_id, task_id, page_id, product_id, actor_id, verb, field, old_value, new_value, via, cause_id, cause_name, created_at, updated_at, seq, clocks)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}')`,
-      uid(), base.workspace_id, base.project_id, base.task_id, base.page_id, base.product_id, base.actor_id,
-      verb, field, oldValue == null ? null : String(oldValue), newValue == null ? null : String(newValue),
-      opts.cause?.door ?? null, opts.cause?.ref ?? null, opts.cause?.name ?? null,
-      Date.now(), Date.now(), nextSeq(),
-    );
-  };
+  const push = (verb: string, field: string | null, oldValue: unknown, newValue: unknown) =>
+    recordLine(entity, row, verb, field, oldValue, newValue, opts);
 
   if (!before) {
     push('created', null, null, row.title ?? row.name ?? null);

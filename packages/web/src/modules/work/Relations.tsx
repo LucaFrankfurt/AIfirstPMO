@@ -69,7 +69,12 @@ export function Relations({ task, onOpen }: { task: Task; onOpen: (task: Task) =
     items: candidates.map((candidate) => ({
       id: `${kind}-${candidate.id}`,
       label: `${candidate.identifier} ${candidate.title}`,
-      onSelect: () => create('relation', { task_id: task.id, related_task_id: candidate.id, kind }),
+      // "Blocked by" is stored from the blocker's side, as the importer and the
+      // MCP tool store it: the timeline, the planner and the schedule read
+      // `blocks`, and a row the other way round showed here and moved nothing.
+      onSelect: () => create('relation', kind === 'blocked_by'
+        ? { task_id: candidate.id, related_task_id: task.id, kind: 'blocks' }
+        : { task_id: task.id, related_task_id: candidate.id, kind }),
     })),
   }));
 

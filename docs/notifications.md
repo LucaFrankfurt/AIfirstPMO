@@ -12,6 +12,11 @@ every channel off never means missing something — it just means you have to lo
 | `mention` | Your `@handle` appears in a comment, a task description or a page | yes |
 | `comment` | A comment on a task you are assigned to, subscribed to, or created | no |
 | `comment` | A comment on a page you wrote, or on one you have already commented on | no |
+| `finished` | A task you are on, filed, or asked to hear about was finished | no |
+| `dropped` | …or was cancelled | no |
+| `sent_back` | A task you are on went back a step: from *In Review* to *In Progress*, or out of *Done* again | yes |
+| `unblocked` | The last open task yours was waiting for is finished or cancelled — told to the project's lead when nobody is on it | yes |
+| `date_moved` | The schedule moved the date of a task you are on, because a task it waits for got later | no |
 | `due_soon` | A task you are on is due within two days, or is already past due | yes |
 | `invite` | You were invited to a workspace (email only — you have no account yet) | yes |
 | `message` | Somebody wrote to you directly, or named you in a channel | instant channels only |
@@ -29,6 +34,33 @@ arrives in a two-hour summary is one answered too late to matter. A **critical i
 same way: an outage announced in tomorrow morning's digest is announced after it is over. Both answers come from a single
 definition in `packages/shared/src/modules/chat/chat.ts`, so the two cannot quietly drift apart — which they had,
 under a comment claiming they matched.
+
+No other change of column is a notice. A team moves cards a dozen times a day, and a bell that rang
+for each would be one nobody looks at; these are the moves that end something somebody else is
+waiting for, or hand it back. "Back" is read off the project's own columns — by group first, then by
+their order inside it — and is defined once, in `packages/shared/src/modules/work/state-news.ts`.
+
+## Whoever did it is not told — and an assistant is not them
+
+Nobody needs telling what they have just done. That was asked as "is this the actor?", and the actor
+is whose *authority* a write has: an assistant files and finishes under its owner's token, a commit
+closes a task as whoever set the hook up, a rule writes as whoever set it off. Their owners heard
+nothing about any of it.
+
+Every write records the door it came through, so the question is about that now, and it is asked in
+one place (`modules/notifications/audience.ts`). Through an assistant, an API token, a hook or a
+rule you did **not** do it yourself, and you are told: about a task finished, dropped, sent back,
+free to start or moved, about being assigned one (or a page's lines, a point on a meeting, an
+incident), and about your name being written. The notice says how it came about — *"Ada, through an
+assistant"* — and wears nobody's face when the face would be your own.
+
+One thing your own assistant does stays quiet: a plain comment. It usually says what the assistant
+has just done, and that has a notice already; a comment that names you is a mention and reaches you.
+Everybody else on the task hears both, as they always did.
+
+An import, a repeating task coming round again and the schedule's own writes tell nobody. A date the
+schedule moved is told once per task by the notice above, and not to whoever moved the blocker at a
+screen: they watched it happen.
 
 Mentions accept what people actually type: `@ada`, `@adalovelace`, `@ada@example.com`. Unknown
 handles are left alone, and mentioning yourself does nothing.
@@ -106,8 +138,8 @@ yet, so it goes out in the inviter's language. See [`i18n.md`](i18n.md).
 
 Each person chooses their level under **Settings → Notifications**:
 
-- **Everything** — assignments, mentions and comments
-- **Only what needs me** (default) — assignments and mentions
+- **Everything** — assignments, mentions, comments, and what becomes of work you follow
+- **Only what needs me** (default) — what the table above counts as important
 - **Nothing** — in-app inbox only
 
 ### Configuring a relay

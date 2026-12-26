@@ -2762,6 +2762,7 @@ export interface Webhook extends Base {
 export interface Notification extends Base {
   workspace_id: ID;
   user_id: ID;
+  /** What happened; the list is in docs/notifications.md. A device meets kinds newer than itself, so it is a string. */
   kind: string;
   title: string;
   body: string | null;

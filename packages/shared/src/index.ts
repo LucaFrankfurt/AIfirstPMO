@@ -25,6 +25,8 @@ export * from './modules/meetings/meeting.ts';
 export * from './modules/incidents/incident.ts';
 export * from './modules/planning/schedule.ts';
 export * from './modules/work/risk.ts';
+export * from './modules/work/state-news.ts';
+export * from './modules/work/waits.ts';
 export * from './modules/secrets/secret.ts';
 export * from './modules/pages/escape.ts';
 export * from './modules/pages/html.ts';

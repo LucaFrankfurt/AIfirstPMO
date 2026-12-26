@@ -19,12 +19,20 @@ never means missing something — it means you have to look.
 | **Mention** | Your handle appears in a comment, a task description or a page | yes |
 | **Comment** | On a task you are assigned to, following, or created | no |
 | **Comment** | On a page you wrote, or one you have already commented on | no |
+| **Finished**, **Cancelled** | A task you are on, following, or created | no |
+| **Sent back** | A task you are on went back a step, or was opened again | yes |
+| **Can start** | The last thing a task of yours was waiting for is out of the way — the project's lead hears it when nobody is on the task | yes |
+| **Date moved** | The schedule moved a task you are on, because what it waits for got later | no |
 | **Due soon** | A task you are on is due within two days, or is already past due | yes |
 | **Invite** | You were invited to a workspace | yes |
 | **Message** | Somebody wrote to you directly, or named you in a channel | instant channels only |
 
 *Important* is what a channel falls back to when you choose **only what needs me**. The in-app
 inbox always gets everything — it is the source of truth, not a channel.
+
+You are not told what you did yourself. What your **assistant**, an API token, a commit hook or a
+rule did under your name is a different matter: you are told, and the notice says who it really
+was. Only an assistant's plain comments stay quiet — unless one names you.
 
 A due-date reminder is sent **once per task per due date**. Moving a deadline is a new deadline
 and earns a new reminder; missing one does not earn a daily repeat of the same sentence.

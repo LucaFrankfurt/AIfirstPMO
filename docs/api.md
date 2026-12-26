@@ -301,12 +301,15 @@ Setting a date through the API moves everything waiting on that task, exactly as
 the timeline does — the rule and the arithmetic live in `@kolibri/shared` so there is one of each. A
 pushed task keeps its length in *working* days rather than being stretched across a weekend, and
 lands on a day its own project works. Nothing is ever pulled earlier. The cascade is written as the
-server rather than as you, so it produces no activity entries and triggers no rules.
+server rather than as you, so it triggers no rules and no webhooks. It does leave one line in each
+moved task's trail — `via: "cascade"`, with the blocker in `cause_id` and `cause_name` — and tells
+the people on it.
 
 ### Task extras
 
 ```
-GET  /api/tasks/:id/activity                 field-level change history
+GET  /api/tasks/:id/activity                 field-level change history, with `via` — how each
+                                             change came about when not a person at a screen
 GET  /api/tasks/:id/children                 sub-tasks
 GET  /api/workspaces/:ws/by-identifier/WEB-42
 POST /api/workspaces/:ws/tasks/bulk          { ids, patch }  or  { ids, op: "delete" }

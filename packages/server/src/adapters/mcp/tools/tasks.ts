@@ -4,12 +4,44 @@
 import { byDueDate, PRIORITIES, readFieldValue, RELATION_KINDS, type RelationKind } from '@kolibri/shared';
 import { all, get, limitOf, type Row, tx } from '../../../kernel/platform/db/index.ts';
 import {
-  coversProjectSql, deleteEntity, visibleProjectIds, visibleProjectsSql, writeEntity,
+  coversProjectSql, deleteEntity, parseIds, visibleProjectIds, visibleProjectsSql, writeEntity,
 } from '../../../kernel/write-path/repo.ts';
 import { searchWorkspace } from '../../../kernel/search/search.ts';
 import { uid } from '../../../kernel/platform/ids.ts';
 import { todayFor } from '../../../kernel/i18n/i18n.ts';
 import { blockingLoop, fileTask, findMember, findModule, findProject, findTask, INVERSE_RELATION, isoDay, McpError, requireWrite, resolveCycle, resolveLabels, resolveState, resolveUsers, str, taskView, type ToolDef, workspaceOf, writeCustomFields, writeOpts } from '../kit.ts';
+
+/**
+ * What to say about new tasks nobody is on, or nothing.
+ *
+ * A task filed without anybody is one no person's list shows, and an assistant
+ * files most of them: it was asked for the task, not for who does it, and the
+ * answer it got back said `assignees: []` and left it at that. So the answer
+ * says it in words and names whom to ask. A note rather than a refusal,
+ * because "somebody will pick this up on Monday" is a perfectly good plan.
+ */
+function nobodyOn(tasks: Row[]): { note?: string } {
+  const open = tasks.filter((task) => !parseIds(task.assignees).length);
+  if (!open.length) return {};
+  const byProject = new Map<string, Row[]>();
+  for (const task of open) {
+    const id = String(task.project_id);
+    byProject.set(id, [...(byProject.get(id) ?? []), task]);
+  }
+  const where = [...byProject].map(([id, rows]) => {
+    const project = get<Row>(
+      `SELECT p.name, u.name AS lead FROM projects p
+         LEFT JOIN users u ON u.id = p.lead_id AND u.deleted_at IS NULL WHERE p.id = ?`, id,
+    );
+    const lead = project?.lead ? `led by ${project.lead}` : 'which has no lead';
+    // By key while that is a line somebody reads; a plan of forty is a number.
+    const which = rows.length > 5 ? `${rows.length} tasks` : rows.map((row) => row.identifier).join(', ');
+    return `${which} in ${project?.name}, ${lead}`;
+  });
+  return {
+    note: `Nobody is on ${where.join('; ')}. Ask who takes ${open.length > 1 ? 'them' : 'it'}, then set \`assignees\` with update_task.`,
+  };
+}
 
 /** The four lists `my_work` splits somebody's open work into. */
 const MY_WORK_LISTS = ['overdue', 'today', 'upcoming', 'unscheduled'] as const;
@@ -202,7 +234,7 @@ export const taskTools: ToolDef[] = [
   {
     name: 'create_task',
     title: 'Create task',
-    description: 'File a new task. Returns the created task including its identifier.',
+    description: 'File a new task. Returns the created task including its identifier, and a `note` when nobody is assigned to it.',
     schema: {
       // Neither is required on its own: `quick_add` can carry both the title
       // and — through `#KEY` — the project. One of the two has to say which.
@@ -240,7 +272,8 @@ export const taskTools: ToolDef[] = [
     run: (args, ctx) => {
       const workspaceId = workspaceOf(args, ctx);
       requireWrite(ctx, workspaceId);
-      return taskView(fileTask(args, workspaceId, ctx, str(args.project)));
+      const row = fileTask(args, workspaceId, ctx, str(args.project));
+      return { ...taskView(row), ...nobodyOn([row]) };
     },
   },
   {
@@ -325,7 +358,7 @@ export const taskTools: ToolDef[] = [
         }
       }));
 
-      return { created: rows.length, tasks: rows.map(taskView) };
+      return { created: rows.length, tasks: rows.map(taskView), ...nobodyOn(rows) };
     },
   },
   {

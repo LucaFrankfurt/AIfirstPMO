@@ -158,7 +158,7 @@ describe('giving the findings of an audit away', () => {
     assert.equal((await tool(ada, 'assigned_lines', { page, person: 'richardroe' })).total, 1);
   });
 
-  it('told Richard about each line he was newly given, and Ada about none of hers', async () => {
+  it('told Richard about each line he was newly given, and Ada about the ones her assistant gave her', async () => {
     const told = all<any>(`SELECT body FROM notifications WHERE user_id = ? AND kind = 'assigned' ORDER BY created_at, rowid`, richardId);
     // F-03 a second time: Ada took it from him, and `people` gave it back
     // alongside Miles — a line he did not hold a moment ago.
@@ -167,6 +167,11 @@ describe('giving the findings of an audit away', () => {
       '– F-02 secrets written to the log\n– F-03 open redirect after login',
       '– F-03 open redirect after login',
     ]);
+    // Her name is on the write and her hands were not: it used to be taken for
+    // "you did it yourself", and she heard about none of these. Twice, because
+    // the line was taken off her in between.
+    const hers = all<any>(`SELECT body FROM notifications WHERE user_id = (SELECT id FROM users WHERE email = 'ada@assign.test') AND kind = 'assigned'`);
+    assert.deepEqual(hers.map((row) => row.body), ['– F-03 open redirect after login', '– F-03 open redirect after login']);
   });
 
   it('shows nothing of a page its token holder may not see', async () => {

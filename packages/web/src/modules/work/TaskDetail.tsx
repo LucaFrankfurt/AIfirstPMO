@@ -1,6 +1,5 @@
 import { Fragment, Suspense, lazy, useEffect, useState, type ReactNode } from 'react';
 import type { Task } from '@kolibri/shared';
-import { api } from '../../kernel/sync/api';
 import { useTabStrip } from '../../kernel/design-system/tab-strip';
 import { TabButton, TabList } from '../../kernel/design-system/ui/tabs';
 import { relativeTime, shortDate } from '../../kernel/design-system/format';
@@ -16,12 +15,12 @@ import { CommentBar, Comments } from './comments';
 import { Relations } from './Relations';
 import { TaskTime } from '../time/time';
 import { TaskFields } from './fields';
+import { TaskTrail } from './task-trail';
 import { Attachments } from '../../kernel/files/Attachments';
 import {
   AssigneePicker, CyclePicker, LabelPicker, ModulePicker, ParentPicker, ParentTrail,
   PriorityPicker, ProjectPicker, StatePicker, stateOf, useDeleteTask,
 } from './task-parts';
-import { Avatar } from '../../kernel/design-system/ui/avatar';
 import { Empty } from '../../kernel/design-system/ui/empty';
 import { Icon } from '../../kernel/design-system/ui/icon';
 import { MenuButton } from '../../kernel/design-system/ui/menu-button';
@@ -149,9 +148,6 @@ export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
   const [tab, setTab] = useState<'comments' | 'activity'>('comments');
   const [expanded, setExpanded] = useState(false);
   const strip = useTabStrip(tab);
-  // Kept with the task it belongs to, so switching tasks never shows the last one's trail.
-  const [trail, setTrail] = useState<{ of: string; rows: any[] }>({ of: '', rows: [] });
-  const activity = trail.of === taskId ? trail.rows : [];
   const [newSubtask, setNewSubtask] = useState('');
   const [around, setAround] = useState<{ before?: string; after?: string }>({});
 
@@ -177,15 +173,6 @@ export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
     const frame = requestAnimationFrame(() => setAround({ before: neighbour(taskId, -1), after: neighbour(taskId, 1) }));
     return () => cancelAnimationFrame(frame);
   }, [taskId, task?.state_id]);
-
-  useEffect(() => {
-    if (tab !== 'activity') return;
-    let live = true;
-    api.activity(taskId)
-      .then((rows) => { if (live) setTrail({ of: taskId, rows }); })
-      .catch(() => { if (live) setTrail({ of: taskId, rows: [] }); });
-    return () => { live = false; };
-  }, [tab, taskId]);
 
   if (!task) {
     return (
@@ -412,25 +399,7 @@ export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
           {tab === 'comments' ? (
             <Comments target={{ task_id: task.id }} composer={false} empty={t('task.noComments')} />
           ) : (
-            <div className="flex flex-col gap-2">
-              {activity.length === 0 && <span className="text-muted text-label">{t('task.noActivity')}</span>}
-              {activity.map((entry) => (
-                <div key={entry.id} className="flex items-center gap-2 text-label" style={{ gap: 7 }}>
-                  <Avatar user={members.get(entry.actor_id)} size={18} />
-                  <span className="text-soft flex-1 min-w-0">
-                    <strong>{members.get(entry.actor_id)?.name ?? t('common.someone')}</strong>{' '}
-                    {entry.verb === 'created' ? t('task.activityCreated')
-                      // Both used to fall through to "changed something": the
-                      // delete because nothing here asked for it, the restore
-                      // because nothing wrote one.
-                      : entry.verb === 'deleted' ? t('task.activityDeleted')
-                        : entry.verb === 'restored' ? t('task.activityRestored')
-                          : t('task.activityChanged', { field: entry.field?.replace('_id', '') ?? t('task.activitySomething') })}
-                  </span>
-                  <span className="text-muted">{relativeTime(entry.created_at)}</span>
-                </div>
-              ))}
-            </div>
+            <TaskTrail task={task} />
           )}
         </section>
 

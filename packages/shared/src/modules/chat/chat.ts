@@ -244,6 +244,11 @@ export const IMPORTANT_KINDS = [
   // point of watching is not to miss the day it became a pilot, which a
   // setting of "only what needs me" would otherwise do.
   'product',
+  // Your work came back to you, or the thing it was waiting for is out of the
+  // way: both say "you can go on now", and nobody else will say it. That a task
+  // was finished or dropped, and that the schedule moved a date, is news too —
+  // but news that asks for nothing, so those three stay in the inbox.
+  'sent_back', 'unblocked',
 ] as const;
 
 /**

@@ -115,7 +115,7 @@ export const reportTools: ToolDef[] = [
         : { clause: `(a.project_id IN (${holes(projectIds.length)}) OR a.project_id IS NULL)`, params: projectIds };
 
       const rows = all<Row>(
-        `SELECT a.verb, a.field, a.actor_id, a.task_id, a.created_at
+        `SELECT a.verb, a.field, a.actor_id, a.task_id, a.via, a.created_at
            FROM activities a
           WHERE a.workspace_id = ? AND a.created_at >= ? AND ${scope.clause} AND ${NOT_THE_VAULT}
           ORDER BY a.created_at DESC
@@ -133,7 +133,9 @@ export const reportTools: ToolDef[] = [
       };
       const names = namesOf(rows.map((r) => String(r.actor_id ?? '')));
       const byPerson: Record<string, number> = {};
-      for (const [id, count] of Object.entries(tally((r) => String(r.actor_id ?? '')))) {
+      // A date the schedule pushed along is nobody's work, though the line names
+      // whoever moved the blocker: one drag would be forty changes of theirs.
+      for (const [id, count] of Object.entries(tally((r) => (r.via === 'cascade' ? '' : String(r.actor_id ?? ''))))) {
         byPerson[names[id] ?? 'somebody who has since been removed'] = count;
       }
 

@@ -930,8 +930,12 @@ would close them in — is in [`docs/comparison.md`](docs/comparison.md).
       the shifted successors itself, so it works offline — which left a hole nobody could see from
       inside the app: a date set over REST, over MCP, by an import or by a rule moved one task and
       left everything waiting on it behind its blocker. The server now runs the same shared rule on
-      the write path. The cascade writes as the system, so it earns no activity entry, no
-      notification and no rule of its own: the schedule moving a task is not a person editing it.
+      the write path. The cascade writes as the system, so it starts no rule and no webhook: the
+      schedule moving a task is not a person editing it, and one drag would fire forty times.
+      It used to leave no trace either, on the same reasoning, and that half did not hold — a
+      deadline was two weeks later and neither the task nor the person on it could say why. So a
+      move leaves one line in the trail, naming the blocker, and one notice to whoever is on the
+      task. A copied or restored project still says nothing: its dates were settled long ago.
 - [x] **Internationalisation.** English and German, both as catalogue files — the interface, the
       notification titles and the emails, each written in the recipient's own language. Other
       locales are typed against English, so a missing key is a compile error.
@@ -965,6 +969,18 @@ would close them in — is in [`docs/comparison.md`](docs/comparison.md).
 - [x] **Image lightbox** for images in any rendered markdown — delegated, because the renderer
       produces plain HTML and has no components to hand a handler to.
 - [x] **Per-task notification opt-in and out**, in the task menu.
+- [x] **People hear what became of their work.** Finished and cancelled go to whoever is on a task,
+      filed it or asked to be told; sent back and "can start" to whoever is on it; a date the
+      schedule moved, once per task. Nothing else that happens to a column is a notice, on purpose:
+      a bell for every card is one nobody looks at. And "whoever did it is not told" is asked of the
+      door a write came through rather than of whose name is on it, so work done by somebody's
+      assistant, token, hook or rule reaches them — see `modules/notifications/audience.ts`.
+- [ ] **Deleting a column says "sent back" for each card it empties leftwards.** The client moves the
+      cards one by one before it deletes the column, and each of those is the write a person
+      dragging the card would make. Telling the two apart needs the deletion to be one request.
+- [ ] **A switch per kind of notice.** There are three levels per channel and no way to say "not when
+      something is finished". Left until somebody asks for a particular one: a page of twenty
+      switches is how a setting stops being read.
 - [x] **An iOS and an Android app**, as a Capacitor shell around the same bundle a browser gets —
       `day.kolibri.client` on both stores, both native projects committed, icons and launch screens
       generated from the same source art as the favicon. A packaged app loads from its own origin,

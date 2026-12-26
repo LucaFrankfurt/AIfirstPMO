@@ -16,16 +16,31 @@
  * where a task is moved, in the work rules; these two are about changing it.
  */
 
-import { mayNameLead, maySetColumnRoles, reschedule } from '@kolibri/shared';
+import { heldBy, mayNameLead, maySetColumnRoles, reschedule } from '@kolibri/shared';
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
 import { forbidden, HttpError } from '../../../kernel/platform/http.ts';
 import { todayFor } from '../../../kernel/i18n/i18n.ts';
 import {
-  type EntityRule, isWorkspaceAdmin, settleProjectScope, workspacePeople, writeEntity, type WriteOpts,
+  type Cause, type EntityRule, isWorkspaceAdmin, recordLine, settleProjectScope, workspacePeople, writeEntity, type WriteOpts,
 } from '../../../kernel/write-path/repo.ts';
+import { tellMoved } from '../../notifications/task-news.ts';
 
 let cascading = false;
 
+/**
+ * Move everything that waits on a task whose dates just changed.
+ *
+ * Written as the system, and handed to nobody: a rule that fired for every bar
+ * a drag pushed along would fire forty times for one decision, and so would a
+ * webhook. It used to be written in silence altogether, on the reasoning that
+ * the schedule is not a person editing — which is why nobody could say how a
+ * deadline had come to be sixteen days later. So a move leaves one line in the
+ * task's trail, naming the blocker that caused it, and tells the people on it
+ * once.
+ *
+ * Neither for a write that is itself bookkeeping. A copied project and a
+ * restored one lay out dates that were settled long ago.
+ */
 function cascadeSchedule(row: Row, opts: WriteOpts): void {
   // A cascade writes tasks, which would cascade again. One level is all that is
   // wanted: `reschedule` already walks the whole chain in one pass.
@@ -51,7 +66,7 @@ function cascadeSchedule(row: Row, opts: WriteOpts): void {
   }
   const ids = [...involved];
   const tasks = all<Row>(
-    `SELECT id, project_id, start_date, due_date FROM tasks
+    `SELECT id, identifier, project_id, start_date, due_date FROM tasks
       WHERE id IN (${ids.map(() => '?').join(', ')}) AND deleted_at IS NULL AND archived = 0
         AND (start_date IS NOT NULL OR due_date IS NOT NULL)`,
     ...ids,
@@ -72,30 +87,41 @@ function cascadeSchedule(row: Row, opts: WriteOpts): void {
     return calendars.get(project) ?? null;
   };
 
-  const moves = reschedule(
-    [String(row.id)],
-    tasks.map((task) => ({
-      id: String(task.id),
-      start_date: (task.start_date as string) ?? null,
-      due_date: (task.due_date as string) ?? null,
-    })),
-    links.map((link) => ({
-      from: String(link.task_id),
-      to: String(link.related_task_id),
-      lag: Number(link.lag ?? 0),
-    })),
-    { workingDays },
-  );
+  const dated = tasks.map((task) => ({
+    id: String(task.id),
+    start_date: (task.start_date as string) ?? null,
+    due_date: (task.due_date as string) ?? null,
+  }));
+  const waits = links.map((link) => ({
+    from: String(link.task_id),
+    to: String(link.related_task_id),
+    lag: Number(link.lag ?? 0),
+  }));
+  const moves = reschedule([String(row.id)], dated, waits, { workingDays });
   if (!moves.length) return;
+
+  // Where everything stands afterwards, which is what decides whose fault it is.
+  const landed = new Map(moves.map((move) => [move.id, move]));
+  const settled = dated.map((task) => landed.get(task.id) ?? task);
+  const before = new Map(tasks.map((task) => [String(task.id), task]));
+  const said = !opts.system || !!opts.announce;
 
   cascading = true;
   try {
     for (const move of moves) {
-      // `system`, because the schedule moving a task is not a person editing
-      // it: it earns no activity entry, no notification and no rule of its own.
-      writeEntity('task', move.id, { start_date: move.start_date, due_date: move.due_date }, {
-        ...opts, op: 'upsert', system: true, silent: true,
+      const was = before.get(move.id)!;
+      const blocker = before.get(heldBy(move.id, settled, waits, { workingDays }) ?? String(row.id));
+      const cause: Cause = { door: 'cascade', ref: blocker?.id ?? null, name: blocker?.identifier ?? null };
+      // `announce` off by name: the write that set this off may carry it, and
+      // passed along it would hand every pushed task to the rules after all.
+      const { row: moved } = writeEntity('task', move.id, { start_date: move.start_date, due_date: move.due_date }, {
+        ...opts, op: 'upsert', system: true, announce: false, silent: true, cause,
       });
+      if (!said) continue;
+      // One line for one move. The due date is the one people promised.
+      const field = was.due_date !== moved.due_date ? 'due_date' : 'start_date';
+      recordLine('task', moved, 'updated', field, was[field], moved[field], { ...opts, cause });
+      if (blocker) tellMoved(moved, field, String(blocker.identifier), opts);
     }
   } finally {
     cascading = false;

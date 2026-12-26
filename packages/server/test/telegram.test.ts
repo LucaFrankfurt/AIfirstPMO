@@ -432,9 +432,14 @@ describe('an instance with no bot configured', () => {
 describe('what counts as important', () => {
   it('is one definition, and the instant channels add exactly one kind to it', async () => {
     const { isImportantFor } = await import('@kolibri/shared');
-    for (const kind of ['assigned', 'mention', 'invite', 'due_soon']) {
+    for (const kind of ['assigned', 'mention', 'invite', 'due_soon', 'sent_back', 'unblocked']) {
       assert.equal(isImportantFor('email', kind), true, kind);
       assert.equal(isImportantFor('instant', kind), true, kind);
+    }
+    // News that asks for nothing: it is in the inbox, and the phone stays quiet.
+    for (const kind of ['finished', 'dropped', 'date_moved']) {
+      assert.equal(isImportantFor('email', kind), false, kind);
+      assert.equal(isImportantFor('instant', kind), false, kind);
     }
     // A chat message belongs on a phone in a second or not at all; a batched
     // digest would deliver it too late to answer.
