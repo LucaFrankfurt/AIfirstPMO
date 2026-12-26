@@ -107,6 +107,10 @@ once, as the doing of whoever deleted the line.
 Mentions accept what people actually type: `@ada`, `@adalovelace`, `@ada@example.com`. Unknown
 handles are left alone, and mentioning yourself does nothing.
 
+Only what is written here mentions anybody. A report that is accepted, a mail or a support chat that becomes
+a task, a commit that names one, and whatever a rule fills into its texts keep their words, and a handle in
+them reaches nobody: it was never meant for a colleague who happens to have that first name.
+
 Only a **newly added** handle notifies. A page saves itself while you type, so a rule of "notify
 whoever is named" would ping the same person once a second for a name they were told about at the
 first keystroke; editing the paragraph around a mention says nothing new.

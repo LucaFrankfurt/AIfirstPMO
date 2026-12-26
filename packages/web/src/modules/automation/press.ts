@@ -10,7 +10,7 @@
  * in the queue behind it, to be carried out once when the server is back.
  */
 import {
-  actionSpec, definitionOf, fellShort, fillText, isDoneGroup, mayEnter, planSteps, worksOffline,
+  actionSpec, definitionOf, fellShort, fillText, isDoneGroup, mayEnter, planSteps, quoting, worksOffline,
   type Automation, type Plan, type RuleDefinition, type RuleStep, type StepShort, type Task,
 } from '@kolibri/shared';
 import { currentLocale, translate } from '../../kernel/i18n/i18n';
@@ -205,11 +205,16 @@ function saying(step: RuleStep, definition: RuleDefinition, task: Task, me: stri
   // A question nobody had to answer is said to be open, so the sentence around it stays one.
   const open = translate(currentLocale(), 'rule.press.unanswered');
   const told = (kind: string, answer: string): string => (kind === 'person' ? names('user', answer) ?? '' : answer.trim());
-  return fillText(step.text, {
-    identifier: task.identifier, title: task.title, project: names('project', task.project_id) ?? '', state: names('state', task.state_id ?? '') ?? '',
-    actor: names('user', me) ?? '', url: `${publicOrigin()}/t/${task.id}`,
+  const own = {
+    actor: names('user', me) ?? '',
     ...Object.fromEntries(asked.map((question) => [question.id, told(question.kind, answers[question.id] ?? '') || open])),
+  };
+  const said = fillText(step.text, {
+    identifier: task.identifier, title: task.title, project: names('project', task.project_id) ?? '', state: names('state', task.state_id ?? '') ?? '',
+    url: `${publicOrigin()}/t/${task.id}`, ...own,
   });
+  // As the server writes it: a handle in the task's title names nobody.
+  return quoting(said, list('user'), fillText(step.text, own));
 }
 
 /* ------------------------------------------------------------------ pressing */

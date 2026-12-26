@@ -9,6 +9,7 @@ import {
   htmlText,
   isCrossWorkspace,
   projectScope,
+  quoting,
   reconcileReactions,
   type AttachmentSubject,
   type CrdtState,
@@ -897,6 +898,10 @@ export function findMentions(workspaceId: string, text: string): string[] {
   if (!String(text ?? '').includes('@')) return [];
   return mentionsIn(workspacePeople(workspaceId), text);
 }
+
+/** Somebody else's words on their way into a task or a comment, naming nobody here but whom `own` names. See `quoting`. */
+export const quote = (workspaceId: string, text: string, own = ''): string =>
+  (text.includes('@') ? quoting(text, workspacePeople(workspaceId), own) : text);
 
 /**
  * The people of a workspace, as much of them as a handle is read against.

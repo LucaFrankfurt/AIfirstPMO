@@ -21,7 +21,7 @@ import type { HookResult, Task } from '@kolibri/shared';
 import { all, get, run, tx, type Row } from '../../kernel/platform/db/index.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 import { serverClock } from '../../kernel/write-path/bootstrap.ts';
-import { parseIds, withCause, writeEntity } from '../../kernel/write-path/repo.ts';
+import { parseIds, quote, withCause, writeEntity } from '../../kernel/write-path/repo.ts';
 import { hearCall } from '../../modules/automation/calls.ts';
 import { chainFromOutside, type Chain } from '../../modules/automation/engine.ts';
 import { REFERENCE } from '../../modules/work/named.ts';
@@ -202,10 +202,9 @@ function readPush(hook: Row, body: unknown, chain: Chain): HookResult {
           workspace_id: hook.workspace_id,
           task_id: task.id,
           author_id: hook.created_by ?? null,
-          body: [
-            `**${commit.author ? `${commit.author} ` : ''}committed**: ${first}`,
-            commit.url ? `\n\n${commit.url}` : '',
-          ].join(''),
+          // The handles in a commit are the code host's, not ours.
+          body: quote(String(hook.workspace_id), `**${commit.author ? `${commit.author} ` : ''}committed**: ${first}`)
+            + (commit.url ? `\n\n${commit.url}` : ''),
         }, opts());
         result.linked++;
       }

@@ -17,7 +17,7 @@ const { applyChanges, byId, list, reset } = await import('../src/kernel/sync/sto
 const { buttonsFor, press } = await import('../src/modules/automation/press');
 const { STARTERS, startFrom } = await import('../src/modules/automation/starters');
 const { translate } = await import('../src/kernel/i18n/i18n');
-const { problemsOf, unfinished } = await import('@kolibri/shared');
+const { findMentions, problemsOf, unfinished } = await import('@kolibri/shared');
 const { tidy } = await import('../src/modules/automation/tidy');
 const { look, projectsWithout } = await import('../src/modules/automation/mirror');
 const { pressSaid, tone } = await import('../src/modules/automation/outcome');
@@ -97,6 +97,16 @@ describe('pressing one', () => {
     const by = (name: string) => buttonsFor([one('1')]).find(({ rule }) => rule.name === name)!;
     assert.deepEqual((await press(by('Look').rule, by('Look').definition, [one('1')], 'ada', {})).left, []);
     assert.deepEqual((await press(by('Reject').rule, by('Reject').definition, [one('1')], 'ada', {})).left, ['1']);
+  });
+});
+
+describe('a comment a button writes', () => {
+  it('names whom its own sentence names, and nobody the title of the task happens to', async () => {
+    applyChanges({ task: [task('2', { title: 'Offer for @lin' })], automation: [button('Say', [{ do: 'comment', text: '@ada look: {title}' }])] } as never);
+    const { rule, definition } = buttonsFor([one('2')])[0];
+    await press(rule, definition, [one('2')], 'ada', {});
+    const body = String(list('comment')[0]?.body);
+    assert.deepEqual([body.replaceAll('\u2060', ''), findMentions(list('user'), body)], ['@ada look: Offer for @lin', ['ada']]);
   });
 });
 

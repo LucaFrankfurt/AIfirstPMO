@@ -34,7 +34,7 @@ import { translatorFor } from '../../kernel/i18n/i18n.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 import { serverClock } from '../../kernel/write-path/bootstrap.ts';
 import {
-  canSeePage, canSeeProject, canSeeTask, displayName, onWrite, parseIds, withCause, writeEntity, type WriteOpts,
+  canSeePage, canSeeProject, canSeeTask, displayName, onWrite, parseIds, quote, withCause, writeEntity, type WriteOpts,
 } from '../../kernel/write-path/repo.ts';
 import { createNotification } from '../notifications/notify.ts';
 import { guardTaskFields, keptOut, mayMoveInto } from '../work/rules/work.ts';
@@ -617,13 +617,19 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
     const project = get<Row>(`SELECT * FROM projects WHERE id = ?`, task.project_id ?? row.project_id);
     const state = about === 'task' ? get<Row>(`SELECT * FROM states WHERE id = ?`, task.state_id) : undefined;
     const actorName = context.actorId && context.actorId !== 'system' ? displayName(context.actorId) : '';
+    // Written by whoever wrote the rule or presses the button, and by nobody
+    // else: a name in these names somebody, and one in a title or a mail that
+    // is filled in beside them does not.
+    const own = { ...(actorName ? { actor: actorName } : {}), ...named(workspaceId, definition, answers, context.actorId) };
     const vars: Record<string, string> = {
       ...(about === 'task' ? taskVars(task, project, actorName, state, event.days ?? 0) : {}),
       ...(about === 'page' ? { title: String(task.title ?? ''), project: String(project?.name ?? ''), actor: actorName, url: `${env.publicUrl || ''}/pages/${task.id}` } : {}),
       ...(context.vars ?? {}),
-      ...named(workspaceId, definition, answers, context.actorId),
+      ...own,
     };
     const text = (value: string | undefined): string => fillText(value ?? '', vars, context.body).trim();
+    /** The same where names are read: a comment, a description. */
+    const prose = (value: string | undefined): string => quote(workspaceId, text(value), fillText(value ?? '', own));
     const people = (who: Parameters<typeof resolveRecipients>[0], projectId: string | null, telling = false): string[] => resolveRecipients(who, {
       workspaceId, task: about === 'task' ? task : undefined, project, actorId: context.actorId,
       // Told is not given: whoever's assistant did it has not seen it happen.
@@ -670,7 +676,7 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
         }
         case 'comment':
           writeEntity('comment', uid(), {
-            workspace_id: workspaceId, task_id: task.id, body: text(step.text),
+            workspace_id: workspaceId, task_id: task.id, body: prose(step.text),
             author_id: context.actorId || row.saved_by || null,
             ...(cause.door === 'rule' ? { rule_name: String(row.name) } : {}),
           }, opts());
@@ -685,7 +691,7 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
             const says = (template: string | undefined) => !unfilled(template ?? '', vars, context.body).length;
             return refresh(known, {
               ...(says(step.title) ? { title: text(step.title).slice(0, 500) || String(row.name) } : {}),
-              ...(says(step.body) ? { description: text(step.body) || null } : {}),
+              ...(says(step.body) ? { description: prose(step.body) || null } : {}),
             });
           }
           const projectId = step.project ?? home;
@@ -693,7 +699,7 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
           if (!takesWork(projectId)) return 'no_access';
           const made = writeEntity('task', uid(), {
             workspace_id: workspaceId, project_id: projectId, title: text(step.title).slice(0, 500) || String(row.name),
-            description: text(step.body) || null, assignees: people(step.who ?? [], projectId),
+            description: prose(step.body) || null, assignees: people(step.who ?? [], projectId),
             created_by: context.actorId || row.saved_by || 'system',
             ...(cause.door === 'rule' ? { rule_id: row.id } : {}),
           }, opts()).row;
@@ -763,7 +769,7 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
       if (!takers.length) return 'nobody';
       for (const assignees of step.each ? takers.map((id) => [id]) : [takers]) {
         const made = instantiateTemplate(template, {
-          workspaceId, actorId: context.actorId || String(row.saved_by ?? 'system'), projectId, assignees, vars,
+          workspaceId, actorId: context.actorId || String(row.saved_by ?? 'system'), projectId, assignees, vars, own,
           // A button is somebody's own doing: with their rights, under their name.
           ...(context.button ? {} : { ruleId: String(row.id) }), spend: () => spend(chain),
         });

@@ -11,7 +11,7 @@ import { env } from '../../kernel/platform/env.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 import { todayFor } from '../../kernel/i18n/i18n.ts';
 import { serverClock } from '../../kernel/write-path/bootstrap.ts';
-import { canSeeProject, parseIds, writeEntity, type Cause, type WriteOpts } from '../../kernel/write-path/repo.ts';
+import { canSeeProject, parseIds, quote, writeEntity, type Cause, type WriteOpts } from '../../kernel/write-path/repo.ts';
 import { labelIn } from './facts.ts';
 
 /** Values a text can refer to when it is about a task. Unknown names are left alone. */
@@ -34,6 +34,8 @@ export interface InstantiateOptions {
   projectId: string;
   assignees?: string[];
   vars?: Record<string, string>;
+  /** Those of them somebody here wrote, whose handles name people. What the others bring along is quoted. */
+  own?: Record<string, string>;
   /** The rule that files it. Written as the server then, on the rule's own authority. */
   ruleId?: string;
   /** The door it came through, where that was not somebody's own hand. */
@@ -55,6 +57,7 @@ export interface InstantiateOptions {
  */
 export function instantiateTemplate(template: Row, options: InstantiateOptions): Row {
   const vars = options.vars ?? {};
+  const prose = (source: string): string => quote(options.workspaceId, fillText(source, vars), fillText(source, options.own ?? {}));
   const opts = (): WriteOpts => (options.spend?.(), {
     workspaceId: options.workspaceId,
     actorId: options.actorId,
@@ -64,9 +67,9 @@ export function instantiateTemplate(template: Row, options: InstantiateOptions):
   });
   const filed = options.ruleId ? { rule_id: options.ruleId, created_by: options.actorId } : {};
 
-  const lines = parseIds(template.subtasks).map((line) => fillText(line, vars).trim()).filter(Boolean);
   const asTasks = Number(template.as_subtasks ?? 1) !== 0;
-  const written = template.description ? fillText(String(template.description), vars) : '';
+  const lines = parseIds(template.subtasks).map((line) => (asTasks ? fillText(line, vars) : prose(line)).trim()).filter(Boolean);
+  const written = template.description ? prose(String(template.description)) : '';
   const ticks = asTasks || !lines.length ? '' : lines.map((line) => `- [ ] ${line}`).join('\n');
   // "Always assigned on top of whatever a rule resolves" — said by the type,
   // and until now true only of a template used by hand.

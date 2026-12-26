@@ -18,7 +18,7 @@ import { exportProject, importProject, type ProjectDoc } from '../../../adapters
 import {
   canSeeBudget, canSeeChannel, canSeeField, canSeeKpi, canSeePage, canSeeProject, canSeeSubject, canSeeTask,
   coversProjectSql, deleteEntity,
-  inWriteScope, pageIsVisible, parseIds, serialize, serializeFor, visiblePageSql, visibleProjectsSql, visibleTaskSql,
+  inWriteScope, pageIsVisible, parseIds, quote, serialize, serializeFor, visiblePageSql, visibleProjectsSql, visibleTaskSql,
   writeEntity, type Cause,
 } from '../repo.ts';
 import { emptyTrash, purgeable } from '../../../modules/trash/trash.ts';
@@ -613,7 +613,8 @@ export function registerEntityRoutes(router: Router): void {
       workspace_id: intake.workspace_id,
       project_id: intake.project_id,
       title: String(body.title ?? intake.title),
-      description: [intake.body, credit ? `\n\n— reported by ${credit}` : ''].filter(Boolean).join(''),
+      // And a name in them is nobody's here either, though it may spell one.
+      description: quote(String(intake.workspace_id), [intake.body, credit ? `\n\n— reported by ${credit}` : ''].filter(Boolean).join('')),
       state_id: body.state_id,
       assignees: body.assignees ?? [],
       created_by: auth.userId,

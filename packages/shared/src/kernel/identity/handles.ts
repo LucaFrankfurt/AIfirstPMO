@@ -78,6 +78,31 @@ export function answering<P extends Handleable>(people: readonly P[], handle: st
   return [];
 }
 
+/** What stands between the `@` and a handle that is quoted: a word joiner, which has no width and is no part of a handle. */
+const QUOTED = '\u2060';
+
+/**
+ * A text with somebody else's words in it, in which only `own` names anybody.
+ *
+ * A report, a mail, a visitor's chat and a call from another system are written
+ * into tasks and comments here. Whoever wrote them is not here, so a handle in
+ * them addresses nobody who is: the one in a mail's signature is an account
+ * somewhere else that happens to spell a colleague's first name. `own` is the
+ * part of the text that was written here, a rule's sentence around the values
+ * it fills in, and its handles go on naming people.
+ *
+ * Done to the text itself and not noted beside it, so that it holds wherever
+ * the text goes: into a copy, onto a device that is offline, and on the screen,
+ * which draws a mention as somebody who was told. And only to a handle that
+ * reaches somebody. `@media` in a stylesheet and `@types/node` in an error are
+ * there to be copied out again, and stay the characters they were.
+ */
+export function quoting(text: string, people: readonly Handleable[], own = ''): string {
+  const reached = (written: string): string[] => answering(people, mentionHandle(written)).map((person) => person.id);
+  const named = new Set([...own.matchAll(MENTION)].flatMap((match) => reached(match[1])));
+  return text.replace(MENTION, (match, written: string) => (reached(written).every((id) => named.has(id)) ? match : `@${QUOTED}${written}`));
+}
+
 /**
  * The one person a handle names, or null — for nobody, and for more than one.
  *

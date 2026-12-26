@@ -12,7 +12,7 @@ import { get, type Row } from '../../kernel/platform/db/index.ts';
 import { badRequest } from '../../kernel/platform/http.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 import { translatorFor } from '../../kernel/i18n/i18n.ts';
-import { canSeeProject, writeEntity, type WriteOpts } from '../../kernel/write-path/repo.ts';
+import { canSeeProject, quote, writeEntity, type WriteOpts } from '../../kernel/write-path/repo.ts';
 import { attachmentsOf } from './store.ts';
 
 export interface MailTask {
@@ -49,7 +49,8 @@ export function fileMailAsTask(message: Row, input: MailTask, opts: WriteOpts): 
   return writeEntity('task', uid(), {
     project_id: input.projectId,
     title: (String(input.title ?? '').trim() || String(message.subject ?? '').trim() || t('mailTask.untitled')).slice(0, 500),
-    description,
+    // A sender's words: a handle in them is not one of ours.
+    description: quote(opts.workspaceId, description),
     priority: input.priority ?? 'none',
     due_date: input.dueDate ?? null,
     // Nobody is given work they cannot open.

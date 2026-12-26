@@ -139,6 +139,10 @@ request is `{pull_request}`, and a field of a call is `{body.alerts.0.labels.sev
 fills is refused when the rule is saved. In a template, which does not know what will file it, such a
 name stays as it is written, so a gap is visible rather than a hole.
 
+In a comment or a description `@ada` in the rule's own words tells Ada, and so does one in a button's
+answer. A handle inside a value that is filled in, a title, a mail, a field of a call, is quoted and tells
+nobody: whoever wrote it was not talking to anybody here.
+
 ## Buttons
 
 A button appears on every task its conditions fit, and over a selection when it fits all of it. It can
