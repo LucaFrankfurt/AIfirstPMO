@@ -3448,6 +3448,17 @@ await step('command palette', async () => {
   if (!hits) throw new Error('no palette hits');
   console.log('     palette hits:', hits);
   await page.keyboard.press('Escape');
+
+  // What it opens goes back to where the palette was called up, which by then is long gone itself.
+  const from = page.locator('.rail nav a').nth(1);
+  await from.focus();
+  await page.keyboard.press('Control+k');
+  await page.locator('.palette .results button').filter({ hasText: LABELS.newTask }).last().click();
+  await page.waitForSelector('.sheet');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.sheet', { state: 'detached' });
+  await page.waitForTimeout(200);
+  if (!(await from.evaluate((link) => link === document.activeElement))) throw new Error('a sheet opened from the palette dropped the keyboard on the page');
 });
 
 await step('search: prose finds work, and @ offers the people', async () => {

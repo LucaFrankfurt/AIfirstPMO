@@ -7,6 +7,7 @@ import { createPage } from './kernel/sync/mutations';
 import { useActiveProject } from './kernel/design-system/active-project';
 import { useOpenedTask, useOpenTask } from './kernel/design-system/navigation';
 import { DESTINATIONS, enabled } from './kernel/design-system/nav';
+import { goBackTo, openedFrom, openerNow } from './kernel/design-system/way-back';
 import { useCanWrite, useFeatures, useMe, useSession } from './kernel/identity/session';
 import { useT, type TranslationKey } from './kernel/i18n/i18n';
 import { useRecents } from './kernel/search/recents';
@@ -61,7 +62,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   const canWrite = useCanWrite();
   const listRef = useRef<HTMLDivElement>(null);
   // Radix returns focus only to a Dialog.Trigger, and the palette has none: ⌘K opens it from anywhere.
-  const [opener] = useState(() => document.activeElement as HTMLElement | null);
+  const [opener] = useState(openerNow);
   const ran = useRef(false);
 
   const tasks = useQuery(() => list('task', (t) => t.workspace_id === workspaceId && !t.archived), [workspaceId]);
@@ -278,15 +279,16 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   return (
     <DialogPrimitive.Root open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="palette">
+        <DialogPrimitive.Overlay className="palette" data-passing="" ref={openedFrom(opener)}>
           <DialogPrimitive.Content
             className="box"
             aria-describedby={undefined}
             onKeyDown={onKeyDown}
             onCloseAutoFocus={(event) => {
               event.preventDefault();
-              // A command that ran has moved on (a new screen, a sheet); only a dismissal goes back.
-              if (!ran.current && opener?.isConnected) opener.focus();
+              // A command that ran has moved on (a new screen, a sheet) and has the focus there,
+              // unless what it opens is still on its way: that goes back to where the focus is by then.
+              if (!ran.current || document.activeElement === document.body) goBackTo(opener);
             }}
           >
             <DialogPrimitive.Title className="sr-only">{t('guide.key.palette')}</DialogPrimitive.Title>
