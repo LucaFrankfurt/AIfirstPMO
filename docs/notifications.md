@@ -22,7 +22,7 @@ every channel off never means missing something — it just means you have to lo
 | `budget_over` | What is spent or promised on a budget you own goes over what was approved, or planned where nothing was approved — once, and again only after it was within it | yes |
 | `date_moved` | The schedule moved the date of a task you are on, because a task it waits for got later | no |
 | `due_soon` | A task you are on is due within two days, or is already past due | yes |
-| `invite` | You were invited to a workspace (email only — you have no account yet) | yes |
+| `invite` | You were invited to a workspace (email only — you have no account yet), or put in a private project. Taken back when you are taken out of it again | yes |
 | `message` | Somebody wrote to you directly, or named you in a channel | instant channels only |
 | `rule` | A rule or a button names you in a message | the project decides, see below |
 | `rule_problem` | A rule you saved last failed, was switched off after failing five times in a row, lost something it needs, or can no longer do everything it says: its people have left, its connection is switched off, its project is closed. That is said once and not each time it runs. Also a rule for every project that a private project of yours had let in, when it is changed, and once after an update the ones that used to run there: they wait to be let in | yes |

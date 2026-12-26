@@ -29,7 +29,7 @@ never means missing something — it means you have to look.
 | **Date moved** | The schedule moved a task you are on, because what it waits for got later | no |
 | **Due soon** | A task you are on is due within two days, or is already past due | yes |
 | **From a rule** | A [rule or button](/automation/rules/) names you in a message | the project decides where it goes, and you may say inbox only or nothing |
-| **Invite** | You were invited to a workspace | yes |
+| **Invite** | You were invited to a workspace, or to a private project in it | yes |
 | **Incident over** | One you were told about, or opened, is resolved or cancelled | instant channels only |
 | **Message** | Somebody wrote to you directly, or named you in a channel | instant channels only |
 

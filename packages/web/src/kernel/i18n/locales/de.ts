@@ -51,6 +51,8 @@ export const de: Catalogue = {
   'error.roadmapHideForbidden': 'Nur wer für dieses Produkt verantwortlich ist oder Admins können es von der Roadmap nehmen oder zurückholen — die Änderung wurde zurückgenommen',
   'error.columnRolesForbidden': 'Nur die Projektleitung oder Admins können festlegen, wer Arbeit in eine Spalte schieben darf. Die Änderung wurde zurückgenommen',
   'error.projectLeadForbidden': 'Nur die Projektleitung oder Admins können das Projekt an jemand anderen übergeben. Die Änderung wurde zurückgenommen',
+  'error.projectLastPerson': 'In einem privaten Projekt muss jemand bleiben, der andere einladen kann. Die Änderung wurde zurückgenommen',
+  'error.projectLeadStays': 'Wer ein privates Projekt leitet, bleibt darin, bis jemand anderes es leitet. Die Änderung wurde zurückgenommen',
   'error.reviewerOutside': 'Diese Person kann das Projekt nicht öffnen, deshalb wurde niemand um eine Prüfung gebeten',
   'error.columnNeeds': 'Die Spalte verlangt etwas, das der Aufgabe noch fehlt. Die Änderung wurde zurückgenommen',
   'error.pressOff': 'Der Knopf wurde ausgeschaltet, bevor der Rest erledigt war.',

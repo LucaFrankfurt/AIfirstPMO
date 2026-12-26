@@ -22,6 +22,7 @@ import {
   writeEntity, type WriteOpts,
 } from '../../kernel/write-path/repo.ts';
 import { cameAbout, didItThemselves, faceFor, isNews } from './audience.ts';
+import { tellInvited } from './invited.ts';
 import { asShown, createNotification } from './notify.ts';
 import { goesWithEnding, noteTogether, saidWith, toldTogether } from './one-act.ts';
 import { aboutChat, aboutReview, aboutState, tellFreed } from './task-news.ts';
@@ -252,6 +253,15 @@ function notify(entity: EntityName, row: Row, before: Row | undefined, changed: 
       announce(String(entity === 'decision' ? row.id : row.decision_id), opts);
     } catch (error) {
       console.error('[notify] could not announce a decision', error);
+    }
+  }
+
+  // Somebody is in a private project from now on. Never fatal, for the reason above.
+  if (entity === 'projectMember') {
+    try {
+      tellInvited(row, before, opts);
+    } catch (error) {
+      console.error('[notify] could not tell somebody they are in a project', error);
     }
   }
 

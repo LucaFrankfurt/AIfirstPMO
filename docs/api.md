@@ -562,6 +562,14 @@ future is read as now.
 Roles: `owner` > `admin` > `member` > `guest`. Guests read but cannot write. A workspace always
 keeps at least one owner.
 
+Who is in a private project is the collection `project-members`: `POST` with `project_id` and `user_id`
+puts somebody in, `DELETE` takes them out, and both are for whoever is in it and may write. There is one
+row for each person in a project, so putting in somebody who is there, or was, answers with a new row in
+place of the old one. Whoever is put in is told, unless they did it themselves. The last one who can
+invite others cannot be taken out (409 `project_last_person`), nor can its lead (409
+`project_lead_stays`). Naming a lead who is not in it puts them in, and so does setting `visibility` to
+`private`, for the lead and for whoever sets it. An open project asks nobody whether they are on this list.
+
 ### Notes on a shared page
 
 A `page` share with `allow_comments: 1` puts a box at the bottom of the document. `POST /s/:token`

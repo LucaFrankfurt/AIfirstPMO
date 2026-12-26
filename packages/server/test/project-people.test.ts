@@ -1,0 +1,165 @@
+/**
+ * Who is in a private project: put in, taken out, told, and never nobody.
+ *
+ * Everything here goes through the push a device sends, because that is what
+ * the screen does, and once through REST, because a script does the same.
+ */
+import assert from 'node:assert/strict';
+import { beforeEach, describe, it } from 'node:test';
+import { randomUUID } from 'node:crypto';
+import { Clock } from '@kolibri/shared';
+import { ada, all, api, get, guest, lin, max, place, project, raw, run, type Project, type Who } from './rules-kit.ts';
+
+const clock = new Clock('device');
+/** One edit as a device sends it. */
+async function push(who: Who, entity: string, entityId: string, patch: Record<string, unknown>, op = 'upsert') {
+  const answer = await api(who, '/api/sync/push', {
+    workspaceId: place.ws, clientId: `device-${who.id}`,
+    mutations: [{ id: randomUUID(), entity, entityId, op, patch, hlc: clock.now() }],
+  });
+  return answer.rejected[0] as { reason: string; code?: string; status: number } | undefined;
+}
+const join = async (by: Who, who: Who, p: Project) => {
+  const id = randomUUID();
+  return { id, refused: await push(by, 'projectMember', id, { project_id: p.id, user_id: who.id, role: 'member' }) };
+};
+const seat = (p: Project, who: Who) => get<any>(`SELECT id FROM project_members WHERE project_id = ? AND user_id = ? AND deleted_at IS NULL`, p.id, who.id)?.id as string;
+const leave = (by: Who, who: Who, p: Project) => push(by, 'projectMember', seat(p, who), {}, 'delete');
+const people = (p: Project) => all<any>(
+  `SELECT user_id FROM project_members WHERE project_id = ? AND deleted_at IS NULL`, p.id,
+).map((row) => row.user_id).sort();
+const opens = async (who: Who, p: Project) => (await raw(who, `/api/projects/${p.id}`)).status === 200;
+const heard = (who: Who) => all<any>(`SELECT * FROM notifications WHERE user_id = ? AND kind = 'invite' AND deleted_at IS NULL ORDER BY rowid`, who.id);
+
+describe('the people of a private project', () => {
+  let secret: Project;
+  beforeEach(async () => {
+    run(`DELETE FROM notifications`);
+    secret = await project({ visibility: 'private', name: 'Pay review' });
+  });
+
+  it('are whoever somebody in it puts there, and can be put there a second time', async () => {
+    assert.equal(await opens(lin, secret), false);
+    assert.equal((await join(ada, lin, secret)).refused, undefined);
+    assert.equal(await opens(lin, secret), true);
+    assert.equal((await join(lin, max, secret)).refused, undefined, 'by anybody who is in it');
+    assert.equal(await leave(ada, lin, secret), undefined);
+    assert.equal(await opens(lin, secret), false);
+    assert.equal((await join(ada, lin, secret)).refused, undefined, 'and again, after having been taken out');
+    assert.equal(await opens(lin, secret), true);
+  });
+
+  it('are each in it once, whichever of two devices put them there', async () => {
+    const first = await join(ada, lin, secret);
+    const second = await join(ada, lin, secret);
+    assert.equal(second.refused, undefined, 'Two people who invite the same third want the same thing');
+    assert.deepEqual(people(secret), [ada.id, lin.id].sort());
+    assert.equal(seat(secret, lin), second.id);
+    assert.ok(get(`SELECT 1 FROM purges WHERE entity = 'projectMember' AND row_id = ?`, first.id), 'every device drops the row that is gone');
+    assert.equal(heard(lin).length, 1, 'and it is one invitation');
+  });
+
+  it('cannot be joined from outside, nor by a guest for somebody else', async () => {
+    assert.ok((await join(lin, lin, secret)).refused);
+    await join(ada, guest, secret);
+    assert.equal(await opens(guest, secret), true, 'A client can be in it');
+    assert.equal((await join(guest, max, secret)).refused?.status, 403);
+    assert.deepEqual(people(secret), [ada.id, guest.id].sort());
+  });
+
+  it('hear of it in their own language, with the way there, and not from themselves', async () => {
+    run(`UPDATE users SET locale = 'de' WHERE id = ?`, lin.id);
+    await join(ada, lin, secret);
+    await join(ada, max, secret);
+    run(`UPDATE users SET locale = 'en' WHERE id = ?`, lin.id);
+    assert.deepEqual(heard(lin).map((one) => [one.title, one.link, one.actor_id]), [['Ada hat dich in das Projekt „Pay review“ eingeladen', `/projects/${secret.id}`, ada.id]]);
+    assert.deepEqual(heard(max).map((one) => one.title), ['Ada invited you to the project “Pay review”']);
+    assert.deepEqual(heard(ada), []);
+  });
+
+  it('and one who was only there by mistake keeps no invitation', async () => {
+    await join(ada, lin, secret);
+    await leave(ada, lin, secret);
+    assert.deepEqual(heard(lin), [], 'It would name a project and lead nowhere');
+    await join(ada, lin, secret);
+    assert.equal(heard(lin).length, 1);
+  });
+
+  it('are nobody’s news in an open project, which everybody is in', async () => {
+    await join(ada, lin, await project());
+    assert.deepEqual(heard(lin), []);
+  });
+
+  it('are never nobody: whoever is the last one who can invite stays', async () => {
+    assert.equal((await leave(ada, ada, secret))?.code, 'project_last_person');
+    await join(ada, guest, secret);
+    assert.equal((await leave(ada, ada, secret))?.code, 'project_last_person', 'a guest invites nobody');
+    const answer = await raw(ada, `/api/project-members/${seat(secret, ada)}`, undefined, 'DELETE');
+    assert.deepEqual([answer.status, answer.body.error], [409, 'project_last_person'], 'through REST as well');
+    assert.equal(await opens(ada, secret), true);
+  });
+
+  it('have their lead among them, until somebody else leads', async () => {
+    await join(ada, lin, secret);
+    assert.equal((await leave(lin, ada, secret))?.code, 'project_lead_stays');
+    assert.equal(await push(ada, 'project', secret.id, { lead_id: lin.id }), undefined);
+    assert.equal(await leave(ada, ada, secret), undefined, 'and then one may go');
+    assert.deepEqual(people(secret), [lin.id]);
+  });
+
+  it('get whoever is named as their lead, who hears of it', async () => {
+    await api(ada, `/api/projects/${secret.id}`, { lead_id: lin.id }, 'PATCH');
+    assert.equal(await opens(lin, secret), true, 'A lead who cannot open the project leads nothing');
+    assert.equal(heard(lin).length, 1);
+  });
+
+  it('lose nothing by somebody who has left the workspace', async () => {
+    const invite = await api(ada, `/api/workspaces/${place.ws}/invites`, { role: 'member' });
+    const gone: Who = { cookie: '', id: '' };
+    gone.id = (await api(gone, '/api/auth/register', { email: `gone-${secret.id}@example.com`, name: 'Gone', password: 'another good pass' })).user.id;
+    await api(gone, `/api/invites/${invite.code}/accept`, {});
+    await join(ada, gone, secret);
+    await api(ada, `/api/projects/${secret.id}`, { lead_id: gone.id }, 'PATCH');
+    await api(ada, `/api/workspaces/${place.ws}/members/${gone.id}`, undefined, 'DELETE');
+    assert.equal((await leave(ada, ada, secret))?.code, 'project_last_person', 'they do not count as somebody who is left');
+    assert.equal(await leave(ada, gone, secret), undefined, 'and can be taken out, lead or not');
+  });
+});
+
+describe('a project that becomes private', () => {
+  let open: Project;
+  beforeEach(async () => { open = await project(); run(`DELETE FROM notifications`); });
+
+  it('has whoever closed it and its lead in it', async () => {
+    assert.equal(await push(lin, 'project', open.id, { visibility: 'private' }), undefined);
+    assert.deepEqual(people(open), [ada.id, lin.id].sort());
+    assert.deepEqual([await opens(lin, open), await opens(ada, open), await opens(max, open)], [true, true, false]);
+    assert.deepEqual([heard(lin), heard(ada)], [[], []], 'Nobody was invited who could not open it before');
+  });
+
+  it('has them where their membership had been taken away before', async () => {
+    await api(ada, `/api/project-members/${seat(open, ada)}`, undefined, 'DELETE');
+    await api(lin, `/api/projects/${open.id}`, { visibility: 'private' }, 'PATCH');
+    assert.deepEqual(people(open), [ada.id, lin.id].sort());
+  });
+
+  it('keeps an administrator out who is not in it', async () => {
+    await api(ada, `/api/projects/${open.id}`, { lead_id: lin.id }, 'PATCH');
+    await api(ada, `/api/project-members/${seat(open, ada)}`, undefined, 'DELETE');
+    await push(lin, 'project', open.id, { visibility: 'private' });
+    assert.deepEqual(people(open), [lin.id]);
+    assert.equal(await opens(ada, open), false);
+    assert.ok((await join(ada, ada, open)).refused);
+  });
+});
+
+describe('a team', () => {
+  it('takes somebody back who was in it before', async () => {
+    const team = await api(ada, `/api/workspaces/${place.ws}/teams`, { name: 'Ops', key: 'OPS' });
+    const add = () => raw(ada, `/api/workspaces/${place.ws}/team-members`, { team_id: team.id, user_id: lin.id, role: 'member' });
+    const first = await add();
+    await api(ada, `/api/team-members/${first.body.id}`, undefined, 'DELETE');
+    assert.ok((await add()).status < 300);
+    assert.equal(all(`SELECT 1 FROM team_members WHERE team_id = ? AND deleted_at IS NULL`, team.id).length, 1);
+  });
+});

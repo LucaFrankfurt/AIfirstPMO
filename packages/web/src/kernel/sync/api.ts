@@ -42,6 +42,8 @@ const BY_CODE: Partial<Record<string, TranslationKey>> = {
   roadmap_hide_forbidden: 'error.roadmapHideForbidden',
   column_roles_forbidden: 'error.columnRolesForbidden',
   project_lead_forbidden: 'error.projectLeadForbidden',
+  project_last_person: 'error.projectLastPerson',
+  project_lead_stays: 'error.projectLeadStays',
   reviewer_outside: 'error.reviewerOutside',
   column_needs: 'error.columnNeeds',
   column_needs_forbidden: 'error.columnNeedsForbidden',

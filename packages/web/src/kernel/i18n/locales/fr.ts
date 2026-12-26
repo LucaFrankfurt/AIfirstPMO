@@ -58,6 +58,8 @@ export const fr: Catalogue = {
   'error.roadmapHideForbidden': 'Seuls son responsable ou un administrateur peuvent retirer ce produit de la feuille de route ou l’y remettre — la modification a été annulée',
   'error.columnRolesForbidden': 'Seuls le responsable du projet ou un administrateur peuvent décider qui déplace du travail dans une colonne. La modification a été annulée',
   'error.projectLeadForbidden': 'Seuls le responsable du projet ou un administrateur peuvent confier le projet à quelqu’un d’autre. La modification a été annulée',
+  'error.projectLastPerson': 'Quelqu’un qui peut inviter les autres doit rester dans un projet privé. La modification a été annulée',
+  'error.projectLeadStays': 'Le responsable d’un projet privé y reste tant que personne ne prend sa place. La modification a été annulée',
   'error.reviewerOutside': 'Cette personne ne peut pas ouvrir ce projet, la relecture n’a donc été demandée à personne',
   'error.columnNeeds': 'La colonne demande quelque chose que cette tâche n’a pas encore. La modification a été annulée',
   'error.pressOff': 'Le bouton a été désactivé avant que le reste soit fait.',

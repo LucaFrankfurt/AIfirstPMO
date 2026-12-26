@@ -14,11 +14,12 @@ sidebar:
 | **Owner** | Everything, including deleting the workspace and changing other owners. The last owner cannot be demoted |
 | **Admin** | Manage members, projects, teams, workspace settings, the trash and the audit log |
 | **Member** | The ordinary role: create and change projects, tasks and pages |
-| **Guest** | See only the projects they have been added to. Cannot browse the workspace |
+| **Guest** | Read what everybody can read, and the private projects they are in. Change nothing |
 
-Guest is the role for a client, a contractor or anybody who should see one project and no
-evidence that the others exist. On that project a guest reads the work, and not the
-[reports from outside](/people/intake/): those carry somebody's name and address.
+Guest is the role for a client, a contractor or anybody who should look and not touch. A guest reads
+the work, and not the [reports from outside](/people/intake/): those carry somebody's name and address.
+Every project that is open to the workspace is open to its guests too, so one they should not know of
+has to be [private](#private-projects).
 
 ## Inviting
 
@@ -34,7 +35,17 @@ If the instance also allows open signup, turn that off once your team is in —
 ## Private projects
 
 A project can be private, in which case only its members see it — it is not in the *Projects* panel, not
-in search, not in the portfolio, and not reachable by URL for anybody else.
+in search, not in the portfolio, and not reachable by URL for anybody else. That includes the
+administrators of the workspace who are not in it.
+
+*Project → Settings → People* says who is in it, and has **Invite somebody**. Anybody in the project can
+invite others and take them out, except a guest. Whoever is invited finds a notice in their inbox with a
+link to the project. The last person who can invite others stays, and so does whoever leads it, until
+somebody else does.
+
+Closing a project that was open asks first and says who will still be in it: whoever closes it, its lead,
+and everybody who was put on its list before. In a private project only its own people are offered as
+lead, assignee or reviewer. The last row of those lists is **Invite somebody**, which opens the same place.
 
 Two consequences that catch people out:
 

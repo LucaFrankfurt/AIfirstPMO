@@ -26,6 +26,7 @@ export * from './modules/decisions/decision.ts';
 export * from './modules/meetings/meeting.ts';
 export * from './modules/incidents/incident.ts';
 export * from './modules/planning/schedule.ts';
+export * from './modules/planning/people.ts';
 export * from './modules/work/risk.ts';
 export * from './modules/work/review.ts';
 export * from './modules/work/state-news.ts';

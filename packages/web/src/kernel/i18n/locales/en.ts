@@ -50,6 +50,8 @@ export const en = {
   'error.roadmapHideForbidden': 'Only whoever answers for this product, or an admin, can take it off the roadmap or put it back — the change was undone',
   'error.columnRolesForbidden': 'Only the project’s lead or an admin can say who may move work into a column, so the change was undone',
   'error.projectLeadForbidden': 'Only the project’s lead or an admin can hand the project to somebody else, so the change was undone',
+  'error.projectLastPerson': 'Somebody who can invite others has to stay in a private project, so the change was undone',
+  'error.projectLeadStays': 'Whoever leads a private project stays in it until somebody else does, so the change was undone',
   'error.reviewerOutside': 'That person cannot open this project, so nobody was asked to review the task',
   'error.columnNeeds': 'The column asks for something this task does not have yet, so the change was undone',
   'error.pressOff': 'The button was switched off before the rest of it could be done.',

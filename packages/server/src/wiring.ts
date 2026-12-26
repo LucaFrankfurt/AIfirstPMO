@@ -73,6 +73,7 @@ import { rateRules } from './modules/time/rules/rates.ts';
 import { workRules } from './modules/work/rules/work.ts';
 import { pageRules } from './modules/pages/rules/pages.ts';
 import { chatRules } from './modules/chat/rules/chat.ts';
+import { peopleRules } from './modules/planning/rules/people.ts';
 import { planningRules } from './modules/planning/rules/planning.ts';
 import { labelRules } from './modules/planning/rules/labels.ts';
 import { mailRules } from './modules/mail/rules/mail.ts';
@@ -146,7 +147,7 @@ export function installEffects(): void {
   // The order within an entity is the order they were branches in. Across
   // entities it cannot matter — one write is one entity. See `repo.onEntity`.
   for (const rule of [
-    workRules, pageRules, chatRules, planningRules, labelRules,
+    workRules, pageRules, chatRules, planningRules, peopleRules, labelRules,
     budgetRules, productRules, workCountRules, rateRules, kpiRules, landscapeRules,
     mailRules, secretRules, environmentRules, decisionRules, meetingRules, incidentRules, artboardRules,
     shareRules, webhookRules, supportRules, dashboardRules, ruleRules, byRoleRules, byPlaceRules,

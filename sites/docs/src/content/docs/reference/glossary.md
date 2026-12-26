@@ -17,7 +17,7 @@ sidebar:
 | **Direct conversation** | A chat between exactly two people, identified by the two people rather than by an id — see [chat](/people/chat/) |
 | **Estimate** | A guess at size, in points. Never compared with logged time — see [the task itself](/tasks/detail/#estimates-are-points-on-purpose) |
 | **Group** | One of the five things a workflow state can count as: backlog, not started, in progress, finished, dropped. What the app reasons about when your columns have their own names |
-| **Guest** | A role that sees only the projects it has been added to — see [members and roles](/people/members/) |
+| **Guest** | A role that reads and changes nothing — see [members and roles](/people/members/) |
 | **Identifier** | `WEB-42`. The project key plus a number that is never reused |
 | **Intake** | A public form whose submissions wait in a queue — see [intake forms](/people/intake/) |
 | **Key** | Two to five letters that prefix every task in a project |

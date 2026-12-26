@@ -22,8 +22,8 @@ a request that the assistant behave.
 
 **What it can reach.** A token carries the permissions of the person who created it. An
 assistant given your token can see what you can see — including private projects you are in. If
-that is more than you meant, make a guest account for the assistant and add it to the projects it
-should have.
+that is more than you meant, make an account for the assistant and invite it to the private projects it
+should have. It sees every open one anyway, also as a guest.
 
 Copy the token when it is shown. It is not shown again.
 
