@@ -87,6 +87,22 @@ describe('what is left of a press', () => {
     assert.equal(told(ada).length, before);
   });
 
+  it('has what the press said about the task beside it: refused with the same edit', async () => {
+    const p = await project();
+    const button = await rule(p, { when: { on: 'button' }, then: [{ do: 'move', state: p.states.Done }, { do: 'comment', text: 'Finished' }] });
+    const [t, done] = [await task(p, {}, lin), p.states.Done];
+    await api(ada, `/api/states/${done}`, { allowed_roles: ['admin'] }, 'PATCH');
+    const moved = edit('task', t.id, { state_id: done }, button.id);
+    const said = { ...edit('comment', `said-${t.id}`, { workspace_id: place.ws, task_id: t.id, body: 'Finished', author_id: lin.id }, button.id), after: [moved.id] };
+    const { rejected } = await push(lin, moved, said);
+    assert.deepEqual(rejected.map((entry: any) => entry.id), [moved.id, said.id]);
+    assert.equal((await push(lin, said)).rejected[0].code, 'press_refused');
+    assert.equal(count(`SELECT count(*) AS n FROM comments WHERE task_id = ?`, t.id), 0);
+    await api(ada, `/api/states/${done}`, { allowed_roles: [] }, 'PATCH');
+    assert.deepEqual((await push(lin, moved, said)).rejected, []);
+    assert.equal(count(`SELECT count(*) AS n FROM comments WHERE task_id = ?`, t.id), 1);
+  });
+
   it('is not done when the button says something else by now, or is off', async () => {
     const p = await project();
     const button = await rule(p, NOT_NOW(p.states.Cancelled));

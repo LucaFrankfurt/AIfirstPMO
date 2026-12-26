@@ -70,7 +70,8 @@ describe('a button that tells somebody, without a connection', () => {
     assert.deepEqual([one().state_id, list('comment').length, done.count, done.later], ['no', 1, 1, true]);
     const sent = await heard();
     assert.deepEqual(sent.map((entry) => entry.entity), ['task', 'comment', 'automation']);
-    const [edit, , rest] = sent;
+    const [edit, said, rest] = sent;
+    assert.deepEqual(said.after, [edit.id], 'and the sentence does not stand beside a move that was refused');
     assert.deepEqual([rest.entityId, rest.patch, rest.press?.task_id, rest.press?.saved_at], ['r', {}, 't', 7]);
     assert.deepEqual(rest.press?.after, [edit.id], 'what it goes out with, or not at all');
     assert.deepEqual(rest.press?.steps, [2], 'the message, and neither the move nor the comment again');

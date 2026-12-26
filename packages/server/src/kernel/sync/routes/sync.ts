@@ -657,7 +657,7 @@ export function registerSyncRoutes(router: Router): void {
     };
 
     for (const mutation of body.mutations) {
-      // What a press left over goes the way of its own edits: refused with them, or kept to be sent again with them.
+      // What a press left over, and what it said, goes the way of its own edits: refused with them, or kept to be sent again with them.
       const stopped = rejected.find((entry) => awaited(mutation).includes(entry.id));
       if (stopped) {
         rejected.push({ ...stopped, id: mutation.id });
@@ -801,8 +801,11 @@ const shortOf = (short: unknown): StepShort[] | undefined => (Array.isArray(shor
   .filter((step) => Number.isInteger(step?.index) && (STEP_SKIPS as readonly string[]).includes(step.why)).slice(0, MAX_STEPS)
   .map(({ index, why, needs }) => ({ index, why, ...(Array.isArray(needs) ? { needs: COLUMN_NEEDS.filter((need) => needs.includes(need)) } : {}) })) : undefined);
 
-/** The edits the rest of a press goes out with, or not at all. */
-const awaited = (mutation: Mutation | undefined): string[] => (Array.isArray(mutation?.press?.after) ? mutation.press.after.map(String) : []);
+/** The edits the rest of a press goes out with, or not at all. So does what it said about the task. */
+const awaited = (mutation: Mutation | undefined): string[] => {
+  const after = mutation?.press ? mutation.press.after : mutation?.after;
+  return Array.isArray(after) ? after.map(String) : [];
+};
 
 interface Applied {
   /** What the server settled, for the device to take over. */
@@ -824,15 +827,16 @@ function applyMutation(mutation: Mutation, workspaceId: string, auth: Auth, clie
     if (seen) return { row: null }; // retried push, already applied
     run(`INSERT INTO applied_mutations (id, workspace_id, applied_at) VALUES (?, ?, ?)`, mutation.id, workspaceId, Date.now());
 
+    // In the queue they stand before it, so one that is not here by now was refused in an earlier push.
+    if (awaited(mutation).some((id) => !get(`SELECT 1 FROM applied_mutations WHERE id = ?`, id))) {
+      throw new HttpError(409, 'The change this belongs to was refused, so the rest of the button was not done', 'press_refused');
+    }
+
     // Not an edit: the rest of a button somebody pressed without a connection.
     if (mutation.press) {
       const { press } = mutation;
       // Named as what it is, so that whoever may not write a rule's row does not press one either.
       if (mutation.entity !== 'automation') throw badRequest('Malformed mutation');
-      // In the queue they stand before it, so one that is not here by now was refused in an earlier push.
-      if (awaited(mutation).some((id) => !get(`SELECT 1 FROM applied_mutations WHERE id = ?`, id))) {
-        throw new HttpError(409, 'The change this belongs to was refused, so the rest of the button was not done', 'press_refused');
-      }
       finishPress(mutation.entityId, workspaceId, actorId, press, auth.tokenId ? 'system' : 'person');
       return { row: null };
     }

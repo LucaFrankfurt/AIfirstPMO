@@ -3299,6 +3299,12 @@ export interface Mutation {
   /** Beside `button`: its steps that came to nothing on this task, for the button's log. Nothing else can know them. */
   short?: StepShort[];
   /**
+   * Beside `button`: what the same press has changed about the task this one is
+   * about. A comment that says "Finished" is refused with a move that was
+   * refused. A `press` has a list of its own.
+   */
+  after?: ID[];
+  /**
    * Set when this is no edit at all but the part of a button only the server
    * can do, pressed without a connection. The entity is the button then, and
    * `patch` is empty.

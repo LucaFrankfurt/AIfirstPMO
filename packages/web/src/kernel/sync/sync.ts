@@ -445,6 +445,7 @@ export function enqueue(
   entity: EntityName, entityId: string, patch: Record<string, unknown>, op: 'upsert' | 'delete' = 'upsert', row?: Record<string, unknown>,
 ): void {
   const short = pressing?.short?.get(entity === 'task' ? entityId : String(patch.task_id ?? ''));
+  const after = pressing && entity === 'comment' ? pressing.made.filter((edit) => edit.entityId === patch.task_id).map((edit) => edit.id) : [];
   const mutation: Mutation = {
     id: crypto.randomUUID(),
     entity,
@@ -454,6 +455,7 @@ export function enqueue(
     hlc: clock.now(),
     ...(pressing ? { button: pressing.id } : {}),
     ...(short?.length ? { short } : {}),
+    ...(after.length ? { after } : {}),
   };
   pressing?.made.push(mutation);
   const replaced = op === 'upsert' ? supersededBy(mutation) : [];
@@ -474,14 +476,14 @@ export function enqueue(
  * column that asks for somebody, and then it was to be somebody else. With the
  * first of the three dropped, the server was asked for the move before anybody
  * was on the task.
- * A press stays, which changes no field at all, and so does what a press waits
- * for: it asks after those edits by their ids.
+ * A press stays, which changes no field at all, and so does what a press or a
+ * comment said with one waits for: they ask after those edits by their ids.
  */
 function supersededBy(next: Mutation): Mutation[] {
   const keys = new Set(Object.keys(next.patch));
   const same = outbox.filter((queued) => queued.entity === next.entity && queued.entityId === next.entityId);
   const known = !!tables[next.entity].get(next.entityId)?.seq;
-  const awaited = new Set(outbox.flatMap((queued) => queued.press?.after ?? []));
+  const awaited = new Set(outbox.flatMap((queued) => queued.after ?? queued.press?.after ?? []));
   const stays = same.findLastIndex((queued, i) =>
     queued.op !== 'upsert' || !!queued.press || awaited.has(queued.id) || (!known && i === 0) || Object.keys(queued.patch).some((key) => !keys.has(key)));
   return same.slice(stays + 1);
