@@ -812,6 +812,11 @@ export function tellOwners(row: Row, what: OwnerNews, body: string): void {
     owners = may(lead) ? [String(lead)] : everybody(`SELECT user_id FROM project_members WHERE project_id = ? AND deleted_at IS NULL`, row.project_id);
   }
   for (const userId of owners) {
-    createNotification({ workspaceId, userId, kind: 'rule_problem', title: translatorFor(userId)(what, { name: String(row.name) }), body, projectId: row.project_id ?? null });
+    createNotification({
+      workspaceId, userId, kind: 'rule_problem', title: translatorFor(userId)(what, { name: String(row.name) }), body, projectId: row.project_id ?? null,
+      // Said here, because the phone, Telegram and the mail go by this, and a
+      // project alone leads them to its reports.
+      link: '/settings?tab=automation',
+    });
   }
 }

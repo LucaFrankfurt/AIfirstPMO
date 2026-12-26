@@ -661,7 +661,9 @@ export function registerEntityRoutes(router: Router): void {
    * The newest thing this person has not read, for the service worker.
    *
    * One row, already worded for them, so a push can carry nothing and the
-   * worker can still show a sentence rather than "something happened".
+   * worker can still show a sentence rather than "something happened". Not one
+   * that was meant for other channels only: nothing woke the phone for it, and
+   * it would be shown in place of the one that did.
    */
   router.get('/api/notifications/latest', (ctx: Ctx) => {
     const auth = requireAuth(ctx);
@@ -672,6 +674,7 @@ export function registerEntityRoutes(router: Router): void {
       `SELECT * FROM notifications
         WHERE user_id = ?1 AND read_at IS NULL AND archived_at IS NULL AND deleted_at IS NULL
           AND (?2 IS NULL OR workspace_id = ?2)
+          AND (channels IS NULL OR EXISTS (SELECT 1 FROM json_each(channels) WHERE value = 'push'))
         ORDER BY created_at DESC LIMIT 1`,
       auth.userId, auth.confinedTo,
     );

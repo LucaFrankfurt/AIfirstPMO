@@ -40,6 +40,10 @@ You are not told what you did yourself. What your **assistant**, an API token, a
 rule did under your name is a different matter: you are told, and the notice says who it really
 was. Only an assistant's plain comments stay quiet — unless one names you.
 
+A program that does several things in one go is told once. A commit that finishes your task is one
+notice with the commit's message in it, and a rule that finishes twelve sub-tasks of yours says that
+it finished twelve.
+
 A due-date reminder is sent **once per task per due date**. Moving a deadline is a new deadline
 and earns a new reminder; missing one does not earn a daily repeat of the same sentence.
 

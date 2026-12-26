@@ -18,6 +18,7 @@ import { env } from '../platform/env.ts';
 const en = {
   'notify.assigned': 'Assigned: {identifier} {title}',
   'notify.finished': 'Finished: {identifier} {title}',
+  'notify.finishedParts': 'Finished: {count} sub-tasks of {identifier} {title}',
   'notify.dropped': 'Cancelled: {identifier} {title}',
   'notify.sentBack': 'Sent back to {state}: {identifier} {title}',
   // Being asked to look at a task: by somebody, by its reaching the column for it, and ahead of time.
@@ -323,6 +324,7 @@ type Catalogue = { readonly [K in keyof typeof en]: string };
 const de: Catalogue = {
   'notify.assigned': 'Zugewiesen: {identifier} {title}',
   'notify.finished': 'Fertig: {identifier} {title}',
+  'notify.finishedParts': 'Fertig: {count} Unteraufgaben von {identifier} {title}',
   'notify.dropped': 'Abgebrochen: {identifier} {title}',
   'notify.sentBack': 'Zurück in „{state}“: {identifier} {title}',
   'notify.reviewAsked': '{name} bittet dich, dir {identifier} {title} anzusehen',
@@ -610,6 +612,7 @@ const de: Catalogue = {
 const fr: Catalogue = {
   'notify.assigned': 'Assigné : {identifier} {title}',
   'notify.finished': 'Terminé : {identifier} {title}',
+  'notify.finishedParts': 'Terminées : {count} sous-tâches de {identifier} {title}',
   'notify.dropped': 'Annulé : {identifier} {title}',
   'notify.sentBack': 'Renvoyé dans « {state} » : {identifier} {title}',
   'notify.reviewAsked': '{name} vous demande de regarder {identifier} {title}',

@@ -23,6 +23,7 @@ import {
 } from '../../kernel/write-path/repo.ts';
 import { cameAbout, didItThemselves, faceFor, isNews } from './audience.ts';
 import { createNotification } from './notify.ts';
+import { goesWithEnding, noteTogether, saidWith, toldTogether } from './one-act.ts';
 import { aboutChat, aboutReview, aboutState, tellFreed } from './task-news.ts';
 import { hasFeature } from '../../kernel/platform/features.ts';
 
@@ -57,7 +58,9 @@ function notify(entity: EntityName, row: Row, before: Row | undefined, changed: 
   // Finished, dropped or sent back. Over an assignment in the same write,
   // because what became of the task is the newer half of it.
   if (entity === 'task' && before) {
-    for (const [userId, notice] of aboutState(row, before, changed, opts)) targets.set(userId, { ...notice, body: notice.body ?? null });
+    for (const [userId, notice] of aboutState(row, before, changed, opts)) {
+      if (!toldTogether(userId, String(row.id), opts)) targets.set(userId, { ...notice, body: notice.body ?? saidWith(String(row.id), opts) });
+    }
   }
 
   // The task came out of a support chat, and is over. Over the plain notice for
@@ -105,7 +108,8 @@ function notify(entity: EntityName, row: Row, before: Row | undefined, changed: 
   if (entity === 'comment' && !before && row.task_id) {
     const task = get<Row>(`SELECT * FROM tasks WHERE id = ?`, row.task_id);
     if (task) {
-      const audience = new Set([...parseIds(task.assignees), ...parseIds(task.subscribers), task.created_by]);
+      // The people a comment is told to are the ones a finish is told to.
+      const audience = goesWithEnding(String(task.id), opts) ? [] : new Set([...parseIds(task.assignees), ...parseIds(task.subscribers), task.created_by]);
       for (const userId of audience) {
         if (!userId || userId === opts.actorId) continue;
         if (targets.get(userId)?.kind === 'mention') continue; // a mention is the stronger signal
@@ -258,8 +262,7 @@ function notify(entity: EntityName, row: Row, before: Row | undefined, changed: 
   // worse half, and the colleague is about to be told on the call anyway.
   if (entity === 'incident') {
     try {
-      tellIncidentPeople(row, before, opts);
-      announceIncident(row, opts);
+      announceIncident(row, opts, tellIncidentPeople(row, before, opts));
       allClear(row, before, opts);
     } catch (error) {
       console.error('[notify] could not tell anybody about an incident', error);
@@ -509,12 +512,16 @@ function tellResponsible(row: Row, before: Row | undefined, opts: WriteOpts): vo
  * role and says so; being left where one was says nothing. A workspace that has
  * switched incidents off tells nobody, and an incident already over tells
  * nobody either: being put on a closed record is filing, not a call to arms.
+ *
+ * Returns whom it told, for the announcement that may follow from the same write.
  */
-function tellIncidentPeople(row: Row, before: Row | undefined, opts: WriteOpts): void {
-  if (row.deleted_at || !row.workspace_id || !hasFeature(String(row.workspace_id), 'incidents')) return;
-  if (['resolved', 'closed', 'cancelled'].includes(String(row.status))) return;
+function tellIncidentPeople(row: Row, before: Row | undefined, opts: WriteOpts): Set<string> {
+  const told = new Set<string>();
+  if (row.deleted_at || !row.workspace_id || !hasFeature(String(row.workspace_id), 'incidents')) return told;
+  if (['resolved', 'closed', 'cancelled'].includes(String(row.status))) return told;
   const tell = (userId: string, key: 'notify.incidentManager' | 'notify.incidentResponder') => {
     if (didItThemselves(userId, opts)) return;
+    told.add(userId);
     createNotification({
       workspaceId: String(row.workspace_id),
       userId,
@@ -534,6 +541,7 @@ function tellIncidentPeople(row: Row, before: Row | undefined, opts: WriteOpts):
     if (previous.has(userId) || userId === manager) continue;
     tell(userId, 'notify.incidentResponder');
   }
+  return told;
 }
 
 /**
@@ -550,8 +558,11 @@ function tellIncidentPeople(row: Row, before: Row | undefined, opts: WriteOpts):
  * a P1, or escalated to one later — and `announced_at` is what keeps the next
  * edit from ringing again. A de-escalated incident that is escalated a second
  * time does not announce twice; the room already knows its name.
+ *
+ * Not to `told`, who have just heard that it is theirs to deal with: that is the
+ * same incident, and the more urgent half of it.
  */
-function announceIncident(row: Row, opts: WriteOpts): void {
+function announceIncident(row: Row, opts: WriteOpts, told: ReadonlySet<string>): void {
   if (row.deleted_at || row.announced_at || !row.workspace_id) return;
   if (!(String(row.priority) === 'p1' || Number(row.major) === 1)) return;
   if (!['new', 'investigating', 'identified', 'monitoring', 'on_hold'].includes(String(row.status))) return;
@@ -564,7 +575,7 @@ function announceIncident(row: Row, opts: WriteOpts): void {
   );
   for (const member of audience) {
     const userId = String(member.user_id);
-    if (userId === opts.actorId) continue;
+    if (userId === opts.actorId || told.has(userId)) continue;
     createNotification({
       workspaceId: String(row.workspace_id),
       userId,
@@ -648,8 +659,9 @@ function commentContext(row: Row): Row | undefined {
   return undefined;
 }
 
-/** Hung off the write path by `wiring.ts`. `tellFreed` says why it is the one that does not wait. */
+/** Hung off the write path by `wiring.ts`. `tellFreed` and `noteTogether` say why they are the ones that do not wait. */
 export const installNotifications = (): void => {
   onCommitted(notify);
   onWrite(tellFreed);
+  onWrite(noteTogether);
 };

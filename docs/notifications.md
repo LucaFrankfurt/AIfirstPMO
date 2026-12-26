@@ -29,7 +29,7 @@ every channel off never means missing something — it just means you have to lo
 | `decision` | A ballot was opened that you can vote in | no |
 | `agenda` | Somebody made you responsible for a point on a meeting's agenda — not again when the point is carried to the next meeting | yes |
 | `incident` | Somebody made you the manager of an incident, or put you on it as a responder — not for one that is already over | yes |
-| `incident_major` | A P1 or a major incident was opened, or an active one was escalated to one — once per incident, to every member | instant channels only |
+| `incident_major` | A P1 or a major incident was opened, or an active one was escalated to one — once per incident, to every member who was not put on it in the same moment | instant channels only |
 | `incident_over` | An incident is resolved or called off — to everybody who was sent one of the two above, and to whoever opened it | instant channels only |
 
 "Important" is what a channel falls back to when somebody chooses "only what needs me". The in-app
@@ -80,6 +80,13 @@ assistant"* — and wears nobody's face when the face would be your own.
 One thing your own assistant does stays quiet: a plain comment. It usually says what the assistant
 has just done, and that has a notice already; a comment that names you is a mention and reaches you.
 Everybody else on the task hears both, as they always did.
+
+**One act of a program is one notice**, however many rows it writes (`modules/notifications/one-act.ts`).
+A commit that finishes a task leaves a comment on it and moves it: whoever is on the task hears that it is
+finished, with the commit's message under it. The same goes for a call that says "it is over" and for a
+rule that moves a task and comments on it. A rule that finishes a task's sub-tasks tells somebody who
+has a hand in several of them once: *"Finished: 12 sub-tasks of WEB-1 …"*. And whoever is put on an
+incident that is a P1 from the start hears that it is theirs, and not a second time that it is there.
 
 An import, a repeating task coming round again and the schedule's own writes tell nobody. A date the
 schedule moved is told once per task by the notice above, and not to whoever moved the blocker at a

@@ -147,7 +147,7 @@ members by the write path, so the picker never offers a name the server would ta
   already had the role, and not for an incident that is already over.
 - **A P1 or a major incident** tells every member of the workspace once (`incident_major`) —
   opened as one or escalated to one while active. `announced_at` is what keeps the next edit from
-  ringing again. It is in the *instant* set rather than the email one: an outage announced in
+  ringing again. Whoever the same write put on it hears only that. It is in the *instant* set rather than the email one: an outage announced in
   tomorrow morning's digest is announced after it is over.
 
 - **The end of it** tells everybody who was sent either of those, and whoever opened it
