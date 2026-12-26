@@ -84,8 +84,11 @@ Everybody else on the task hears both, as they always did.
 **One act of a program is one notice**, however many rows it writes (`modules/notifications/one-act.ts`).
 A commit that finishes a task leaves a comment on it and moves it: whoever is on the task hears that it is
 finished, with the commit's message under it. The same goes for a call that says "it is over" and for a
-rule that moves a task and comments on it. A rule that finishes a task's sub-tasks tells somebody who
-has a hand in several of them once: *"Finished: 12 sub-tasks of WEB-1 …"*. And whoever is put on an
+rule that moves a task and comments on it, also where the clock set the rule off. A rule or a button that
+finishes a task's sub-tasks tells somebody who has a hand in several of them once: *"Finished: 12 sub-tasks
+of WEB-1 …"*. Nobody loses words by that. What was said is left out as a notice of its own only for
+somebody who reads it under the finish: what does not fit there, and what was said on parts that are told
+as one, comes as a comment. And whoever is put on an
 incident that is a P1 from the start hears that it is theirs, and not a second time that it is there.
 
 An import, a repeating task coming round again and the schedule's own writes tell nobody. A date the

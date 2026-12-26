@@ -28,7 +28,7 @@ import {
   DEFAULT_RULE_CHANNELS, actionSpec, checkFilters, definitionOf, fillText, insteadOf, leaves, meeting, meetsAny, planSteps, sayClosed, sayDay, subjectOf, unfilled,
   type EntityName, type Filters, type Plan, type RuleCondition, type RuleDefinition, type RuleMaker, type RuleStep, type StateGroup, type Task,
 } from '@kolibri/shared';
-import { all, get, run, savepoint, type Row } from '../../kernel/platform/db/index.ts';
+import { all, get, run, savepoint, tx, type Row } from '../../kernel/platform/db/index.ts';
 import { env } from '../../kernel/platform/env.ts';
 import { localeOf, translatorFor } from '../../kernel/i18n/i18n.ts';
 import { HttpError } from '../../kernel/platform/http.ts';
@@ -75,15 +75,21 @@ export const newChain = (): Chain => ({ id: uid(), ran: new Set(), moved: new Se
  *
  * Whoever is first in the chain waits for all of it. Everybody further in has
  * their writes put at the end of the queue by `hearWrite`.
+ *
+ * All of it in one transaction, also where no write of somebody's has opened
+ * one: the clock, a page left alone, a mail that has come in. What the run did
+ * is then told as one act, as it is where a person set it off.
  */
 export function settling<T>(chain: Chain, ask: () => T): T {
   if (chain.waiting) return ask();
   const waiting: (() => void)[] = [];
   chain.waiting = waiting;
   try {
-    const answer = ask();
-    for (let next = waiting.shift(); next; next = waiting.shift()) next();
-    return answer;
+    return tx(() => {
+      const answer = ask();
+      for (let next = waiting.shift(); next; next = waiting.shift()) next();
+      return answer;
+    });
   } finally {
     chain.waiting = null;
   }

@@ -159,6 +159,22 @@ describe('a support chat', () => {
     assert.equal(all(`SELECT 1 FROM conversation_messages WHERE conversation_id = ? AND author <> 'visitor'`, chat.id).length, 0);
   });
 
+  it('says with it what was written on the task by the rule that finished it', async () => {
+    const chat = visitor('v6');
+    postVisitorMessage(chat, 'Please add dark mode');
+    await api(ada, `/api/conversations/${chat.id}`, { assignee_id: lin.id }, 'PATCH');
+    await api(ada, `/api/conversations/${chat.id}/task`, {});
+    const { task_id: taskId } = row(String(chat.id));
+    await api(ada, `/api/tasks/${taskId}`, { assignees: [lin.id] }, 'PATCH');
+    await api(ada, `/api/workspaces/${ws}/rules`, { name: 'Shipped', project_id: p.id, definition: {
+      v: 1, if: [], options: {}, when: { on: 'changed', field: 'priority' }, then: [{ do: 'move', state: p.states.Done }, { do: 'comment', text: 'In the next release' }],
+    } });
+    run(`DELETE FROM notifications`);
+    await api(ada, `/api/tasks/${taskId}`, { priority: 'high' }, 'PATCH');
+    assert.deepEqual(told(lin, 'support_task').map((notice) => notice.body), ['In the next release']);
+    assert.equal(told(lin, 'comment').length, 0);
+  });
+
   it('asks whoever answered when nobody was given it, and the widget’s people when nobody has', async () => {
     const [answered, untouched] = [visitor('v4'), visitor('v5')];
     for (const chat of [answered, untouched]) {

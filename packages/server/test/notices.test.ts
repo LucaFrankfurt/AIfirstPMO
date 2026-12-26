@@ -10,10 +10,11 @@ process.env.KOLIBRI_PUBLIC_URL = 'https://k.example';
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 
-const { ada, all, api, get, lin, max, patch, place, project, raw, rule, run, task, told } = await import('./rules-kit.ts');
+const { ada, all, api, DAY, get, lin, max, patch, place, project, raw, rule, run, task, template, told } = await import('./rules-kit.ts');
 const { env } = await import('../src/kernel/platform/env.ts');
 const { resetRateLimits } = await import('../src/kernel/identity/ratelimit.ts');
 const { batchNotifications } = await import('../src/adapters/mail/mail.ts');
+const { sweep } = await import('../src/modules/automation/scheduler.ts');
 
 type Who = typeof ada;
 const news = (who: Who): string[] => all<any>(`SELECT title, body FROM notifications WHERE user_id = ? ORDER BY rowid`, who.id)
@@ -93,6 +94,17 @@ describe('one act, one notice', () => {
     assert.deepEqual([...new Set(all<any>(`SELECT kind FROM notifications WHERE user_id = ?`, lin.id).map((row) => row.kind))].sort(), ['comment', 'rule_problem']);
   });
 
+  it('a button that finishes a card’s parts tells whoever has several of them once', async () => {
+    const p = await project();
+    const button = await rule(p, { when: { on: 'button' }, then: [{ do: 'finish_subtasks' }] });
+    const whole = await task(p, { title: 'Whole' });
+    for (let i = 0; i < 3; i++) await task(p, { title: `Part ${i}`, parent_id: whole.id, assignees: [lin.id] });
+    run(`DELETE FROM notifications`);
+    await api(ada, `/api/rules/${button.id}/press`, { task_ids: [whole.id] });
+    assert.deepEqual(news(lin), [`Finished: 3 sub-tasks of ${whole.identifier} Whole`]);
+    assert.deepEqual(news(ada), [], 'who pressed it has seen it');
+  });
+
   it('a P1 tells the people put on it once: that it is theirs', async () => {
     await api(ada, `/api/workspaces/${place.ws}/incidents`, { summary: 'Down', priority: 'p1', manager_id: lin.id });
     assert.deepEqual(all<any>(`SELECT kind FROM notifications WHERE user_id = ?`, lin.id).map((row) => row.kind), ['incident']);
@@ -116,6 +128,84 @@ describe('why a rule could not work', () => {
     } finally {
       await api(lin, '/api/me', { locale: 'en' }, 'PATCH');
     }
+  });
+});
+
+describe('nobody loses words by it', () => {
+  const INVOICE = 'Please send the invoice today';
+  const done = (p: Awaited<ReturnType<typeof project>>) => ({ do: 'move', state: p.states.Done }) as const;
+
+  it('what a rule says on a task the clock has just finished', async () => {
+    const p = await project();
+    await rule(p, { when: { on: 'waiting', states: [p.states['In Progress']], days: 5 }, then: [done(p)] });
+    await rule(p, { when: { on: 'entered', states: [p.states.Done] }, then: [{ do: 'comment', text: INVOICE }] });
+    const late = await task(p, { title: 'Late', assignees: [lin.id], state_id: p.states['In Progress'] });
+    run(`DELETE FROM notifications`);
+    run(`UPDATE tasks SET state_since = ? WHERE id = ?`, Date.now() - 6 * DAY, late.id);
+    sweep();
+    assert.deepEqual(news(lin), [`Finished: ${late.identifier} Late | ${INVOICE}`], 'one act, as it is where a person set it off');
+  });
+
+  it('what is said on each of the parts that are told as one', async () => {
+    const p = await project();
+    await rule(p, { when: { on: 'entered', groups: ['completed'] }, if: [{ subtasks: 'open' }], then: [{ do: 'finish_subtasks' }] });
+    await rule(p, { when: { on: 'entered', groups: ['completed'] }, if: [{ priority: ['high'] }], then: [{ do: 'comment', text: 'Tell {title} by phone' }] });
+    const whole = await task(p, { title: 'Whole' });
+    const parts = [];
+    for (const title of ['ACME', 'Globex']) parts.push(await task(p, { title, priority: 'high', parent_id: whole.id, assignees: [lin.id] }));
+    run(`DELETE FROM notifications`);
+    await patch(whole.id, { state_id: p.states.Done });
+    assert.deepEqual(news(lin), [
+      `Finished: 2 sub-tasks of ${whole.identifier} Whole | Rule “Rule”`,
+      ...parts.map((part) => `New comment on ${part.identifier} | Tell ${part.title} by phone`),
+    ]);
+  });
+
+  it('what several commits of one push say about one task, under the finish or beside it', async () => {
+    const p = await project();
+    const hook = await hookOf(p.id);
+    const one = await task(p, { title: 'Prices', assignees: [lin.id] });
+    const push = async (first: string, at: string) => {
+      run(`DELETE FROM notifications`);
+      await hook.post({ commits: [
+        { message: `${one.identifier} ${first}`, url: `https://git.example/${at}/1`, author: { name: 'Max' } },
+        { message: `fixes ${one.identifier} typo`, url: `https://git.example/${at}/2`, author: { name: 'Max' } },
+      ] });
+      return `Max committed: fixes ${one.identifier} typo\n\nhttps://git.example/${at}/2`;
+    };
+    let second = await push('drops the old table', 'a');
+    assert.deepEqual(news(lin), [`Finished: ${one.identifier} Prices | Max committed: ${one.identifier} drops the old table\n\nhttps://git.example/a/1\n\n${second}`]);
+    await patch(one.id, { state_id: p.states.Todo });
+    second = await push('drops the old table '.repeat(12).trim(), 'b');
+    const [long, finish] = news(lin);
+    assert.match(long, /^New comment on .* drops the old table/);
+    assert.equal(finish, `Finished: ${one.identifier} Prices | ${second}`, 'and none of them twice');
+    assert.equal(news(lin).length, 2);
+  });
+
+  it('and nobody reads a comment that was taken back', async () => {
+    const p = await project();
+    const long = await template({ project_id: p.id, title: 'Long', subtasks: Array.from({ length: 60 }, (_, at) => `Step ${at}`) });
+    const stopped = await rule(p, { when: { on: 'changed', field: 'priority' }, then: [
+      { do: 'comment', text: 'Approved by finance' }, { do: 'file', template: long.id, who: [{ kind: 'user', ref: ada.id }] },
+    ] });
+    await rule(p, { when: { on: 'changed', field: 'priority' }, then: [done(p)] });
+    const mine = await task(p, { title: 'Mine', assignees: [lin.id] });
+    run(`DELETE FROM notifications`);
+    await patch(mine.id, { priority: 'urgent' });
+    assert.equal(get<any>(`SELECT skipped FROM automation_runs WHERE automation_id = ?`, stopped.id).skipped, 'limit');
+    assert.deepEqual(news(lin), [`Finished: ${mine.identifier} Mine | Rule “Rule”`]);
+  });
+
+  it('a comment is read once where a button finishes a task and a rule opens it again', async () => {
+    const p = await project();
+    const button = await rule(p, { when: { on: 'button' }, then: [done(p), { do: 'comment', text: INVOICE }] });
+    const mine = await task(p, { title: 'Mine', assignees: [lin.id], state_id: p.states['In Progress'] });
+    await rule(p, { when: { on: 'entered', states: [p.states.Done] }, then: [{ do: 'move', state: p.states['In Progress'] }] });
+    run(`DELETE FROM notifications`);
+    await api(ada, `/api/rules/${button.id}/press`, { task_ids: [mine.id] });
+    assert.equal(get<any>(`SELECT state_id FROM tasks WHERE id = ?`, mine.id).state_id, p.states['In Progress']);
+    assert.equal(news(lin).filter((line) => line.includes(INVOICE)).length, 1);
   });
 });
 

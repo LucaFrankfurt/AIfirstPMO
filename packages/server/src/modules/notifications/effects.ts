@@ -59,14 +59,14 @@ function notify(entity: EntityName, row: Row, before: Row | undefined, changed: 
   // because what became of the task is the newer half of it.
   if (entity === 'task' && before) {
     for (const [userId, notice] of aboutState(row, before, changed, opts)) {
-      if (!toldTogether(userId, String(row.id), opts)) targets.set(userId, { ...notice, body: notice.body ?? saidWith(String(row.id), opts) });
+      if (!toldTogether(userId, String(row.id), opts)) targets.set(userId, { ...notice, body: notice.body ?? saidWith(userId, row, opts) });
     }
   }
 
   // The task came out of a support chat, and is over. Over the plain notice for
   // the same person, because this one says what is left to do.
   if (entity === 'task' && before) {
-    for (const [userId, notice] of aboutChat(row, before, changed, opts)) targets.set(userId, notice);
+    for (const [userId, notice] of aboutChat(row, before, changed, opts)) targets.set(userId, { ...notice, body: saidWith(userId, row, opts) });
   }
 
   // Where a mention can be written: a comment, a task's description, a page's
@@ -108,10 +108,8 @@ function notify(entity: EntityName, row: Row, before: Row | undefined, changed: 
   if (entity === 'comment' && !before && row.task_id) {
     const task = get<Row>(`SELECT * FROM tasks WHERE id = ?`, row.task_id);
     if (task) {
-      // The people a comment is told to are the ones a finish is told to.
-      const audience = goesWithEnding(String(task.id), opts) ? [] : new Set([...parseIds(task.assignees), ...parseIds(task.subscribers), task.created_by]);
-      for (const userId of audience) {
-        if (!userId || userId === opts.actorId) continue;
+      for (const userId of new Set([...parseIds(task.assignees), ...parseIds(task.subscribers), task.created_by])) {
+        if (!userId || userId === opts.actorId || goesWithEnding(userId, String(row.id), opts)) continue;
         if (targets.get(userId)?.kind === 'mention') continue; // a mention is the stronger signal
         targets.set(userId, {
           kind: 'comment',
