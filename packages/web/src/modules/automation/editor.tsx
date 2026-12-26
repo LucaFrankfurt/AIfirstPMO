@@ -21,12 +21,13 @@ import { Input, Select, checkRow, formField } from '../../kernel/design-system/u
 import { Sheet, useDirty } from '../../kernel/design-system/ui/sheet';
 import { failure, useToast } from '../../kernel/design-system/ui/toast';
 import { cn } from '../../kernel/design-system/cn';
-import { Conditions, tidy } from './conditions';
+import { Conditions } from './conditions';
 import { look, readRule, rulesIn } from './mirror';
 import { Problems } from './parts';
 import { saveRule, tryRule, type RuleDraft } from './requests';
 import { Sentence } from './sentence';
 import { Steps } from './steps';
+import { tidy, unfinished } from './tidy';
 import { TryIt } from './try-it';
 import { When } from './when';
 
@@ -71,6 +72,7 @@ export function RuleEditor({ ruleId, seed, onClose, onDelete }: {
   };
   const found = useMemo(() => problemsOf(definition, { project: draft.project_id, admin, look }), [definition, draft.project_id, admin]);
   const problems = asked ? (found.length ? found : refused) : [];
+  const open = unfinished(draft.definition.if);
   const task = triggerSpec(when.on)?.subject === 'task';
   const button = when.on === 'button';
 
@@ -89,7 +91,7 @@ export function RuleEditor({ ruleId, seed, onClose, onDelete }: {
 
   const save = async () => {
     setAsked(true);
-    if (found.length || !toSave.name || busy) return;
+    if (found.length || open || !toSave.name || busy) return;
     setBusy(true);
     try {
       await saveRule(workspaceId, ruleId ?? null, { ...toSave, include_present: include || undefined });
@@ -162,6 +164,7 @@ export function RuleEditor({ ruleId, seed, onClose, onDelete }: {
           <h4 className="rule-head">{t('rule.onlyIf')} <span className="font-normal">{t('rule.optional')}</span></h4>
           <Conditions value={draft.definition.if} projectId={draft.project_id} onChange={(next) => change({ if: next })} />
           <Problems problems={problems.filter((problem) => problem.at === 'if')} />
+          {asked && open && <p role="alert" className="mb-0 mt-1.5 text-label text-danger">{t('rule.problem.condition_open')}</p>}
         </section>
       )}
 

@@ -244,18 +244,3 @@ function SingleLine({ name, filters, onChange }: { name: SingleKey; filters: Fil
       );
   }
 }
-
-/** Lines nobody finished are left out of what is saved: an empty list would match nothing, or everything. */
-export function tidy(conditions: Filters[]): Filters[] {
-  return conditions.map((filters) => {
-    const next: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(filters)) {
-      if (Array.isArray(value) ? value.length : key === 'text' ? String(value).trim() : value !== undefined && key !== 'not' && key !== 'field') next[key] = value;
-    }
-    const not = Object.fromEntries(Object.entries(filters.not ?? {}).filter(([, ids]) => ids?.length));
-    if (Object.keys(not).length) next.not = not;
-    const field = Object.fromEntries(Object.entries(filters.field ?? {}).filter(([, ids]) => ids?.length));
-    if (Object.keys(field).length) next.field = field;
-    return next as Filters;
-  }).filter((filters) => Object.keys(filters).length);
-}

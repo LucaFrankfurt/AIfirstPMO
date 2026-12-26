@@ -144,6 +144,28 @@ describe('a column that only admins may fill', () => {
   });
 });
 
+describe('a column the server chose', () => {
+  it('asks the same of whoever sent the work there', async () => {
+    const project = await ok(`/api/workspaces/${workspaceId}/projects`, { name: 'Behind a desk', key: 'DESK' });
+    const states = await ok(`/api/workspaces/${workspaceId}/states?project_id=${project.id}`);
+    const [first] = states;
+    await ok(`/api/projects/${project.id}`, { default_state_id: first.id }, 'PATCH');
+    await ok(`/api/states/${first.id}`, { allowed_roles: ['admin'] }, 'PATCH');
+
+    // Neither write names a column: one takes the project's default, the other the one that means the same.
+    const filed = await call(`/api/workspaces/${workspaceId}/tasks`, { project_id: project.id, title: 'Filed from the side' }, 'POST', memberCookie);
+    assert.equal(filed.status, 403, JSON.stringify(filed.body));
+    const other = await ok(`/api/workspaces/${workspaceId}/projects`, { name: 'Open door', key: 'OPEN' });
+    const theirs = await ok(`/api/workspaces/${workspaceId}/tasks`, { project_id: other.id, title: 'Carried over' }, 'POST', memberCookie);
+    assert.equal((await call(`/api/tasks/${theirs.id}`, { project_id: project.id }, 'PATCH', memberCookie)).status, 403);
+    assert.equal(get<any>(`SELECT project_id FROM tasks WHERE id = ?`, theirs.id)?.project_id, other.id);
+
+    // Whoever may, may either way.
+    assert.equal((await ok(`/api/workspaces/${workspaceId}/tasks`, { project_id: project.id, title: 'From the desk' })).state_id, first.id);
+    assert.equal((await ok(`/api/tasks/${theirs.id}`, { project_id: project.id }, 'PATCH')).state_id, first.id);
+  });
+});
+
 describe('a work-in-progress limit', () => {
   it('is stored on the column and refuses nothing', async () => {
     const updated = await ok(`/api/states/${openStateId}`, { wip_limit: 2 }, 'PATCH');

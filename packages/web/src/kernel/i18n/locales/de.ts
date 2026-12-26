@@ -4548,6 +4548,8 @@ export const de: Catalogue = {
   'rule.problem.answer': 'Er nutzt eine Antwort, nach der der Knopf nicht fragt.',
   'rule.problem.gone': 'Hier steht {what}.',
   'rule.problem.foreign': 'Hier steht {what}.',
+
+  'rule.problem.condition_open': 'Bei einer Bedingung ist noch nichts gewählt. Wähle etwas aus oder entferne die Zeile.',
   'rule.starter.accept': 'Annehmen',
   'rule.starter.acceptHint': 'Bringt eine Idee dorthin, wo sie gebaut wird, fragt, wer übernimmt, und macht aus [Bug] im Titel ein Label.',
   'rule.starter.whoTakesIt': 'Wer übernimmt?',

@@ -130,6 +130,11 @@ function stampTask(values: Record<string, unknown>, existing: Row | undefined, f
 }
 
 function applyTaskInvariants(values: Record<string, unknown>, existing: Row | undefined, forced: Record<string, unknown>, opts: WriteOpts): void {
+  // Asked once more, now that the column is settled. A task filed without
+  // naming one gets the project's default, and one moved to another project gets
+  // the column that means the same there: neither was in the write the guard
+  // read, and the app, which names the column itself, was refused both.
+  if (!opts.system && values.state_id && values.state_id !== existing?.state_id) guardTransition(String(values.state_id), opts);
   stampTask(values, existing, forced, opts);
   const stateId = (values.state_id ?? existing?.state_id) as string | undefined;
   if (values.state_id !== undefined && stateId) {

@@ -17,6 +17,7 @@ const { buttonsFor, press } = await import('../src/modules/automation/press');
 const { STARTERS, startFrom } = await import('../src/modules/automation/starters');
 const { translate } = await import('../src/kernel/i18n/i18n');
 const { problemsOf } = await import('@kolibri/shared');
+const { tidy, unfinished } = await import('../src/modules/automation/tidy');
 const { look } = await import('../src/modules/automation/mirror');
 
 const t = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate('en', key, vars);
@@ -105,6 +106,18 @@ describe('the rules to start from', () => {
       // No column for planned work here, no address to listen on, and nothing has arrived to take a title from.
       const open: Record<string, string[]> = { pick: ['nothing'], merged: ['hook_needed', 'nothing'], alert: ['hook_needed', 'title_needed'] };
       assert.deepEqual(problems, open[starter.id] ?? [], starter.id);
+    }
+  });
+});
+
+describe('a condition somebody has not finished', () => {
+  it('is found, whatever stands beside it, and never quietly dropped', () => {
+    const done = [{ not: { label: ['l'] }, priority: ['high' as const], field: { f: [''] } }, { text: 'till', blocked: false }];
+    assert.equal(unfinished(done), false);
+    assert.deepEqual(tidy(done), done);
+    for (const open of [{ label: [] }, { not: { state: [] } }, { field: { f: [] } }, { text: ' ' }]) {
+      assert.equal(unfinished([...done, { priority: ['low'], ...open }]), true, JSON.stringify(open));
+      assert.deepEqual(tidy([{ priority: ['low'], ...open }]), [{ priority: ['low'] }]);
     }
   });
 });

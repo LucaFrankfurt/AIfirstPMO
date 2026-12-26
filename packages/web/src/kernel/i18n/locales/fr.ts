@@ -4543,6 +4543,8 @@ export const fr: Catalogue = {
   'rule.problem.answer': 'Elle utilise une réponse que le bouton ne demande pas.',
   'rule.problem.gone': 'Il y a ici {what}.',
   'rule.problem.foreign': 'Il y a ici {what}.',
+
+  'rule.problem.condition_open': 'Une condition n’a encore aucun choix. Choisissez une valeur ou supprimez la ligne.',
   'rule.starter.accept': 'Accepter',
   'rule.starter.acceptHint': 'Envoie une idée là où elle sera réalisée, demande qui s’en charge et transforme [Bug] du titre en étiquette.',
   'rule.starter.whoTakesIt': 'Qui s’en charge ?',
