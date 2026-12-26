@@ -38,7 +38,9 @@ export function ToastHost({ children }: { children: ReactNode }) {
     setToasts((current) => [...current.slice(-2), { id, message, action }]);
     const leave = () => {
       // Not from under a pointer or the focus: an Undo somebody has reached is an Undo they are about to press.
-      if (document.getElementById(`toast-${id}`)?.matches(':hover, :focus-within')) setTimeout(leave, 1000);
+      // A finger is no pointer that stays: what it has touched last is "hovered" until it touches something else.
+      const reached = window.matchMedia('(hover: hover)').matches ? ':hover, :focus-within' : ':focus-within';
+      if (document.getElementById(`toast-${id}`)?.matches(reached)) setTimeout(leave, 1000);
       else setToasts((current) => current.filter((t) => t.id !== id));
     };
     setTimeout(leave, action ? 7000 : 3200);
