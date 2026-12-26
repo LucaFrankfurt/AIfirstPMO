@@ -83,7 +83,7 @@ function Report({ intake, task }: { intake: Intake; task: Task }) {
   );
 }
 
-interface Prepared { to: string; about: IntakeAnswer['about'] | null; subject: string; text: string; reply_to: string }
+interface Prepared { to: string; about: IntakeAnswer['about'] | null; subject: string; text: string; reply_to: string; answers: IntakeAnswer[] }
 
 function AnswerSheet({ intake, onClose }: { intake: Intake; onClose: () => void }) {
   const t = useT();
@@ -102,7 +102,7 @@ function AnswerSheet({ intake, onClose }: { intake: Intake; onClose: () => void 
   }, [intake.id, t]);
 
   const send = () => action.run(async () => {
-    await api.post(`/api/intakes/${intake.id}/answer`, { text });
+    await api.post(`/api/intakes/${intake.id}/answer`, { text, seen: ready!.answers.length });
     await pull();
     toast(t('reporter.sent', { to: ready!.to }));
     onClose();

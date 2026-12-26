@@ -47,6 +47,7 @@ const BY_CODE: Partial<Record<string, TranslationKey>> = {
   column_needs_forbidden: 'error.columnNeedsForbidden',
   filed_at_start: 'error.filedAtStart',
   address_refused: 'error.addressRefused',
+  answered_meanwhile: 'error.answeredMeanwhile',
 };
 
 /** What a failed request says in the reader's language; the server writes English, so an English reader gets its words. */

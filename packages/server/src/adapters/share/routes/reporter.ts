@@ -8,6 +8,7 @@
  */
 import { get, type Row } from '../../../kernel/platform/db/index.ts';
 import { requireAuth, requireWorkspace, requireWrite } from '../../../kernel/identity/auth.ts';
+import { byValue, enforce, LIMITS } from '../../../kernel/identity/ratelimit.ts';
 import { forbidden, notFound, readJson, type Ctx, type Router } from '../../../kernel/platform/http.ts';
 import { canSeeProject } from '../../../kernel/write-path/repo.ts';
 import { prepareAnswer, sendAnswer } from '../reporter.ts';
@@ -31,7 +32,11 @@ export function registerReporterRoutes(router: Router): void {
     const auth = requireWrite(ctx);
     if (auth.tokenId) throw forbidden('A reporter is answered by a person, not by a token');
     const intake = reportFor(ctx, auth.userId);
-    const body = await readJson<{ text?: string }>(ctx);
-    return { intake: sendAnswer(intake, auth.userId, body.text) };
+    const body = await readJson<{ text?: string; seen?: number }>(ctx);
+    enforce(ctx, [
+      byValue(LIMITS.reporterAnswers, 'reporter-by', auth.userId),
+      byValue(LIMITS.reporterAnswer, 'reporter-about', String(intake.id)),
+    ]);
+    return { intake: sendAnswer(reportFor(ctx, auth.userId), auth.userId, body.text, body.seen) };
   });
 }

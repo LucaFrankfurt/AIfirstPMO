@@ -55,6 +55,7 @@ export const en = {
   'error.columnNeedsForbidden': 'Only the project’s lead or an admin can say what a task needs before it comes into a column, so the change was undone',
   'error.filedAtStart': 'The column did not take this task, so it is where new tasks start. Everything else is saved',
   'error.addressRefused': 'Mail to that address has come back before, so nothing was sent',
+  'error.answeredMeanwhile': 'Somebody has written to this person in the meantime. Look at what was sent first',
   'error.notFound': 'Not found — it may have been deleted',
   'error.tooLarge': 'That is too large for the server',
   'error.rateLimited': 'Too many attempts — wait a moment and try again',

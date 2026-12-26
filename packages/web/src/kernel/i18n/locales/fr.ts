@@ -63,6 +63,7 @@ export const fr: Catalogue = {
   'error.columnNeedsForbidden': 'Seuls le responsable du projet ou un administrateur peuvent dire ce qu’il faut à une tâche pour entrer dans une colonne. La modification a été annulée',
   'error.filedAtStart': 'La colonne n’a pas accepté cette tâche. Elle se trouve là où commencent les nouvelles tâches. Tout le reste est enregistré',
   'error.addressRefused': 'Un message à cette adresse est déjà revenu, rien n’a donc été envoyé',
+  'error.answeredMeanwhile': 'Quelqu’un a écrit à cette personne entre-temps. Regardez d’abord ce qui a été envoyé',
   'error.notFound': 'Introuvable — peut-être a-t-il été supprimé',
   'error.tooLarge': 'C’est trop volumineux pour le serveur',
   'error.rateLimited': 'Trop de tentatives — patientez un instant et réessayez',

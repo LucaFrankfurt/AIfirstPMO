@@ -71,9 +71,18 @@ export function prepareAnswer(intake: Row, userId: string): Prepared {
 /** Longer than anybody writes by hand, shorter than a mail somebody pasted a log into. */
 const TEXT_MAX = 8000;
 
-/** Send it, and write down that it was sent: with the report, and on the task. */
-export function sendAnswer(intake: Row, userId: string, given: unknown): Intake {
-  const { to, subject, about } = prepareAnswer(intake, userId);
+/**
+ * Send it, and write down that it was sent: with the report, and on the task.
+ *
+ * `seen` is how many answers there were when whoever sends this looked. Two
+ * colleagues who both have the sheet open would otherwise write to the same
+ * person, and say two different things.
+ */
+export function sendAnswer(intake: Row, userId: string, given: unknown, seen?: unknown): Intake {
+  const { to, subject, about, answers } = prepareAnswer(intake, userId);
+  if (typeof seen === 'number' && seen < answers.length) {
+    throw new HttpError(409, 'Somebody has written to this person in the meantime. Look at what was sent first', 'answered_meanwhile');
+  }
   if (!about) throw badRequest('Nothing has been decided about this report yet');
   const text = String(given ?? '').trim();
   if (!text) throw badRequest('An answer needs some words in it');
@@ -84,7 +93,7 @@ export function sendAnswer(intake: Row, userId: string, given: unknown): Intake 
     }
     const opts = { workspaceId: String(intake.workspace_id), actorId: userId, hlc: serverClock.now(), system: true };
     const { row } = writeEntity('intake', String(intake.id), {
-      answers: [...answersOf(intake), { at: Date.now(), by: userId, about, text } satisfies IntakeAnswer],
+      answers: [...answers, { at: Date.now(), by: userId, about, text } satisfies IntakeAnswer],
     }, opts);
     const task = get<Row>(`SELECT * FROM tasks WHERE id = ?`, intake.task_id);
     // That it was done, and not to whom: the task may be read where the report may not.

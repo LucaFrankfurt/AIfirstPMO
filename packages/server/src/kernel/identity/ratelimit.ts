@@ -121,6 +121,15 @@ export const LIMITS = {
    */
   intake: { burst: 5, everySeconds: 120 },
   /**
+   * Answering whoever left a report: by one person, and about one report.
+   *
+   * The mail goes to an address anybody can have typed into the form, in this
+   * server's name. A person working through a full queue never meets the first,
+   * and nobody has three things to say about one report within the hour.
+   */
+  reporterAnswers: { burst: 30, everySeconds: 120, deepens: false },
+  reporterAnswer: { burst: 3, everySeconds: 1200, deepens: false },
+  /**
    * The boards inside a shared canvas or board page, each a request of its own.
    * Read-only and as cheap as the page around them, so generous: a reader
    * scrolling a canvas of a dozen boards twice should never meet it.
@@ -278,7 +287,8 @@ export function enforce(ctx: Ctx, checks: Check[]): void {
   // seconds, because that is all `Retry-After` can say.
   const seconds = Math.ceil(Math.max(...refused.map((result) => result.check.limit.everySeconds)));
   ctx.res.setHeader('retry-after', String(seconds));
-  throw new HttpError(429, `Too many attempts — wait ${seconds} seconds and try again`, 'rate_limited');
+  const wait = seconds > 120 ? `${Math.ceil(seconds / 60)} minutes` : `${seconds} seconds`;
+  throw new HttpError(429, `Too many attempts — wait ${wait} and try again`, 'rate_limited');
 }
 
 /** Tests need a clean slate between cases. */

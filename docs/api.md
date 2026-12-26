@@ -569,8 +569,8 @@ board is that *nothing* reaches the board until a member accepts it. Neither the
 address is verified, and both are shown as unverified wherever they appear.
 
 The form is in the first language of the reader's browser that Kolibri speaks, and the report keeps it
-(`locale`). The address stays with the report, which only members of its project can read: accepting
-does not copy it into the task.
+(`locale`). The address stays with the report, which only the team on its project can read: a guest is
+sent no report and gets a **403** for one, and accepting does not copy the address into the task.
 
 ### Support widgets
 
@@ -821,7 +821,7 @@ writing in here". Online expires after 45 seconds and typing after 8. None of it
 POST /api/intakes/:id/accept            create the task; body may override title and state_id
 POST /api/intakes/:id/decline           mark it dealt with, keep the row
 GET  /api/intakes/:id/answer            the mail to the reporter as it would be sent; sends nothing
-POST /api/intakes/:id/answer            { text } send it, to the address stored with the report
+POST /api/intakes/:id/answer            { text, seen? } send it, to the address stored with the report
 ```
 
 Accepting is a route rather than a field somebody sets, because it *creates* a task — numbered,
@@ -829,7 +829,9 @@ defaulted and announced — and none of that is a patch on an intake row. A repo
 with once, so two people triaging the same morning do not make two tasks out of one report.
 
 Answering is two steps because somebody reads it over in between, and takes a session: an API token
-is refused with a **403**. The subject, the text and the language come prepared; `about` says what
+is refused with a **403**. `seen` is how many `answers` there were in the prepared one; where a
+colleague has written since, the send is refused with a **409**, `answered_meanwhile`. One report can be
+answered three times an hour, and one person can send thirty; after that it is a **429**. The subject, the text and the language come prepared; `about` says what
 there is to tell (`accepted`, `finished`, `dropped`, or null while nothing is decided). What was sent
 is kept on the report as `answers`, and the task's trail gets a line. With mail off, no usable
 address, or one that has bounced, the answer is a **400** with the code `mail_off`, `no_address` or

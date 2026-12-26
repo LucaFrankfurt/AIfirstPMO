@@ -25,6 +25,7 @@ let ws = '';
 type Who = { cookie: string; id: string };
 const ada: Who = { cookie: '', id: '' };
 const lin: Who = { cookie: '', id: '' };
+const gus: Who = { cookie: '', id: '' };
 
 async function raw(who: Who, path: string, body?: unknown, method?: string, headers: Record<string, string> = {}): Promise<{ status: number; body: any }> {
   resetRateLimits();
@@ -66,9 +67,11 @@ before(async () => {
   const session = await api(ada, '/api/auth/register', { email: 'ada@example.com', name: 'Ada', password: 'correct horse battery' });
   ada.id = session.user.id;
   ws = session.workspaces[0].id;
-  const invite = await api(ada, `/api/workspaces/${ws}/invites`, { role: 'member' });
-  lin.id = (await api(lin, '/api/auth/register', { email: 'lin@example.com', name: 'Lin', password: 'another good pass' })).user.id;
-  await api(lin, `/api/invites/${invite.code}/accept`, {});
+  for (const [who, name, role] of [[lin, 'Lin', 'member'], [gus, 'Gus', 'guest']] as const) {
+    const invite = await api(ada, `/api/workspaces/${ws}/invites`, { role });
+    who.id = (await api(who, '/api/auth/register', { email: `${name}@example.com`, name, password: 'another good pass' })).user.id;
+    await api(who, `/api/invites/${invite.code}/accept`, {});
+  }
   const row = await api(ada, `/api/workspaces/${ws}/projects`, { name: 'Shop', key: 'SHP', visibility: 'private' });
   const states: any[] = await api(ada, `/api/workspaces/${ws}/states?project_id=${row.id}`);
   p = { id: row.id, states: Object.fromEntries(states.map((state) => [state.name, state.id])) };
@@ -143,6 +146,35 @@ describe('an answer', () => {
     assert.doesNotMatch(JSON.stringify(all(`SELECT * FROM activities WHERE task_id = ?`, task.id)), /grace@example/);
     assert.equal((await raw(lin, `/api/intakes/${intake.id}/answer`)).status, 403, 'not somebody outside the project');
     assert.equal((await raw(lin, `/api/intakes/${intake.id}/answer`, { text: 'Hi' })).status, 403);
+  });
+
+  it('is no guest’s to read, nor is the report: not on a device, not over the API', async () => {
+    await api(ada, `/api/workspaces/${ws}/project-members`, { project_id: p.id, user_id: gus.id });
+    const intake = await report({ title: 'Kaputt', reporter: 'Grace', email: 'grace@example.org' });
+    await accept(intake);
+    await api(ada, `/api/intakes/${intake.id}/answer`, { text: 'Danke.' });
+    const pull = async (who: Who) => (await api(who, `/api/sync/pull?workspace=${ws}&since=0&knows=rules`)).changes;
+    assert.ok((await pull(gus)).task.length, 'the work is in the project they are on');
+    assert.equal((await pull(gus)).intake, undefined);
+    assert.ok((await pull(ada)).intake.some((row: any) => row.email === 'grace@example.org'));
+    for (const path of [`/api/intakes/${intake.id}`, `/api/workspaces/${ws}/intakes?project_id=${p.id}`, `/api/intakes/${intake.id}/answer`]) {
+      assert.equal((await raw(gus, path)).status, 403, path);
+    }
+  });
+
+  it('is not sent over and over: three about one report, and none over a colleague’s', async () => {
+    const intake = await report({ title: 'Immer wieder', email: 'grace@example.org' });
+    await accept(intake);
+    const send = (body: unknown) => fetch(`${base}/api/intakes/${intake.id}/answer`, {
+      method: 'POST', headers: { 'content-type': 'application/json', cookie: ada.cookie }, body: JSON.stringify(body),
+    });
+    const draft = await api(ada, `/api/intakes/${intake.id}/answer`);
+    assert.equal((await send({ text: 'Wir sind dran.', seen: draft.answers.length })).status, 200);
+    const second = await send({ text: 'Ich schaue es mir an.', seen: draft.answers.length });
+    assert.deepEqual([second.status, (await second.json() as any).error], [409, 'answered_meanwhile'], 'the other one, who had the sheet open as well');
+    assert.equal((await send({ text: 'Noch etwas.', seen: 1 })).status, 200);
+    assert.equal((await send({ text: 'Und noch etwas.', seen: 2 })).status, 429);
+    assert.equal(mails().length, 2);
   });
 
   it('is a person’s to send, about something that has been decided, in some words', async () => {

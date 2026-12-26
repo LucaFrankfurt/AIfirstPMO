@@ -49,8 +49,10 @@ project has no such column, accepting the report is enough.
 
 - **Nothing is ever sent by itself**, by a rule or by an assistant. A person presses the button, each
   time.
-- **Only to the address they typed into the form**, which only members of the project can see. It is
-  not in the task, so it does not travel with the task.
+- **Only to the address they typed into the form**, which only the team on the project can see. Guests
+  see neither the address nor the report. It is not in the task, so it does not travel with the task.
+- **Not twice by accident.** If a colleague has written while you had the text open, you are told so
+  instead. And one report can be answered three times an hour, not more.
 - **An answer to your answer** goes to the instance's own reply address. The sheet names it before you
   send.
 - No address left, or an instance that sends no mail: then there is no button.

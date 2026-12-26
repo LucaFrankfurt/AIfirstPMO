@@ -141,9 +141,12 @@ function filterFor(entity: EntityName, table: string = ENTITIES[entity].table): 
     // its `seq` (`last_message_at` is written then), so nothing is missed.
     case 'conversation':
       return `AND ${table}.project_id IN (${VISIBLE_PROJECTS}) AND ${table}.last_message_at IS NOT NULL`;
+    // A report about a project is visible to people who can see the project —
+    // the rule the tasks it may become already follow — and of those not to
+    // guests. It holds the address of whoever sent it and what they were written
+    // back, and the form told them that only the team sees it.
     case 'intake':
-      // A report about a project is only visible to people who can see the
-      // project — the same rule the tasks it may become already follow.
+      return `AND ${table}.project_id IN (${VISIBLE_PROJECTS}) AND ${IS_MEMBER}`;
     case 'widget':
       // Support follows its project for the same reason intake does.
     case 'task':

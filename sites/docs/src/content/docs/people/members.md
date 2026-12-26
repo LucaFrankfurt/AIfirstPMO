@@ -17,7 +17,8 @@ sidebar:
 | **Guest** | See only the projects they have been added to. Cannot browse the workspace |
 
 Guest is the role for a client, a contractor or anybody who should see one project and no
-evidence that the others exist.
+evidence that the others exist. On that project a guest reads the work, and not the
+[reports from outside](/people/intake/): those carry somebody's name and address.
 
 ## Inviting
 

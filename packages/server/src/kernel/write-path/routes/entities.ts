@@ -286,6 +286,11 @@ function guardIncident(entity: EntityName, role: WorkspaceRole): void {
   }
 }
 
+/** A report from outside, and the address in it, is the team's: the pull's `case 'intake'`, at the other door. */
+function guardReport(entity: EntityName, role: WorkspaceRole): void {
+  if (entity === 'intake' && !hasRole(role, 'member')) throw forbidden('Reports from outside are for members of the workspace');
+}
+
 const BUDGET_CHILDREN = new Set<EntityName>(['budgetLine', 'budgetActual', 'budgetScenario']);
 const KPI_CHILDREN = new Set<EntityName>(['kpiTarget', 'kpiReading']);
 
@@ -316,6 +321,7 @@ function guardRow(ctx: Ctx, userId: string, entity: EntityName, row: Row, role: 
   guardBudget(userId, entity, row);
   guardMeeting(entity, role);
   guardIncident(entity, role);
+  guardReport(entity, role);
   guardRate(ctx, entity, String(row.workspace_id));
   if (entity === 'notification' && row.user_id !== userId) throw forbidden('Not your notification');
 }
@@ -707,6 +713,7 @@ export function registerEntityRoutes(router: Router): void {
     if (entity === 'secret' && !hasRole(role, 'member')) throw forbidden('The vault is for members of the workspace');
     guardMeeting(entity, role);
     guardIncident(entity, role);
+    guardReport(entity, role);
     guardRate(ctx, entity, ctx.params.ws);
     const def = ENTITIES[entity];
     // A direct conversation belongs to no workspace, so listing this one has

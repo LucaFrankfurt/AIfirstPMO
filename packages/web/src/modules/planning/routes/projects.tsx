@@ -423,7 +423,7 @@ export function ProjectPage() {
   // already on screen changed the address and nothing else.
   const [search, setSearch] = useSearchParams();
   const asked = search.get('tab') as Tab;
-  const tab: Tab = TABS.includes(asked) ? asked : 'tasks';
+  const tab: Tab = TABS.includes(asked) && (asked !== 'intake' || canWrite) ? asked : 'tasks';
   const strip = useTabStrip(tab);
   const [adding, setAdding] = useState(false);
 
@@ -525,8 +525,9 @@ export function ProjectPage() {
         )}
         {/* Reports is always here, even for a project that will never use it.
             Hiding it until an intake link exists would make the one screen that
-            explains how to get one the screen nobody can find. */}
-        {!isContainer && (
+            explains how to get one the screen nobody can find. Not for a guest:
+            no report is ever sent to one. */}
+        {!isContainer && canWrite && (
           <Button
             variant="ghost" size="icon" className={cn('relative', tab === 'intake' && 'bg-active text-fg')}
             aria-current={tab === 'intake' ? 'page' : undefined}
