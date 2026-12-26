@@ -1137,6 +1137,7 @@ function ApiSettings() {
 
 function DataSettings() {
   const t = useT();
+  const runs = useRunsWorkspace();
   const { signOut } = useSession();
   const toast = useToast();
   const [estimate, setEstimate] = useState<{ usage?: number; quota?: number } | null>(null);
@@ -1156,9 +1157,9 @@ function DataSettings() {
 
       <div className="my-2 h-px bg-line" style={{ margin: '22px 0' }} />
 
-      <AuditLog />
-
-      <div className="my-2 h-px bg-line" style={{ margin: '22px 0' }} />
+      {/* An administrator's to read; everybody else got an error where the list should be. */}
+      {runs && <AuditLog />}
+      {runs && <div className="my-2 h-px bg-line" style={{ margin: '22px 0' }} />}
 
       <Webhooks />
 

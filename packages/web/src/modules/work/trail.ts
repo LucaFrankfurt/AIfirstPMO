@@ -95,27 +95,32 @@ function whatChanged(entry: Activity, people: Map<string, User>, t: Translate): 
   return t('task.activityFromTo', { field: t(about.name), from: said(entry.old_value), to: said(entry.new_value) });
 }
 
-export function trailLine(entry: Activity, people: Map<string, User>, t: Translate): TrailLine {
-  const person = people.get(entry.actor_id) ?? null;
-  const name = person?.name ?? t('common.someone');
-  const said = whatChanged(entry, people, t);
+/** Who it was, or what: a rule and a commit write under somebody's authority, and were not them. */
+export function whoDid(entry: Pick<Activity, 'via' | 'cause_name'>, name: string, person: User | null, t: Translate): Omit<TrailLine, 'said'> {
   // `via` is missing on every line written before writes said how they came
   // about, and on what this build has no word for: both read as the person.
   const cause = entry.cause_name;
   switch (entry.via) {
-    case 'assistant': return { who: t('task.via.assistant', { name }), person, icon: 'sparkle', said };
-    case 'api': return { who: t('task.via.api', { name }), person, icon: 'server', said };
-    case 'import': return { who: t('task.via.import', { name }), person, icon: 'copy', said };
-    case 'rule': return { who: cause ? t('task.via.rule', { name: cause }) : t('task.via.someRule'), person: null, icon: 'bolt', said };
-    case 'hook': return { who: cause ? t('task.via.hook', { name: cause }) : t('task.via.commit'), person: null, icon: 'link', said };
-    case 'form': return { who: cause ? t('task.via.form', { name: cause }) : t('task.via.someForm'), person: null, icon: 'globe', said };
-    case 'visitor': return { who: t('task.via.visitor'), person: null, icon: 'headset', said };
-    case 'recurrence': return { who: t('task.via.schedule'), person: null, icon: 'refresh', said };
-    case 'cascade': return {
-      who: t('task.via.schedule'), person: null, icon: 'calendar',
-      // Filed elsewhere with the task it is part of, or later because of the one it waits for.
-      said: !cause ? said : entry.field === 'project_id' ? t('task.activityAlong', { said, task: cause }) : t('task.activityBecause', { said, blocker: cause }),
-    };
-    default: return { who: name, person, icon: 'users', said };
+    case 'assistant': return { who: t('task.via.assistant', { name }), person, icon: 'sparkle' };
+    case 'api': return { who: t('task.via.api', { name }), person, icon: 'server' };
+    case 'import': return { who: t('task.via.import', { name }), person, icon: 'copy' };
+    case 'rule': return { who: cause ? t('task.via.rule', { name: cause }) : t('task.via.someRule'), person: null, icon: 'bolt' };
+    case 'hook': return { who: cause ? t('task.via.hook', { name: cause }) : t('task.via.commit'), person: null, icon: 'link' };
+    case 'form': return { who: cause ? t('task.via.form', { name: cause }) : t('task.via.someForm'), person: null, icon: 'globe' };
+    case 'visitor': return { who: t('task.via.visitor'), person: null, icon: 'headset' };
+    case 'recurrence': return { who: t('task.via.schedule'), person: null, icon: 'refresh' };
+    case 'cascade': return { who: t('task.via.schedule'), person: null, icon: 'calendar' };
+    default: return { who: name, person, icon: 'users' };
   }
+}
+
+export function trailLine(entry: Activity, people: Map<string, User>, t: Translate): TrailLine {
+  const person = people.get(entry.actor_id) ?? null;
+  const said = whatChanged(entry, people, t);
+  const cause = entry.via === 'cascade' ? entry.cause_name : null;
+  return {
+    ...whoDid(entry, person?.name ?? t('common.someone'), person, t),
+    // Filed elsewhere with the task it is part of, or later because of the one it waits for.
+    said: !cause ? said : entry.field === 'project_id' ? t('task.activityAlong', { said, task: cause }) : t('task.activityBecause', { said, blocker: cause }),
+  };
 }
