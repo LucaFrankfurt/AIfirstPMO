@@ -169,7 +169,7 @@ describe('draft_rule', () => {
     await api(ada, '/api/me', { locale: 'de' }, 'PATCH');
     const answer = await tool(ada.token, 'draft_rule', { name: 'Hoch', project: open.key, when: 'created', then: [{ do: 'priority', to: 'high' }] });
     await api(ada, '/api/me', { locale: 'en' }, 'PATCH');
-    assert.match(answer.next, /“Einstellungen, Vorlagen & Regeln”/);
+    assert.match(answer.next, /“Einstellungen, Automatisierung”/);
     assert.match(answer.says, /Aufgabe/);
   });
 
@@ -329,7 +329,7 @@ describe('test_rule', () => {
     assert.equal(answer.would.did, 'something');
     assert.deepEqual(answer.would.changes.map((change: any) => [change.field, change.to]).sort(), [['column', 'Done'], ['who is on it', ['Lin']]]);
     assert.deepEqual(answer.would.told, ['Lin']);
-    assert.deepEqual(answer.would.steps_without_effect.map((step: any) => [step.step, step.why]), [[4, 'no such label in this project']]);
+    assert.deepEqual(answer.would.steps_without_effect.map((step: any) => [step.step, step.why]), [[4, 'the title does not begin with a [word] that is a label here']]);
     assert.equal(answer.nothing_was_changed, true);
     assert.deepEqual([count('tasks'), count('notifications'), count('automation_runs')], present);
     assert.equal(read(mine.id).state_id, mine.state_id);

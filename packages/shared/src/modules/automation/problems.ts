@@ -128,7 +128,10 @@ function stepProblems(step: RuleStep, when: RuleWhen, at: number, facts: RuleFac
     for (const name of unknownPlaceholders(value ?? '', when)) out.push({ code: 'placeholder', at, what: name });
   };
   switch (step.do) {
-    case 'move': if (!step.project && !step.state) out.push({ code: 'nothing', at }); break;
+    case 'move':
+      if (step.project === '') out.push({ code: 'project_needed', at });
+      else if (!step.project && !step.state && !step.group) out.push({ code: 'nothing', at });
+      break;
     case 'label': if (!step.add?.length && !step.remove?.length) out.push({ code: 'nothing', at }); break;
     case 'due': if (step.in_days !== null && !days(step.in_days)) out.push({ code: 'days_needed', at }); break;
     case 'assign': case 'review': out.push(...peopleProblems(step.who, when, at)); break;
@@ -232,8 +235,8 @@ export const worksOffline = (definition: RuleDefinition): boolean =>
  * still looking at the rule rather than from a log.
  */
 export function pushesBack(a: RuleDefinition, b: RuleDefinition): boolean {
-  const into = (rule: RuleDefinition): Set<ID> => new Set(rule.then.flatMap((step) => (step.do === 'move' && step.state ? [step.state] : [])));
-  const waits = (rule: RuleDefinition): ID[] => (rule.when.on === 'entered' ? rule.when.states ?? [] : []);
+  const into = (rule: RuleDefinition): Set<string> => new Set(rule.then.flatMap((step) => (step.do === 'move' ? [step.state || step.group || ''] : [])));
+  const waits = (rule: RuleDefinition): string[] => (rule.when.on === 'entered' ? [...rule.when.states ?? [], ...rule.when.groups ?? []] : []);
   const aInto = into(a);
   const bInto = into(b);
   return waits(b).some((state) => aInto.has(state)) && waits(a).some((state) => bInto.has(state));

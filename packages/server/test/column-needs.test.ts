@@ -110,7 +110,7 @@ describe('what is missing', () => {
 
   it('is asked of the task as a rule leaves it, in whichever order the steps come', () => {
     const context: PlanContext = {
-      people: () => ['lin'], today: '2027-01-01', landing: () => null, column: (_, state) => state, label: () => null, labelNamed: () => null,
+      people: () => ['lin'], today: '2027-01-01', landing: () => null, column: (_, state) => state, first: () => null, label: () => null, labelNamed: () => null,
       missing: (now) => (now.assignees?.length ? [] : ['assignee']),
     };
     const row = { id: 't', project_id: 'p', state_id: 'todo', assignees: [], labels: [] } as unknown as Task;

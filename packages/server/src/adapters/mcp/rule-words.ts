@@ -11,7 +11,7 @@
  */
 import {
   actionsFor, ASSIGN_HOW, MAX_CONDITIONS, MAX_DAYS, MAX_STEPS, MOMENTS, placeholdersFor, RECIPIENT_KINDS, RELATION_KINDS,
-  RULE_FIELDS, RULE_VERSION, sayFilters, sayRule, sayStep, STATE_GROUPS, triggerSpec, TRIGGERS, ACTIONS, PRIORITIES,
+  RULE_FIELDS, RULE_VERSION, sayFilters, sayRule, sayStep, sayValues, STATE_GROUPS, triggerSpec, TRIGGERS, ACTIONS, PRIORITIES,
   type Filters, type NameOf, type ProblemCode, type RecipientKind, type RefKind, type RuleAction, type RuleDefinition, type RuleOptions,
   type RuleProblem, type RuleStep, type RuleTrigger, type RuleWhen, type StepSkip,
 } from '@kolibri/shared';
@@ -68,7 +68,7 @@ export const WHEN: { readonly [K in RuleTrigger]: { example: Extract<RuleWhen, {
 };
 
 export const STEP: { readonly [K in RuleAction]: { example: Extract<RuleStep, { do: K }>; fields: Fields<Extract<RuleStep, { do: K }>, 'do' | 'target' | 'says' | 'leads'> } } = {
-  move: { example: { do: 'move', state: 'Done' }, fields: { project: 'Another project, by key, name or id. Left out: the same one', state: 'A column, by name or id. Left out with a project: where new arrivals go there' } },
+  move: { example: { do: 'move', state: 'Done' }, fields: { project: 'Another project, by key, name or id. Left out: the same one', state: 'A column, by name or id. Left out with a project: where new arrivals go there', group: `Instead of \`state\`, the first column of a kind: ${STATE_GROUPS.join(', ')}. What a rule for every project should say, because the same column has another name in the next one` } },
   assign: { example: { do: 'assign', how: 'if_nobody', who: [{ kind: 'actor' }] }, fields: { how: `${ASSIGN_HOW.join(', ')}: as well, instead of whoever is on it, or only where nobody is`, who: people } },
   review: { example: { do: 'review', who: [{ kind: 'lead' }] }, fields: { who: `${people}. The first of them who did not do the work is asked` } },
   priority: { example: { do: 'priority', to: 'high' }, fields: { to: `One of: ${PRIORITIES.join(', ')}` } },
@@ -211,7 +211,7 @@ const PROBLEM: { readonly [K in ProblemCode]: (problem: RuleProblem, definition:
   text_needed: () => 'the `text` is empty',
   template_needed: () => 'name the task template in `template`',
   title_needed: () => 'the task needs a `title`',
-  project_needed: () => 'a rule for every project has to say which `project` the new task goes to',
+  project_needed: () => 'say which `project` it goes to',
   nothing: () => 'nothing is chosen here yet',
   placeholder: (problem, definition) => `nothing fills {${problem.what}} here. These are known: ${placeholdersFor(definition.when).map((name) => `{${name}}`).join(', ') || 'none'}`,
   answer: () => 'it uses an answer the button does not ask for: `ask` needs a question of the kind person with that id',
@@ -258,6 +258,7 @@ const STEP_WHY: { readonly [K in StepSkip]: string } & Record<string, string> = 
   somebody: 'somebody was on it',
   nobody: 'nobody to choose',
   no_label: 'no such label in this project',
+  no_word: 'the title does not begin with a [word] that is a label here',
   needs: 'the column asks for something the task does not have',
   known: 'the task this is about is there already and was brought up to date',
   no_template: 'the template is gone',
@@ -302,7 +303,12 @@ export function outcomeView(skipped: string, detail: RunDetail | null | undefine
   return {
     did: skipped === '' ? 'something' : 'nothing',
     ...(skipped ? { why: whyNot(skipped) } : {}),
-    ...(detail?.missed?.length ? { not_met: (detail.missed as Filters[]).flatMap((filters) => sayFilters(filters, names, locale)) } : {}),
+    ...(detail?.missed?.length ? {
+      not_met: (detail.missed as Filters[]).map((filters, index) => {
+        const had = detail.had?.[index] as Filters | null | undefined;
+        return `${sayFilters(filters, names, locale).join(', ')}${had ? ` (here: ${sayValues(had, names, locale)})` : ''}`;
+      }),
+    } : {}),
     ...(changes.length ? { changes: changes.map((change) => ({ field: FIELD[change.field]?.name ?? change.field, from: called(change.field, change.from), to: called(change.field, change.to) })) } : {}),
     ...(finished ? { sub_tasks_finished: finished } : {}),
     ...(filed.length ? { tasks_filed: reader ? filed.map(identifier) : filed.length } : {}),

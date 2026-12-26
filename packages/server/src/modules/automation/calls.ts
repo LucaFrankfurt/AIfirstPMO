@@ -19,7 +19,7 @@
  */
 import { createHash } from 'node:crypto';
 import {
-  entriesOf, fits, isDoneGroup, misfit, valueAt, type RuleDefinition, type RuleStep, type RuleWhen,
+  entriesOf, isDoneGroup, namedIn, readEntry, type RuleDefinition, type RuleStep, type RuleWhen,
 } from '@kolibri/shared';
 import { all, get, type Row } from '../../kernel/platform/db/index.ts';
 import { translatorFor } from '../../kernel/i18n/i18n.ts';
@@ -163,16 +163,16 @@ function hearPlain(rule: Rule, when: Waiting<'call'>, call: Call, say: Say): Cal
   const { entries, left } = entriesOf(call.body, when);
 
   const answers = entries.flatMap((body): CallResult[] => {
-    const value = when.key ? valueAt(body, when.key)?.trim() : undefined;
+    // The same reading the editor shows beside the last call: `readEntry`.
+    const { key: value, over, missed } = readEntry(body, when);
     // A key is remembered for as long as the rule is. One that is a whole
     // description, or an object, stands as its beginning and its digest.
     const about = value && value.length > 120 ? `${value.slice(0, 80)}… ${digest(value)}` : value;
     // Whatever this is, it is not about one of the things the rule keeps apart.
-    if (when.key && !about) return [say('match', { missed: { path: when.key, is: [], was: null } })];
+    if (when.key && !about) return [say('match', { missed: missed! })];
     const key = about;
     const filed = key ? marked(id, `call:${key}`) : undefined;
     const open = filed?.ref ? openTask(String(filed.ref)) : undefined;
-    const over = !!when.done && fits(body, when.done);
     const forget = () => { for (const what of ['call', 'said', 'over']) unmark(id, `${what}:${key}`); };
 
     /*
@@ -188,12 +188,10 @@ function hearPlain(rule: Rule, when: Waiting<'call'>, call: Call, say: Say): Cal
       }
       return [finish(open, about, { said: !!marked(id, `over:${key}`), forget, keep: () => mark(id, `over:${key}`) })];
     }
-    const asked = over ? when.match?.filter((entry) => entry.path !== when.done!.path) : when.match;
-    const missed = misfit(body, asked);
     if (missed) return [say('match', { missed })];
 
     const named = when.tasks_in?.length
-      ? tasksNamed(when.tasks_in.map((path) => valueAt(body, path) ?? '').join('\n'), scopeOf(call.hook))
+      ? tasksNamed(namedIn(body, when), scopeOf(call.hook))
         .filter((task) => reaches(rule.row, String(task.project_id)) && !seen.has(String(task.id)))
       : null;
     if (named && !named.length) return seen.size ? [] : [say('no-task')];

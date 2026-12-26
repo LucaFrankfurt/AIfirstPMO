@@ -21,7 +21,7 @@
  *   What it did says so: in the task's history, in the message, in the webhook.
  */
 import {
-  DEFAULT_RULE_CHANNELS, actionSpec, checkFilters, definitionOf, fillText, meetsAny, planSteps, subjectOf, unfilled,
+  DEFAULT_RULE_CHANNELS, actionSpec, checkFilters, definitionOf, fillText, insteadOf, meetsAny, planSteps, subjectOf, unfilled,
   type EntityName, type Filters, type Plan, type RuleDefinition, type RuleStep, type StateGroup,
 } from '@kolibri/shared';
 import { all, get, run, savepoint, type Row } from '../../kernel/platform/db/index.ts';
@@ -278,7 +278,9 @@ function pressedInApp(entity: EntityName, row: Row, before: Row | undefined, cha
   if (opts.cause?.door !== 'button' || !opts.cause.ref || opts.cause.chain) return;
   const about = entity === 'task' && before ? row : entity === 'comment' && !before ? get<Row>(`SELECT * FROM tasks WHERE id = ?`, row.task_id) : undefined;
   if (!about) return;
-  const detail: RunDetail = entity === 'comment' ? { commented: true } : {
+  const short = opts.cause.short?.length ? { skipped: opts.cause.short } : {};
+  const detail: RunDetail = entity === 'comment' ? { commented: true, ...short } : {
+    ...short,
     changed: Object.keys(changed).filter((field) => !STAMPS.has(field)).map((field) => ({ field, from: before![field] ?? null, to: row[field] ?? null })),
   };
   // A press that changes a task and comments on it arrives as two edits, one
@@ -352,6 +354,8 @@ export interface RunContext {
   button?: boolean;
   /** What the button asked, by question. */
   answers?: Record<string, string>;
+  /** Which step of the button each of these is, where the app has done the others: the log counts as the button does. */
+  numbers?: readonly number[];
   /**
    * The open task an earlier call about the same thing was filed as, and which
    * of its texts still read the way the rule wrote them. It is brought up to
@@ -416,7 +420,8 @@ export function runRule(rule: Rule, event: RuleEvent, context: RunContext): Outc
       if (about === 'task' && definition.if.length) {
         const missed = missedBy(rule, subject, actorId);
         if (missed) {
-          return { skipped: 'conditions', detail: { missed }, createdTaskId: null } satisfies Outcome;
+          const [read, asked] = [taskOf(subject), lookup(actorId || String(subject.created_by ?? ''))];
+          return { skipped: 'conditions', detail: { missed, had: missed.map((filters) => insteadOf(read, filters, asked)) }, createdTaskId: null } satisfies Outcome;
         }
       }
       const often = chain.outside && !context.ending ? tooOften(String(row.id), chain, about === 'task' ? id : '', event.about, !!context.known) : null;
@@ -519,7 +524,7 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
       ...(about === 'task' ? taskVars(task, project, actorName, state, event.days ?? 0) : {}),
       ...(about === 'page' ? { title: String(task.title ?? ''), project: String(project?.name ?? ''), actor: actorName, url: `${env.publicUrl || ''}/pages/${task.id}` } : {}),
       ...(context.vars ?? {}),
-      ...named(workspaceId, definition, answers),
+      ...named(workspaceId, definition, answers, context.actorId),
     };
     const text = (value: string | undefined): string => fillText(value ?? '', vars, context.body).trim();
     const people = (who: Parameters<typeof resolveRecipients>[0], projectId: string | null, telling = false): string[] => resolveRecipients(who, {
@@ -533,7 +538,7 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
       const why = doStep(step);
       if (why) skipped.push({ index, why });
     }
-    if (skipped.length) detail.skipped = skipped;
+    if (skipped.length) detail.skipped = skipped.map((entry) => ({ ...entry, index: context.numbers?.[entry.index] ?? entry.index }));
     if (filed.length) detail.filed = filed;
 
     const did = detail.changed || filed.length || detail.told || detail.commented || detail.sent;
@@ -700,12 +705,18 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
   });
 }
 
-/** What a button was told, as words a text can use. */
-function named(workspaceId: string, definition: RuleDefinition, answers: Record<string, string> | undefined): Record<string, string> {
+/**
+ * What a button was told, as words a text can use.
+ *
+ * A question nobody had to answer, and nobody did, is said to be open: "Until:
+ * . Why: no budget" is not a sentence anybody wrote.
+ */
+function named(workspaceId: string, definition: RuleDefinition, answers: Record<string, string> | undefined, actorId: string): Record<string, string> {
   if (definition.when.on !== 'button' || !answers) return {};
   return Object.fromEntries((definition.when.ask ?? []).map((question) => {
-    const answer = answers[question.id] ?? '';
-    return [question.id, question.kind === 'person' && answer ? (isMember(workspaceId, answer) ? displayName(answer) : '') : answer];
+    const answer = (answers[question.id] ?? '').trim();
+    const said = question.kind === 'person' && answer ? (isMember(workspaceId, answer) ? displayName(answer) : '') : answer;
+    return [question.id, said || translatorFor(actorId)('rule.unanswered')];
   }));
 }
 

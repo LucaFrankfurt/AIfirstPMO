@@ -37,6 +37,8 @@ export interface RunDetail {
   skipped?: { index: number; why: string; needs?: string[] }[];
   /** The conditions that did not hold, as the filters they were. */
   missed?: unknown[];
+  /** For each of them what the task had instead, in the same shape. Null where the condition says it already. */
+  had?: unknown[];
   /** For `limit`: how often it had run in ten minutes when another system went on asking. */
   often?: number;
   /** Which alert or order a call was about, by its key. */

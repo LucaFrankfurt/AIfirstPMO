@@ -9,8 +9,8 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   actionsFor, allows, ACTIONS, bare, definitionOf, readShape, fromLegacy, oneLine, pathsOf, planSteps, problemsOf, pushesBack, refsOf, remapFilters, remapRule,
-  RULE_ACTIONS, RULE_MOMENTS, RULE_TRIGGERS, sayRule, titleLabels, TRIGGERS, valueAt, fillText, unknownPlaceholders,
-  type Filters, type PlanContext, type RuleDefinition, type RuleStep, type RuleWhen, type Task,
+  readEntry, RULE_ACTIONS, RULE_MOMENTS, RULE_TRIGGERS, sayFilters, sayRule, sayStep, titleLabels, TRIGGERS, valueAt, fillText, unknownPlaceholders,
+  type Filters, type PlanContext, type Recipient, type RuleDefinition, type RuleStep, type RuleWhen, type Task,
 } from '@kolibri/shared';
 import { de } from '../../shared/src/modules/automation/phrases/de.ts';
 import { en } from '../../shared/src/modules/automation/phrases/en.ts';
@@ -115,7 +115,7 @@ describe('planning', () => {
     today: '2026-12-30',
     people: (who) => who.flatMap((entry) => (entry.kind === 'user' ? [entry.ref as string] : entry.kind === 'lead' ? ['u1'] : [])),
     landing: (project) => (project === 'p2' ? { state_id: 's9', labels: [], cycle_id: null, module_id: null } : null),
-    column: (project, state) => (project === 'p2' ? 's8' : state), label: (_project, label) => label,
+    column: (project, state) => (project === 'p2' ? 's8' : state), first: () => null, label: (_project, label) => label,
     labelNamed: (_project, word) => (word.toLowerCase() === 'bug' ? 'l1' : null),
   };
 
@@ -129,6 +129,15 @@ describe('planning', () => {
       title: '[Calendoora] Login', state_id: 's8', labels: ['l1'], assignees: ['u2', 'u1'], cycle_id: null, due_date: '2027-01-02',
     });
     assert.deepEqual(plan.rest.map((entry) => entry.step.do), ['tell']);
+  });
+
+  it('finds the first column of a kind in whichever project the task goes to', () => {
+    const kinds = { ...at, first: (project: string, group: string) => (group === 'cancelled' ? null : `${project}-${group}`) };
+    assert.equal(planSteps([{ do: 'move', group: 'completed' }], task, kinds).patch.state_id, 'p1-completed');
+    assert.equal(planSteps([{ do: 'move', project: 'p2', group: 'backlog' }], task, kinds).patch.state_id, 'p2-backlog');
+    assert.deepEqual(planSteps([{ do: 'move', group: 'cancelled' }], task, kinds).skipped, [{ index: 0, why: 'no_column' }]);
+    const open = (step: RuleStep) => problemsOf(rule({ on: 'created' }, [step]), facts).map((problem) => problem.code);
+    assert.deepEqual([open({ do: 'move', group: 'completed' }), open({ do: 'move' }), open({ do: 'move', project: '', group: 'backlog' })], [[], ['nothing'], ['project_needed']]);
   });
 
   it('says why a step came to nothing', () => {
@@ -180,6 +189,44 @@ describe('a rule in words', () => {
     assert.deepEqual(only('de', { in_review: false }), ['sie in keiner Spalte zur Prüfung steht']);
   });
 
+  /** Every shape a rule can have while somebody is writing it, and with everything it names gone. */
+  const unfinished: RuleWhen[] = [{ on: 'entered' }, { on: 'waiting', days: 3 }, { on: 'waiting', days: 1 }, { on: 'call', hook: '' }, { on: 'waiting', groups: ['started'], days: 1 }];
+  const begun: RuleStep[] = [
+    { do: 'move' }, { do: 'move', project: '' }, { do: 'move', project: '', group: 'backlog' }, { do: 'move', group: 'completed' }, { do: 'move', project: 'p1', group: 'backlog' },
+    { do: 'assign', how: 'add', who: [] }, { do: 'tell', who: [], text: '' }, { do: 'file', template: '', who: [{ kind: 'lead' }] }, { do: 'send', hook: '' },
+    { do: 'priority', to: 'none' }, { do: 'due', in_days: 1 }, { do: 'label', add: ['gone'] }, { do: 'tell', who: [{ kind: 'team', ref: 'gone' }], text: 'x' },
+  ];
+
+  it('is a whole sentence from the first click on', () => {
+    assert.equal(sayRule(rule({ on: 'entered' }, []), '', names).when, 'a task enters a column (which one?)');
+    assert.equal(sayRule(rule({ on: 'entered' }, []), '', names, 'de').when, 'eine Aufgabe in eine Spalte kommt (welche?)');
+    assert.equal(sayRule(rule({ on: 'entered' }, []), '', names, 'fr').when, 'une tâche arrive dans une colonne (laquelle ?)');
+    for (const locale of ['en', 'de', 'fr']) for (const text of [
+      ...unfinished.map((when) => sayRule(rule(when, []), '', names, locale).when), ...begun.map((step) => sayStep(step, names, locale)),
+      ...[{ quiet: 1 }, { waiting: 1 }, { priority: ['none'] as const }].map((filters) => sayFilters(filters as unknown as Filters, names, locale).join()),
+    ]) {
+      // Nothing left out of the middle, no "for 1 days", nothing standing beside a word it does not go with.
+      assert.ok(text && !/ {2}|\s$|\{|,,|\b1 (days|Tagen|jours)|à le\b/.test(text), `${locale}: “${text}”`);
+    }
+  });
+
+  it('names a kind of column as a place, in every language', () => {
+    const said = (step: RuleStep, locale: string) => sayStep(step, names, locale);
+    assert.deepEqual(['en', 'de', 'fr'].map((locale) => said({ do: 'move', group: 'completed' }, locale)), [
+      'move it to the first column for finished work', 'in die erste Spalte für fertige Arbeit verschieben', 'la déplacer vers la première colonne pour le travail terminé',
+    ]);
+    assert.equal(said({ do: 'move', project: 'p1', group: 'backlog' }, 'de'), 'nach Kolibri in die erste Backlog-Spalte verschieben');
+  });
+
+  it('puts whoever is meant into the case the verb asks for', () => {
+    const tell = (...who: Recipient[]) => sayStep({ do: 'tell', who, text: 'x' }, names, 'de');
+    assert.equal(tell({ kind: 'lead' }), 'die Projektleitung informieren: „x“');
+    assert.equal(tell({ kind: 'responsible' }), 'alle, die daran arbeiten (sonst die Projektleitung), informieren: „x“');
+    assert.equal(tell({ kind: 'creator' }, { kind: 'actor' }, { kind: 'lead' }), 'die Person, die sie angelegt hat, die Person, die es ausgelöst hat, und die Projektleitung informieren: „x“');
+    assert.equal(sayStep({ do: 'review', who: [{ kind: 'lead' }] }, names, 'de'), 'die Projektleitung um eine Prüfung bitten');
+    assert.equal(sayStep({ do: 'review', who: [{ kind: 'lead' }] }, names, 'fr'), 'charger le responsable du projet de la relire');
+  });
+
   it('says what a call has to hold, and that the rule finishes what it filed', () => {
     const hooks = (kind: string, id: string) => (kind === 'webhook' && id === 'h1' ? 'Grafana' : undefined);
     const alerts = rule({ on: 'call', hook: 'h1', match: [{ path: 'severity', is: ['critical', 'high'] }], key: 'id', done: { path: 'status', is: ['resolved'] } }, [{ do: 'task', title: '{body.name}' }]);
@@ -205,6 +252,20 @@ describe('a rule in words', () => {
   });
 });
 
+describe('one entry of a call', () => {
+  const when = { key: 'id', match: [{ path: 'status', is: ['firing'] }, { path: 'env', is: ['prod'] }], done: { path: 'status', is: ['resolved'] } };
+
+  it('is asked for its key first, whatever else it says', () => {
+    assert.deepEqual(readEntry({ status: 'firing', env: 'prod' }, when), { over: false, missed: { path: 'id', is: [], was: null } });
+    assert.deepEqual(readEntry({ id: ' ', status: 'resolved', env: 'prod' }, when).missed?.path, 'id');
+  });
+  it('is over by the very field that had to say something else, and still has to fit the others', () => {
+    assert.deepEqual(readEntry({ id: 'a', status: 'resolved', env: 'prod' }, when), { key: 'a', over: true, missed: null });
+    assert.deepEqual(readEntry({ id: 'a', status: 'resolved', env: 'test' }, when).missed, { path: 'env', is: ['prod'], was: 'test' });
+    assert.deepEqual(readEntry({ id: 'a', status: 'firing', env: 'prod' }, when), { key: 'a', over: false, missed: null });
+  });
+});
+
 describe('somebody else’s JSON', () => {
   const body = { alerts: [{ labels: { severity: 'critical' }, n: 0 }], ok: false, nothing: null };
   it('is read by path, downwards only', () => {
@@ -227,6 +288,8 @@ describe('two rules at once', () => {
     const back = rule({ on: 'entered', states: ['s2'] }, [{ do: 'move', state: 's1' }]);
     assert.ok(pushesBack(there, back));
     assert.ok(!pushesBack(there, there));
+    const started = rule({ on: 'entered', groups: ['backlog'] }, [{ do: 'move', group: 'started' }]);
+    assert.ok(pushesBack(started, rule({ on: 'entered', groups: ['started'] }, [{ do: 'move', group: 'backlog' }])), 'by kind as well');
   });
 });
 
@@ -261,6 +324,13 @@ describe('what arrives as a rule', () => {
     }
   });
 
+  it('moves to a column or to a kind of column: the one that is named is meant', () => {
+    const read = (step: unknown) => readShape({ v: 1, when: { on: 'created' }, if: [], then: [step] }, true).definition?.then[0];
+    assert.deepEqual(read({ do: 'move', project: 'p1', group: 'backlog' }), { do: 'move', project: 'p1', group: 'backlog' });
+    assert.deepEqual(read({ do: 'move', state: 's1', group: 'backlog' }), { do: 'move', state: 's1' });
+    assert.equal(readShape({ v: 1, when: { on: 'created' }, then: [{ do: 'move', group: 'later' }] }, true).wrong, 'then.0.group');
+  });
+
   it('is refused where a type is wrong, and says where', () => {
     const base = { v: 1, when: { on: 'created' }, if: [], then: [{ do: 'archive' }] };
     const cases: [unknown, string][] = [
@@ -270,7 +340,7 @@ describe('what arrives as a rule', () => {
       [{ ...base, if: {} }, 'if'], [{ ...base, if: [{ label: 'x' }] }, 'if.0.label'], [{ ...base, if: [{ colour: ['blue'] }] }, 'if.0.colour'],
       [{ ...base, if: [{ not: { due: ['today'] } }] }, 'if.0.not.due'], [{ ...base, if: [{ blocked: 'yes' }] }, 'if.0.blocked'], [{ ...base, if: [{ in_review: 'yes' }] }, 'if.0.in_review'],
       [{ ...base, then: 'archive' }, 'then'], [{ ...base, then: [{ do: 'fly' }] }, 'then.0.do'], [{ ...base, then: [{ do: 'tell', who: 'me', text: 'x' }] }, 'then.0.who'],
-      [{ ...base, then: [{ do: 'set', patch: [] }] }, 'then.0.patch'],
+      [{ ...base, then: [{ do: 'set', patch: [] }] }, 'then.0.patch'], [{ ...base, then: [{ do: 'move', group: ['backlog'] }] }, 'then.0.group'],
     ];
     for (const [given, wrong] of cases) for (const strict of [true, false]) assert.equal(readShape(given, strict).wrong, wrong, JSON.stringify(given));
     // A word that is not one: refused on the way in, and read as it is once it is stored.

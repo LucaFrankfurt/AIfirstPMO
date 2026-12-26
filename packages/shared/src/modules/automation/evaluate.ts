@@ -11,6 +11,7 @@
  */
 import { fold } from '../../kernel/search/terms.ts';
 import type { Filters, ID, Task } from '../../kernel/registry/types.ts';
+import { readFieldValue } from '../work/fields.ts';
 import { viewFilter, type ViewLookup } from '../work/view-filter.ts';
 
 /** One condition, and whether this task meets it. */
@@ -46,6 +47,42 @@ const askable = (filters: Filters, at: ViewLookup): boolean => Object.keys(filte
 /** Every condition of one `Filters`, answered separately. */
 export function checkFilters(task: Task, filters: Filters, at: ViewLookup): Checked[] {
   return split(filters).map(({ key, filter }) => ({ key, filter, ok: askable(filter, at) && viewFilter(filter, at)(task) }));
+}
+
+/**
+ * What the task had where a condition asked for something else: the same
+ * question with the task's own answer in it. Null where the answer is only the
+ * other half of a yes or no, which the condition has said already.
+ *
+ * For the log. "Only if its priority is urgent" leaves whoever looks there with
+ * the next question, and by the time they look the task may say something else.
+ */
+export function insteadOf(task: Task, filter: Filters, at: ViewLookup): Filters | null {
+  const [key] = Object.keys(filter.not ?? filter);
+  const some = (ids: readonly ID[] | undefined): ID[] => (ids?.length ? [...ids] : ['']);
+  switch (key) {
+    case 'state': return task.state_id ? { state: [task.state_id] } : null;
+    case 'group': {
+      const group = at.groupOf(task.state_id ?? '');
+      return group ? { group: [group] } : null;
+    }
+    case 'priority': return { priority: [task.priority] };
+    case 'assignee': return { assignee: some(task.assignees) };
+    case 'label': return { label: some(task.labels) };
+    case 'cycle': return { cycle: [task.cycle_id ?? ''] };
+    case 'module': return { module: [task.module_id ?? ''] };
+    case 'project': return { project: [task.project_id] };
+    case 'created_by': return task.created_by ? { created_by: [task.created_by] } : null;
+    case 'reviewer': return { reviewer: [task.reviewer_id ?? ''] };
+    case 'field': {
+      const [id] = Object.keys(filter.field ?? {});
+      const kind = at.kindOf(id);
+      if (!kind || kind === 'checkbox') return null;
+      const answer = readFieldValue(kind, at.answerTo(task.id, id)) as unknown;
+      return { field: { [id]: Array.isArray(answer) ? some(answer.map(String)) : [String(answer ?? '')] } };
+    }
+    default: return null;
+  }
 }
 
 /** Whether any of the rule's conditions holds. None at all is "always". */

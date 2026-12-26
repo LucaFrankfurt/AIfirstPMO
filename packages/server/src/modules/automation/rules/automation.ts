@@ -22,7 +22,7 @@ import { canSeeProject, isWorkspaceAdmin, type EntityRule, type WriteOpts } from
 import { guardTaskFields, mayMoveInto } from '../../work/rules/work.ts';
 import { settle } from '../clock.ts';
 import { definitionFor, FLAT } from '../engine.ts';
-import { columnIn, isOpen, lookFor, remember } from '../facts.ts';
+import { columnIn, firstColumn, isOpen, lookFor, remember } from '../facts.ts';
 
 export const roleOf = (workspaceId: string, userId: string): string | null => (get<Row>(
   `SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ? AND deleted_at IS NULL`, workspaceId, userId,
@@ -62,9 +62,11 @@ export function guardDefinition(workspaceId: string, projectId: string | null, u
   for (const step of definition.then) {
     // The column it really is: an id picked in one project stands for its name
     // in this one, where the same name may be for administrators only.
-    if (step.do === 'move' && step.state) {
+    if (step.do === 'move' && (step.state || step.group)) {
       const home = step.project ?? projectId;
-      mayMoveInto((home && columnIn(home, step.state, definition.names)) || step.state, role);
+      const column = step.state ? (home && columnIn(home, step.state, definition.names)) || step.state : home && firstColumn(home, step.group!);
+      // Of a kind of column in every project there is none to ask yet; the run asks the one it finds.
+      if (column) mayMoveInto(column, role);
     }
     // A value no task can hold is refused here, not each time the rule runs.
     if (step.do === 'set') guardTaskFields({ ...step.patch });

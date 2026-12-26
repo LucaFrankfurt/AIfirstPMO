@@ -101,8 +101,13 @@ export const ASSIGN_HOW = ['add', 'replace', 'if_nobody'] as const;
 export type AssignHow = (typeof ASSIGN_HOW)[number];
 
 export type RuleStep =
-  /** To a column, to another project, or both. */
-  | { do: 'move'; project?: ID | null; state?: ID | null }
+  /**
+   * To a column, to another project, or both. `group` instead of `state` is the
+   * first column of that kind, whatever each project calls it: "the first
+   * finished column" exists in a project whose Done is called Erledigt.
+   * A `project` that is `''` is a question somebody has still to answer.
+   */
+  | { do: 'move'; project?: ID | null; state?: ID | null; group?: StateGroup }
   | { do: 'assign'; how: AssignHow; who: Recipient[] }
   /** Name who looks at it: the first of these who did not do the work. */
   | { do: 'review'; who: Recipient[] }

@@ -158,7 +158,14 @@ class Reader {
     const text = (field: string) => this.text(bag[field] ?? '', `${at}.${field}`);
     switch (action) {
       case 'label_prefix': case 'archive': case 'finish_subtasks': return { do: action };
-      case 'move': return clean({ do: action, project: this.maybeText(bag.project, `${at}.project`), state: this.maybeText(bag.state, `${at}.state`) });
+      case 'move': {
+        const state = this.maybeText(bag.state, `${at}.state`);
+        // One or the other: a column that is named is the one that is meant.
+        return clean({
+          do: action, project: this.maybeText(bag.project, `${at}.project`), state,
+          group: state || bag.group == null ? undefined : this.word(bag.group, STATE_GROUPS, `${at}.group`),
+        });
+      }
       case 'assign': return { do: action, how: this.word(bag.how ?? 'add', ASSIGN_HOW, `${at}.how`), who: this.who(bag.who ?? [], `${at}.who`) };
       case 'review': return { do: action, who: this.who(bag.who ?? [], `${at}.who`) };
       case 'priority': return { do: action, to: this.word(bag.to, PRIORITIES, `${at}.to`) };

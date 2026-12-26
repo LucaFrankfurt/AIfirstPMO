@@ -5,15 +5,13 @@
  * call: what counts as naming a task is one thing, or a reference that works in
  * a commit would silently not work in the pull request that brings it.
  */
+import { keysNamed, REFERENCE } from '@kolibri/shared';
 import { all, type Row } from '../../kernel/platform/db/index.ts';
 
-/** `WEB-12`, `fixes WEB-12`, `feature/web-12-login` — anything that names a task. */
-export const REFERENCE = /\b([A-Za-z][A-Za-z0-9]{0,9})-(\d{1,7})\b/g;
+export { REFERENCE };
 
 /** Tasks one text may name. A changelog pasted into a description is not a hundred references. */
 const MAX_NAMED = 20;
-/** How much of a text is read for them. */
-const MAX_READ = 50_000;
 
 export interface NamedScope {
   workspaceId: string;
@@ -23,9 +21,7 @@ export interface NamedScope {
 
 /** In the order they are named, each once. */
 export function tasksNamed(text: string, scope: NamedScope): Row[] {
-  const names = [...new Set(
-    [...text.slice(0, MAX_READ).matchAll(REFERENCE)].map((match) => `${match[1].toUpperCase()}-${match[2]}`),
-  )].slice(0, 500);
+  const names = keysNamed(text);
   if (!names.length) return [];
   const found = new Map(all<Row>(
     `SELECT * FROM tasks

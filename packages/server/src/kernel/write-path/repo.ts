@@ -13,6 +13,7 @@ import {
   type AttachmentSubject,
   type CrdtState,
   type EntityName,
+  type StepShort,
 } from '@kolibri/shared';
 import { afterCommit, all, get, nextSeq, run, tx, type Row } from '../platform/db/index.ts';
 import { badRequest, notFound } from '../platform/http.ts';
@@ -43,6 +44,8 @@ export interface Cause {
   name?: string | null;
   /** The run of rules this write is part of. The engine's own; see `automation/engine.ts`. */
   chain?: object;
+  /** Steps of a button that came to nothing where an app pressed it. For its log. */
+  short?: StepShort[];
 }
 
 export interface WriteOpts {

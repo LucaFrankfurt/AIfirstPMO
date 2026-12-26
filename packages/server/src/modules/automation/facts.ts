@@ -69,6 +69,11 @@ export function columnIn(projectId: string, stateId: string, names?: Record<stri
   return twin ? String(twin.id) : null;
 }
 
+/** The first column of a kind in this project, as its board shows them. */
+export const firstColumn = (projectId: string, group: string): string | null => (get<Row>(
+  `SELECT id FROM states WHERE project_id = ? AND group_key = ? AND deleted_at IS NULL ORDER BY sort_order LIMIT 1`, projectId, group,
+)?.id as string | undefined) ?? null;
+
 /** The labels a project's tasks can wear: its own, and the whole workspace's. */
 const labelsOf = (projectId: string): Row[] => all<Row>(
   `SELECT l.id, l.name, l.project_id FROM labels l JOIN projects p ON p.id = ?1
@@ -132,6 +137,7 @@ export function planContext(facts: PlanFacts): PlanContext {
       answers: facts.answers,
     }),
     column: (project, state) => columnIn(project, state, facts.names),
+    first: firstColumn,
     label: (project, label) => labelIn(project, label, facts.names),
     labelNamed: (project, word) => (labelsOf(project).find((row) => sameName(String(row.name), word))?.id as string | undefined) ?? null,
     landing: () => null,

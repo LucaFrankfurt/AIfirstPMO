@@ -13,7 +13,7 @@
  * is this same answer, shown and thrown away.
  */
 import type { AssignHow, RuleStep } from '../../kernel/registry/rules.ts';
-import type { ColumnNeed, ID, ISODate, Recipient, Task } from '../../kernel/registry/types.ts';
+import type { ColumnNeed, ID, ISODate, Recipient, StateGroup, Task } from '../../kernel/registry/types.ts';
 import { addDays } from '../planning/schedule.ts';
 import type { Scoped } from '../work/relocate.ts';
 
@@ -26,6 +26,8 @@ export interface PlanContext {
   landing: (project: ID) => Scoped | null;
   /** The column this id means in this project: itself, or the one called the same. */
   column: (project: ID, state: ID) => ID | null;
+  /** The first column of this kind in this project, in the order the board shows them. */
+  first: (project: ID, group: StateGroup) => ID | null;
   /** The label this id means in this project, the same way. */
   label: (project: ID, label: ID) => ID | null;
   /** The label a typed word names in this project. */
@@ -37,7 +39,19 @@ export interface PlanContext {
 }
 
 /** Why a step came to nothing. */
-export type StepSkip = 'moved' | 'no_column' | 'no_access' | 'already' | 'somebody' | 'nobody' | 'no_label' | 'needs';
+export const STEP_SKIPS = ['moved', 'no_column', 'no_access', 'already', 'somebody', 'nobody', 'no_label', 'no_word', 'needs'] as const;
+export type StepSkip = (typeof STEP_SKIPS)[number];
+
+/**
+ * The reasons that are a step working as it was written.
+ *
+ * "Put the lead on it if nobody is" on a task somebody has is no shortfall, and
+ * neither is a title without a `[word]`. Every other reason is something the
+ * rule was there to do and did not: a run with one of those is not said as a
+ * success, by whichever screen says it.
+ */
+const AS_WRITTEN: ReadonlySet<string> = new Set<StepSkip | 'known'>(['already', 'somebody', 'no_word', 'known']);
+export const fellShort = (why: string): boolean => !AS_WRITTEN.has(why);
 
 export interface Plan {
   /** Set when the task changes projects: the project, and what it wears there. */
@@ -119,7 +133,7 @@ function walk(steps: readonly RuleStep[], task: Task, at: PlanContext): Plan {
         const elsewhere = project !== now.project_id;
         const landing = elsewhere ? at.landing(project) : null;
         if (elsewhere && !landing) return skip(index, 'no_access');
-        const state = step.state ? at.column(project, step.state) : landing?.state_id ?? null;
+        const state = step.state ? at.column(project, step.state) : step.group ? at.first(project, step.group) : landing?.state_id ?? null;
         if (!state) return skip(index, 'no_column');
         if (!elsewhere && state === now.state_id) return skip(index, 'already');
         if (!mayMove) return skip(index, 'moved');
@@ -162,7 +176,7 @@ function walk(steps: readonly RuleStep[], task: Task, at: PlanContext): Plan {
       }
       case 'label_prefix': {
         const read = titleLabels(now.title, (word) => at.labelNamed(now.project_id, word));
-        if (!read.labels.length) return skip(index, 'no_label');
+        if (!read.labels.length) return skip(index, 'no_word');
         now.labels = [...new Set([...(now.labels ?? []), ...read.labels])];
         now.title = read.title;
         return undefined;

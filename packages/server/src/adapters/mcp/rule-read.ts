@@ -203,7 +203,12 @@ function readStep(read: Reader, given: unknown, index: number, at: Place): RuleS
   read.strangers(where, raw, spec.fields as Record<string, string>, 'do');
   const step: Loose = { ...raw };
   if ('who' in spec.fields && step.who !== undefined) step.who = read.who(where, step.who);
-  read.words(where, step, ['project', 'state', 'template', 'hook', 'text', 'title', 'body', 'link']);
+  read.words(where, step, ['project', 'state', 'group', 'template', 'hook', 'text', 'title', 'body', 'link']);
+  if (raw.do === 'move' && step.group !== undefined) {
+    [step.group] = american([step.group]);
+    read.oneOf(where, 'the kind of column', step.group, STATE_GROUPS);
+    if (step.state) read.no(where, 'say `state` or `group`, not both');
+  }
   if (raw.do === 'file') step.template ??= '';
   if (raw.do === 'send') step.hook ??= '';
   for (const list of ['add', 'remove']) if (step[list] !== undefined) step[list] = many(step[list]);

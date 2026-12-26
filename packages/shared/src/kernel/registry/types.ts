@@ -3295,6 +3295,33 @@ export interface Mutation {
    * A rule's id, or `SENT_BACK` for the one the app was born with whose two changes are one thing to say.
    */
   button?: ID;
+  /** Beside `button`: its steps that came to nothing on this task, for the button's log. Nothing else can know them. */
+  short?: StepShort[];
+  /**
+   * Set when this is no edit at all but the part of a button only the server
+   * can do, pressed without a connection. The entity is the button then, and
+   * `patch` is empty.
+   */
+  press?: QueuedPress;
+}
+
+/** A step that did nothing, by its number, and why. `needs` is what a column asked for. */
+export interface StepShort {
+  index: number;
+  why: string;
+  needs?: string[];
+}
+
+/** What is left of one press on one task: a message, a new task, a call. */
+export interface QueuedPress {
+  task_id: ID;
+  /** The steps still to do, by their number in the button as it was pressed. */
+  steps: number[];
+  answers: Record<string, string>;
+  /** The version of the button that was on the screen. Another one is not what somebody pressed. */
+  saved_at: number | null;
+  /** The edits this press made itself. A message about a move does not go out beside a move that was refused. */
+  after: ID[];
 }
 
 export interface PushRequest {
