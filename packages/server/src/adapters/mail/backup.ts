@@ -22,6 +22,12 @@
  *
  * What it costs to have: the attachment is the whole database, and the inbox
  * becomes exactly as sensitive as the server. Every message says so.
+ *
+ * Or none of that: told to write only about failures, the address is sent no
+ * snapshots at all, and a few lines without an attachment on a night that went
+ * wrong. That is what is left for a provider that attaches no `.zip`, where the
+ * copy was refused every night and the one mail that mattered would have looked
+ * like all the others.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -94,7 +100,15 @@ function state(): DestinationState {
   if (!env.mailEnabled) {
     return { configured: false, where: to, problem: 'An address needs a way for mail to leave — set up Email in Settings → Server first' };
   }
-  return { configured: true, where: to };
+  if (!env.backup.email.onlyFailures) return { configured: true, where: to };
+  return {
+    configured: true,
+    where: to,
+    notices: true,
+    ...(!env.backup.dir && !env.backup.s3.bucket
+      ? { problem: 'This address only hears about failures, so a backup still needs somewhere to go — a bucket or a directory' }
+      : {}),
+  };
 }
 
 /** Where the snapshot is kept besides the inbox, in a sentence — for a notice that it is not attached. */
@@ -178,10 +192,15 @@ const destination: Destination = {
   /**
    * A message with a small `.zip` attached, because the attachment is what can
    * fail: a relay that takes any message may still refuse the file, and
-   * Scaleway attaches a `.zip` only on one of its plans.
+   * Scaleway attaches a `.zip` only on one of its plans. Without one where only
+   * failures are written about, since then no `.zip` will ever be sent.
    */
   async test() {
     const { t } = await words();
+    if (env.backup.email.onlyFailures) {
+      await post(t('backup.testSubject', { instance: instance() }), t('backup.testNotice', { instance: instance() }));
+      return env.backup.email.to;
+    }
     const note = await zip([{ name: 'kolibri-test.txt', body: Buffer.from(`${t('backup.testFile')}\n`) }]);
     await post(
       t('backup.testSubject', { instance: instance() }),
@@ -191,8 +210,21 @@ const destination: Destination = {
     return env.backup.email.to;
   },
 
-  async failed(problem, at) {
+  async failed(problem, at, missed) {
     const { t, when } = await words();
+    if (missed) {
+      await post(
+        t('backup.failedSubject', { instance: instance() }),
+        [
+          t('backup.missed', { name: missed.name, instance: instance(), bucket: bucketName(), problem }),
+          '',
+          env.backup.dir ? t('backup.keptInDirectory', { dir: env.backup.dir }) : t('backup.lost'),
+          '',
+          t('backup.missedNext'),
+        ].join('\n'),
+      );
+      return;
+    }
     await post(
       t('backup.failedSubject', { instance: instance() }),
       [t('backup.failed', { instance: instance(), when: when(at), problem }), '', t('backup.failedNext')].join('\n'),

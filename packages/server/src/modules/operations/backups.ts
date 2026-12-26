@@ -48,8 +48,8 @@ import { keyFor } from '../../kernel/files/storage.ts';
 import { backup as takeSnapshot, mb, type Manifest } from './maintenance.ts';
 import { readManifest, verify } from './restore.ts';
 import {
-  configured, destinations, SAFE_NAME,
-  type Delivery, type Destination, type DestinationKind, type Outgoing, type SnapshotFile,
+  configured, destinations, listening, receiving, SAFE_NAME,
+  type Delivery, type Destination, type DestinationKind, type Missed, type Outgoing, type SnapshotFile,
 } from './destinations.ts';
 
 /**
@@ -249,7 +249,18 @@ export interface DeliveryRecord {
   delivered_at: number | null;
 }
 
-function record(snapshot: string, result: Delivery, at = Date.now()): void {
+/**
+ * What a record is kept under: the destination, or the notices to it.
+ *
+ * Apart, because one address can have been both. A notice filed as a delivery
+ * would say a snapshot arrived on the very night none did, and the last refused
+ * attachment would still be read as the state of an address that is no longer
+ * sent any.
+ */
+type RecordKey = DestinationKind | `notice:${DestinationKind}`;
+const noticeOf = (kind: DestinationKind): RecordKey => `notice:${kind}`;
+
+function record(snapshot: string, result: Delivery, key: RecordKey = result.kind, at = Date.now()): void {
   run(
     `INSERT INTO backup_deliveries (destination, snapshot, attempted_at, ok, detail, delivered, delivered_at)
      VALUES (?1, ?2, ?3, ?4, ?5, CASE WHEN ?4 = 1 THEN ?2 END, CASE WHEN ?4 = 1 THEN ?3 END)
@@ -258,14 +269,14 @@ function record(snapshot: string, result: Delivery, at = Date.now()): void {
        ok = excluded.ok, detail = excluded.detail,
        delivered = coalesce(excluded.delivered, backup_deliveries.delivered),
        delivered_at = coalesce(excluded.delivered_at, backup_deliveries.delivered_at)`,
-    result.kind, snapshot, at, result.ok ? 1 : 0, result.detail.slice(0, 500),
+    key, snapshot, at, result.ok ? 1 : 0, result.detail.slice(0, 500),
   );
 }
 
-export function deliveries(): Partial<Record<DestinationKind, DeliveryRecord>> {
-  const out: Partial<Record<DestinationKind, DeliveryRecord>> = {};
+export function deliveries(): Partial<Record<RecordKey, DeliveryRecord>> {
+  const out: Partial<Record<RecordKey, DeliveryRecord>> = {};
   for (const row of all<Row>(`SELECT * FROM backup_deliveries`)) {
-    out[row.destination as DestinationKind] = {
+    out[row.destination as RecordKey] = {
       snapshot: String(row.snapshot),
       attempted_at: Number(row.attempted_at),
       ok: !!row.ok,
@@ -289,7 +300,7 @@ const attempted = (kind: DestinationKind, day: string, records = deliveries()): 
  * are in the bucket — or that the bucket refused them tonight. And each on its
  * own: a bucket that is down is not a reason for the email not to go.
  */
-export async function deliver(dir: string, name: string, to: Destination[] = configured()): Promise<Delivery[]> {
+export async function deliver(dir: string, name: string, to: Destination[] = receiving()): Promise<Delivery[]> {
   if (!to.length) return [];
   const snapshot = outgoing(dir, name);
   const results: Delivery[] = [];
@@ -317,6 +328,43 @@ async function tell(to: Destination[], problem: string, at: Date): Promise<void>
   }
 }
 
+/**
+ * Write to the places that only hear about failures.
+ *
+ * Never throws: whatever went wrong with the backup is what the caller has to
+ * say, and a notice that could not be sent is recorded and handed back beside
+ * it rather than put in its place.
+ */
+async function alarm(to: Destination[], name: string, problem: string, at: Date, missed?: Missed): Promise<Delivery[]> {
+  const told: Delivery[] = [];
+  for (const destination of to) {
+    let result: Delivery;
+    try {
+      await destination.failed!(problem, at, missed);
+      result = { kind: destination.kind, ok: true, detail: problem };
+    } catch (error) {
+      result = { kind: destination.kind, ok: false, detail: message(error) };
+    }
+    told.push(result);
+    record(name, result, noticeOf(destination.kind));
+  }
+  return told;
+}
+
+/** The same for a snapshot that was taken and refused somewhere — nothing, when it arrived everywhere. */
+async function alarmMissed(to: Destination[], name: string, sent: Delivery[], at: Date): Promise<Delivery[]> {
+  const refused = sent.filter((one) => !one.ok);
+  if (!refused.length) return [];
+  return alarm(to, name, refused.map((one) => one.detail).join(' — '), at, { name, sent: refused });
+}
+
+/** Why there is no backup when nothing can receive one, with whatever is only set up halfway. */
+const nowhere = (): string =>
+  ['There is nowhere to put a backup — set a directory, a bucket or an address',
+    // An address that only hears about failures says the same thing of itself.
+    ...destinations().map((one) => one.state()).flatMap((state) => (state.problem && !state.notices ? [state.problem] : [])),
+  ].join('. ');
+
 /** A directory that is gone again once `work` is done, whichever way it ended. */
 async function scratch<T>(work: (dir: string) => Promise<T>): Promise<T> {
   const dir = mkdtempSync(join(tmpdir(), 'kolibri-backup-'));
@@ -334,6 +382,8 @@ export interface SweepResult {
   pruned: string[];
   /** Where it was sent tonight, and how that went. */
   sent: Delivery[];
+  /** Who was written to because it went wrong, and whether that went out. */
+  told: Delivery[];
   problem?: string;
 }
 
@@ -344,20 +394,33 @@ export interface SweepResult {
  * doing anything at all when nobody has said where backups go — which is the
  * default, because choosing where somebody else's backups live is not this
  * program's decision to make.
+ *
+ * Unless an address asked to hear about failures. Then a night with nowhere to
+ * go is one: the bucket was cleared, or a restore from another instance left it
+ * without a key, and silence is what that address was typed in to prevent.
  */
 export async function sweepBackups(now = new Date()): Promise<SweepResult | null> {
   const dir = env.backup.dir;
-  const targets = configured();
-  if (!dir && !targets.length) return null;
+  const targets = receiving();
+  const listeners = listening();
+  if (!dir && !targets.length && !listeners.length) return null;
   if (now.getHours() !== env.backup.hour) return null;
 
   const day = nameFor(now);
   const records = deliveries();
+  // Once a night, like everything else here: a server restarting its way
+  // through the hour has one failure to report, not one per start.
+  const unheard = listeners.filter((destination) => records[noticeOf(destination.kind)]?.snapshot !== day);
+  if (!dir && !targets.length) {
+    if (!unheard.length) return null;
+    const problem = nowhere();
+    return { taken: null, pruned: [], sent: [], problem, told: await alarm(unheard, day, problem, now) };
+  }
   const owed = targets.filter((destination) => !attempted(destination.kind, day, records));
   const tonight = dir ? pathOf(day, dir) : null;
   if (!owed.length && (tonight || !dir)) return null;
 
-  const result: SweepResult = { taken: null, pruned: [], sent: [] };
+  const result: SweepResult = { taken: null, pruned: [], sent: [], told: [] };
 
   const attempt = async (into: string): Promise<void> => {
     const done = take(into, { now, uploads: !!dir });
@@ -393,7 +456,10 @@ export async function sweepBackups(now = new Date()): Promise<SweepResult | null
       }
     }
     await tell(owed, result.problem, now);
+    result.told = await alarm(unheard, day, result.problem, now);
+    return result;
   }
+  result.told = await alarmMissed(unheard, day, result.sent, now);
   return result;
 }
 
@@ -406,6 +472,8 @@ export interface Taken {
   kept: boolean;
   pruned: string[];
   sent: Delivery[];
+  /** Who was written to because a place did not take it. */
+  told: Delivery[];
 }
 
 /**
@@ -414,24 +482,34 @@ export interface Taken {
  *
  * Forced, so a day the schedule has already covered is not refused, and
  * opened before anything older is pruned — the same order as the night.
+ *
+ * A failure is written to whoever asked to hear of them, since `kolibri backup`
+ * in a crontab is a night too. Not for a copy with a place of its own to go to:
+ * that is a restore's, and the restore reports on it.
  */
 export async function backUpNow(
   options: { dir?: string; keep?: number; now?: Date; to?: Destination[] } = {},
 ): Promise<Taken> {
   const dir = options.dir ?? env.backup.dir;
-  const to = options.to ?? configured();
-  if (!dir && !to.length) {
-    throw new Error('There is nowhere to put a backup — set a directory, a bucket or an address');
-  }
+  const to = options.to ?? receiving();
+  if (!dir && !to.length) throw new Error(nowhere());
+  const listeners = options.to ? [] : listening();
+  const now = options.now ?? new Date();
 
   const attempt = async (into: string): Promise<Taken> => {
-    const done = take(into, { force: true, now: options.now, uploads: !!dir, stamp: !dir })!;
+    const done = take(into, { force: true, now, uploads: !!dir, stamp: !dir })!;
     verify(done.snapshot.path);
     const pruned = dir ? prune(dir, options.keep ?? env.backup.keep) : [];
     const sent = await deliver(done.snapshot.path, done.snapshot.name, to);
-    return { snapshot: { ...done.snapshot, intact: true }, manifest: done.manifest, kept: !!dir, pruned, sent };
+    const told = await alarmMissed(listeners, done.snapshot.name, sent, now);
+    return { snapshot: { ...done.snapshot, intact: true }, manifest: done.manifest, kept: !!dir, pruned, sent, told };
   };
-  return dir ? attempt(dir) : scratch(attempt);
+  try {
+    return await (dir ? attempt(dir) : scratch(attempt));
+  } catch (problem) {
+    await alarm(listeners, stampFor(now), message(problem), now);
+    throw problem;
+  }
 }
 
 /** Send one that is already in the directory to everywhere else. */
@@ -512,20 +590,25 @@ export interface Place {
   configured: boolean;
   where: string;
   problem?: string;
+  /** Written to when a backup fails, and sent no copies — `last` is then the last notice. */
+  notices?: boolean;
   last: DeliveryRecord | null;
 }
 
 /** Whether there is anywhere at all for a backup to go. */
-export const somewhere = (): boolean => !!env.backup.dir || configured().length > 0;
+export const somewhere = (): boolean => !!env.backup.dir || receiving().length > 0;
 
 /** Every place this build can send one, and how the last attempt there went. */
 export function places(): Place[] {
   const records = deliveries();
-  return destinations().map((destination): Place => ({
-    kind: destination.kind,
-    ...destination.state(),
-    last: records[destination.kind] ?? null,
-  }));
+  return destinations().map((destination): Place => {
+    const state = destination.state();
+    return {
+      kind: destination.kind,
+      ...state,
+      last: records[state.notices ? noticeOf(destination.kind) : destination.kind] ?? null,
+    };
+  });
 }
 
 /** What the health check and the settings screen both want to say. */
@@ -545,12 +628,13 @@ export function status(): {
 } {
   const list = snapshots();
   const everywhere = places();
+  const offsite = everywhere.some((place) => place.configured && !place.notices);
   return {
-    enabled: !!env.backup.dir || everywhere.some((place) => place.configured),
+    enabled: !!env.backup.dir || offsite,
     dir: env.backup.dir,
     hour: env.backup.hour,
     keep: env.backup.keep,
-    offsite: everywhere.some((place) => place.configured),
+    offsite,
     keeps: canKeep(),
     destinations: everywhere,
     last: list[0] ?? null,

@@ -199,6 +199,7 @@ async function main(): Promise<Exit> {
       out('  ✓ it opens and passes an integrity check');
       if (done.pruned.length) out(`  removed ${done.pruned.length} older snapshot(s): ${done.pruned.join(', ')}`);
       for (const sent of done.sent) out(`  ${sent.ok ? '✓' : '✗'} ${sent.kind}: ${sent.detail}`);
+      for (const told of done.told) out(told.ok ? `  ${told.kind} was told` : `  ✗ ${told.kind} could not be told: ${told.detail}`);
       // A snapshot that went nowhere it was meant to go is not the backup this
       // was asked for, whatever the directory holds.
       return done.sent.every((sent) => sent.ok) ? 0 : 1;
@@ -225,6 +226,11 @@ async function main(): Promise<Exit> {
         if (place.problem) { out(`  ! ${place.kind}: ${place.problem}`); continue; }
         if (!place.configured) continue;
         const last = place.last;
+        if (place.notices) {
+          out(`  ${place.kind} → ${place.where}, only when a backup fails`);
+          if (last) out(last.ok ? `      last told ${when(last.attempted_at)} — ${last.detail}` : `      ✗ could not be told ${when(last.attempted_at)} — ${last.detail}`);
+          continue;
+        }
         out(`  ${place.kind} → ${place.where}`);
         if (!last) out('      nothing sent yet');
         else if (last.ok) out(`      ✓ ${last.snapshot}, ${when(last.attempted_at)} — ${last.detail}`);

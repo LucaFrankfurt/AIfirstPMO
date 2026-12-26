@@ -260,6 +260,8 @@ interface Place {
   configured: boolean;
   where: string;
   problem?: string;
+  /** Written to when a backup fails, and sent no copies — `last` is then the last notice. */
+  notices?: boolean;
   last: Delivered | null;
 }
 
@@ -421,7 +423,7 @@ export function Backups() {
   // With no directory, the newest thing that arrived anywhere is "the last".
   const lastAt = status.snapshots[0]?.created_at
     ? Date.parse(status.snapshots[0].created_at)
-    : Math.max(0, ...status.destinations.map((place) => place.last?.delivered_at ?? 0)) || null;
+    : Math.max(0, ...status.destinations.map((place) => (place.notices ? 0 : place.last?.delivered_at ?? 0))) || null;
 
   return (
     <>
@@ -431,7 +433,7 @@ export function Backups() {
       {!status.enabled ? (
         <>
           <Empty icon="server" title={t('backup.off')} hint={t('backup.offHint')} />
-          {places.map((place) => (
+          {places.filter((place) => place.problem).map((place) => (
             <p key={place.kind} className="text-label text-danger">{t(PLACE_NAME[place.kind])}: {place.problem}</p>
           ))}
         </>
@@ -457,7 +459,7 @@ export function Backups() {
               <strong>{lastAt ? `${shortDate(lastAt)} · ${relativeTime(lastAt)}` : t('backup.never')}</strong>
             </div>
             {places.map((place) => <PlaceRow key={place.kind} place={place} />)}
-            {!places.length && (
+            {!places.some((place) => !place.notices) && (
               <div className="flex items-center gap-2">
                 <span className="flex-1 min-w-0">{t('backup.offsite')}</span>
                 <strong>{t('backup.offsiteOff')}</strong>
@@ -652,6 +654,13 @@ function PlaceRow({ place }: { place: Place }) {
         <strong className="block truncate">{place.where}</strong>
         {place.problem ? (
           <span className="block text-label text-danger">{place.problem}</span>
+        ) : place.notices ? (
+          <>
+            <span className="block text-label text-muted">{t('backup.onlyFailures')}</span>
+            {last && (last.ok
+              ? <span className="block text-label text-muted">{t('backup.toldAt', { when: relativeTime(last.attempted_at) })}</span>
+              : <span className="block text-label text-danger">{t('backup.notTold', { when: relativeTime(last.attempted_at), detail: last.detail })}</span>)}
+          </>
         ) : !last ? (
           <span className="block text-label text-muted">{t('backup.notYet')}</span>
         ) : last.ok ? (

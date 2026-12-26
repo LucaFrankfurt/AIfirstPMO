@@ -506,6 +506,107 @@ describe('when an attachment does not go', () => {
   });
 });
 
+describe('an address that only hears about failures', () => {
+  const only = { KOLIBRI_BACKUP_EMAIL_ONLY_FAILURES: 'true' };
+  const heard = () => lettersTo('ops@example.com').length;
+
+  it('is no place for a backup, and is sent none while they arrive', async () => {
+    await saying(only, async () => {
+      const before = heard();
+      const status = backups.status();
+      const inbox = status.destinations.find((place) => place.kind === 'email')!;
+      assert.equal(inbox.notices, true);
+      assert.equal(inbox.last, null, 'the attachments it was once sent are not its state now');
+      const done = await backups.backUpNow();
+      assert.deepEqual(done.sent.map((sent) => [sent.kind, sent.ok]), [['s3', true]]);
+      assert.deepEqual(done.told, []);
+      const night = await backups.sweepBackups(tonight(2));
+      assert.deepEqual(night!.sent.map((sent) => sent.kind), ['s3']);
+      assert.equal(heard(), before, 'nothing to say about a backup that arrived');
+    });
+  });
+
+  it('is written to when the bucket did not take one: the words, and nothing attached', async () => {
+    await saying(only, async () => {
+      refuseWrites = true;
+      try {
+        const before = heard();
+        const night = await backups.sweepBackups(tonight(3));
+        assert.equal(night!.sent[0].ok, false);
+        assert.deepEqual(night!.told.map((told) => [told.kind, told.ok]), [['email', true]]);
+        assert.equal(heard(), before + 1);
+        const letter = lettersTo('ops@example.com').at(-1)!;
+        assert.match(subjectOf(letter.raw), /Kolibri backup failed/);
+        assert.equal(attachmentOf(letter.raw), undefined);
+        assert.match(textOf(letter.raw), new RegExp(`${night!.taken} .*did not reach kolibri-backups/.*SlowDown`), 'which one, where to, and what the store said');
+        assert.match(textOf(letter.raw), /Nothing else keeps a copy/, 'with no directory, that snapshot is gone');
+
+        const inbox = backups.status().destinations.find((place) => place.kind === 'email')!;
+        assert.equal(inbox.last?.ok, true);
+        assert.match(inbox.last!.detail, /SlowDown/);
+        assert.notEqual(backups.deliveries().email?.snapshot, night!.taken, 'and it is not filed as a copy that arrived');
+
+        assert.equal(await backups.sweepBackups(tonight(3)), null, 'one attempt a night, and one notice');
+        assert.equal(heard(), before + 1);
+      } finally {
+        refuseWrites = false;
+      }
+    });
+  });
+
+  it('is written to when there is no snapshot at all, whoever asked for it', async () => {
+    await saying({ ...only, KOLIBRI_BACKUP_DIR: '/dev/null/kolibri' }, async () => {
+      const before = heard();
+      const night = await backups.sweepBackups(tonight(4));
+      assert.ok(night?.problem);
+      assert.equal(night!.told[0].ok, true);
+      assert.match(textOf(lettersTo('ops@example.com').at(-1)!.raw), /did not complete/);
+      await assert.rejects(backups.backUpNow());
+      assert.equal(heard(), before + 2);
+    });
+  });
+
+  it('does not count as somewhere for backups to go — and says so, once a night', async () => {
+    await saying({ ...only, KOLIBRI_BACKUP_S3_BUCKET: '' }, async () => {
+      const status = backups.status();
+      assert.equal(status.enabled, false);
+      assert.match(status.destinations.find((place) => place.kind === 'email')!.problem!, /still needs somewhere to go/);
+      const before = heard();
+      const night = await backups.sweepBackups(tonight(5));
+      assert.match(night!.problem!, /nowhere to put a backup/);
+      assert.equal(heard(), before + 1);
+      assert.equal(await backups.sweepBackups(tonight(5)), null);
+      assert.equal(heard(), before + 1);
+    });
+  });
+
+  it('puts a notice that could not be sent beside the failure, not in its place', async () => {
+    await saying({ ...only, KOLIBRI_SMTP_PORT: '1' }, async () => {
+      refuseWrites = true;
+      try {
+        const done = await backups.backUpNow();
+        assert.match(done.sent[0].detail, /SlowDown/);
+        assert.equal(done.told[0].ok, false);
+        assert.equal(backups.status().destinations.find((place) => place.kind === 'email')!.last?.ok, false);
+      } finally {
+        refuseWrites = false;
+      }
+    });
+  });
+
+  it('is tested without the attachment it will never be sent', async () => {
+    await saying(only, async () => {
+      const result = await ok('/api/instance/test/backup', {});
+      assert.deepEqual(result.tried.map((one: any) => [one.kind, one.ok]), [['s3', true], ['email', true]]);
+      const letter = lettersTo('ops@example.com').at(-1)!;
+      assert.equal(attachmentOf(letter.raw), undefined);
+      assert.match(textOf(letter.raw), /when a backup fails/);
+      const state = await ok('/api/instance/settings');
+      assert.deepEqual(state.status.backup.places.map((place: any) => [place.kind, place.notices]), [['s3', false], ['email', true]]);
+    });
+  });
+});
+
 describe('an endpoint that is a bucket’s own address', () => {
   // Every write and read agrees with every other in such a place, so all of
   // this was green, and the list a restore starts from was empty.
@@ -563,6 +664,22 @@ describe('the settings screen', () => {
     assert.ok(![...objects.keys()].some((key) => key.includes('.kolibri-test')), 'the test object is gone again');
     const test = lettersTo('ops@example.com').slice(before)[0];
     assert.match(attachmentOf(test.raw)!.headers, /kolibri-test\.zip/, 'with a .zip, which is what a provider may refuse');
+  });
+
+  it('says of each place how it went, also when one of them refused', async () => {
+    // A mail provider refusing the .zip was all anybody read of a test whose
+    // other half had just shown that the bucket works.
+    relayLimit = 100;
+    try {
+      const response = await call('/api/instance/test/backup', {});
+      assert.equal(response.status, 400);
+      const body = (await response.json()) as any;
+      assert.match(body.message, /552/);
+      assert.deepEqual(body.tried.map((one: any) => [one.kind, one.ok]), [['s3', true], ['email', false]]);
+      assert.match(body.tried[0].detail, /kolibri-backups/);
+    } finally {
+      relayLimit = Infinity;
+    }
   });
 
   it('refuses what a console’s copy button tends to produce', async () => {

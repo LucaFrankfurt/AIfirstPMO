@@ -242,6 +242,8 @@ export function startScheduler(): void {
         if (sent.ok) console.log(`[backup] ${sent.kind}: ${sent.detail}`);
         else console.error(`[backup] ${sent.kind} failed: ${sent.detail}`);
       }
+      // Only the notice that did not go out: what it was about is above.
+      for (const told of result.told) if (!told.ok) console.error(`[backup] ${told.kind} could not be told: ${told.detail}`);
     }).catch((error) => console.error('[backup] failed', error));
   };
   timer = setInterval(tick, HOUR);

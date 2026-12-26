@@ -8,12 +8,15 @@ export class ApiError extends Error {
   code: string;
   /** The server's own words, in English; `message` is what the reader is shown. */
   detail: string;
+  /** The whole answer, for a refusal that says more than one sentence — a test of several things at once. */
+  body: unknown;
 
-  constructor(status: number, message: string, code = 'error', detail = message) {
+  constructor(status: number, message: string, code = 'error', detail = message, body: unknown = null) {
     super(message);
     this.status = status;
     this.code = code;
     this.detail = detail;
+    this.body = body;
   }
 }
 
@@ -125,7 +128,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!response.ok) {
     const detail = String(payload?.message ?? response.statusText);
     const code = String(payload?.error ?? 'error');
-    throw new ApiError(response.status, errorText(currentLocale(), response.status, code, detail), code, detail);
+    throw new ApiError(response.status, errorText(currentLocale(), response.status, code, detail), code, detail, payload);
   }
   if (ISSUES_SESSION.has(path) && typeof payload?.token === 'string') useSessionToken(payload.token);
   return payload as T;

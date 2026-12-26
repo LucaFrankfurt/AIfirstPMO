@@ -282,7 +282,8 @@ export const SETTINGS: SettingSpec[] = [
    */
   { key: 'KOLIBRI_BACKUP_HOUR', group: 'backup', kind: 'number', read: () => String(env.backup.hour), check: hour },
   { key: 'KOLIBRI_BACKUP_KEEP', group: 'backup', kind: 'number', read: () => String(env.backup.keep) },
-  { key: 'KOLIBRI_BACKUP_EMAIL', group: 'backup', kind: 'text', read: () => env.backup.email.to, check: address },
+  { key: 'KOLIBRI_BACKUP_EMAIL', group: 'backup', set: 'inbox', kind: 'text', read: () => env.backup.email.to, check: address },
+  { key: 'KOLIBRI_BACKUP_EMAIL_ONLY_FAILURES', group: 'backup', set: 'inbox', kind: 'bool', read: () => String(env.backup.email.onlyFailures) },
   { key: 'KOLIBRI_BACKUP_S3_BUCKET', group: 'backup', set: 'bucket', kind: 'text', read: () => env.backup.s3.bucket, check: bucketName, inherits: true },
   { key: 'KOLIBRI_BACKUP_S3_ENDPOINT', group: 'backup', set: 'bucket', kind: 'text', read: () => env.backup.s3.endpoint, check: httpUrl, inherits: true },
   { key: 'KOLIBRI_BACKUP_S3_REGION', group: 'backup', set: 'bucket', kind: 'text', read: () => env.backup.s3.region, check: region, inherits: true },

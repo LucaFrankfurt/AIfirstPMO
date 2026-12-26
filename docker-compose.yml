@@ -84,6 +84,8 @@ services:
       # An address, sent the database as a .zip through the mail transport —
       # as readable as the inbox it lands in.
       KOLIBRI_BACKUP_EMAIL: "${KOLIBRI_BACKUP_EMAIL:-}"
+      # Or only a word when a backup fails, without an attachment.
+      KOLIBRI_BACKUP_EMAIL_ONLY_FAILURES: "${KOLIBRI_BACKUP_EMAIL_ONLY_FAILURES:-false}"
       # The largest attachment it will send, in MB; a bigger one is a notice.
       KOLIBRI_BACKUP_EMAIL_MAX_MB: "${KOLIBRI_BACKUP_EMAIL_MAX_MB:-10}"
       # Local hour to take it, 0–23.

@@ -17,7 +17,7 @@
  * they never got their invite.
  */
 import { useEffect, useState } from 'react';
-import { api } from '../../kernel/sync/api';
+import { api, ApiError } from '../../kernel/sync/api';
 import { cn } from '../../kernel/design-system/cn';
 import { useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { Button } from '../../kernel/design-system/ui/button';
@@ -51,7 +51,8 @@ interface Status {
   telegram: { enabled: boolean };
   /** `supportModel` is missing from a server older than the setting: read as unset. */
   ai: { provider: string; model: string; supportModel?: string };
-  backup: { dir: boolean; places: { kind: 's3' | 'email'; where: string }[]; problems: string[] };
+  /** `notices`: written to when a backup fails, and sent no copies. */
+  backup: { dir: boolean; places: { kind: 's3' | 'email'; where: string; notices?: boolean }[]; problems: string[] };
 }
 
 interface State {
@@ -90,6 +91,7 @@ const LABEL: Record<string, TranslationKey> = {
   KOLIBRI_BACKUP_HOUR: 'instance.backupHour',
   KOLIBRI_BACKUP_KEEP: 'instance.backupKeep',
   KOLIBRI_BACKUP_EMAIL: 'instance.backupEmail',
+  KOLIBRI_BACKUP_EMAIL_ONLY_FAILURES: 'instance.backupEmailOnlyFailures',
   KOLIBRI_BACKUP_S3_BUCKET: 'instance.backupBucket',
   KOLIBRI_BACKUP_S3_ENDPOINT: 'instance.backupEndpoint',
   KOLIBRI_BACKUP_S3_REGION: 'instance.backupRegion',
@@ -104,6 +106,14 @@ const PLACE: Record<'dir' | 's3' | 'email', TranslationKey> = {
   email: 'instance.backupEmailChip',
 };
 
+/** How one place answered the test of the backups. */
+interface Tried {
+  kind: 's3' | 'email';
+  ok: boolean;
+  /** Where it is, when it worked; what was said, when it did not. */
+  detail: string;
+}
+
 /** `null` is "hand this one back to the environment"; a string is a new value. */
 type Draft = Record<string, string | null>;
 
@@ -113,6 +123,7 @@ export function InstanceSettings() {
   const [state, setState] = useState<State | null>(null);
   const [draft, setDraft] = useState<Draft>({});
   const [busy, setBusy] = useState<Group | null>(null);
+  const [tried, setTried] = useState<Tried[]>([]);
 
   const load = () => api.get<State>('/api/instance/settings').then(setState).catch(() => setState(null));
   useEffect(() => {
@@ -127,6 +138,8 @@ export function InstanceSettings() {
     for (const key of keys) if (key in draft) patch[key] = draft[key];
     if (!Object.keys(patch).length) return;
     setBusy(group);
+    // A result is about the settings it was taken with.
+    if (group === 'backup') setTried([]);
     try {
       setState(await api.post<State>('/api/instance/settings', { settings: patch }));
       setDraft((current) => {
@@ -144,21 +157,25 @@ export function InstanceSettings() {
 
   const test = async (group: Group) => {
     setBusy(group);
+    if (group === 'backup') setTried([]);
     try {
-      const result = await api.post<{ detail: string; delivered?: boolean; bucket?: string; email?: string }>(`/api/instance/test/${group}`);
+      const result = await api.post<{ detail: string; delivered?: boolean; bucket?: string; email?: string; tried?: Tried[] }>(`/api/instance/test/${group}`);
+      if (result.tried) { setTried(result.tried); return; }
       toast(
         group === 'mail' ? t('instance.testMailOk', { email: result.detail })
           : group === 'telegram'
             ? result.delivered ? t('instance.testTelegramSent', { bot: result.detail }) : t('instance.testTelegramOk', { bot: result.detail })
             : group === 'backup'
-              ? result.bucket && result.email
-                ? t('instance.testBackupBoth', { bucket: result.bucket, email: result.email })
-                : result.bucket
-                  ? t('instance.testBackupBucket', { bucket: result.bucket })
-                  : t('instance.testBackupEmail', { email: result.email ?? '' })
+              // A server older than `tried`: the one sentence it has.
+              ? [
+                result.bucket && t('instance.testBackupBucket', { bucket: result.bucket }),
+                result.email && t('instance.testBackupEmail', { email: result.email }),
+              ].filter(Boolean).join(' · ')
               : t('instance.testAiOk', { model: result.detail }),
       );
     } catch (error) {
+      const places = error instanceof ApiError ? (error.body as { tried?: Tried[] } | null)?.tried : undefined;
+      if (places) { setTried(places); return; }
       toast(error instanceof Error ? error.message : t('instance.testFailed'));
     } finally {
       setBusy(null);
@@ -201,10 +218,40 @@ export function InstanceSettings() {
               </Button>
               {changed && <span className="text-label text-muted">{t('instance.unsaved')}</span>}
             </div>
+            {/* Always there, so that what appears in it is read out. */}
+            {group === 'backup' && (
+              <div role="status" className={cn('flex flex-col gap-1', tried.length > 0 && 'mt-2.5')}>
+                {tried.map((one) => <TriedRow key={one.kind} tried={one} status={state.status} />)}
+              </div>
+            )}
           </section>
         );
       })}
     </>
+  );
+}
+
+/**
+ * How one place answered, on a line of its own.
+ *
+ * It was one sentence in a toast for all of them, and on a failure only of
+ * those that failed: a mail provider refusing a `.zip` was all anybody read of
+ * a test whose other half had just shown that the bucket works.
+ */
+function TriedRow({ tried, status }: { tried: Tried; status: Status }) {
+  const t = useT();
+  const notices = status.backup.places.some((place) => place.kind === tried.kind && place.notices);
+  return (
+    <p className={cn('flex items-start gap-1.5 text-label', tried.ok ? 'text-soft' : 'text-danger')}>
+      <Icon name={tried.ok ? 'check' : 'alert'} size={14} className="mt-0.5 shrink-0" />
+      <span className="min-w-0 break-words">
+        {!tried.ok
+          ? t(tried.kind === 's3' ? 'instance.triedBucketFailed' : 'instance.triedEmailFailed', { detail: tried.detail })
+          : tried.kind === 's3'
+            ? t('instance.testBackupBucket', { bucket: tried.detail })
+            : t(notices ? 'instance.testBackupNotice' : 'instance.testBackupEmail', { email: tried.detail })}
+      </span>
+    </p>
   );
 }
 
@@ -213,12 +260,17 @@ function GroupState({ group, status }: { group: Group; status: Status }) {
   const t = useT();
   if (group === 'backup') {
     // A chip per place, since any of them is enough and more than one is common.
-    const places = [...(status.backup.dir ? ['dir' as const] : []), ...status.backup.places.map((place) => place.kind)];
+    const places = [
+      ...(status.backup.dir ? ['dir' as const] : []),
+      ...status.backup.places.filter((place) => !place.notices).map((place) => place.kind),
+    ];
     return (
       <>
         {places.length
           ? places.map((place) => <Chip key={place} tone="on">{t(PLACE[place])}</Chip>)
           : <Chip>{t('instance.off')}</Chip>}
+        {/* Beside them and not one of them: it hears about backups and holds none. */}
+        {status.backup.places.some((place) => place.notices) && <Chip>{t('instance.backupNoticeChip')}</Chip>}
         {status.backup.problems.map((problem) => (
           <span key={problem} className="truncate text-label text-danger">{problem}</span>
         ))}
@@ -260,9 +312,14 @@ function Field({
   const t = useT();
   const edited = setting.key in draft;
   const current = edited ? draft[setting.key] : null;
+  // A pair of buttons is a group and not a label's one control: inside a label,
+  // the first of them was named after the whole field, and a click on the words
+  // pressed it — which for these is "Yes".
+  const pair = setting.kind === 'bool';
+  const Wrap = pair ? 'div' : 'label';
 
   return (
-    <label className="flex flex-col gap-1">
+    <Wrap className="flex flex-col gap-1" {...(pair ? { role: 'group', 'aria-label': t(LABEL[setting.key]) } : {})}>
       <span className="flex flex-wrap items-baseline gap-2">
         <span className="text-label font-medium text-soft">{t(LABEL[setting.key])}</span>
         {/* The variable's own name, because it is what the documentation, the
@@ -346,6 +403,6 @@ function Field({
       {setting.unreadable && !edited && (
         <span className="text-label text-danger">{t('instance.unreadable')}</span>
       )}
-    </label>
+    </Wrap>
   );
 }
