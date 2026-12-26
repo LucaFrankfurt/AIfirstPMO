@@ -99,12 +99,10 @@ export function copyProject(
       color: source.color ?? undefined,
       visibility: source.visibility as 'public' | 'private',
       teamId: options.teamId !== undefined ? options.teamId : source.team_id,
+      parentId: options.parentId,
       withDefaults: false,
     });
     const projectId = String(project.id);
-    if (options.parentId !== undefined) {
-      writeEntity('project', projectId, { parent_id: options.parentId }, opts());
-    }
 
     /** Old id → new id, for every row copied so far. */
     const map = new Map<string, string>();

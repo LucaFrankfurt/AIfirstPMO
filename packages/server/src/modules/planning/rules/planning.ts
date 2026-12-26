@@ -18,10 +18,10 @@
 
 import { heldBy, mayNameLead, maySetColumnRoles, needsOf, NEEDS_MODES, refuses, reschedule, type State } from '@kolibri/shared';
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
-import { forbidden, HttpError } from '../../../kernel/platform/http.ts';
+import { forbidden, HttpError, notFound } from '../../../kernel/platform/http.ts';
 import { todayFor } from '../../../kernel/i18n/i18n.ts';
 import {
-  type Cause, type EntityRule, isWorkspaceAdmin, recordLine, settleProjectScope, workspacePeople, writeEntity, type WriteOpts,
+  type Cause, canSeeTask, type EntityRule, isWorkspaceAdmin, recordLine, settleProjectScope, workspacePeople, writeEntity, type WriteOpts,
 } from '../../../kernel/write-path/repo.ts';
 import { tellMoved } from '../../notifications/task-news.ts';
 
@@ -198,6 +198,21 @@ function guardLead(values: Record<string, unknown>, existing: Row | undefined, o
   throw new HttpError(403, 'Only the project’s lead or a workspace admin can hand the project to somebody else', 'project_lead_forbidden');
 }
 
+/**
+ * A link is both its tasks', so whoever changes one can open both.
+ *
+ * Making one is asked in `guardReferences`. This is for the one that is there:
+ * somebody who sees it from their own end could otherwise turn "relates to"
+ * into "blocks", or put thirty days on it, and move the dates of a task they
+ * cannot open. Taking it away frees that task and touches nothing on it, so
+ * that is anybody's who sees the link, and so is putting it back as it was.
+ */
+function guardLink(values: Record<string, unknown>, existing: Row | undefined, opts: WriteOpts): void {
+  if (!existing || !['kind', 'lag', 'task_id', 'related_task_id'].some((field) => values[field] !== undefined && values[field] !== existing[field])) return;
+  if ([existing.task_id, existing.related_task_id].every((id) => canSeeTask(opts.actorId, String(id)))) return;
+  throw notFound('There is no such task');
+}
+
 export const planningRules = {
   entities: ['task', 'relation', 'timeEntry', 'cycle', 'module', 'state', 'project'],
   defaults(entity, id, values, opts, setForced) {
@@ -212,6 +227,7 @@ export const planningRules = {
       guardColumnNeeds(values, existing, opts);
     }
     if (entity === 'project') guardLead(values, existing, opts);
+    if (entity === 'relation') guardLink(values, existing, opts);
     if (entity !== 'timeEntry' || !existing) return;
     if (existing.user_id !== opts.actorId && !isWorkspaceAdmin(String(existing.workspace_id), opts.actorId)) {
       throw forbidden('That time was logged by somebody else');

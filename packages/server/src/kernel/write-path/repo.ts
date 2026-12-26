@@ -1,5 +1,6 @@
 import {
   ENTITIES,
+  ENTITY_NAMES,
   artboard,
   attachmentSubject,
   crdt,
@@ -357,31 +358,104 @@ const SCOPED_REFERENCES: Record<string, string> = {
   incident_id: 'incidents',
 };
 
+/** The lists that name rows somewhere else, asked the same of each entry. `allocations` holds one in every share of a cost. */
+const LISTED_REFERENCES: Record<string, string> = { projects: 'projects', allocations: 'projects', tasks: 'tasks', pages: 'pages' };
+/** Whose own rules leave out what is not of this workspace, rather than refuse the whole list over it. */
+const NARROWED: ReadonlySet<EntityName> = new Set<EntityName>(['agendaItem', 'incident']);
+
+function listedIds(column: string, value: unknown): string[] {
+  if (column !== 'allocations') return parseIds(value);
+  try {
+    const shares: unknown = typeof value === 'string' ? JSON.parse(value) : value;
+    return Array.isArray(shares) ? shares.flatMap((share: Row) => (typeof share?.project_id === 'string' ? [share.project_id] : [])) : [];
+  } catch { return []; }
+}
+
+/**
+ * How long somebody may still point at a task they have just made, wherever it
+ * is by now.
+ *
+ * A rule can take a new task into a project its author is not in before the
+ * sub-tasks and links that belong to it have been written: they come after it
+ * in a template, a press and a queue. Long enough for those, and no longer.
+ */
+const JUST_MADE = 10 * 60_000;
+
+const inItsProject = (table: string) => (userId: string, id: string): boolean =>
+  canSeeProject(userId, get<Row>(`SELECT project_id FROM ${table} WHERE id = ?`, id)?.project_id as string | null | undefined);
+const inIts = (table: string, column: string, kind: AttachmentSubject) => (userId: string, id: string): boolean =>
+  canSeeSubject(userId, kind, String(get<Row>(`SELECT ${column} AS above FROM ${table} WHERE id = ?`, id)?.above ?? ''));
+
+/** Who may read a row that a reference names, by its table. One that is missing here belongs to the whole workspace. */
+const READABLE: Record<string, (userId: string, id: string) => boolean> = {
+  projects: canSeeProject,
+  tasks: (userId, id) => canSeeTask(userId, id)
+    || !!get(`SELECT 1 FROM tasks WHERE id = ? AND created_by = ? AND created_at > ?`, id, userId, Date.now() - JUST_MADE),
+  pages: canSeePage,
+  comments: (userId, id) => canSeeSubject(userId, 'comment', id),
+  cycles: (userId, id) => canSeeSubject(userId, 'cycle', id),
+  modules: (userId, id) => canSeeSubject(userId, 'module', id),
+  budgets: (userId, id) => canSeeSubject(userId, 'budget', id),
+  budget_lines: inIts('budget_lines', 'budget_id', 'budget'),
+  kpis: (userId, id) => canSeeSubject(userId, 'kpi', id),
+  decisions: (userId, id) => canSeeSubject(userId, 'decision', id),
+  decision_options: inIts('decision_options', 'decision_id', 'decision'),
+  custom_fields: (userId, id) => canSeeField(userId, id),
+  states: inItsProject('states'),
+  views: inItsProject('views'),
+  templates: inItsProject('templates'),
+  automations: inItsProject('automations'),
+  shares: inItsProject('shares'),
+  conversations: inItsProject('conversations'),
+};
+
+/** Whether a row of this person's may name that one. `guardReferences` says why it is asked. */
+export const mayPointAt = (userId: string, table: string, id: string): boolean => READABLE[table]?.(userId, id) ?? true;
+
+/** What a table's rows are called in a refusal. */
+const calledIn = (table: string): string => ENTITY_NAMES.find((name) => ENTITIES[name].table === table) ?? 'row';
+
+/**
+ * …and only at what its writer may read.
+ *
+ * What a row points at is changed by it. A sub-task keeps its parent out of a
+ * column, a link moves the dates at its other end, a field is asked on every
+ * task of its project, an hour or an invoice is added up where it is filed. An
+ * id is no permission to do that: it is said in more places than a name, and a
+ * device that was in the project once still has it.
+ *
+ * Asked of what is new in the write. A row that names something its editor
+ * cannot see, because somebody else put it there, can still be edited, also by
+ * a client that sends the row back whole. In the words for one that does not
+ * exist, because anything else would say that it does.
+ */
 function guardReferences(entity: EntityName, values: Record<string, unknown>, existing: Row | undefined, opts: WriteOpts): void {
   const def = entityDef(entity);
   if (!def) return;
-  // And only into a project its writer is in. Membership is a row with a
-  // project on it like any other, so without this the id of a private project
-  // was enough to be on it — and an id is said in more places than a name.
-  if (values.project_id && values.project_id !== existing?.project_id
-    && get(`SELECT 1 FROM projects WHERE id = ? AND workspace_id = ?`, String(values.project_id), opts.workspaceId)
-    && !canSeeProject(opts.actorId, String(values.project_id))) {
-    throw notFound('There is no such project');
-  }
-  for (const [column, referenced] of Object.entries(SCOPED_REFERENCES)) {
-    const value = values[column];
-    if (value === undefined || value === null || value === '') continue;
-    const table = referenced || def.table;
-    const row = get<Row>(`SELECT workspace_id FROM ${table} WHERE id = ?`, String(value));
+  const refuseUnseen = (column: string, table: string, id: string, known: boolean): void => {
+    const row = get<Row>(`SELECT workspace_id FROM ${table} WHERE id = ?`, id);
     // A row that is not there is somebody else's error to report — a dangling
     // reference is a 404 elsewhere, not a leak. Only a row that exists *and*
     // lives in another workspace is refused here.
-    if (!row) continue;
+    if (!row) return;
     // `null` is a workspace of its own: a direct conversation belongs to none,
     // and nothing in a workspace may point into one.
     if (row.workspace_id !== opts.workspaceId) {
+      if (NARROWED.has(entity) && column in LISTED_REFERENCES) return;
       throw badRequest(`${entity}.${column} refers to another workspace`);
     }
+    if (!known && !mayPointAt(opts.actorId, table, id)) throw notFound(`There is no such ${calledIn(table)}`);
+  };
+  for (const [column, referenced] of Object.entries(SCOPED_REFERENCES)) {
+    const value = values[column];
+    if (value === undefined || value === null || value === '') continue;
+    refuseUnseen(column, referenced || def.table, String(value), String(value) === existing?.[column]);
+  }
+  for (const [column, table] of Object.entries(LISTED_REFERENCES)) {
+    if (values[column] === undefined || !isJsonField(entity, column)) continue;
+    // One project of its own and a list of one say the same, so an owner is no news in the list.
+    const known = new Set([...listedIds(column, existing?.[column]), ...(table === 'projects' ? [existing?.project_id] : [])]);
+    for (const id of listedIds(column, values[column])) refuseUnseen(column, table, id, known.has(id));
   }
 }
 

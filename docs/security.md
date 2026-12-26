@@ -76,6 +76,17 @@ in itself, but because a shared page renders its children, and without the check
 account and a page id could publish their own text on a stranger's public share link, under the
 stranger's workspace name.
 
+And only rows its writer may read. What a row points at is changed by it: a sub-task keeps its parent out
+of a column, a link moves the dates at its other end, a field is asked on every task of its project, an
+hour or an invoice is added up where it is filed. So `guardReferences` asks who may see the row for every
+column that names one, and for each entry of a list of them (`projects`, `allocations`, an incident's
+`tasks` and `pages`), and answers 404 as for one that does not exist. Three things are let through. What
+the row named before the write stays editable by somebody who cannot see it. A task somebody has made in
+the last ten minutes may still be given its parts and links after a rule has taken it elsewhere. And a
+sub-task written offline under a task that has gone somewhere private meanwhile is filed by itself, with
+`parent_id` taken off. `labels` are not asked: a label changes nothing but the row that wears it. A link
+between two tasks can have its kind or its lag changed only by somebody who can open both.
+
 **The address of an outgoing webhook is the administrators'.** For Slack, Discord and n8n it is the
 whole credential, so owners and admins are sent it and everybody else is sent where it leads:
 `https://hooks.slack.com/…`. The registry says so (`addressForAdmins`) and `serializeFor` applies it,

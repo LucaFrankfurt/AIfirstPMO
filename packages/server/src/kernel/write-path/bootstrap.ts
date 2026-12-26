@@ -6,7 +6,7 @@ import { all, get, run, tx, type Row } from '../platform/db/index.ts';
 import { conflict } from '../platform/http.ts';
 import { translatorFor, type ServerKey } from '../i18n/i18n.ts';
 import { keyFromName, slugify, uid } from '../platform/ids.ts';
-import { resendUser, writeEntity } from './repo.ts';
+import { canSeeProject, resendUser, writeEntity } from './repo.ts';
 
 /** Server-side clock used for writes that do not originate from a client. */
 export const serverClock = new Clock('server');
@@ -299,8 +299,9 @@ export function createProject(workspaceId: string, actorId: string, input: NewPr
     // Checked here rather than left to `guardReferences`, which only runs on
     // writes that are *not* `system` — and this one is, because it allocates a
     // key and seeds states in the same transaction. A parent in somebody
-    // else's workspace would otherwise be written without a word.
-    const parentId = input.parentId
+    // else's workspace would otherwise be written without a word, and so would
+    // one this person cannot open.
+    const parentId = input.parentId && canSeeProject(actorId, input.parentId)
       ? get<Row>(
         `SELECT id FROM projects WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL`,
         input.parentId, workspaceId,
