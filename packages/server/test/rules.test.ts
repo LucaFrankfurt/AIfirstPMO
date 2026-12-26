@@ -253,11 +253,10 @@ describe('who may write a rule', () => {
 });
 
 describe('rules nobody is on record for', () => {
-  it('are the old ones, and not the one a new project starts with', async () => {
-    const p = await project();
-    const asked = async () => (await api(ada, `/api/workspaces/${ws}/rules/unowned`)).filter((row: any) => row.project_id === p.id);
-    const [seeded] = all<any>(`SELECT * FROM automations WHERE project_id = ?`, p.id);
-    assert.deepEqual([seeded.created_by, seeded.saved_by], [ada.id, ada.id], 'whoever made the project');
+  it('are the old ones, and not the one a new workspace starts with', async () => {
+    const asked = async () => api(ada, `/api/workspaces/${ws}/rules/unowned`);
+    const [seeded] = all<any>(`SELECT * FROM automations WHERE workspace_id = ? AND project_id IS NULL ORDER BY created_at, rowid`, ws);
+    assert.deepEqual([seeded.created_by, seeded.saved_by], [ada.id, ada.id], 'whoever made the workspace');
     assert.deepEqual(await asked(), []);
 
     run(`UPDATE automations SET created_by = NULL, saved_by = NULL WHERE id = ?`, seeded.id);
@@ -592,8 +591,12 @@ describe('an app that does not know rules yet', () => {
     const mine = (rows: any[]) => rows.find((row) => row.id === made.id);
     assert.ok(mine(old).deleted_at && mine(old).definition === undefined);
     assert.deepEqual([mine(now).deleted_at, mine(now).definition.when.on], [null, 'created']);
-    const legacy = now.find((row: any) => !row.definition && !row.deleted_at);
-    assert.deepEqual(old.find((row: any) => row.id === legacy.id), legacy);
+    const template = await api(ada, `/api/workspaces/${ws}/templates`, { project_id: p.id, name: 'Old', title: 'Old', kind: 'task' });
+    const flat = await api(ada, `/api/workspaces/${ws}/automations`, { project_id: p.id, name: 'Old', trigger_kind: 'task_created', template_id: template.id, recipients: [{ kind: 'lead' }] });
+    const [before, after] = [await pull(''), await pull('&knows=rules')];
+    const legacy = after.find((row: any) => row.id === flat.id);
+    assert.equal(legacy.deleted_at, null, 'one it could have written it is shown');
+    assert.deepEqual(before.find((row: any) => row.id === legacy.id), legacy);
   });
 
   it('says which button a change made offline came from', async () => {

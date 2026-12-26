@@ -46,7 +46,8 @@ Where the work is. A project has:
 - **Its own workflow states**, each counting as backlog, not started, in progress, finished or
   dropped. The *names* are yours; those five are what the rest of the app reasons about, which is how
   "show me everything open" works across projects that call their columns different things.
-- **Its own labels**, its own custom fields, its own pages, its own cycles and modules.
+- **Its own labels** beside the ones the whole workspace shares, its own custom fields, its own
+  pages, its own cycles and modules.
 
 **Projects nest.** Drag one onto another in the *Projects* panel and it lives inside it; fold a branch to
 get it out of the way. A project marked as a **container** holds only other projects and has no

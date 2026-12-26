@@ -131,6 +131,7 @@ export function registerExportRoutes(router: Router): void {
       projects: report.projects,
       unmatched: report.unmatched,
       missingFiles: report.missingFiles,
+      off: report.off,
     };
   });
 
@@ -165,6 +166,7 @@ export function registerExportRoutes(router: Router): void {
         projects: report.projects,
         unmatched: report.unmatched,
         missingFiles: report.missingFiles,
+        off: report.off,
         rejected,
       };
     }
@@ -183,6 +185,7 @@ export function registerExportRoutes(router: Router): void {
       unmatched: report.unmatched,
       updated: report.updated,
       missingFiles: report.missingFiles,
+      off: report.off,
       rejected,
     };
   });

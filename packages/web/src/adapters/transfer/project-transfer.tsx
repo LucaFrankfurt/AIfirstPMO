@@ -13,6 +13,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ForeignImportSheet, ImportSheet, type Inspection } from './import';
 import { Icon } from '../../kernel/design-system/ui/icon';
+import { LeftOffSheet, type LeftOff } from '../../kernel/design-system/ui/left-off';
 import { Sheet } from '../../kernel/design-system/ui/sheet';
 import { useToast } from '../../kernel/design-system/ui/toast';
 import { api } from '../../kernel/sync/api';
@@ -46,6 +47,8 @@ export function ProjectTransfer({ projectId }: { projectId: string }) {
    * one" whether that was wanted or not.
    */
   const [landing, setLanding] = useState<{ name: string; document?: unknown; archive?: ArrayBuffer } | null>(null);
+  /** Read in; some of its rules need a look before the screen goes to it. */
+  const [arrived, setArrived] = useState<{ id: string; off: LeftOff[] } | null>(null);
   const [into, setInto] = useState<'new' | 'this'>('new');
 
   /**
@@ -100,6 +103,7 @@ export function ProjectTransfer({ projectId }: { projectId: string }) {
     unmatched: string[];
     updated?: number;
     missingFiles?: string[];
+    off?: LeftOff[];
   };
 
   async function finishJsonImport(document_: unknown, target?: string): Promise<void> {
@@ -143,7 +147,8 @@ export function ProjectTransfer({ projectId }: { projectId: string }) {
         ? t('transfer.importedWithGaps', { count: rows, names: result.unmatched.join(', ') })
         : t('transfer.imported', { count: rows }));
     }
-    navigate(`/projects/${result.project.id}`);
+    if (result.off?.length) setArrived({ id: result.project.id, off: result.off });
+    else navigate(`/projects/${result.project.id}`);
   }
 
   return (
@@ -216,6 +221,9 @@ export function ProjectTransfer({ projectId }: { projectId: string }) {
             {into === 'new' ? t('transfer.intoNewHint') : t('transfer.intoThisHint')}
           </p>
         </Sheet>
+      )}
+      {arrived && (
+        <LeftOffSheet off={arrived.off} onClose={() => { setArrived(null); navigate(`/projects/${arrived.id}`); }} />
       )}
       {foreign && (
         <ForeignImportSheet

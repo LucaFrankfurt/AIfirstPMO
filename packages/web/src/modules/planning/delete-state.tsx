@@ -18,20 +18,26 @@
  * two ways of deleting a state that disagreed about its tasks would be worse
  * than either.
  *
- * What it does not do: re-point an automation triggered by the state. "When a
- * task enters Review, assign Anna" means nothing once Review has gone, and
- * re-pointing it at Done would invent a rule nobody wrote.
+ * The rules that name the column are asked about rather than decided for. "When
+ * a task enters Review, assign Anna" means nothing once Review has gone, and
+ * pointing it at Done without a word would invent a rule nobody wrote. Leaving
+ * it at that was wrong too: the rule stopped, and the person who could have
+ * said "then use Abnahme" was at this dialog and was not told. So it names
+ * them, and offers another column or switching them off. Which rules those are
+ * comes through `kernel/design-system/uses.ts`.
  */
 import { useState, type ReactNode } from 'react';
 import { mayEnter, successorState, type State } from '@kolibri/shared';
 import { byId, list } from '../../kernel/sync/store';
 import { byOrder } from '../../kernel/sync/mutations';
-import { useSession } from '../../kernel/identity/session';
+import { useMe, useRunsWorkspace, useSession } from '../../kernel/identity/session';
+import { replaceUses, resumeUses, usesOf, type Use } from '../../kernel/design-system/uses';
+import { UsedBy, type UseChoice } from '../../kernel/design-system/ui/used-by';
 import { useT } from '../../kernel/i18n/i18n';
 import { Sheet, useConfirm } from '../../kernel/design-system/ui/sheet';
 import { Button } from '../../kernel/design-system/ui/button';
 import { Select, formField } from '../../kernel/design-system/ui/field';
-import { useToast } from '../../kernel/design-system/ui/toast';
+import { failure, useAction, useToast } from '../../kernel/design-system/ui/toast';
 import { removeState } from './state-removal';
 
 interface Asking {
@@ -41,6 +47,10 @@ interface Asking {
   /** The columns this person may move work into. */
   targets: State[];
   target: string;
+  /** The rules and buttons that name it, every other column, and the one they are to use instead. */
+  uses: Use[];
+  others: State[];
+  choice: UseChoice;
   resolve: (ok: boolean) => void;
 }
 
@@ -48,12 +58,23 @@ export function useDeleteState(): { ask: (state: State) => Promise<boolean>; dia
   const t = useT();
   const toast = useToast();
   const { role } = useSession();
+  const me = useMe();
+  const admin = useRunsWorkspace();
+  const { run, busy } = useAction();
   const plain = useConfirm();
   const [asking, setAsking] = useState<Asking | null>(null);
 
-  const finish = (state: State, target: State | undefined) => {
+  const finish = (state: State, target: State | undefined, putBack?: () => Promise<void>, paused: Use[] = []) => {
     const undo = removeState(state, target);
-    toast(t('state.deleted', { name: state.name }), { label: t('action.undo'), run: undo });
+    toast(t('state.deleted', { name: state.name }), {
+      label: t('action.undo'),
+      run: () => {
+        undo();
+        // Not before the column is back: a rule may not name one that is gone.
+        resumeUses(paused.filter((use) => use.mine).map((use) => use.id));
+        void putBack?.().catch((error) => toast(failure(error, t)));
+      },
+    });
   };
 
   const ask = async (state: State): Promise<boolean> => {
@@ -62,7 +83,8 @@ export function useDeleteState(): { ask: (state: State) => Promise<boolean>; dia
     // A project keeps one column: a board with none has nowhere to put a card.
     if (!others.length) return false;
     const count = list('task', (task) => task.state_id === state.id).length;
-    if (!count) {
+    const uses = usesOf('state', state.id, { me, admin });
+    if (!count && !uses.length) {
       if (!(await plain.confirm(t('project.deleteStateConfirm', { name: state.name })))) return false;
       // Nothing to move, but the default may still need somewhere to point.
       finish(state, successorState(state, all));
@@ -70,7 +92,10 @@ export function useDeleteState(): { ask: (state: State) => Promise<boolean>; dia
     }
     const targets = others.filter((row) => mayEnter(row.allowed_roles, role));
     const target = successorState(state, [...targets, state]);
-    return new Promise<boolean>((resolve) => setAsking({ state, count, targets, target: target?.id ?? '', resolve }));
+    // The rules go where the cards go, unless somebody says otherwise. That is
+    // a request to the server, so without a connection it is not the default.
+    const choice = navigator.onLine && uses.some((use) => use.mine) ? target?.id ?? null : null;
+    return new Promise<boolean>((resolve) => setAsking({ state, count, targets, target: target?.id ?? '', uses, others, choice, resolve }));
   };
 
   const close = (ok: boolean) => {
@@ -90,30 +115,44 @@ export function useDeleteState(): { ask: (state: State) => Promise<boolean>; dia
               <Button onClick={() => close(false)}>{t('action.cancel')}</Button>
               <Button
                 variant="danger"
-                disabled={!asking.target}
-                onClick={() => {
-                  finish(asking.state, byId('state', asking.target));
+                disabled={busy || (!!asking.count && !asking.target)}
+                onClick={() => void run(async () => {
+                  const { state, choice, uses, count } = asking;
+                  // First, so that nothing is deleted when this fails.
+                  const putBack = choice ? await replaceUses('state', state.id, choice) : undefined;
+                  finish(state, count ? byId('state', asking.target) : successorState(state, [...asking.others, state]), putBack, choice ? [] : uses);
                   close(true);
-                }}
+                })}
               >
-                {t('state.deleteAndMove')}
+                {t(asking.count ? 'state.deleteAndMove' : 'action.delete')}
               </Button>
             </>
           }
         >
-          {asking.targets.length ? (
+          {!asking.count ? (
+            <p className="mt-0">{t('project.deleteStateConfirm', { name: asking.state.name })}</p>
+          ) : asking.targets.length ? (
             <div className={formField}>
               <label htmlFor="state-successor">{t('state.deleteMove', { count: asking.count })}</label>
               <Select
                 id="state-successor"
                 value={asking.target}
-                onChange={(event) => setAsking({ ...asking, target: event.target.value })}
+                onChange={(event) => setAsking({
+                  ...asking, target: event.target.value,
+                  choice: asking.choice === asking.target ? event.target.value : asking.choice,
+                })}
               >
                 {asking.targets.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
               </Select>
             </div>
           ) : (
             <p>{t('state.deleteNoTarget', { count: asking.count })}</p>
+          )}
+          {asking.uses.length > 0 && (
+            <UsedBy
+              kind="state" uses={asking.uses} targets={asking.others} choice={asking.choice}
+              onChoice={(choice) => setAsking({ ...asking, choice })}
+            />
           )}
         </Sheet>
       )}

@@ -12,6 +12,7 @@ import { uid } from '../../kernel/platform/ids.ts';
 import { todayFor } from '../../kernel/i18n/i18n.ts';
 import { serverClock } from '../../kernel/write-path/bootstrap.ts';
 import { canSeeProject, parseIds, writeEntity, type WriteOpts } from '../../kernel/write-path/repo.ts';
+import { labelIn } from './facts.ts';
 
 /** Values a text can refer to when it is about a task. Unknown names are left alone. */
 export function taskVars(task: Row, project: Row | undefined, actorName: string, state: Row | undefined, days = 0): Record<string, string> {
@@ -75,7 +76,9 @@ export function instantiateTemplate(template: Row, options: InstantiateOptions):
     title: fillText(String(template.title ?? template.name ?? ''), vars) || String(template.name ?? ''),
     description: [written, ticks].filter(Boolean).join('\n\n') || null,
     priority: template.priority ?? 'none',
-    labels: parseIds(template.labels),
+    // The label it means where the task lands: a template for the whole
+    // workspace names one by the project it was written in.
+    labels: [...new Set(parseIds(template.labels).flatMap((id) => labelIn(options.projectId, id) ?? []))],
     assignees: people,
     estimate: template.estimate ?? null,
     due_date: dueDays == null ? null : addDays(todayFor(options.actorId), dueDays),

@@ -10,6 +10,7 @@ import { badRequest, flag, forbidden, notFound, readJson, type Ctx, type Router 
 import { uid } from '../../platform/ids.ts';
 import { importCsv } from '../../../adapters/transfer/import.ts';
 import { copyProject, type CopyOptions } from '../../../modules/planning/copy.ts';
+import { carryRules } from '../../../modules/automation/carry.ts';
 import { canSeeSecret } from '../../../modules/secrets/rules/secrets.ts';
 import { openEnvironmentSql } from '../../../modules/secrets/rules/environments.ts';
 import { exportProject, importProject, type ProjectDoc } from '../../../adapters/transfer/transfer.ts';
@@ -456,8 +457,8 @@ export function registerEntityRoutes(router: Router): void {
       parentId: body.parentId,
       teamId: body.teamId,
       include: body.include,
-    });
-    return { project: serialize('project', report.project), counts: report.counts };
+    }, carryRules);
+    return { project: serialize('project', report.project), counts: report.counts, off: report.off };
   });
 
   /**
@@ -520,6 +521,7 @@ export function registerEntityRoutes(router: Router): void {
       // Named rather than counted: "3 files were missing" is a shrug, and
       // "diagram.png was missing" is something somebody can go and find.
       missingFiles: report.missingFiles,
+      off: report.off,
       from,
       notes,
     };

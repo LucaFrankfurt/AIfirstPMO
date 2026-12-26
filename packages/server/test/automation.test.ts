@@ -85,7 +85,43 @@ describe('templates and automations', () => {
     assert.ok(states['In Review'], 'the seeded workflow has a review state');
   });
 
-  it('seeds every project with a feedback template and a rule pointing at review', async () => {
+  it('starts a workspace with one template and one rule for every project, by the column’s name', async () => {
+    const rules = await api(`/api/workspaces/${workspaceId}/automations`);
+    assert.equal(rules.length, 1, 'two projects and one rule');
+    assert.deepEqual([rules[0].project_id, rules[0].enabled, rules[0].created_by], [null, 1, adaId]);
+    assert.equal(rules[0].definition.when.on, 'entered');
+    assert.deepEqual(Object.values(rules[0].definition.names), ['In Review']);
+    const templates = await api(`/api/workspaces/${workspaceId}/templates`);
+    assert.equal(templates.length, 1);
+    assert.deepEqual([templates[0].project_id, templates[0].kind, templates[0].subtasks.length, templates[0].as_subtasks], [null, 'feedback', 3, 0]);
+
+    // It was picked in the starter project and runs in this one.
+    await api(`/api/projects/${projectId}`, { method: 'PATCH', body: { lead_id: linId } });
+    const task = await api(`/api/workspaces/${workspaceId}/tasks`, { body: { project_id: projectId, title: 'Look at me' } });
+    await move(task.id, states['In Review']);
+    const asked = (await tasksIn()).filter((row: any) => row.rule_id === rules[0].id);
+    assert.deepEqual(asked.map((row: any) => [row.project_id, row.assignees]), [[projectId, [linId]]]);
+    assert.match(asked[0].description, /- \[ \] /, 'with the checklist to tick in it');
+    await api(`/api/projects/${projectId}`, { method: 'PATCH', body: { lead_id: adaId } });
+
+    // The rest is about a rule of one project, written the way an older app writes one.
+    await api(`/api/automations/${rules[0].id}`, { method: 'PATCH', body: { enabled: 0 } });
+    for (const row of asked) await api(`/api/tasks/${row.id}`, { method: 'DELETE' });
+    const template = await api(`/api/workspaces/${workspaceId}/templates`, {
+      body: {
+        project_id: projectId, name: 'Feedback request', kind: 'feedback', title: 'Feedback: {title}', description: 'About {url}',
+        subtasks: ['one', 'two', 'three'],
+      },
+    });
+    await api(`/api/workspaces/${workspaceId}/automations`, {
+      body: {
+        project_id: projectId, name: 'Ask for feedback', trigger_kind: 'state_entered', trigger_state_id: states['In Review'],
+        template_id: template.id, recipients: [{ kind: 'lead' }],
+      },
+    });
+  });
+
+  it('reads a rule an older app wrote', async () => {
     const templates = await api(`/api/workspaces/${workspaceId}/templates?project_id=${projectId}`);
     assert.equal(templates.length, 1);
     assert.equal(templates[0].kind, 'feedback');
@@ -206,12 +242,13 @@ describe('templates and automations', () => {
     });
     const secretStates = await api(`/api/workspaces/${workspaceId}/states?project_id=${secret.id}`);
     const review = secretStates.find((s: any) => s.name === 'In Review');
-    const rules = await api(`/api/workspaces/${workspaceId}/automations?project_id=${secret.id}`);
-
     // Ask for a person who is not a member of this private project.
-    await api(`/api/automations/${rules[0].id}`, {
-      method: 'PATCH', body: { recipients: [{ kind: 'user', ref: linId }], exclude_actor: 0 },
-    });
+    const rules = [await api(`/api/workspaces/${workspaceId}/automations`, {
+      body: {
+        project_id: secret.id, name: 'Ask Lin', trigger_kind: 'state_entered', trigger_state_id: review.id, template_id: templateId,
+        recipients: [{ kind: 'user', ref: linId }], exclude_actor: 0,
+      },
+    })];
     const task = await api(`/api/workspaces/${workspaceId}/tasks`, { body: { project_id: secret.id, title: 'Quiet work' } });
     await move(task.id, review.id);
 

@@ -18,6 +18,7 @@ import { Icon } from '../../kernel/design-system/ui/icon';
 import { MenuButton } from '../../kernel/design-system/ui/menu-button';
 import { SectionHeading } from '../../kernel/design-system/ui/section';
 import { useAction, useToast } from '../../kernel/design-system/ui/toast';
+import { byId } from '../../kernel/sync/store';
 import { usePeople } from '../../kernel/identity/session';
 import { GuideHint } from '../guide/hint';
 import { flush } from '../../kernel/sync/sync';
@@ -27,6 +28,7 @@ import { rulesIn } from './mirror';
 import { LogSheet, useAnswer } from './log';
 import { adoptRules, deletedRules, restoreRule, unownedRules, workspaceRuns } from './requests';
 import { RuleRows, useRules } from './rule-list';
+import { SameRules } from './same-rules';
 import { alreadyThere, startFrom, STARTERS, type Starter } from './starters';
 import { Templates } from './templates';
 
@@ -76,12 +78,14 @@ export function AutomationSettings() {
   const canWrite = useCanWrite();
   const { rules, buttons } = useRules();
   const [log, setLog] = useState<'all' | 'problems' | null>(null);
+  const [dropped, setDropped] = useState(0);
   const names = [...rules, ...buttons].map((rule) => rule.name);
   return (
     <>
       <p className="text-body text-muted">{t('rule.intro')}</p>
       <GuideHint to="automation" />
       <Unowned />
+      <SameRules onChange={() => setDropped((now) => now + 1)} />
       <Trouble onOpen={() => setLog('problems')} />
 
       <div className="mb-2 mt-5 flex items-center gap-2">
@@ -102,7 +106,7 @@ export function AutomationSettings() {
       {buttons.length > 0 && <RuleRows rules={buttons} scoped />}
 
       <Templates />
-      <Deleted />
+      <Deleted changed={dropped} />
       {log && (
         <LogSheet
           title={t(log === 'problems' ? 'rule.log.problems' : 'rule.log.title')} named
@@ -149,7 +153,7 @@ function Unowned() {
   );
 }
 
-function Deleted() {
+function Deleted({ changed }: { /** Goes up when rules were deleted or brought back elsewhere on this screen. */ changed: number }) {
   useMinute(); // re-reads the ages below once a minute — `design-system/minute.ts`
   const t = useT();
   const toast = useToast();
@@ -165,7 +169,7 @@ function Deleted() {
     if (!open) return [];
     await flush().catch(() => undefined);
     return deletedRules(workspaceId);
-  }, [workspaceId, open, left]);
+  }, [workspaceId, open, left, changed]);
   if (!canWrite) return null;
   return (
     <div className="mt-6">
@@ -177,8 +181,12 @@ function Deleted() {
         <div className="rule-run" key={row.id}>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-body">{row.name}</span>
+            {/* Ten of one name are told apart by where they ran. */}
             <span className="block text-label text-soft">
-              {t('rule.deletedBy', { name: (row.deleted_by && people.get(row.deleted_by)?.name) || t('rule.history.somebody'), when: relativeTime(row.deleted_at) })}
+              {[
+                row.project_id ? byId('project', row.project_id)?.name : t('rule.everyProject'),
+                t('rule.deletedBy', { name: (row.deleted_by && people.get(row.deleted_by)?.name) || t('rule.history.somebody'), when: relativeTime(row.deleted_at) }),
+              ].filter(Boolean).join(' · ')}
             </span>
           </span>
           {row.version && definitionOf(row) && (

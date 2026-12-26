@@ -85,7 +85,7 @@ describe('why a rule is off', () => {
     assert.deepEqual(said('drafted'), { text: 'Drafted by an assistant, not on yet', waits: true });
     assert.equal(said('redrafted').waits, true);
     assert.deepEqual([said('failed').waits, said('gone:state:To: Review').waits], [false, false]);
-    assert.match(said('gone:state:To: Review').text, /“To: Review” was deleted/, 'a name with a colon in it is a whole name');
+    assert.match(said('gone:state:To: Review').text, /“To: Review” is missing/, 'a name with a colon in it is a whole name');
     for (const locale of ['de', 'fr'] as const) for (const reason of ['drafted', 'redrafted', 'failed']) assert.notEqual(said(reason, locale).text, said(reason).text);
   });
 });

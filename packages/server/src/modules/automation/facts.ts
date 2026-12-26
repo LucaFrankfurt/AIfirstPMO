@@ -165,7 +165,7 @@ export const isOpen = (projectId: unknown): boolean =>
 
 /* ------------------------------------------------------- what an id points at */
 
-const TABLES: Record<RefKind, string> = {
+export const TABLES: Record<RefKind, string> = {
   state: 'states', label: 'labels', project: 'projects', cycle: 'cycles', module: 'modules', user: 'users',
   team: 'teams', template: 'templates', webhook: 'webhooks', field: 'custom_fields',
 };

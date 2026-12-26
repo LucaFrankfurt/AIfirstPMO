@@ -14,7 +14,7 @@ import { api } from '../../kernel/sync/api';
 import { byId, list, useQuery } from '../../kernel/sync/store';
 import { create, remove, update } from '../../kernel/sync/mutations';
 import { pull } from '../../kernel/sync/sync';
-import { useCanWrite, useMembers, useSession } from '../../kernel/identity/session';
+import { useCanWrite, useMe, useMembers, useRunsWorkspace, useSession } from '../../kernel/identity/session';
 import { priorityKey, useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { cn } from '../../kernel/design-system/cn';
 import { Button } from '../../kernel/design-system/ui/button';
@@ -23,7 +23,8 @@ import { EmojiPicker } from '../../kernel/design-system/ui/emoji-picker';
 import { Input, Select, Textarea, checkRow, formField, formRow } from '../../kernel/design-system/ui/field';
 import { Icon } from '../../kernel/design-system/ui/icon';
 import { SectionHeading } from '../../kernel/design-system/ui/section';
-import { Sheet, useConfirm, useDirty } from '../../kernel/design-system/ui/sheet';
+import { Sheet, useDirty } from '../../kernel/design-system/ui/sheet';
+import { useConfirmUsed } from '../../kernel/design-system/ui/used-by';
 import { useToast } from '../../kernel/design-system/ui/toast';
 import { useMayEdit } from './use-may-edit';
 import { Things } from './parts';
@@ -41,7 +42,7 @@ export function Templates({ projectId }: { /** Only this project's and the works
   const { workspaceId } = useSession();
   const canWrite = useCanWrite();
   const mayEdit = useMayEdit();
-  const { confirm, dialog } = useConfirm();
+  const { ask, dialog } = useConfirmUsed({ me: useMe(), admin: useRunsWorkspace() });
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const templates = useQuery(
     () => list('template', (row) => row.workspace_id === workspaceId && !row.archived && (!projectId || !row.project_id || row.project_id === projectId)),
@@ -75,7 +76,9 @@ export function Templates({ projectId }: { /** Only this project's and the works
           templateId={editing === 'new' ? undefined : editing} projectId={projectId}
           onClose={() => setEditing(null)}
           onDelete={async (id, name) => {
-            if (!(await confirm(t('tpl.deleteConfirm', { name })))) return;
+            const own = byId('template', id)?.project_id ?? null;
+            const others = list('template', (row) => row.workspace_id === workspaceId && row.id !== id && !row.archived && (!row.project_id || row.project_id === own));
+            if (!(await ask('template', id, t('tpl.deleteConfirm', { name }), others))) return;
             remove('template', id);
             setEditing(null);
           }}

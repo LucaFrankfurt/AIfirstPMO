@@ -12,13 +12,17 @@
  * imported twice into the same workspace and produce two independent projects
  * rather than one corrupted one.
  */
-import { COLLECTIONS, isPin, maySetColumnRoles, type EntityName } from '@kolibri/shared';
+import {
+  COLLECTIONS, definitionOf, ENTITIES, isPin, labelApplies, maySetColumnRoles, nameKey, refsOf, remapFilters,
+  type EntityName, type Filters, type Label, type RefKind, type Remap,
+} from '@kolibri/shared';
 import { all, get, run, tx, type Row } from '../../kernel/platform/db/index.ts';
 import { badRequest, forbidden, notFound } from '../../kernel/platform/http.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 import { createProject, serverClock } from '../../kernel/write-path/bootstrap.ts';
 import { canSeeProject, coversProjectSql, isWorkspaceAdmin, writeEntity } from '../../kernel/write-path/repo.ts';
 import { activeKind as activeStorageKind } from '../../kernel/files/storage.ts';
+import { carryRules, type LeftOff } from '../../modules/automation/carry.ts';
 
 export const FORMAT = 'kolibri.project/1';
 
@@ -49,8 +53,14 @@ export interface ProjectDoc {
    * exported before there were canvases has none and still imports.
    */
   artboards?: Record<string, unknown>[];
+  /** Its own, and — in a project on its own — the workspace's that its rules file. */
   templates: Record<string, unknown>[];
+  /** Rules and buttons. */
   automations: Record<string, unknown>[];
+  /** The saved views everybody here shares. Optional: a file from before they travelled has none. */
+  views?: Record<string, unknown>[];
+  /** What its rules call things that are not in the file, so an import can say what it misses. */
+  names?: Record<string, string>;
   time_entries: Record<string, unknown>[];
   /**
    * The plan as it was promised, which is the half of a Gantt chart that is
@@ -123,8 +133,23 @@ export function repin(raw: unknown, to: (id: unknown) => string | null | undefin
   return board ? { ...anchor, board } : null;
 }
 
+/** A rule without who wrote it and how it fared: those are this instance's. `saved_at` stays, as the version a private project let in. */
+export const cleanRule = (row: Row): Record<string, unknown> => {
+  const { created_by: _by, saved_by: _saved, saved_role: _role, failures: _failures, last_run_day: _day, ...rest } = clean(row);
+  return rest;
+};
+
 const live = (table: string, where: string, ...params: unknown[]): Row[] =>
   all<Row>(`SELECT * FROM ${table} WHERE ${where} AND deleted_at IS NULL`, ...params);
+
+/** Those of these that belong to the whole workspace. */
+const byIds = (table: string, ids: readonly string[]): Row[] =>
+  live(table, `project_id IS NULL AND id IN (SELECT value FROM json_each(?))`, JSON.stringify([...new Set(ids)]));
+
+export function filtersOf(raw: unknown): Filters {
+  if (raw && typeof raw === 'object') return raw as Filters;
+  try { return (JSON.parse(String(raw ?? '{}')) ?? {}) as Filters; } catch { return {}; }
+}
 
 /* ---------------------------------------------------------------- the blobs */
 
@@ -195,6 +220,28 @@ export function describeFiles(hashes: Iterable<string>): FileRef[] {
   return out;
 }
 
+/**
+ * What to call the things a rule names that are not in the file with it.
+ *
+ * Only what every member may read: a rule can move work into a private
+ * project, and the file is one somebody emails.
+ */
+export function namesBeside(rules: readonly Record<string, unknown>[], has: (kind: RefKind, id: string) => boolean): Record<string, string> {
+  const names: Record<string, string> = {};
+  for (const row of rules) {
+    const definition = definitionOf(row);
+    if (!definition) continue;
+    for (const { kind, id } of refsOf(definition)) {
+      if (kind === 'user' || names[id] || has(kind, id)) continue;
+      const found = get<Row>(`SELECT * FROM ${ENTITIES[kind].table} WHERE id = ?`, id);
+      const projectId = kind === 'project' ? id : (found?.project_id as string | null) ?? null;
+      const open = !projectId || !!get(`SELECT 1 FROM projects WHERE id = ? AND visibility = 'public'`, projectId);
+      if (found?.name && open) names[id] = String(found.name);
+    }
+  }
+  return names;
+}
+
 export interface ExportOptions {
   /**
    * Include the cycles and modules this project *shares* with others.
@@ -219,6 +266,25 @@ export function exportProject(workspaceId: string, projectId: string, options: E
   // exporting it hands its contents to whoever opens the file.
   const channels = live('channels', 'project_id = ? AND is_private = 0', projectId);
   const workspace = get<Row>(`SELECT name FROM workspaces WHERE id = ?`, workspaceId);
+
+  const pages = live('pages', 'project_id = ?', projectId);
+  const rules = live('automations', 'project_id = ?', projectId);
+  const refs = rules.flatMap((row) => { const definition = definitionOf(row); return definition ? refsOf(definition) : []; });
+  // Not somebody's own: the file goes to other people.
+  const views = shared ? live('views', 'project_id = ? AND shared = 1', projectId) : [];
+  const templates = [
+    ...live('templates', 'project_id = ?', projectId),
+    ...(shared ? byIds('templates', refs.filter((ref) => ref.kind === 'template').map((ref) => ref.id)) : []),
+  ];
+  /* The labels of the whole workspace that anything in here wears or names.
+     Without them a project whose labels were merged into the workspace's would
+     leave with none on its tasks. */
+  const worn = new Set([
+    ...[...tasks, ...pages, ...templates].flatMap((row) => list(row.labels)),
+    ...refs.filter((ref) => ref.kind === 'label').map((ref) => ref.id),
+    ...views.flatMap((view) => { const { label, not } = filtersOf(view.filters); return [...label ?? [], ...not?.label ?? []]; }),
+  ]);
+  const labels = [...live('labels', 'project_id = ?', projectId), ...(shared ? byIds('labels', [...worn]) : [])];
 
   const people = all<Row>(
     `SELECT u.id, u.name, u.email FROM users u
@@ -256,7 +322,7 @@ export function exportProject(workspaceId: string, projectId: string, options: E
     source: { workspace: String(workspace?.name ?? '') },
     project: clean(project),
     states: live('states', 'project_id = ?', projectId).map(clean),
-    labels: live('labels', 'project_id = ?', projectId).map(clean),
+    labels: labels.map(clean),
     /* Its own fields, plus every shared one it asks (KOL-15) — or its tasks'
        answers to those would import pointing at nothing. Like a shared cycle,
        a shared field lands as the imported project's own: the other projects
@@ -308,10 +374,11 @@ export function exportProject(workspaceId: string, projectId: string, options: E
       .filter((relation) => taskIds.has(String(relation.related_task_id)))
       .map(clean),
     comments: live('comments', 'task_id IN (SELECT id FROM tasks WHERE project_id = ?) OR page_id IN (SELECT id FROM pages WHERE project_id = ?)', projectId, projectId).map(clean),
-    pages: live('pages', 'project_id = ?', projectId).map(clean),
+    pages: pages.map(clean),
     artboards: live('artboards', 'page_id IN (SELECT id FROM pages WHERE project_id = ?)', projectId).map(clean),
-    templates: live('templates', 'project_id = ?', projectId).map(clean),
-    automations: live('automations', 'project_id = ?', projectId).map(clean),
+    templates: templates.map(clean),
+    automations: rules.map(cleanRule),
+    views: views.map(clean),
     time_entries: live('time_entries', 'project_id = ?', projectId).map(clean),
     baselines: live('baselines', 'project_id = ?', projectId).map(clean),
     channels: channels.map(clean),
@@ -322,6 +389,9 @@ export function exportProject(workspaceId: string, projectId: string, options: E
     members: live('project_members', 'project_id = ?', projectId).map(clean),
     people,
   };
+
+  const inside = new Set([projectId, ...[doc.states, doc.labels, doc.fields, doc.cycles, doc.modules, doc.templates].flat().map((row) => String(row.id))]);
+  doc.names = namesBeside(rules, (_, id) => inside.has(id));
 
   /* The blobs last, because the answer is "every file any of the above links
      to" and that is only knowable once the above exists. */
@@ -373,6 +443,12 @@ export interface ImportOptions {
    * file would create its own copy of the fortnight they all run.
    */
   seed?: Map<string, string>;
+  /**
+   * Leave the rules and saved views to the caller. The workspace importer
+   * reads them once every project is there: a rule may file into one that
+   * comes later in the file.
+   */
+  rulesLater?: boolean;
 }
 
 export interface ImportReport {
@@ -384,6 +460,8 @@ export interface ImportReport {
   updated: number;
   /** Files the document refers to whose bytes are nowhere on this instance. */
   missingFiles: string[];
+  /** Rules that arrived switched off, and what each one misses here. */
+  off: LeftOff[];
   /**
    * Document id → the id it was written under. The workspace importer needs
    * it to reconnect what spans two projects and so belongs in neither
@@ -420,7 +498,7 @@ export function importProject(workspaceId: string, actorId: string, doc: Project
   if (!doc.project || typeof doc.project !== 'object') throw badRequest('The file has no project in it');
   requireRows(doc, [
     'people', 'states', 'labels', 'fields', 'cycles', 'modules', 'tasks', 'pages', 'artboards', 'relations',
-    'field_values', 'comments', 'templates', 'automations', 'time_entries', 'channels', 'messages', 'baselines',
+    'field_values', 'comments', 'templates', 'automations', 'views', 'time_entries', 'channels', 'messages', 'baselines',
     'members', 'attachments', 'files',
   ]);
 
@@ -502,17 +580,17 @@ export function importProject(workspaceId: string, actorId: string, doc: Project
      */
     const byName = (table: string): Map<string, string> =>
       merging
-        ? new Map(live(table, 'project_id = ?', projectId).map((row) => [String(row.name ?? '').trim().toLowerCase(), String(row.id)]))
+        ? new Map(live(table, 'project_id = ?', projectId).map((row) => [nameKey(row.name as string), String(row.id)]))
         : new Map();
 
     const writeNamed = (entity: EntityName, existing: Map<string, string>, row: Record<string, unknown>, extra: Record<string, unknown>): string => {
-      const match = existing.get(String(row.name ?? '').trim().toLowerCase());
+      const match = existing.get(nameKey(String(row.name ?? '')));
       if (match) {
         if (row.id) map.set(String(row.id), match);
         return match;
       }
       const id = write(entity, row, extra);
-      existing.set(String(row.name ?? '').trim().toLowerCase(), id);
+      existing.set(nameKey(String(row.name ?? '')), id);
       return id;
     };
 
@@ -525,7 +603,14 @@ export function importProject(workspaceId: string, actorId: string, doc: Project
     const setsRoles = maySetColumnRoles((project.lead_id as string) ?? null, actorId, isWorkspaceAdmin(workspaceId, actorId));
     const states = byName('states');
     for (const row of doc.states ?? []) writeNamed('state', states, row, setsRoles ? {} : { allowed_roles: [] });
-    const labels = byName('labels');
+    // The project's own before the workspace's, where both have the word — and
+    // the workspace's before a new one, merging or not: a "Bug" for this one
+    // project beside everybody's is what merging them was for.
+    const labels = new Map([
+      ...live('labels', 'workspace_id = ? AND project_id IS NULL', workspaceId).filter((label) => labelApplies(label as unknown as Label, 'task'))
+        .map((label) => [nameKey(String(label.name)), String(label.id)] as const),
+      ...byName('labels'),
+    ]);
     for (const row of doc.labels ?? []) writeNamed('label', labels, row, {});
     // `projects` cleared for the same reason the cycles' is, below.
     const fields = byName('custom_fields');
@@ -543,8 +628,11 @@ export function importProject(workspaceId: string, actorId: string, doc: Project
     // Only on a fresh project. A merge that repointed the target's default
     // state would change where every *future* task lands, which is not
     // something importing a file should quietly decide.
-    if (!merging && doc.project.default_state_id) {
-      writeEntity('project', projectId, { default_state_id: to(doc.project.default_state_id) }, opts());
+    if (!merging && (doc.project.default_state_id || doc.project.arrival_state_id || doc.project.rule_channels)) {
+      writeEntity('project', projectId, {
+        default_state_id: to(doc.project.default_state_id), arrival_state_id: to(doc.project.arrival_state_id),
+        rule_channels: doc.project.rule_channels ?? null,
+      }, opts());
     }
 
     /* -------------------------------------------------------------- tasks */
@@ -666,18 +754,15 @@ export function importProject(workspaceId: string, actorId: string, doc: Project
       });
     }
 
+    // On a merge the template that is there by that name is the one meant, as
+    // for a state: reading a project's own export again is not a second copy.
+    const templates = byName('templates');
     for (const row of doc.templates ?? []) {
-      write('template', row, {
+      writeNamed('template', templates, row, {
         assignees: whoList(row.assignees),
         labels: list(row.labels).map(to).filter(Boolean),
         target_project_id: to(row.target_project_id),
-      });
-    }
-    for (const row of doc.automations ?? []) {
-      write('automation', row, {
-        trigger_state_id: to(row.trigger_state_id),
-        template_id: to(row.template_id),
-        recipients: remapRecipients(row.recipients, who),
+        created_by: actorId,
       });
     }
     for (const row of doc.time_entries ?? []) {
@@ -730,6 +815,29 @@ export function importProject(workspaceId: string, actorId: string, doc: Project
       write('projectMember', row, { user_id: user });
     }
 
+    /* ----------------------------------------------- the rules and views */
+
+    // Once everything one can name is here, and whoever is on a private
+    // project is on it.
+    let off: LeftOff[] = [];
+    if (!options.rulesLater) {
+      const remap = remapOf(to, who);
+      const views = byName('views');
+      for (const row of doc.views ?? []) {
+        writeNamed('view', views, row, {
+          team_id: to(row.team_id), owner_id: who(row.owner_id) ?? actorId, filters: remapFilters(filtersOf(row.filters), remap).value,
+        });
+      }
+      if (!merging && to(doc.project.default_view_id)) {
+        writeEntity('project', projectId, { default_view_id: to(doc.project.default_view_id) }, opts());
+      }
+      const carried = carryRules(doc.automations ?? [], {
+        workspaceId, userId: actorId, projectId, remap, nameOf: calledIn(doc), skipSame: merging,
+      });
+      if (carried.count) bump('automations', carried.count);
+      ({ off } = carried);
+    }
+
     /* ---------------------------------------------------------- the files */
 
     const missingFiles = linkFiles(workspaceId, actorId, doc, options.restored);
@@ -766,6 +874,7 @@ export function importProject(workspaceId: string, actorId: string, doc: Project
       unmatched,
       updated,
       missingFiles: describeMissing(doc, missingFiles),
+      off,
       map,
     };
   });
@@ -848,22 +957,20 @@ const list = (raw: unknown): string[] => {
   }
 };
 
-/** A rule's recipients keep their *kind*; only the ids in them are rewritten. */
-function remapRecipients(raw: unknown, who: (id: unknown) => string | null): unknown[] {
-  let parsed: unknown = raw;
-  if (typeof raw === 'string') {
-    try { parsed = JSON.parse(raw); } catch { return []; }
-  }
-  if (!Array.isArray(parsed)) return [];
-  return parsed
-    .map((entry) => {
-      const recipient = entry as { kind?: string; ref?: string };
-      if (recipient?.kind !== 'user') return recipient;
-      const match = who(recipient.ref);
-      return match ? { ...recipient, ref: match } : null;
-    })
-    .filter(Boolean) as unknown[];
-}
+/**
+ * What an id in the file means here: the row it was written as, or the person
+ * it was matched to. Anything else has no counterpart, even an id that happens
+ * to name something here — a file is never trusted with one.
+ */
+export const remapOf = (to: (id: unknown) => string | null, who: (id: unknown) => string | null): Remap =>
+  (kind, id) => (kind === 'user' ? who(id) : to(id));
+
+/** What the file says something outside it is called. */
+export const calledIn = (doc: { people?: { id: string; name: string; email: string }[]; names?: Record<string, string> }) =>
+  (kind: RefKind, id: string): string | undefined => {
+    const name = kind === 'user' ? doc.people?.find((person) => person.id === id)?.name : doc.names?.[id];
+    return typeof name === 'string' ? name.slice(0, 120) : undefined;
+  };
 
 /** A `{ id: value }` map whose *keys* are ids, rewritten to the new ones. */
 function remapKeys(raw: unknown, to: (id: unknown) => string | null): Record<string, unknown> {

@@ -1,0 +1,237 @@
+/**
+ * Ten rules that say one thing, offered as one.
+ *
+ * Every project used to start with a rule of its own asking for feedback, and
+ * a template of its own for it to file. Nobody wrote ten rules; they are one
+ * rule, ten times, and a change to it is ten changes.
+ *
+ * What "the same" means is strict, because the person who agrees reads one
+ * sentence and gives up ten rules for it: the definitions are compared with
+ * every column and label read as its name and every template as what it says,
+ * and then the one rule is spelt out again for each project, by the function
+ * the engine uses, and has to come to exactly the rule that was there. A rule
+ * that is off is not offered, and a project where nothing like it runs today
+ * is named as an exception in the new one: agreeing switches nothing on.
+ *
+ * The old rules go to the list of deleted ones and can be brought back.
+ */
+import {
+  definitionOf, nameKey, remapRule, subjectOf, type Filters, type RefKind, type Remap, type RuleDefinition,
+} from '@kolibri/shared';
+import { all, get, run, tx, type Row } from '../../kernel/platform/db/index.ts';
+import { conflict, notFound } from '../../kernel/platform/http.ts';
+import { uid } from '../../kernel/platform/ids.ts';
+import { serverClock } from '../../kernel/write-path/bootstrap.ts';
+import { canSeeProject, deleteEntity, parseIds, writeEntity, type WriteOpts } from '../../kernel/write-path/repo.ts';
+import { columnIn, labelIn, TABLES } from './facts.ts';
+import { mayEditRule, versionsOf } from './rules/automation.ts';
+import { namesRef, replaceRefs, restoreVersion, saveRule } from './save.ts';
+
+export interface SameRules {
+  /** What the one rule would be called and say. */
+  name: string;
+  definition: RuleDefinition;
+  /** The rules it replaces, and where each one runs. */
+  rules: { id: string; project: { id: string; name: string } }[];
+  /** Projects it could run in and does not today. They are left out by name. */
+  except: { id: string; name: string }[];
+}
+
+/** One text for one meaning: keys in order, and an answer that was left out the same as its default. */
+function flat(value: unknown): string {
+  const tidy = (part: unknown): unknown => {
+    if (Array.isArray(part)) return part.map(tidy);
+    if (!part || typeof part !== 'object') return part;
+    return Object.fromEntries(Object.entries(part)
+      .filter(([, one]) => one !== undefined && one !== null && one !== false && one !== '' && !(Array.isArray(one) && !one.length))
+      .sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, one]) => [key, tidy(one)]));
+  };
+  return JSON.stringify(tidy(value));
+}
+
+const says = (definition: RuleDefinition): string => flat({ ...definition, names: undefined });
+
+const TEXT = ['kind', 'icon', 'title', 'description', 'priority', 'estimate', 'due_in_days'] as const;
+
+/** What a template files, whichever project's it is; null where it names something of that project alone. */
+function templateSays(row: Row, projectId: string): string | null {
+  if (row.deleted_at || Number(row.archived ?? 0)) return null;
+  const labels = parseIds(row.labels).map((id) => get<Row>(`SELECT name FROM labels WHERE id = ? AND deleted_at IS NULL`, id)?.name);
+  if (labels.some((name) => !name)) return null;
+  return flat({
+    ...Object.fromEntries(TEXT.map((field) => [field, row[field] ?? null])),
+    name: nameKey(String(row.name)),
+    labels: labels.map((name) => nameKey(String(name))).sort(),
+    assignees: parseIds(row.assignees), subtasks: parseIds(row.subtasks), as_subtasks: Number(row.as_subtasks ?? 1),
+    // Filing into its own project is what it does anyway.
+    target: row.target_project_id === projectId ? null : row.target_project_id ?? null,
+  });
+}
+
+/** Ids read as what they mean. Null when one means nothing outside this project. */
+function meaning(definition: RuleDefinition, projectId: string): string | null {
+  let private_ = false;
+  const { value } = remapRule(definition, (kind, id) => {
+    if (kind === 'user' || kind === 'team') return id;
+    const row = get<Row>(`SELECT * FROM ${TABLES[kind]} WHERE id = ?`, id);
+    if (!row || row.deleted_at) { private_ = true; return id; }
+    if (kind === 'state' && row.project_id === projectId) return `state:${nameKey(String(row.name))}`;
+    if (kind === 'label') return `label:${nameKey(String(row.name))}`;
+    if (kind === 'template') {
+      const text = templateSays(row, projectId);
+      if (text === null) private_ = true;
+      return `template:${text}`;
+    }
+    if ((kind === 'project' ? row.id : row.project_id) === projectId) private_ = true;
+    return id;
+  });
+  return private_ ? null : says(value);
+}
+
+/** The id each name stands for in this project, as the engine will look it up. */
+const spelt = (projectId: string): Remap => (kind: RefKind, id) => (
+  kind === 'state' ? columnIn(projectId, id) : kind === 'label' ? labelIn(projectId, id)
+    : kind === 'template' ? templateSays(get<Row>(`SELECT * FROM templates WHERE id = ?`, id) ?? {}, projectId) : id
+);
+const itself = (projectId: string): Remap => (kind, id) => (kind === 'template' ? spelt(projectId)(kind, id) : id);
+
+/** The columns it waits for all exist here, so it could run here. */
+const couldRun = (definition: RuleDefinition, projectId: string): boolean => {
+  const { when } = definition;
+  return (when.on === 'entered' || when.on === 'waiting') && when.states?.length ? when.states.some((id) => columnIn(projectId, id)) : true;
+};
+
+export function sameRules(workspaceId: string, userId: string): SameRules[] {
+  // Open to the whole workspace, because that is where a rule for it runs. A
+  // private project keeps its own: the one rule would stop at its door.
+  const projects = new Map(all<Row>(
+    `SELECT id, name, is_container FROM projects WHERE workspace_id = ? AND visibility = 'public' AND deleted_at IS NULL ORDER BY created_at`, workspaceId,
+  ).filter((project) => canSeeProject(userId, String(project.id))).map((project) => [String(project.id), project]));
+
+  const groups = new Map<string, { row: Row; definition: RuleDefinition }[]>();
+  for (const row of all<Row>(
+    `SELECT * FROM automations WHERE workspace_id = ? AND enabled = 1 AND project_id IS NOT NULL AND deleted_at IS NULL ORDER BY sort_order, created_at`, workspaceId,
+  )) {
+    const projectId = String(row.project_id);
+    const definition = projects.has(projectId) ? definitionOf(row) : null;
+    if (!definition || definition.when.on === 'button') continue;
+    const means = meaning(definition, projectId);
+    if (means) groups.set(means, [...groups.get(means) ?? [], { row, definition }]);
+  }
+
+  return [...groups.values()].flatMap((alike) => {
+    const base = alike[0];
+    const members = alike.filter(({ row, definition }) => {
+      const projectId = String(row.project_id);
+      return says(remapRule(base.definition, spelt(projectId)).value) === says(remapRule(definition, itself(projectId)).value);
+    });
+    // Two in one project are not one rule in two places.
+    const where = new Set(members.map(({ row }) => String(row.project_id)));
+    if (where.size < 2 || where.size !== members.length) return [];
+    const except = [...projects.values()].filter((project) => (
+      !where.has(String(project.id)) && !Number(project.is_container ?? 0) && couldRun(base.definition, String(project.id))
+    ));
+    // A project can only be left out by a condition on a task.
+    if (except.length && subjectOf(base.definition.when) !== 'task') return [];
+    const named = (project: Row) => ({ id: String(project.id), name: String(project.name) });
+    return [{
+      name: commonest(members.map(({ row }) => String(row.name))),
+      definition: leavingOut(base.definition, except.map((project) => String(project.id))),
+      rules: members.map(({ row }) => ({ id: String(row.id), project: named(projects.get(String(row.project_id))!) })),
+      except: except.map(named),
+    }];
+  });
+}
+
+const commonest = (names: string[]): string => {
+  const votes = new Map<string, number>();
+  for (const name of names) votes.set(name, (votes.get(name) ?? 0) + 1);
+  return [...votes].reduce((best, entry) => (entry[1] > best[1] ? entry : best))[0];
+};
+
+/** The same rule, except in these projects. Each alternative says so, because any one of them is enough. */
+function leavingOut(definition: RuleDefinition, projects: string[]): RuleDefinition {
+  if (!projects.length) return definition;
+  const without = (filters: Filters): Filters => ({ ...filters, not: { ...filters.not, project: [...new Set([...filters.not?.project ?? [], ...projects])] } });
+  return { ...definition, if: definition.if.length ? definition.if.map(without) : [without({})] };
+}
+
+/**
+ * Put one rule in the place of these.
+ *
+ * `rules` is the list somebody was shown. It is worked out again here, and a
+ * list that is no longer the answer is refused: a rule changed since the
+ * preview is one nobody has agreed to give up.
+ */
+export function replaceSame(workspaceId: string, userId: string, rules: readonly string[]): { rule: Row; replaced: string[]; templates: number } {
+  return tx(() => {
+    const wanted = new Set(rules);
+    const group = sameRules(workspaceId, userId).find((one) => one.rules.length === wanted.size && one.rules.every(({ id }) => wanted.has(id)));
+    if (!group) throw conflict('These rules have changed since you looked. Look again before you replace them.');
+    const opts = (): WriteOpts => ({ workspaceId, actorId: userId, hlc: serverClock.now(), system: true });
+
+    // One template for all of them first, so that the old rules leave naming
+    // the one that stays, and one brought back later still has it.
+    const old = [...new Set(group.rules.flatMap(({ id }) => {
+      const definition = definitionOf(get<Row>(`SELECT * FROM automations WHERE id = ?`, id)!);
+      return definition ? definition.then.flatMap((step) => (step.do === 'file' ? [step.template] : [])) : [];
+    }))].map((id) => get<Row>(`SELECT * FROM templates WHERE id = ?`, id)!);
+    const kept = new Map<string, string>();
+    const into = new Map<string, string>();
+    for (const row of [...old].sort((a, b) => Number(!!a.project_id) - Number(!!b.project_id))) {
+      const text = templateSays(row, String(row.project_id ?? ''))!;
+      if (!kept.has(text)) {
+        if (!row.project_id) kept.set(text, String(row.id));
+        else {
+          const { id: _id, created_at: _c, updated_at: _u, seq: _s, clocks: _k, deleted_at: _d, ...rest } = row;
+          const id = uid();
+          writeEntity('template', id, {
+            ...rest, project_id: null, target_project_id: row.target_project_id === row.project_id ? null : row.target_project_id, created_by: userId,
+          }, opts());
+          kept.set(text, id);
+        }
+      }
+      if (kept.get(text) !== row.id) into.set(String(row.id), kept.get(text)!);
+    }
+    const quiet = { actorId: userId, system: true };
+    if (into.size) replaceRefs(workspaceId, (kind, id) => (kind === 'template' ? into.get(id) ?? id : id), quiet, { same: true });
+
+    const definition = remapRule(group.definition, (kind, id) => (kind === 'template' ? into.get(id) ?? id : id)).value;
+    const made = saveRule(workspaceId, userId, null, { name: group.name, project_id: null, definition, enabled: true });
+    // In the place of the first of them: the order decides which of two rules moves a task.
+    const first = get<Row>(`SELECT sort_order FROM automations WHERE id = ?`, group.rules[0].id)!;
+    const rule = writeEntity('automation', String(made.id), { sort_order: first.sort_order }, opts()).row;
+    for (const { id } of group.rules) {
+      // What one of them has dealt with is dealt with: "at most once" is a promise about the task.
+      run(`INSERT OR IGNORE INTO rule_marks (rule_id, mark, ref, created_at) SELECT ?, mark, ref, created_at FROM rule_marks WHERE rule_id = ?`, rule.id, id);
+      deleteEntity('automation', id, opts());
+    }
+    let templates = 0;
+    for (const id of into.keys()) {
+      if (namesRef(workspaceId, 'template', id)) continue;
+      deleteEntity('template', id, opts());
+      templates++;
+    }
+    return { rule, replaced: group.rules.map(({ id }) => id), templates };
+  });
+}
+
+/** Back to one each, in one press: the new rule goes and the old ones return as they were. */
+export function undoSame(workspaceId: string, userId: string, ruleId: string, replaced: readonly string[]): number {
+  return tx(() => {
+    const rule = get<Row>(`SELECT * FROM automations WHERE id = ? AND workspace_id = ? AND project_id IS NULL AND deleted_at IS NULL`, ruleId, workspaceId);
+    if (!rule || !mayEditRule(rule, userId)) throw notFound('Rule not found');
+    let back = 0;
+    for (const id of replaced) {
+      const old = get<Row>(`SELECT * FROM automations WHERE id = ? AND workspace_id = ? AND deleted_at IS NOT NULL`, id, workspaceId);
+      const [version] = old ? versionsOf(id, userId) : [];
+      if (!old || !version) continue;
+      restoreVersion(old, { ...version, snapshot: JSON.stringify(version.snapshot) }, userId);
+      // What the one rule did meanwhile, the old one need not do again.
+      run(`INSERT OR IGNORE INTO rule_marks (rule_id, mark, ref, created_at) SELECT ?, mark, ref, created_at FROM rule_marks WHERE rule_id = ?`, id, ruleId);
+      back++;
+    }
+    if (back) deleteEntity('automation', ruleId, { workspaceId, actorId: userId, hlc: serverClock.now(), system: true });
+    return back;
+  });
+}

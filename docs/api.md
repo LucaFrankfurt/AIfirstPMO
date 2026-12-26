@@ -312,6 +312,17 @@ one. `group_by` takes `field:<field_id>` alongside the usual `state`, `type` and
 `select`, `multi_select`, `checkbox` and `person` are offered, because grouping by a note is one
 heading per task.
 
+### Labels, once
+
+| | |
+|---|---|
+| `POST /api/workspaces/:ws/labels/merge` | labels of the same name, case and accents aside, become one for the whole workspace. **Looks by default**: `{ groups, last }`, with the labels, projects, tasks and pages of each group. `{ "names": ["bug"], "dry_run": false }` (or `ids`) does it |
+| `POST /api/workspaces/:ws/labels/merge/:id/undo` | takes one back, within 30 days, by whoever merged or an administrator |
+
+Tasks, pages, saved views, templates, rules and buttons get the one id. Nobody is notified, no rule
+or webhook runs, and no task counts as changed. Only labels of projects the caller can open are merged,
+and no other project is named.
+
 ### Page bodies
 
 A page carries both `content` — plain text, which is what to read and what to write — and `body`,
@@ -636,7 +647,10 @@ curl -X POST "$URL/api/import/archive?workspace=$WS" \
 
 An import reports what did *not* land as well as what did: `unmatched` names people with no account
 here, and `missingFiles` names files whose bytes are nowhere on this instance. A merge also reports
-`updated` — how many tasks landed on one the project already had.
+`updated` — how many tasks landed on one the project already had. `off` lists the rules that arrived
+switched off, as `{ rule, kind, name }`: what kind of thing each one misses here and what it was
+called, or `rights`, `incomplete` or `unreadable` where the rule itself is the reason. A project copy
+(`POST /api/workspaces/:ws/projects/:id/copy`) answers with the same list.
 
 ### Snapshots
 

@@ -159,8 +159,8 @@ The import asks, because the two are genuinely different operations:
 touched by a bad file, which is what makes it safe to try — and it is what every
 import did before there was a choice.
 
-**This project** merges, and only into a project you can open. A state, label, field, cycle or module whose *name* is
-already in the project is the one the incoming rows land on, with its own colour
+**This project** merges, and only into a project you can open. A state, label, field, cycle, module,
+template or saved view whose *name* is already in the project is the one the incoming rows land on, with its own colour
 and order left exactly as the team set them: somebody merging a file into a live
 project wants its tasks, not its opinion about what colour "In Progress" is. The
 project's default state is left alone for the same reason — repointing it would
@@ -171,6 +171,15 @@ what makes re-importing an export of this project an update rather than a second
 copy of it. A file from another tool has no such identifier, so everything in it
 is added: importing it twice adds it twice. That is the honest behaviour rather
 than a guess at which two titles are the same task.
+
+A label the whole workspace has by that name is used in either case, so an
+import does not bring back the second "Bug" somebody has just merged.
+
+**Rules and buttons** arrive with every column, label and template they name
+rewritten, and as whoever pressed import: they may do what that person may have
+a rule do. A rule that names something with no counterpart here — a connection,
+another project — arrives switched off and is listed with what it misses.
+Merging leaves out a rule that is there already, word for word.
 
 A merge reports how many landed on a task that was already there, so the number
 can be checked rather than assumed.

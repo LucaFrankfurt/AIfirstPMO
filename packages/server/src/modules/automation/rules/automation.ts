@@ -97,6 +97,13 @@ export const ruleRules = {
       throw forbidden(existing.project_id ? 'That project is private' : 'A rule for the whole workspace is changed by whoever wrote it or an administrator');
     }
     if (opts.op === 'delete') return;
+    // Switched off because it could not work, or because whoever brought it
+    // along may not have it run. Whoever switches it on is asked what they
+    // would be asked if they had written it.
+    if (existing && Number(values.enabled ?? 0) === 1 && !Number(existing.enabled) && existing.paused_reason && existing.paused_reason !== 'failed') {
+      const stored = definitionFor(existing);
+      if (stored) guardDefinition(workspaceId, (existing.project_id as string | null) ?? null, opts.actorId, stored);
+    }
     const says = !existing || touches(values, [...FLAT, 'project_id'], existing);
     // Switched back on: something it needs may be gone, and that is why it was
     // off. Asked for nobody in particular, since being off changed nothing
@@ -127,6 +134,11 @@ export const ruleRules = {
       stamp('saved_at', Date.now());
     }
     if (Number(values.enabled ?? 0) === 1 && (!existing || !Number(existing.enabled))) {
+      // It is theirs then, and runs with their role: that is what was missing.
+      if (existing?.paused_reason === 'rights') {
+        stamp('saved_by', opts.actorId);
+        values.saved_role = roleOf(opts.workspaceId, opts.actorId);
+      }
       stamp('paused_reason', null);
     }
   },

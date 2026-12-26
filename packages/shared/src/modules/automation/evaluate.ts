@@ -74,6 +74,9 @@ export function widen(filters: Filters, alike: (kind: 'state' | 'label', id: ID)
   return out;
 }
 
+/** A name without the differences nobody means: case, accents, a space at the end. */
+export const nameKey = (name: string | null | undefined): string => fold(name ?? '').trim();
+
 /** Whether two names are the same word to whoever typed them. */
 export const sameName = (a: string | null | undefined, b: string | null | undefined): boolean =>
-  !!a && !!b && fold(a).trim() === fold(b).trim();
+  !!a && !!b && nameKey(a) === nameKey(b);

@@ -9,7 +9,7 @@
  */
 import type { Automation, Filters, RuleDefinition } from '@kolibri/shared';
 import { api } from '../../kernel/sync/api';
-import { pull } from '../../kernel/sync/sync';
+import { flush, pull } from '../../kernel/sync/sync';
 
 export interface RuleDraft {
   name: string;
@@ -95,6 +95,26 @@ export async function restoreRule(id: string, version: string): Promise<void> {
 export const unownedRules = (workspaceId: string): Promise<Automation[]> => api.get(`/api/workspaces/${workspaceId}/rules/unowned`);
 export async function adoptRules(workspaceId: string): Promise<void> {
   await api.post(`/api/workspaces/${workspaceId}/rules/unowned`);
+  await pull();
+}
+
+/** Rules several projects have word for word, and the one that would do for all of them. */
+export interface SameRules {
+  name: string;
+  definition: RuleDefinition;
+  rules: { id: string; project: { id: string; name: string } }[];
+  /** Projects it could run in and does not today: the one rule leaves them out by name. */
+  except: { id: string; name: string }[];
+}
+export const sameRules = (workspaceId: string): Promise<SameRules[]> => api.get(`/api/workspaces/${workspaceId}/rules/same`);
+export async function replaceSame(workspaceId: string, rules: string[]): Promise<{ rule: Automation; replaced: string[] }> {
+  await flush();
+  const done = await api.post<{ rule: Automation; replaced: string[] }>(`/api/workspaces/${workspaceId}/rules/same`, { rules });
+  await pull();
+  return done;
+}
+export async function undoSame(workspaceId: string, rule: string, replaced: string[]): Promise<void> {
+  await api.post(`/api/workspaces/${workspaceId}/rules/same/undo`, { rule, replaced });
   await pull();
 }
 

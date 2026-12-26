@@ -21,7 +21,7 @@ sidebar:
 | **Identifier** | `WEB-42`. The project key plus a number that is never reused |
 | **Intake** | A public form whose submissions wait in a queue — see [intake forms](/people/intake/) |
 | **Key** | Two to five letters that prefix every task in a project |
-| **Label** | A project's own vocabulary. A task wears any number |
+| **Label** | A word for what a task or page is about, for one project or the whole workspace. A task wears any number |
 | **Module** | A milestone that may span several cycles — see [modules](/planning/modules/) |
 | **MCP** | Model Context Protocol. How an assistant talks to Kolibri — see [connecting an assistant](/beyond/assistant/) |
 | **Outbox** | The queue of changes made on your device that have not reached the server yet — see [working offline](/beyond/offline/) |

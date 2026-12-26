@@ -36,6 +36,8 @@ import { registerShareRoutes } from './adapters/share/routes/share.ts';
 import { registerSyncRoutes } from './kernel/sync/routes/sync.ts';
 import { registerSupportRoutes } from './modules/support/routes/support.ts';
 import { registerRuleRoutes } from './modules/automation/routes/rules.ts';
+import { registerRuleTidyRoutes } from './modules/automation/routes/tidy.ts';
+import { registerLabelRoutes } from './modules/planning/routes/labels.ts';
 import { registerRoadmapRoutes } from './modules/products/routes/roadmap.ts';
 import { registerDashboardRoutes } from './kernel/identity/routes/dashboard.ts';
 import { registerWidgetRoutes } from './adapters/widget/routes/widget.ts';
@@ -91,6 +93,8 @@ registerSupportRoutes(router);
 // not a collection called `roadmap-rule`.
 registerRoadmapRoutes(router);
 registerRuleRoutes(router);
+registerRuleTidyRoutes(router);
+registerLabelRoutes(router);
 // Before the generic routes as well: `/api/workspaces/:ws/dashboard-default` is
 // a setting, not a collection called `dashboard-default`.
 registerDashboardRoutes(router);

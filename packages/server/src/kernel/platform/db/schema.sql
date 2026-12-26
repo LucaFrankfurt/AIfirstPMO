@@ -834,6 +834,19 @@ CREATE TABLE IF NOT EXISTS labels (
 );
 CREATE INDEX IF NOT EXISTS labels_seq ON labels (workspace_id, seq);
 
+-- What a merge of labels changed, so that it can be taken back. Server-side
+-- bookkeeping: `snapshot` names the tasks and rules it touched and what each
+-- held, some of which not every member may open.
+CREATE TABLE IF NOT EXISTS label_merges (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  actor_id     TEXT NOT NULL,
+  snapshot     TEXT NOT NULL,
+  created_at   INTEGER NOT NULL,
+  undone_at    INTEGER
+);
+CREATE INDEX IF NOT EXISTS label_merges_recent ON label_merges (workspace_id, created_at);
+
 CREATE TABLE IF NOT EXISTS cycles (
   id           TEXT PRIMARY KEY,
   workspace_id TEXT NOT NULL,

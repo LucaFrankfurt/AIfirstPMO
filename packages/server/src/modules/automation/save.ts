@@ -12,10 +12,10 @@
  * finding that something it needs has gone.
  */
 import {
-  definitionOf, orderKey, readShape, refsOf, remapFilters, remapRule, checkFilters, sameName,
+  bare, definitionOf, orderKey, readShape, refsOf, remapFilters, remapRule, checkFilters, sameName,
   type EntityName, type Filters, type RefKind, type Remap, type RuleDefinition,
 } from '@kolibri/shared';
-import { all, get, tx, type Row } from '../../kernel/platform/db/index.ts';
+import { all, get, run, tx, type Row } from '../../kernel/platform/db/index.ts';
 import { badRequest, forbidden, HttpError, notFound } from '../../kernel/platform/http.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 import { serverClock } from '../../kernel/write-path/bootstrap.ts';
@@ -41,9 +41,8 @@ export function readDefinition(raw: unknown): RuleDefinition {
   if (JSON.stringify(raw ?? null).length > 40_000) throw badRequest('That rule is too long');
   const { definition, wrong } = readShape(raw, true);
   if (!definition) throw badRequest(`This is not a rule: look at ${wrong}`);
-  // The two parts that are the server's to write.
-  const { names: _names, ...said } = definition;
-  return { ...said, then: said.then.map((step) => { if (step.do !== 'file') return step; const { target: _target, ...rest } = step; return rest; }) };
+  // Without the parts that are the server's to write.
+  return bare(definition);
 }
 
 /**
@@ -107,9 +106,19 @@ export function saveRule(workspaceId: string, userId: string, id: string | null,
       paused_reason: waits,
       ...(existing ? {} : { created_by: userId, sort_order: orderKey((last?.sort_order as string | undefined) ?? null, null) }),
     }, { workspaceId, actorId: userId, hlc: serverClock.now(), system: true, ...(cause ? { cause } : {}) });
+    onWordOf(String(row.id), workspaceId, userId);
     if (Number(row.enabled) && !input.include_present) settle(row, definition.when);
     return row;
   });
+}
+
+/**
+ * The two columns of a rule no device is sent: the role it runs with from now
+ * on, and a clean slate for the failures counted under what it said before.
+ * Written past the write path, which stores only what an entity declares.
+ */
+export function onWordOf(ruleId: string, workspaceId: string, userId: string): void {
+  run(`UPDATE automations SET saved_role = ?, failures = 0 WHERE id = ?`, roleOf(workspaceId, userId), ruleId);
 }
 
 /* --------------------------------------------------------------- trying it */
@@ -271,38 +280,109 @@ export const installGone = (): void => onWrite((entity, row, before) => noticeGo
 
 /* --------------------------------------------------------- replacing ids */
 
+/** One thing that named something else before, with both answers: enough to take it back. */
+export interface RefChange {
+  entity: 'automation' | 'view' | 'template';
+  id: string;
+  before: unknown;
+  after: unknown;
+}
+
+/** Every rule, button, saved view and template of a workspace, with the part of it that holds ids. */
+function holders(workspaceId: string): { entity: RefChange['entity']; row: Row; value: unknown; swap: (remap: Remap) => unknown }[] {
+  const read = (raw: unknown): unknown => { try { return JSON.parse(String(raw)); } catch { return null; } };
+  const live = (table: string) => all<Row>(`SELECT * FROM ${table} WHERE workspace_id = ? AND deleted_at IS NULL`, workspaceId);
+  return [
+    ...live('automations').flatMap((row) => {
+      const definition = definitionOf(row);
+      return definition ? [{ entity: 'automation' as const, row, value: definition, swap: (remap: Remap) => remapRule(definition, remap).value }] : [];
+    }),
+    ...live('views').flatMap((row) => {
+      const filters = read(row.filters) as Filters | null;
+      return filters ? [{ entity: 'view' as const, row, value: filters, swap: (remap: Remap) => remapFilters(filters, remap).value }] : [];
+    }),
+    ...live('templates').flatMap((row) => {
+      const labels = read(row.labels);
+      return Array.isArray(labels)
+        ? [{ entity: 'template' as const, row, value: labels, swap: (remap: Remap) => [...new Set(labels.map((id) => remap('label', String(id)) ?? id))] }]
+        : [];
+    }),
+  ];
+}
+
+const HELD = { automation: 'definition', view: 'filters', template: 'labels' } as const;
+const alike = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+type RefWrite = Omit<WriteOpts, 'hlc' | 'workspaceId'>;
+
+function writeRef(entity: RefChange['entity'], row: Row, value: unknown, opts: RefWrite, same: boolean): void {
+  const savedAt = Math.max(Date.now(), Number(row.saved_at ?? 0) + 1);
+  writeEntity(entity, String(row.id), {
+    [HELD[entity]]: entity === 'automation' ? remember(value as RuleDefinition, (row.project_id as string | null) ?? null) : value,
+    ...(entity === 'automation' ? { trigger_kind: 'definition', saved_at: savedAt } : {}),
+  }, { ...opts, workspaceId: String(row.workspace_id), hlc: serverClock.now(), system: true });
+  if (entity === 'automation' && same && !row.project_id) keepLetIn(row, savedAt);
+}
+
 /**
  * Put other ids into everything that names them: rules, buttons, saved views,
  * templates. For labels that are merged, and for a column's rules that move on
- * with its cards. Returns how many rules and views changed.
+ * with its cards. Answers with what it changed, so it can be put back.
+ *
+ * `same` says the new id means what the old one did. A private project that
+ * let a rule in goes on letting it in then; one that is pointed at something
+ * else is a rule nobody there has read.
  */
-export function replaceRefs(workspaceId: string, remap: Remap, opts: Omit<WriteOpts, 'hlc' | 'workspaceId'>): number {
-  let changed = 0;
-  const write = (entity: EntityName, id: string, patch: Record<string, unknown>) => {
-    writeEntity(entity, id, patch, { ...opts, workspaceId, hlc: serverClock.now(), system: true });
-    changed++;
-  };
-  const other: Remap = (kind, id) => remap(kind, id) ?? id;
-  for (const row of all<Row>(`SELECT * FROM automations WHERE workspace_id = ? AND deleted_at IS NULL`, workspaceId)) {
-    const definition = definitionOf(row);
-    if (!definition) continue;
-    const next = remapRule(definition, other).value;
-    if (JSON.stringify(next) === JSON.stringify(definition)) continue;
-    write('automation', String(row.id), { definition: remember(next, (row.project_id as string | null) ?? null), trigger_kind: 'definition', saved_at: Math.max(Date.now(), Number(row.saved_at ?? 0) + 1) });
+export function replaceRefs(
+  workspaceId: string, remap: Remap, opts: RefWrite,
+  { same = false, only }: { same?: boolean; only?: (entity: RefChange['entity'], row: Row) => boolean } = {},
+): RefChange[] {
+  const changes: RefChange[] = [];
+  for (const { entity, row, value, swap } of holders(workspaceId)) {
+    const after = swap((kind, id) => remap(kind, id) ?? id);
+    if (alike(after, value) || (only && !only(entity, row))) continue;
+    writeRef(entity, row, after, opts, same);
+    changes.push({ entity, id: String(row.id), before: value, after });
   }
-  for (const row of all<Row>(`SELECT * FROM views WHERE workspace_id = ? AND deleted_at IS NULL`, workspaceId)) {
-    let filters: Filters;
-    try { filters = JSON.parse(String(row.filters ?? '{}')); } catch { continue; }
-    const next = remapFilters(filters, other).value;
-    if (JSON.stringify(next) !== JSON.stringify(filters)) write('view', String(row.id), { filters: next });
+  return changes;
+}
+
+/**
+ * The way back. A row that still says what the change made of it says what it
+ * said before; in one somebody has edited since, only the id is swapped again,
+ * for whatever `own` names in that row's project.
+ */
+export function putRefsBack(workspaceId: string, changes: RefChange[], remapIn: (row: Row) => Remap, opts: RefWrite): number {
+  const known = new Map(changes.map((change) => [`${change.entity}:${change.id}`, change]));
+  let put = 0;
+  for (const { entity, row, value, swap } of holders(workspaceId)) {
+    const change = known.get(`${entity}:${row.id}`);
+    if (!change) continue;
+    // `names` is what the save writes beside a definition, not part of what it says.
+    const said = entity === 'automation' ? (definition: unknown) => bare(definition as RuleDefinition) : (held: unknown) => held;
+    const next = alike(said(value), said(change.after)) ? change.before : swap(remapIn(row));
+    if (alike(said(next), said(value))) continue;
+    writeRef(entity, row, next, opts, true);
+    put++;
   }
-  for (const row of all<Row>(`SELECT * FROM templates WHERE workspace_id = ? AND deleted_at IS NULL`, workspaceId)) {
-    let labels: string[];
-    try { labels = JSON.parse(String(row.labels ?? '[]')); } catch { continue; }
-    const next = [...new Set(labels.map((id) => other('label', id)!))];
-    if (JSON.stringify(next) !== JSON.stringify(labels)) write('template', String(row.id), { labels: next });
+  return put;
+}
+
+/** Whether anything at all still names this. */
+export const namesRef = (workspaceId: string, kind: RefKind, id: string): boolean => holders(workspaceId).some(({ swap }) => {
+  let found = false;
+  swap((at, one) => { found ||= at === kind && one === id; return one; });
+  return found;
+});
+
+/** A rule saved again without being changed is let in wherever it was. */
+function keepLetIn(rule: Row, savedAt: number): void {
+  for (const project of all<Row>(`SELECT * FROM projects WHERE workspace_id = ? AND rules_let_in LIKE ?`, rule.workspace_id, `%${rule.id}%`)) {
+    const entries = letIn(project);
+    if (!entries.some((entry) => entry.rule === rule.id && entry.saved_at === ((rule.saved_at as number | null) ?? null))) continue;
+    writeEntity('project', String(project.id), {
+      rules_let_in: entries.map((entry) => (entry.rule === rule.id ? { ...entry, saved_at: savedAt } : entry)),
+    }, { workspaceId: String(rule.workspace_id), actorId: 'system', hlc: serverClock.now(), system: true });
   }
-  return changed;
 }
 
 /* ------------------------------------------------- private projects */
@@ -334,6 +414,7 @@ export function adoptRules(workspaceId: string, userId: string): number {
     writeEntity('automation', String(row.id), { created_by: userId, saved_by: userId }, {
       workspaceId, actorId: userId, hlc: serverClock.now(), system: true,
     });
+    onWordOf(String(row.id), workspaceId, userId);
   }
   return rows.length;
 }

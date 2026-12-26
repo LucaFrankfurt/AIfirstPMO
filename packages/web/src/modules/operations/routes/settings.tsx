@@ -30,6 +30,7 @@ import { RateSettings } from '../../time/rates';
 import { PageStatusSettings } from '../../pages/status';
 import { PageTypeSettings } from '../../pages/organise';
 import { WorkspaceLabelSettings } from '../../pages/labels';
+import { MergeLabels } from '../../planning/merge-labels';
 import { MailboxSettings } from '../../mail/settings';
 import { WidgetSettings } from '../../support/settings';
 import { WorkspaceAiUsage } from '../../ai-review/usage';
@@ -795,7 +796,7 @@ function WorkspaceSettings() {
 
       <PageStatusSettings />
       <PageTypeSettings />
-      <WorkspaceLabelSettings />
+      <WorkspaceLabelSettings><MergeLabels /></WorkspaceLabelSettings>
     </>
   );
 }

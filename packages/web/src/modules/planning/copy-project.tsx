@@ -14,6 +14,7 @@ import { useSession } from '../../kernel/identity/session';
 import { Button } from '../../kernel/design-system/ui/button';
 import { Input, Select, formField } from '../../kernel/design-system/ui/field';
 import { Icon } from '../../kernel/design-system/ui/icon';
+import { LeftOffSheet, type LeftOff } from '../../kernel/design-system/ui/left-off';
 import { Sheet } from '../../kernel/design-system/ui/sheet';
 import { useToast } from '../../kernel/design-system/ui/toast';
 
@@ -35,19 +36,26 @@ export function CopyProjectSheet({ projectId, onClose, onCopied }: {
   const [key, setKey] = useState('');
   const [parentId, setParentId] = useState(source?.parent_id ?? '');
   const [include, setInclude] = useState({
-    members: true, automations: true, pages: false, tasks: false, doneTasks: false,
+    members: true, automations: true, views: true, pages: false, tasks: false, doneTasks: false,
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  /** The copy is made; some of its rules need a look. */
+  const [made, setMade] = useState<{ id: string; off: LeftOff[] } | null>(null);
 
   const toggle = (field: keyof typeof include) => setInclude((current) => ({ ...current, [field]: !current[field] }));
+
+  const leave = (id: string) => {
+    onCopied?.(id);
+    onClose();
+  };
 
   async function submit(event: React.FormEvent): Promise<void> {
     event.preventDefault();
     setBusy(true);
     setError('');
     try {
-      const result = await api.post<{ project: { id: string }; counts: Record<string, number> }>(
+      const result = await api.post<{ project: { id: string }; counts: Record<string, number>; off?: LeftOff[] }>(
         `/api/workspaces/${workspaceId}/projects/${projectId}/copy`,
         { name, key: key.trim() || undefined, parentId: parentId || null, include },
       );
@@ -56,8 +64,8 @@ export function CopyProjectSheet({ projectId, onClose, onCopied }: {
       await pull();
       const rows = Object.values(result.counts).reduce((sum, count) => sum + count, 0);
       toast(t('copy.done', { count: rows }));
-      onCopied?.(result.project.id);
-      onClose();
+      if (result.off?.length) setMade({ id: result.project.id, off: result.off });
+      else leave(result.project.id);
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : t('copy.failed'));
     } finally {
@@ -65,6 +73,7 @@ export function CopyProjectSheet({ projectId, onClose, onCopied }: {
     }
   }
 
+  if (made) return <LeftOffSheet off={made.off} onClose={() => leave(made.id)} />;
   return (
     <Sheet title={t('copy.title')} onClose={onClose}>
       <form onSubmit={submit}>
@@ -98,6 +107,7 @@ export function CopyProjectSheet({ projectId, onClose, onCopied }: {
         {([
           ['members', t('copy.members')],
           ['automations', t('copy.automations')],
+          ['views', t('copy.views')],
           ['pages', t('copy.pages')],
           ['tasks', t('copy.tasks')],
         ] as const).map(([field, label]) => (

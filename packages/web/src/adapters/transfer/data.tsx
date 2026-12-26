@@ -22,6 +22,7 @@ import { currentLocale, useT, type TranslationKey } from '../../kernel/i18n/i18n
 import { useSession } from '../../kernel/identity/session';
 import { Empty } from '../../kernel/design-system/ui/empty';
 import { Icon } from '../../kernel/design-system/ui/icon';
+import { LeftOffSheet, type LeftOff } from '../../kernel/design-system/ui/left-off';
 import { Sheet, useConfirm } from '../../kernel/design-system/ui/sheet';
 import { useToast } from '../../kernel/design-system/ui/toast';
 import { Button, buttonVariants } from '../../kernel/design-system/ui/button';
@@ -63,6 +64,13 @@ interface Preview {
   fileBytes: number;
 }
 
+/** What an import answers with. `workspace` is missing where the archive held one project. */
+interface WorkspaceArrived {
+  workspace?: { id: string; name: string };
+  /** Rules that arrived switched off, and what each one misses. */
+  off?: LeftOff[];
+}
+
 export function WorkspaceTransfer() {
   const t = useT();
   const toast = useToast();
@@ -70,6 +78,7 @@ export function WorkspaceTransfer() {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [busy, setBusy] = useState(false);
   const [arriving, setArriving] = useState<{ name: string; kind: 'workspace' | 'archive'; file: File } | null>(null);
+  const [off, setOff] = useState<LeftOff[] | null>(null);
 
   const mayExport = role === 'admin' || role === 'owner';
 
@@ -108,10 +117,10 @@ export function WorkspaceTransfer() {
     setBusy(true);
     try {
       const report = arriving.kind === 'archive'
-        ? await api.postArchive<{ workspace?: { id: string; name: string }; missingFiles?: string[]; unmatched?: string[] }>(
+        ? await api.postArchive<WorkspaceArrived>(
           '/api/import/archive', await arriving.file.arrayBuffer(),
         )
-        : await api.post<{ workspace?: { id: string; name: string }; missingFiles?: string[]; unmatched?: string[] }>(
+        : await api.post<WorkspaceArrived>(
           '/api/import/workspace', { document: JSON.parse(await arriving.file.text()) },
         );
       setArriving(null);
@@ -120,6 +129,8 @@ export function WorkspaceTransfer() {
         return;
       }
       toast(t('data.workspaceImported', { name: report.workspace.name }));
+      // Its rules need a look first; the reload waits for the sheet to close.
+      if (report.off?.length) return void setOff(report.off);
       // A new workspace is not in this tab's copy of anything, and stitching
       // one in by hand is how a stale cache happens. A reload is honest.
       setTimeout(() => window.location.assign('/'), 1200);
@@ -208,6 +219,7 @@ export function WorkspaceTransfer() {
           <p className="text-body text-muted">{t('data.importPeople')}</p>
         </Sheet>
       )}
+      {off && <LeftOffSheet off={off} onClose={() => window.location.assign('/')} />}
     </>
   );
 }

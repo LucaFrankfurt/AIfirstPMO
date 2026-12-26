@@ -1,7 +1,7 @@
 /** A project's settings tab: everything the create form sets, and the rest. */
 import { useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { DEFAULT_WORKING_DAYS, mayNameLead, maySetColumnRoles, orderKey, STATE_GROUPS } from '@kolibri/shared';
+import { DEFAULT_WORKING_DAYS, labelApplies, mayNameLead, maySetColumnRoles, orderKey, STATE_GROUPS } from '@kolibri/shared';
 import type { MarkdownEditor } from '../pages/Markdown';
 import { Icon } from '../../kernel/design-system/ui/icon';
 import { useConfirm } from '../../kernel/design-system/ui/sheet';
@@ -11,6 +11,7 @@ import { useCanWrite, useMe, useMembers, useRunsWorkspace } from '../../kernel/i
 import { groupKey, roleKey, useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { CopyProjectSheet } from './copy-project';
 import { useDeleteState } from './delete-state';
+import { useConfirmUsed } from '../../kernel/design-system/ui/used-by';
 import { NewColumn } from './new-column';
 import { Button, buttonVariants } from '../../kernel/design-system/ui/button';
 import { cn } from '../../kernel/design-system/cn';
@@ -67,11 +68,18 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
   const canWrite = useCanWrite();
   const me = useMe();
   const runsWorkspace = useRunsWorkspace();
+  const deleteLabel = useConfirmUsed({ me, admin: runsWorkspace });
   const states = useQuery(
     () => list('state', (s) => s.project_id === projectId).sort(byOrder),
     [projectId],
   );
   const labels = useQuery(() => list('label', (l) => l.project_id === projectId), [projectId]);
+  // Every project wears these too, and after a merge they are most of them: a
+  // list without them would look as if the project had lost its labels.
+  const sharedLabels = useQuery(
+    () => list('label', (l) => l.workspace_id === project?.workspace_id && !l.project_id && labelApplies(l, 'task')).sort((a, b) => a.name.localeCompare(b.name)),
+    [project?.workspace_id],
+  );
   const [newLabel, setNewLabel] = useState('');
   const [copying, setCopying] = useState(false);
   const [addingState, setAddingState] = useState(false);
@@ -364,7 +372,10 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
           {labels.map((label) => (
             <button
               type="button" className={chipVariants({ interactive: true })} key={label.id} title={t('project.labelRemoveHint')}
-              onClick={async () => { if (await confirm(t('project.deleteLabelConfirm', { name: label.name }))) remove('label', label.id); }}
+              onClick={async () => {
+                const others = [...labels, ...sharedLabels].filter((other) => other.id !== label.id);
+                if (await deleteLabel.ask('label', label.id, t('project.deleteLabelConfirm', { name: label.name }), others)) remove('label', label.id);
+              }}
             >
               <span className={chipDot} style={{ background: label.color }} /> {label.name} ✕
             </button>
@@ -382,6 +393,14 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
           <Input placeholder={t('project.newLabel')} aria-label={t('project.newLabel')} value={newLabel} onChange={(event) => setNewLabel(event.target.value)} />
           <Button type="submit" title={t('action.add')}><Icon name="plus" size={14} /></Button>
         </form>
+        {sharedLabels.length > 0 && (
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+            <span className="text-label text-muted">{t('project.labelsShared')}</span>
+            {sharedLabels.map((label) => (
+              <span className={chipVariants()} key={label.id}><span className={chipDot} style={{ background: label.color }} /> {label.name}</span>
+            ))}
+          </div>
+        )}
       </fieldset>
 
       {slots.rules}
@@ -429,6 +448,7 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
       )}
       {dialog}
       {deleteState.dialog}
+      {deleteLabel.dialog}
     </div>
   );
 }

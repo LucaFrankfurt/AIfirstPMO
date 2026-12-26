@@ -34,9 +34,10 @@ files it for whoever the rule names, in one task or in one for each of them.
 checklist, and `apply_template` files one. Both go through the same code as the button, so an
 assistant asked to *open a feedback ticket for WEB-42* produces exactly what a person would.
 
-## What every new project starts with
+## What a new workspace starts with
 
-Creating a project seeds one template and one rule, in the creator's language:
+The first project of a workspace brings one template and one rule for **all** of its projects, in
+the creator's language:
 
 - A **Feedback request** template — title `Feedback: {identifier} {title}`, with three checklist
   questions.
@@ -44,7 +45,13 @@ Creating a project seeds one template and one rule, in the creator's language:
 
 It is switched on and cannot fire until somebody moves a task into review, by which point the
 project is being worked in. One switch turns it off, and deleting it is fine — nothing else
-depends on it.
+depends on it, and no later project brings it back. The rule finds the review column by its name,
+so a project without one is left alone. A private project gets a rule of its own, because a rule
+for the whole workspace stops at its door.
+
+Workspaces from before had one rule per project. Where several of them say exactly the same,
+*Settings → Templates & rules* offers an administrator to replace them with one. It shows what the
+one says and which projects it leaves out, and it switches nothing on that was off.
 
 ## Filed by hand, placeholders stay visible
 

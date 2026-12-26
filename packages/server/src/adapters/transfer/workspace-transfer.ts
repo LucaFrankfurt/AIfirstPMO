@@ -35,14 +35,17 @@
  *     server. On the far side the widgets are made again and the snippet on
  *     each site is changed to the new instance.
  */
+import { remapFilters } from '@kolibri/shared';
 import { all, get, run, tx, type Row } from '../../kernel/platform/db/index.ts';
 import { badRequest, notFound } from '../../kernel/platform/http.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 import { addMember, createWorkspace, serverClock } from '../../kernel/write-path/bootstrap.ts';
 import { writeEntity } from '../../kernel/write-path/repo.ts';
+import { carryRules, type LeftOff } from '../../modules/automation/carry.ts';
+import { letIn } from '../../modules/automation/engine.ts';
 import {
-  adoptFiles, collectHashes, describeFiles, exportProject, hashesIn, importProject, inTreeOrder, repin, requireRows,
-  type FileRef, type ProjectDoc,
+  adoptFiles, calledIn, cleanRule, collectHashes, describeFiles, exportProject, filtersOf, hashesIn, importProject, inTreeOrder,
+  namesBeside, remapOf, repin, requireRows, type FileRef, type ProjectDoc,
 } from './transfer.ts';
 
 export const WORKSPACE_FORMAT = 'kolibri.workspace/1';
@@ -72,6 +75,11 @@ export interface WorkspaceDoc {
   page_comments: Record<string, unknown>[];
   /** The saved views everybody works from. */
   views: Record<string, unknown>[];
+  /** Optional: rules, buttons and templates of the whole workspace. A project's own are in its document. */
+  templates?: Record<string, unknown>[];
+  automations?: Record<string, unknown>[];
+  /** What the rules call things that do not travel, a connection above all. */
+  names?: Record<string, string>;
   /** Workspace-wide open conversations. */
   channels: Record<string, unknown>[];
   messages: Record<string, unknown>[];
@@ -215,6 +223,8 @@ export function exportWorkspace(workspaceId: string, options: WorkspaceExportOpt
     page_artboards: pageArtboards.map(clean),
     page_comments: pageComments.map(clean),
     views: live('views', 'workspace_id = ?', workspaceId).map(clean),
+    templates: live('templates', 'workspace_id = ? AND project_id IS NULL', workspaceId).map(clean),
+    automations: live('automations', 'workspace_id = ? AND project_id IS NULL', workspaceId).map(cleanRule),
     channels: channels.map(clean),
     messages: messages.map(clean),
     // Meetings are the workspace's, not a project's: one agenda gathers topics
@@ -234,12 +244,17 @@ export function exportWorkspace(workspaceId: string, options: WorkspaceExportOpt
     files: [],
   };
 
+  // The columns and labels in here have their names beside them; what is left
+  // is what never travels, and work in a project that was not asked for.
+  doc.names = namesBeside(doc.automations ?? [], (kind) => kind === 'team');
+
   /* One list of blobs for the whole archive, so a picture used in two projects
      is packed once. Each project keeps its own list as well — a reader pulling
      one project out of the file still needs to know what it refers to. */
   const hashes = new Set<string>();
   collectHashes([doc.workspace], hashes);
   collectHashes(doc.pages, hashes);
+  collectHashes(doc.templates ?? [], hashes);
   collectHashes(doc.page_artboards ?? [], hashes);
   collectHashes(doc.page_comments, hashes);
   collectHashes(doc.messages, hashes);
@@ -277,6 +292,8 @@ export interface WorkspaceImportReport {
   unmatched: string[];
   /** Files the document refers to whose bytes are nowhere on this instance. */
   missingFiles: string[];
+  /** Rules that arrived switched off, and what each one misses here. */
+  off: LeftOff[];
   projects: { id: string; name: string; counts: Record<string, number> }[];
 }
 
@@ -300,7 +317,7 @@ export function importWorkspace(actorId: string, doc: WorkspaceDoc, options: Wor
   if (!doc.workspace || typeof doc.workspace !== 'object') throw badRequest('The file has no workspace in it');
   requireRows(doc, [
     'people', 'teams', 'team_members', 'labels', 'cycles', 'modules', 'pages', 'page_artboards', 'page_comments',
-    'views', 'channels', 'messages', 'projects', 'attachments', 'files',
+    'views', 'templates', 'automations', 'channels', 'messages', 'projects', 'attachments', 'files',
   ]);
   if (doc.links && typeof doc.links === 'object') requireRows(doc.links, ['relations']);
   // One transaction for the whole file. Half a workspace — teams and no
@@ -415,6 +432,17 @@ function writeWorkspace(actorId: string, doc: WorkspaceDoc, options: WorkspaceIm
     if (same && row.id) map.set(String(row.id), same);
     else if (!same) write('pageType', row, {});
   }
+  // The templates of the whole workspace too, for the project rules that file one.
+  for (const row of doc.templates ?? []) {
+    write('template', row, {
+      project_id: null, created_by: actorId,
+      assignees: jsonList(row.assignees).map(who).filter(Boolean), labels: jsonList(row.labels).map(to).filter(Boolean),
+      // Named once the project it files into exists, below.
+      target_project_id: null,
+    });
+    bump('templates');
+  }
+
   /* ------------------------------------------------------------- projects */
 
   const projects: WorkspaceImportReport['projects'] = [];
@@ -427,6 +455,7 @@ function writeWorkspace(actorId: string, doc: WorkspaceDoc, options: WorkspaceIm
       // Everything written so far, so a task can point at the fortnight three
       // projects share rather than at a fourth copy of it.
       seed: map,
+      rulesLater: true,
     });
     for (const [from, into] of report.map) map.set(from, into);
     for (const name of report.missingFiles) missingFiles.add(name);
@@ -516,15 +545,16 @@ function writeWorkspace(actorId: string, doc: WorkspaceDoc, options: WorkspaceIm
     });
     bump('comments');
   }
+  const remap = remapOf(to, who);
   for (const row of doc.views ?? []) {
     write('view', row, {
       project_id: to(row.project_id),
       team_id: to(row.team_id),
       owner_id: who(row.owner_id),
-      // A filter is a bag of ids — states, labels, people, cycles. Rewriting
-      // it by walking the JSON is the one approach that does not go stale
-      // every time a new filter is added to the query language.
-      filters: remapDeep(row.filters, (value) => map.get(value) ?? person.get(value) ?? null),
+      // The filters by what each one is, which is the only way that reaches a
+      // custom field: its id is the key there, not a value. Then once more for
+      // the answers under it, where a person field holds people.
+      filters: remapDeep(remapFilters(filtersOf(row.filters), remap).value, (value) => map.get(value) ?? person.get(value) ?? null),
     });
     bump('views');
   }
@@ -544,6 +574,42 @@ function writeWorkspace(actorId: string, doc: WorkspaceDoc, options: WorkspaceIm
     });
     bump('messages');
   }
+  /* ---------------------------------------------------------------- rules */
+
+  // After every project and everything in them. A rule of the first project
+  // may file into the last one, and a template too.
+  for (const row of [...doc.templates ?? [], ...(doc.projects ?? []).flatMap((project) => project.templates ?? [])]) {
+    const id = to(row.id);
+    const target = to(row.target_project_id);
+    if (id && target) writeEntity('template', id, { target_project_id: target }, opts());
+  }
+  const off: LeftOff[] = [];
+  const carry = (rows: Record<string, unknown>[] | undefined, projectId: string | null, from: Pick<WorkspaceDoc, 'names'>) => {
+    const carried = carryRules(rows ?? [], {
+      workspaceId, userId: actorId, projectId, remap, nameOf: calledIn({ people: doc.people, names: from.names }),
+    });
+    for (const [old, id] of carried.ids) map.set(old, id);
+    off.push(...carried.off);
+    if (carried.count) bump('automations', carried.count);
+  };
+  carry(doc.automations, null, doc);
+  for (const project of doc.projects ?? []) {
+    const id = to(project.project?.id);
+    if (!id) continue;
+    carry(project.automations, id, project);
+    const view = to(project.project.default_view_id);
+    if (view) writeEntity('project', id, { default_view_id: view }, opts());
+    // A private project goes on letting in what it let in there, as the
+    // versions of the rules that have just been written here.
+    const inside = letIn({ rules_let_in: typeof project.project.rules_let_in === 'string' ? project.project.rules_let_in : JSON.stringify(project.project.rules_let_in ?? []) } as Row)
+      .flatMap((entry) => {
+        const read = (doc.automations ?? []).find((row) => row.id === entry.rule);
+        const rule = read && (read.saved_at ?? null) === entry.saved_at ? to(entry.rule) : null;
+        return rule ? [{ rule, saved_at: (get<Row>(`SELECT saved_at FROM automations WHERE id = ?`, rule)?.saved_at as number | null) ?? null, by: actorId }] : [];
+      });
+    if (inside.length) writeEntity('project', id, { rules_let_in: inside }, opts());
+  }
+
   /* ------------------------------------------------------------- meetings */
 
   for (const row of doc.meetings ?? []) {
@@ -588,7 +654,7 @@ function writeWorkspace(actorId: string, doc: WorkspaceDoc, options: WorkspaceIm
      answers "not yours" about a file the workspace just imported. */
   const wanted = new Set<string>((doc.files ?? []).map((file) => file.hash));
   collectHashes([doc.workspace], wanted);
-  for (const section of [doc.pages, doc.page_artboards, doc.page_comments, doc.messages, doc.attachments]) collectHashes(section ?? [], wanted);
+  for (const section of [doc.pages, doc.templates, doc.page_artboards, doc.page_comments, doc.messages, doc.attachments]) collectHashes(section ?? [], wanted);
   if (options.restored) for (const hash of options.restored) wanted.add(hash);
   const missingHere = adoptFiles(
     workspaceId, actorId, wanted,
@@ -620,6 +686,7 @@ function writeWorkspace(actorId: string, doc: WorkspaceDoc, options: WorkspaceIm
     counts,
     unmatched,
     missingFiles: [...missingFiles],
+    off,
     projects,
   };
 }

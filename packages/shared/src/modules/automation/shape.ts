@@ -205,6 +205,24 @@ function clean<T extends object>(value: T): T {
 }
 
 /**
+ * Only what somebody said: without the names and the templates' targets the
+ * server writes beside it. For telling whether two rules say the same.
+ */
+export function bare(definition: RuleDefinition): RuleDefinition {
+  const { names: _names, options, ...said } = definition;
+  return {
+    ...said,
+    // An option that is off and one nobody mentioned are the same option.
+    options: Object.fromEntries(Object.entries(options ?? {}).filter(([, on]) => on)),
+    then: said.then.map((step) => {
+      if (step.do !== 'file') return step;
+      const { target: _target, ...rest } = step;
+      return rest;
+    }),
+  };
+}
+
+/**
  * The definition in this JSON, made of nothing but what is understood.
  *
  * `wrong` is the path of the first thing that is not what it should be, for

@@ -744,6 +744,16 @@ would close them in — is in [`docs/comparison.md`](docs/comparison.md).
 - [x] **Assistants draft rules.** Tools over MCP to read them, learn what can be said, draft,
       try on a task, change, press a button. What is not there is deliberate: none of them switches
       a rule on. A person does, and the list says which rules are waiting for one.
+- [x] **Labels once, the review rule once.** Every project used to bring its own four labels and its
+      own copy of the review rule, so ten projects had ten `Bug`s and ten rules saying one thing. The
+      workspace settings merge labels of the same name into one for everybody — in tasks, pages, views,
+      templates and rules, without telling anybody, and with a way back for a month — and a new project
+      no longer brings a label the workspace has. The rules screen offers administrators to replace
+      rules that say the same with one. New workspaces start with one.
+- [x] **A copy keeps its rules.** Copying a project, or reading one from a file, rewrites every column,
+      label, template and project a rule, button or saved view names. What has no counterpart arrives
+      switched off and is listed. Deleting a column, a label or a template names the rules that use it
+      and offers another one instead.
 - [x] **Scheduled triggers.** Near or past the due date, too long in one column, touched by nobody,
       swept once an hour by `modules/automation/scheduler.ts`. What was handled is marked per task and
       date, so a restart does not re-fire it and a deadline that moves is a new one. It used to be one
