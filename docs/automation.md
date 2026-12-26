@@ -39,7 +39,7 @@ what an assistant is told.
 | **Time** | *n* days before or after the due date · *n* days in one column · *n* days touched by nobody |
 | **Pages** | a page was edited, ten minutes after the last change to it |
 | **By hand** | somebody presses the button |
-| **Other areas** | a report comes in · a support chat opens, is given to somebody or resolved · an incident opens or is over · a KPI falls below its target · a budget is overspent · a mail arrives · a page changes its status |
+| **Other areas** | a report comes in · a support chat opens, is given to somebody or resolved · an incident opens or is over · a KPI falls below its target · a budget is overspent · a mail arrives · a page changes its status · a vote on a decision is closed |
 | **Other systems** | a pull request that names a task · a call on an incoming connection |
 
 *Enters a column* can name columns or a kind of column, "anything that counts as in progress". Named by
@@ -51,7 +51,9 @@ and means the column called the same in the next; a project without one is left 
 keeps the names it was saved with, so that still holds after the project it was picked in is gone.
 
 The moments of other areas carry `{title}`, `{url}`, `{actor}` and `{details}`, which is the new status
-for a page. What belongs to one project is heard by its rules and by the workspace's that reach it. An
+for a page and what came first in a vote. A vote is over when somebody closes it or when its deadline
+has passed; the second is noticed by the hourly look. Whatever is in this row, an outgoing webhook can
+subscribe to as well ([`api.md`](api.md)). What belongs to one project is heard by its rules and by the workspace's that reach it. An
 incident and a shared mailbox belong to none, so a project's rule may wait for them and files in its own
 project. Of pages, none that is private.
 
@@ -269,7 +271,7 @@ acted does not act again. A system that drops the header is stopped by count: te
 ten minutes, sixty where there is no task to count by. The log says so and whoever saved the rule is told
 once a day. The numbers are a first guess and not a measurement.
 
-*Calls* on a connection's card lists the last fifty with what every rule made of each. That is the place
+*Calls* on a connection's card lists those of the last fourteen days with what every rule made of each. That is the place
 to look when nothing happened.
 
 ## Where messages go

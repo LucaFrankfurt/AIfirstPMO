@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import { after, before, describe, it } from 'node:test';
 import type { AddressInfo } from 'node:net';
-import { WEBHOOK_EVENTS, type WebhookEvent } from '@kolibri/shared';
+import { MOMENTS, RULE_MOMENTS, todayIn, WEBHOOK_EVENTS, type WebhookEvent } from '@kolibri/shared';
 
 const { server } = await import('../src/index.ts');
 const { all, get, run } = await import('../src/kernel/platform/db/index.ts');
@@ -20,6 +20,10 @@ const { resetRateLimits } = await import('../src/kernel/identity/ratelimit.ts');
 const { withCause } = await import('../src/kernel/write-path/repo.ts');
 const { writeEntity } = await import('../src/kernel/write-path/repo.ts');
 const { serverClock } = await import('../src/kernel/write-path/bootstrap.ts');
+const { sweep } = await import('../src/modules/automation/scheduler.ts');
+const { mailFetcher, pollMailbox, registerMailFetcher } = await import('../src/modules/mail/poll.ts');
+const { setPassword } = await import('../src/modules/mail/mailboxes.ts');
+const { conversationFor, postVisitorMessage } = await import('../src/modules/support/support.ts');
 
 let base = '';
 let ada = '';
@@ -67,7 +71,7 @@ before(async () => {
   ada = first.cookie;
   adaId = first.session.user.id;
   workspaceId = first.session.workspaces[0].id;
-  await call(`/api/workspaces/${workspaceId}`, { features: { budgets: true, time: true } }, 'PATCH');
+  await call(`/api/workspaces/${workspaceId}`, { features: { budget: true, time: true, kpi: true, support: true, incidents: true, decisions: true, mail: true } }, 'PATCH');
   const invite = await make('invites', { role: 'admin' });
   resetRateLimits();
   ben = (await register('ben@example.com', 'Ben')).cookie;
@@ -141,7 +145,61 @@ describe('a hook limited to one project', () => {
       const budget = await make('budgets', { project_id: where, name: 'Launch 3' });
       await make('budget-actuals', { budget_id: budget.id, amount: 1000, spent_on: '2030-01-02' });
     },
+    'budget.exceeded': async (where) => {
+      const budget = await make('budgets', { project_id: where, name: 'Launch 4', approved: 500, currency: 'EUR' });
+      await make('budget-actuals', { budget_id: budget.id, amount: 1000, spent_on: todayIn() });
+    },
+    'kpi.missed': async (where) => {
+      const kpi = await make('kpis', { project_id: where, name: 'Uptime', unit: 'percent', baseline: 90, cadence: 'yearly' });
+      await make('kpi-targets', { kpi_id: kpi.id, value: 99 });
+      await make('kpi-readings', { kpi_id: kpi.id, value: 95, measured_on: todayIn() });
+    },
+    'support.opened': (where) => chatIn(where),
+    'support.assigned': async (where) => call(`/api/conversations/${await chatIn(where)}`, { assignee_id: adaId }, 'PATCH'),
+    'support.resolved': async (where) => call(`/api/conversations/${await chatIn(where)}`, { status: 'resolved' }, 'PATCH'),
+    'incident.opened': () => make('incidents', { summary: 'Down', description: 'The shop answers 500' }),
+    'incident.resolved': async () => {
+      const incident = await make('incidents', { summary: 'Down' });
+      await call(`/api/incidents/${incident.id}`, { status: 'resolved' }, 'PATCH');
+    },
+    'decision.closed': async (where) => call(`/api/decisions/${(await make('decisions', { project_id: where, question: 'Which database?' })).id}`, { status: 'closed' }, 'PATCH'),
+    'mail.arrived': () => mailArrives(),
+    'page.status_changed': async (where) => {
+      const page = await make('pages', { project_id: where, title: 'Plan' });
+      const next = (await call(`/api/workspaces/${workspaceId}/page-statuses`)).find((status: any) => status.id !== page.status_id);
+      await call(`/api/pages/${page.id}`, { status_id: next.id }, 'PATCH');
+    },
   };
+  /** What belongs to the workspace and to no project of it. */
+  const EVERYBODYS = new Set<WebhookEvent>(['incident.opened', 'incident.resolved', 'mail.arrived']);
+  /** Who set it off, where it was not somebody at a screen. */
+  const DOOR: Partial<Record<WebhookEvent, [string, string | null]>> = {
+    'intake.created': ['form', 'Report a problem'], 'support.opened': ['visitor', null], 'mail.arrived': ['visitor', null],
+  };
+
+  let chats = 0;
+  async function chatIn(where: string): Promise<string> {
+    const widget = await make('widgets', { project_id: where, name: 'Help', identity: 'anonymous' });
+    const chat = conversationFor(get(`SELECT * FROM widgets WHERE id = ?`, widget.id)!, { id: `v${++chats}`, name: 'Grace', email: null, verified: false });
+    postVisitorMessage(chat, 'The printer is on fire');
+    return String(chat.id);
+  }
+  let mails = 0;
+  async function mailArrives(): Promise<void> {
+    const box = get<any>(`SELECT * FROM mailboxes WHERE workspace_id = ?`, workspaceId)
+      ?? await make('mailboxes', { address: 'info@acme.test', host: 'imap.acme.test', port: 993, encryption: 'tls', username: 'info', folders: ['INBOX'] });
+    setPassword(box.id, 'secret', adaId);
+    const was = mailFetcher();
+    registerMailFetcher({ ...was, fetch: async () => [{
+      uid: ++mails, messageId: `<${mails}@x>`, references: [], subject: 'Offer', fromName: 'Grace', fromAddress: 'grace@example.com', to: [], cc: [],
+      sentAt: Date.now(), seen: false, size: 10, body: 'Dear all', attachments: [],
+    }] });
+    try {
+      assert.equal((await pollMailbox(get(`SELECT * FROM mailboxes WHERE id = ?`, box.id)!)).error, undefined);
+    } finally {
+      registerMailFetcher(was);
+    }
+  }
 
   async function finishOne(where: string) {
     const task = await make('tasks', { project_id: where, title: 'Finish me' });
@@ -149,7 +207,22 @@ describe('a hook limited to one project', () => {
     await call(`/api/tasks/${task.id}`, { state_id: done.id }, 'PATCH');
   }
 
-  for (const event of WEBHOOK_EVENTS) {
+  for (const event of WEBHOOK_EVENTS.filter((name) => EVERYBODYS.has(name))) {
+    it(`does not hear ${event}, which one for the whole workspace does`, async () => {
+      heard();
+      await happen[event](project);
+      assert.deepEqual(heard(), []);
+      run(`UPDATE webhooks SET project_id = NULL WHERE id = ?`, hook);
+      await happen[event](project);
+      const mine = heard().filter((entry) => entry.event === event);
+      assert.equal(mine.length, 1);
+      assert.equal(mine[0].body.data.project_id, null);
+      assert.deepEqual([mine[0].body.data.cause.door, mine[0].body.data.cause.name], DOOR[event] ?? ['person', null]);
+      run(`UPDATE webhooks SET project_id = ? WHERE id = ?`, project, hook);
+    });
+  }
+
+  for (const event of WEBHOOK_EVENTS.filter((name) => !EVERYBODYS.has(name))) {
     it(`hears ${event} there, and not next door`, async () => {
       // A project of its own where the event takes the project with it.
       const own = event === 'project.deleted'
@@ -164,7 +237,7 @@ describe('a hook limited to one project', () => {
       assert.ok(mine.length, `${event} happened in the project and the hook heard nothing`);
       assert.equal(mine[0].body.data.project_id, own);
       const { door, name } = mine[0].body.data.cause;
-      assert.deepEqual([door, name], event === 'intake.created' ? ['form', 'Report a problem'] : ['person', null]);
+      assert.deepEqual([door, name], DOOR[event] ?? ['person', null]);
 
       await happen[event](next);
       assert.deepEqual(heard(), [], 'and it heard about another project');
@@ -218,6 +291,32 @@ describe('a hook limited to one project', () => {
     const [onTask, onPage] = heard().map((entry) => entry.body.data);
     assert.deepEqual([onTask.identifier, onTask.title, onTask.task_id], [task.identifier, 'Fix the footer', task.id]);
     assert.deepEqual([onPage.identifier, onPage.title, onPage.project_id], [null, 'Style guide', project]);
+  });
+});
+
+describe('what happens in the other areas', () => {
+  it('is something to subscribe to, whatever of it a rule can wait for', () => {
+    assert.deepEqual(MOMENTS.map((spec) => spec.moment).sort(), [...RULE_MOMENTS].sort());
+    assert.equal(new Set(MOMENTS.map((spec) => spec.event)).size, MOMENTS.length, 'and each by a name of its own');
+  });
+
+  it('says what it is about, and names nobody where a deadline did it', async () => {
+    heard();
+    const decision = await make('decisions', { project_id: project, question: 'Which database?', closes_at: Date.now() + 60_000 });
+    const [postgres, sqlite] = [await make('decision-options', { decision_id: decision.id, label: 'Postgres' }), await make('decision-options', { decision_id: decision.id, label: 'SQLite' })];
+    assert.ok(postgres);
+    await call(`/api/workspaces/${workspaceId}/decision-votes`, { id: `${decision.id}.${sqlite.id}.${adaId}`, decision_id: decision.id, option_id: sqlite.id });
+    sweep();
+    assert.deepEqual(heard(), [], 'it is still open');
+    sweep(Date.now() + 3_600_000);
+    sweep(Date.now() + 7_200_000);
+    const [closed, ...more] = heard();
+    assert.equal(more.length, 0);
+    assert.equal(closed.event, 'decision.closed');
+    const { title, details, actor, actor_id, cause, id } = closed.body.data;
+    assert.deepEqual({ title, details, actor, actor_id, cause, id }, {
+      title: 'Which database?', details: 'SQLite (1/1)', actor: null, actor_id: null, cause: { door: 'clock', name: null }, id: decision.id,
+    });
   });
 });
 

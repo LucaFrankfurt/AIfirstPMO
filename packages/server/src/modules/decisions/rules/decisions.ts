@@ -30,6 +30,7 @@ import {
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
 import { badRequest, forbidden } from '../../../kernel/platform/http.ts';
 import { type EntityRule, writeEntity, type WriteOpts } from '../../../kernel/write-path/repo.ts';
+import { noteStanding } from '../standing.ts';
 
 /** A decision, read raw. Tombstoned rows come back — the callers below care. */
 const decisionRow = (id: unknown): Row | undefined =>
@@ -216,6 +217,7 @@ export const decisionRules = {
     if (entity === 'decisionOption' || entity === 'decisionVote') followDecisionWorkspace(values, existing);
   },
   effects(entity, row, before, changed, opts) {
+    if (entity === 'decision') noteStanding(row, before, opts);
     if (entity === 'decision' && row.deleted_at && !before?.deleted_at) tombstoneBallot(row, opts);
     if (entity === 'decisionOption' && row.deleted_at && !before?.deleted_at) tombstoneVotesFor(row, opts);
     if (entity === 'task' && row.deleted_at && !before?.deleted_at) detachDecisionsFrom(row, opts);

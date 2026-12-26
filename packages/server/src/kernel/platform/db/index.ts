@@ -376,6 +376,9 @@ for (const [table, column, definition] of [
   // When the owner last heard that it is behind, or over. Null is "not lately".
   ['kpis', 'standing_told_at', 'INTEGER'],
   ['budgets', 'standing_told_at', 'INTEGER'],
+  // Whether a ballot was open when last looked at. Null on every one before it,
+  // which the first sweep fills in without a word, as with `kpis.standing`.
+  ['decisions', 'standing', 'TEXT'],
 ] as const) {
   const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
   if (!columns.some((c) => c.name === column)) {

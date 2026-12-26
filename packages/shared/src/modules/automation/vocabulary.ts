@@ -9,7 +9,7 @@
  * is now a pair nobody is offered and no door accepts.
  */
 import type { RuleAction, RuleDefinition, RuleMoment, RuleTrigger, RuleWhen } from '../../kernel/registry/rules.ts';
-import type { WorkspaceFeatures } from '../../kernel/registry/types.ts';
+import type { WebhookEvent, WorkspaceFeatures } from '../../kernel/registry/types.ts';
 
 /** What a rule acts on. `none` is a call or a moment that names no task. */
 export type RuleSubject = 'task' | 'page' | 'none';
@@ -62,6 +62,8 @@ export const triggerSpec = (on: string): TriggerSpec | undefined => TRIGGERS.fin
 
 export interface MomentSpec {
   moment: RuleMoment;
+  /** What an outgoing webhook calls it: every moment is something to subscribe to as well. */
+  event: WebhookEvent;
   trust: Trust;
   /** The workspace switch it answers to. */
   feature?: keyof WorkspaceFeatures;
@@ -70,16 +72,17 @@ export interface MomentSpec {
 }
 
 export const MOMENTS: readonly MomentSpec[] = [
-  { moment: 'report_arrived', trust: 'stranger', subject: 'none' },
-  { moment: 'support_opened', trust: 'stranger', feature: 'support', subject: 'none' },
-  { moment: 'support_assigned', trust: 'member', feature: 'support', subject: 'none' },
-  { moment: 'support_resolved', trust: 'member', feature: 'support', subject: 'none' },
-  { moment: 'incident_opened', trust: 'member', feature: 'incidents', subject: 'none' },
-  { moment: 'incident_resolved', trust: 'member', feature: 'incidents', subject: 'none' },
-  { moment: 'kpi_missed', trust: 'member', feature: 'kpi', subject: 'none' },
-  { moment: 'budget_over', trust: 'member', feature: 'budget', subject: 'none' },
-  { moment: 'mail_arrived', trust: 'stranger', feature: 'mail', subject: 'none' },
-  { moment: 'page_status', trust: 'member', subject: 'page' },
+  { moment: 'report_arrived', event: 'intake.created', trust: 'stranger', subject: 'none' },
+  { moment: 'support_opened', event: 'support.opened', trust: 'stranger', feature: 'support', subject: 'none' },
+  { moment: 'support_assigned', event: 'support.assigned', trust: 'member', feature: 'support', subject: 'none' },
+  { moment: 'support_resolved', event: 'support.resolved', trust: 'member', feature: 'support', subject: 'none' },
+  { moment: 'incident_opened', event: 'incident.opened', trust: 'member', feature: 'incidents', subject: 'none' },
+  { moment: 'incident_resolved', event: 'incident.resolved', trust: 'member', feature: 'incidents', subject: 'none' },
+  { moment: 'kpi_missed', event: 'kpi.missed', trust: 'member', feature: 'kpi', subject: 'none' },
+  { moment: 'budget_over', event: 'budget.exceeded', trust: 'member', feature: 'budget', subject: 'none' },
+  { moment: 'mail_arrived', event: 'mail.arrived', trust: 'stranger', feature: 'mail', subject: 'none' },
+  { moment: 'page_status', event: 'page.status_changed', trust: 'member', subject: 'page' },
+  { moment: 'decision_closed', event: 'decision.closed', trust: 'member', feature: 'decisions', subject: 'none' },
 ];
 
 export const momentSpec = (moment: string): MomentSpec | undefined => MOMENTS.find((spec) => spec.moment === moment);

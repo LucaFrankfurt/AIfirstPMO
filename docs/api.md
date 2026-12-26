@@ -145,6 +145,19 @@ the checkboxes in *Settings → Data* are built from:
 | `time.logged` | a time entry is written | minutes, the day, whether it is billable |
 | `intake.created` | somebody submits a public form | no email address in it |
 | `budget.created` · `budget.updated` · `budget.spent` | a budget, and money recorded against it | amounts are whole cents, with `currency` beside them; `budget.spent` names its budget |
+| `budget.exceeded` | what is spent or promised goes over what was approved, or planned where nothing was | once a day at most |
+| `kpi.missed` | a KPI falls behind its target | once a day at most |
+| `support.opened` · `support.assigned` · `support.resolved` | a visitor writes their first line, a chat is given to somebody, a chat is resolved | |
+| `incident.opened` · `incident.resolved` | an incident is opened, and over | not for one that is called off |
+| `decision.closed` | a vote is closed by somebody, or its deadline has passed | `details` is what came first, "SQLite (5/8)". A deadline is noticed within the hour |
+| `mail.arrived` | a mail begins a conversation in a mailbox every member may read | what does not count is in [`automation.md`](automation.md#when) |
+| `page.status_changed` | a page is given another status | `details` is the new status; not for a private page |
+
+The last seven rows are the moments a rule can wait for, over the same port: there is none a rule
+hears and a receiver cannot (`event` in `MOMENTS`, `modules/automation/vocabulary.ts`; a report through the
+public form is `intake.created`). They share one shape, `id`, `title`, `details`, `url`, `project_id` and
+`project_ids`, `actor` and `actor_id`, `cause`, and what else there is to know is read by the `id`. An
+incident and a mail belong to no project, so only a hook without one hears them.
 
 A task payload carries the state's name beside its group, the project's name, labels by name, the
 dates, the estimate, the cycle and the module — enough to build a report without calling back. Names
@@ -154,7 +167,8 @@ of people are not in it: `assignee_ids` and `actor_id` resolve through
 **Every payload says how it came about.** `cause` is `{ "door": "…", "name": "…" }`. The door is
 `person` for somebody at a screen, `assistant` for one working over MCP, `api` for a token over REST,
 `rule` and `hook` for a rule and an incoming hook — `name` is then what it is called — and `form`,
-`visitor`, `recurrence`, `import` or `cascade` for the rest. `actor` alone cannot tell you: a rule and
+`visitor`, `recurrence`, `import` or `cascade` for the rest. `clock` is for what nobody did: a deadline
+passed, or a day went by. `actor` alone cannot tell you: a rule and
 an assistant both act under somebody's name. A receiver that writes back filters on it, or it answers
 its own changes.
 
@@ -253,8 +267,9 @@ call then continues that run, and a rule that has done its part in it does not r
 header a rule stops after ten runs for one task or one key within ten minutes, or sixty when it has
 neither, and whoever saved it is told.
 
-**What arrived** is listed for administrators, fifty lines for each hook with what every rule made of
-it. The body of the last call alone is kept, up to 64 KB and for thirty days, to build a rule from:
+**What arrived** is listed for administrators for fourteen days, every call with what each rule made of
+it. (A hook that is called more than a thousand times in them keeps the newest thousand.) The body of the
+last call alone is kept, up to 64 KB and for the same fourteen days, to build a rule from:
 
 ```
 GET /api/webhooks/:id/calls    → { "calls": [{ "received_at", "event", "result", "answers" }] }

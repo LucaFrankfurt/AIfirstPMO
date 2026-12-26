@@ -31,6 +31,7 @@ import { backfillTaskStamps } from './modules/work/stamps.ts';
 import { restampTasks } from './modules/work/restamp.ts';
 import { installNotifications } from './modules/notifications/effects.ts';
 import { installWebhookEvents } from './adapters/webhooks/effects.ts';
+import { sendMoment } from './adapters/webhooks/moments.ts';
 import { installRuleSending } from './adapters/webhooks/rule-send.ts';
 import { onRestored } from './modules/operations/rehydrate.ts';
 import { installBackends } from './backends.ts';
@@ -59,6 +60,7 @@ import { kpiRules } from './modules/kpis/rules/kpis.ts';
 import { weighKpis } from './modules/kpis/standing.ts';
 import { weighBudgets } from './modules/budgets/standing.ts';
 import { decisionRules } from './modules/decisions/rules/decisions.ts';
+import { closeWhatIsDue } from './modules/decisions/standing.ts';
 import { meetingRules } from './modules/meetings/rules/meetings.ts';
 import { incidentRules } from './modules/incidents/rules/incidents.ts';
 import { artboardRules } from './modules/pages/rules/artboards.ts';
@@ -95,8 +97,10 @@ export function installEffects(): void {
   installRules();
   installGone();
   installSettling();
-  // What the other areas say happened, to the rules that wait for it.
+  // What the other areas say happened, to the rules that wait for it and to the
+  // receivers that asked to hear.
   onMoment(hearMoment);
+  onMoment(sendMoment);
   installNotifications();
   // A product changing rung tells its watchers — the products module's own rule on the same port.
   installRoadmapNotices();
@@ -124,6 +128,7 @@ export function installEffects(): void {
   // same reason as the one above.
   onSweep({ name: 'KPIs that turned', run: (now) => weighKpis(now) });
   onSweep({ name: 'budgets that turned', run: (now) => weighBudgets(now) });
+  onSweep({ name: 'votes that ended', run: (now) => closeWhatIsDue(now) });
   // The two things started at boot on the strength of a setting, told when one
   // changes — a write in Settings → Server, or a restore replacing them all.
   onSettingsChange(() => { stopMailWorker(); startMailWorker(); });

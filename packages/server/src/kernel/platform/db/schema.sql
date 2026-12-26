@@ -1038,6 +1038,9 @@ CREATE TABLE IF NOT EXISTS decisions (
   -- option is added. Null until the question is answerable — see `announce` in
   -- `notifications/effects.ts` for why it is not stamped on creation.
   announced_at INTEGER,
+  -- 'open' or 'closed' when it was last looked at, so that a deadline passing is
+  -- noticed once. Server-only; null until somebody has looked.
+  standing     TEXT,
   voters       INTEGER NOT NULL DEFAULT 0,
   sort_order   TEXT NOT NULL DEFAULT 'V',
   created_at   INTEGER NOT NULL,
@@ -2372,10 +2375,10 @@ CREATE TABLE IF NOT EXISTS webhook_arrivals (
   PRIMARY KEY (webhook_id, delivery)
 );
 
--- What arrived at an incoming hook and what came of it, the last fifty of each:
+-- What arrived at an incoming hook and what came of it, for a fortnight:
 -- also when nothing did, because "it arrived and no rule was waiting" and "it
 -- never arrived" are two different afternoons. `body` is on the newest one
--- only, for picking fields out of, and not for long.
+-- only, for picking fields out of.
 CREATE TABLE IF NOT EXISTS webhook_calls (
   id           TEXT PRIMARY KEY,
   workspace_id TEXT NOT NULL,

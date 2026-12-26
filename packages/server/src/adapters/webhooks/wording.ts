@@ -18,6 +18,9 @@ export type Payload = Record<string, unknown>;
 
 type Say = ReturnType<typeof translatorFor>;
 
+/** Events that carry somebody's words. */
+const QUOTED: ReadonlySet<WebhookEvent> = new Set<WebhookEvent>(['comment.created', 'support.opened', 'mail.arrived', 'incident.opened', 'incident.resolved']);
+
 /** What an event is about, in the words somebody would look for. Empty when it has none. */
 export const subjectOf = (payload: Payload): string =>
   [payload.identifier, payload.title ?? payload.name ?? payload.budget ?? payload.project]
@@ -34,8 +37,8 @@ export function chatMessage(hook: Row, format: string, event: WebhookEvent, payl
   const by = safe(byline(t, payload));
   const text = [
     `${bold}${t(`hook.${event}`)}${bold}${subject ? `: ${subject}` : ''}${by ? ` — ${by}` : ''}`,
-    event === 'comment.created'
-      ? quoted(safe(shortened(markdownAsText(String(payload.body ?? '')))))
+    QUOTED.has(event)
+      ? quoted(safe(shortened(markdownAsText(String(payload.body ?? payload.details ?? '')))))
       : safe(detail(t, localeOf(hook.created_by), event, payload)),
     payload.url,
   ].filter(Boolean).join('\n');
@@ -118,8 +121,9 @@ function detail(t: Say, locale: string, event: WebhookEvent, payload: Payload): 
       const took = payload.deleted as { tasks: number; pages: number };
       return t('hook.took', { tasks: took.tasks, pages: took.pages });
     }
+    // The figures, the new status, what came first: one line, and the only thing to say.
     default:
-      return '';
+      return shortened(String(payload.details ?? ''));
   }
 }
 

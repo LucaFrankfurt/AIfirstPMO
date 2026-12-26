@@ -77,7 +77,7 @@ before(async () => {
     who.id = (await api(who, '/api/auth/register', { email: `${name}@example.com`, name, password: 'another good pass' })).user.id;
     await api(who, `/api/invites/${invite.code}/accept`, {});
   }
-  await api(ada, `/api/workspaces/${ws}`, { features: { support: true, incidents: true, kpi: true, budget: true, mail: true } }, 'PATCH');
+  await api(ada, `/api/workspaces/${ws}`, { features: { support: true, incidents: true, kpi: true, budget: true, mail: true, decisions: true } }, 'PATCH');
 });
 after(() => {
   server.close();
@@ -441,6 +441,58 @@ describe('a page', () => {
     await api(ada, `/api/pages/${page.id}`, { access: 'private' }, 'PATCH');
     await api(ada, `/api/pages/${page.id}`, { status_id: page.status_id }, 'PATCH');
     assert.equal(runsOf(rule.id), 1, 'a private page is its author’s, and a rule is more people’s than that');
+  });
+});
+
+describe('a decision', () => {
+  const ask = (extra: Record<string, unknown> = {}) => api(ada, `/api/workspaces/${ws}/decisions`, { question: 'Which database?', ...extra });
+
+  it('that is closed starts a rule once, with what came first, and closing it again after it was reopened is news again', async () => {
+    const rule = await waiting('decision_closed');
+    const { id } = await ask();
+    for (const label of ['Postgres', 'SQLite']) await api(ada, `/api/workspaces/${ws}/decision-options`, { decision_id: id, label });
+    const options: any[] = all(`SELECT * FROM decision_options WHERE decision_id = ? ORDER BY label`, id);
+    const vote = (who: Who, at: number) => api(who, `/api/workspaces/${ws}/decision-votes`, { id: `${id}.${options[at].id}.${who.id}`, decision_id: id, option_id: options[at].id });
+    await vote(ada, 0);
+    await vote(max, 0);
+    await vote(lin, 1);
+    assert.equal(runsOf(rule.id), 0);
+    await api(ada, `/api/decisions/${id}`, { status: 'closed' }, 'PATCH');
+    assert.deepEqual(said(), [`Which database?|Ada|${env.publicUrl || ''}/decisions/${id}|Postgres (2/3)`]);
+    await api(ada, `/api/decisions/${id}`, { description: 'Written down.' }, 'PATCH');
+    sweep(Date.now() + 86_400_000);
+    assert.equal(runsOf(rule.id), 1);
+    await api(ada, `/api/decisions/${id}`, { status: 'open' }, 'PATCH');
+    await vote(max, 1);
+    await api(ada, `/api/decisions/${id}`, { status: 'closed' }, 'PATCH');
+    assert.match(said().at(-1)!, /SQLite \(2\/3\)$/);
+  });
+
+  it('whose deadline passes is noticed by the clock, and nobody is named for it', async () => {
+    const rule = await waiting('decision_closed');
+    const { id } = await ask({ closes_at: Date.now() + 60_000 });
+    sweep();
+    assert.equal(runsOf(rule.id), 0);
+    for (const hours of [1, 2]) sweep(Date.now() + hours * 3_600_000);
+    assert.deepEqual(said(), [`Which database?||${env.publicUrl || ''}/decisions/${id}|`]);
+  });
+
+  it('that ended before anybody kept count is settled without a word', async () => {
+    const rule = await waiting('decision_closed');
+    const { id } = await ask({ closes_at: Date.now() + 60_000 });
+    run(`UPDATE decisions SET standing = NULL WHERE id = ?`, id);
+    sweep(Date.now() + 3_600_000);
+    assert.equal(get<any>(`SELECT standing FROM decisions WHERE id = ?`, id).standing, 'closed');
+    assert.equal(runsOf(rule.id), 0);
+  });
+
+  it('in a private project is told to nobody outside it', async () => {
+    const secret = await project({ visibility: 'private' });
+    const rule = await waiting('decision_closed', secret.id);
+    const { id } = await ask({ project_id: secret.id });
+    await api(ada, `/api/decisions/${id}`, { status: 'closed' }, 'PATCH');
+    assert.equal(runsOf(rule.id), 1);
+    assert.equal(said().length, 0);
   });
 });
 

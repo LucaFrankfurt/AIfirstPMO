@@ -40,7 +40,7 @@ export type RuleField = (typeof RULE_FIELDS)[number];
 /** Moments of the other areas a rule can wait for. Named, because each is one line of code somewhere. */
 export const RULE_MOMENTS = [
   'report_arrived', 'support_opened', 'support_assigned', 'support_resolved',
-  'incident_opened', 'incident_resolved', 'kpi_missed', 'budget_over', 'mail_arrived', 'page_status',
+  'incident_opened', 'incident_resolved', 'kpi_missed', 'budget_over', 'mail_arrived', 'page_status', 'decision_closed',
 ] as const;
 export type RuleMoment = (typeof RULE_MOMENTS)[number];
 

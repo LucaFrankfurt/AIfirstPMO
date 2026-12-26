@@ -61,6 +61,7 @@ export const en = {
   'when.moment.budget_over': 'a budget passes what was approved',
   'when.moment.mail_arrived': 'a mail arrives in a connected mailbox',
   'when.moment.page_status': 'the status of a page changes',
+  'when.moment.decision_closed': 'a vote on a decision is closed',
   'if.always': 'always',
   'if.state': 'it is in {x}',
   'if.group': 'it counts as {x}',

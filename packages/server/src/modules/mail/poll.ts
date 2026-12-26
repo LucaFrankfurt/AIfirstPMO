@@ -281,7 +281,7 @@ function announceMail(mailbox: Row, message: FetchedMessage, stored: Row, later:
   ).some((one) => !later.has(String(one.id)) || message.references.includes(String(one.message_id)))) return;
 
   raise('mail_arrived', {
-    workspaceId, projectId: null, actorId: '', actorName: message.fromName || message.fromAddress,
+    workspaceId, projectId: null, cause: { door: 'visitor' }, actorId: '', actorName: message.fromName || message.fromAddress,
     title: message.subject || '–', url: `/mail?open=${stored.id}`, details: message.body, subject: stored,
     seenBy: (userId) => !!get(
       `SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ? AND role <> 'guest' AND deleted_at IS NULL`, workspaceId, userId,

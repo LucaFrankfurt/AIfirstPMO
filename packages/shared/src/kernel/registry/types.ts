@@ -2731,6 +2731,10 @@ export type HookFormat = (typeof HOOK_FORMATS)[number];
  * automation. Anything a workflow can fetch for itself over the API is not an
  * event — a hook that fires on everything is a hook somebody switches off.
  *
+ * The last group is the exception, and on purpose: whatever a rule here can wait
+ * for, a receiver can subscribe to. Which moment is which event is said once, in
+ * the vocabulary (`MOMENTS`), and one listener sends them all.
+ *
  * A state change fires `task.moved` **in addition to** `task.updated` or
  * `task.completed`, rather than instead of them: the classification a hook
  * already subscribed to does not change under it.
@@ -2766,6 +2770,17 @@ export const WEBHOOK_EVENTS = [
    * one that was always right.
    */
   'budget.created', 'budget.updated', 'budget.spent',
+  /*
+   * What happens in the other areas, as opposed to what is written there. A chat
+   * begins with its first line and a KPI falls behind because a day went by, so
+   * no list of rows somebody polls has these in it.
+   */
+  'budget.exceeded', 'kpi.missed',
+  'support.opened', 'support.assigned', 'support.resolved',
+  'incident.opened', 'incident.resolved',
+  'decision.closed',
+  'mail.arrived',
+  'page.status_changed',
 ] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
 

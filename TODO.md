@@ -692,7 +692,18 @@ would close them in — is in [`docs/comparison.md`](docs/comparison.md).
       workflow trigger, and the one thing polling cannot reconstruct — and fires alongside
       `task.updated`/`task.completed` rather than instead of them, so a hook written before it
       existed does not go quiet. Pages, cycles, modules, logged time and public-form intakes are
-      events too, because those are what a report outside this app is usually about.
+      events too, because those are what a report outside this app is usually about. And every moment
+      of another area a rule can wait for: an incident, a support chat, a KPI, a budget, a mail, a
+      page's status, a decision.
+- [ ] **What still goes out through no event.** Each for a reason, and each open to a workflow over
+      the API. A **chat message** is said among people who are in the room, and a hook has no seat in
+      it; somebody who wants a channel elsewhere wants a bridge, which is another feature. A
+      **meeting** changes with every line somebody types into its agenda, and what comes out of one
+      is tasks and a page, which are events. A **product** moving on the roadmap tells its watchers,
+      and nobody has asked for it outside. **Vendors, components, rates, secrets** and who is in the
+      workspace are read when they are needed; a call for each would say to another server what the
+      company runs on, and who works there. A single **vote** and a KPI's **reading** are steps
+      towards something that is one.
 - [x] **Named integrations, both directions.** Outgoing: a hook can send Slack/Mattermost or
       Discord's shape instead of the signed Kolibri envelope — the transport is unchanged and only
       the body differs, which is the whole of what a named integration needs to be. Incoming: a hook

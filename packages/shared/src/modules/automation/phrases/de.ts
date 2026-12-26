@@ -52,6 +52,7 @@ export const de: Phrases = {
   'when.moment.budget_over': 'ein Budget das Genehmigte überschreitet',
   'when.moment.mail_arrived': 'eine Mail in einem verbundenen Postfach ankommt',
   'when.moment.page_status': 'sich der Status einer Seite ändert',
+  'when.moment.decision_closed': 'eine Abstimmung über eine Entscheidung zu Ende ist',
   'if.always': 'immer',
   'if.state': 'sie in {x} steht',
   'if.group': 'sie als {x} zählt',

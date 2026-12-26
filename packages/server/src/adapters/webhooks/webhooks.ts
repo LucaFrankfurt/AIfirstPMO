@@ -59,8 +59,11 @@ export const sign = (secret: string, body: string): string =>
  * The rows are written synchronously — inside the caller's transaction, if
  * there is one, so a rollback takes the queue back with the writes — and the
  * sending starts right after, off the caller's thread.
+ *
+ * `seenBy` is for what no project and no row below decides: a mail is read by
+ * whoever may read its mailbox.
  */
-export function dispatch(workspaceId: string, event: WebhookEvent, payload: Payload): void {
+export function dispatch(workspaceId: string, event: WebhookEvent, payload: Payload, seenBy?: (userId: string) => boolean): void {
   // A hook that belongs to a project goes into the trash with it, in the same
   // transaction — so by the time its deletion is announced, the one hook that
   // was about nothing else is gone. It hears this one thing still.
@@ -83,7 +86,7 @@ export function dispatch(workspaceId: string, event: WebhookEvent, payload: Payl
     // A hook scoped to a project only hears about that project.
     if (hook.project_id && !projects.has(hook.project_id)) continue;
     // A hook hears what the administrator who made it may read; one from before `created_by` is left as it was.
-    if (hook.created_by && !mayHear(String(hook.created_by), event, payload)) continue;
+    if (hook.created_by && !(mayHear(String(hook.created_by), event, payload) && (seenBy?.(String(hook.created_by)) ?? true))) continue;
     enqueue(hook, { event, body: bodyFor(hook, event, payload), subject: subjectOf(payload), about });
   }
 }
@@ -116,7 +119,7 @@ export function enqueue(hook: Row, call: { event: WebhookEvent | typeof RULE_SEN
 /** The row an event's `id` names, by the event's prefix. `budget.spent` names an actual, and `rule.sent` nothing, so they are not here. */
 const SUBJECT: Record<string, AttachmentSubject> = {
   task: 'task', page: 'page', comment: 'comment', project: 'project', cycle: 'cycle', module: 'module',
-  budget: 'budget',
+  budget: 'budget', kpi: 'kpi', decision: 'decision', incident: 'incident',
 };
 
 /** Whether this person may read what an event is about. */
