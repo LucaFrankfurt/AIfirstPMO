@@ -30,13 +30,38 @@ export const TOAST_EVENT = 'kolibri:toast';
 export const snackbar = 'flex min-h-12 max-w-[min(32rem,calc(100vw-32px))] items-center gap-3 rounded bg-fg py-2.5 ps-4 pe-2 text-body text-bg shadow';
 
 export function ToastHost({ children }: { children: ReactNode }) {
+  const t = useT();
   const [toasts, setToasts] = useState<Toast[]>([]);
 
   const push = useCallback((message: string, action?: Toast['action']) => {
     const id = crypto.randomUUID();
     setToasts((current) => [...current.slice(-2), { id, message, action }]);
-    setTimeout(() => setToasts((current) => current.filter((t) => t.id !== id)), action ? 7000 : 3200);
+    const leave = () => {
+      // Not from under a pointer or the focus: an Undo somebody has reached is an Undo they are about to press.
+      if (document.getElementById(`toast-${id}`)?.matches(':hover, :focus-within')) setTimeout(leave, 1000);
+      else setToasts((current) => current.filter((t) => t.id !== id));
+    };
+    setTimeout(leave, action ? 7000 : 3200);
   }, []);
+
+  /*
+   * The key everybody has for it. The toast is the last thing in the document,
+   * and seven seconds of Tab from the row somebody has just changed do not reach
+   * it. In a field the key takes back what was typed there, as it always has.
+   */
+  const undo = toasts.findLast((toast) => toast.action?.label === t('action.undo'));
+  useEffect(() => {
+    if (!undo) return undefined;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== 'z' || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.defaultPrevented) return;
+      if (event.target instanceof Element && event.target.closest('input:not([type=checkbox]), textarea, select, [contenteditable], [role=textbox]')) return;
+      event.preventDefault();
+      undo.action!.run();
+      setToasts((current) => current.filter((toast) => toast.id !== undo.id));
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [undo]);
 
   useEffect(() => {
     const onToast = (event: Event) => {
@@ -63,6 +88,7 @@ export function ToastHost({ children }: { children: ReactNode }) {
               // `toast` draws nothing; the walkthrough finds an undo by it.
               className={cn(snackbar, 'toast pointer-events-auto animate-in motion-reduce:animate-none')}
               key={toast.id}
+              id={`toast-${toast.id}`}
               role="status"
             >
               <span className={toast.action ? undefined : 'pe-2'}>{toast.message}</span>

@@ -13,6 +13,8 @@ Everything here works from anywhere in the app, unless you are typing in a field
 |---|---|
 | <kbd>⌘</kbd> <kbd>K</kbd> | Search everything and jump to it |
 | <kbd>C</kbd> | New task |
+| <kbd>A</kbd> | With rows ticked in a list: go to the actions for them. <kbd>Esc</kbd> goes back to the row |
+| <kbd>⌘</kbd> <kbd>Z</kbd> | Undo what was just done, while the message at the foot of the screen offers it |
 | <kbd>?</kbd> | Open the guide inside the app |
 | <kbd>Esc</kbd> | Close the sheet, menu or palette |
 | <kbd>⌘</kbd> <kbd>↵</kbd> | Create the task, or send the comment |

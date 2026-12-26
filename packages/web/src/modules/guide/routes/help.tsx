@@ -331,6 +331,8 @@ function Features() {
 const SHORTCUTS: { keys: string[]; what: TranslationKey }[] = [
   { keys: ['⌘', 'K'], what: 'guide.key.palette' },
   { keys: ['C'], what: 'guide.key.newTask' },
+  { keys: ['A'], what: 'guide.key.selection' },
+  { keys: ['⌘', 'Z'], what: 'guide.key.undo' },
   { keys: ['?'], what: 'guide.key.guide' },
   { keys: ['Esc'], what: 'guide.key.close' },
   { keys: ['⌘', '↵'], what: 'guide.key.submit' },

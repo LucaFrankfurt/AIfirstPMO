@@ -15,7 +15,7 @@
  * for pages. Every action either bar takes is an ordinary local write, so a
  * bulk change made on a train lands in the outbox with everything else.
  */
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type React from 'react';
 
 export interface Selection {
@@ -94,9 +94,79 @@ export function SelectBox({
       {/* The click is handled on the wrapper, where `shiftKey` is available and
           a single `stopPropagation` keeps the row from opening. The input must
           not stop it itself, or a click on the box would reach nothing. */}
-      <input type="checkbox" checked={selection.has(id)} aria-label={label} onChange={() => {}} />
+      <input type="checkbox" checked={selection.has(id)} aria-label={label} data-select={id} onChange={() => {}} />
     </span>
   );
+}
+
+/** Where a letter is a letter. A checkbox is an `input` too, and the one place the key is wanted most. */
+const TYPING = 'input:not([type=checkbox]), textarea, select, [contenteditable], [role=textbox], [role=menu], [role=dialog]';
+
+const boxes = () => [...document.querySelectorAll<HTMLElement>('[data-select]')];
+
+/**
+ * The keyboard's way into the bar over a selection, and back out.
+ *
+ * The bar is at the foot of the screen and at the end of the document, so from
+ * a ticked row it lay behind every row below: eighty-nine presses of Tab in a
+ * list of twenty-seven. `A` goes there, Escape goes back.
+ *
+ * And whatever is chosen there clears the selection, which takes the bar away
+ * with the focus in it, and the next Tab began at the top of the page. So the
+ * focus goes to the row the selection began at, or to the one that stands there
+ * now where the change took it out of the list. Not after a click: a pointer is
+ * where it is, and a lit checkbox far from it would only be a riddle.
+ *
+ * `shown` is whether the bar is on the screen. What comes back belongs on it.
+ */
+export function useSelectionBar(selection: Selection, shown: boolean) {
+  const bar = useRef<HTMLDivElement>(null);
+  const pointed = useRef(false);
+  const began = useRef<{ id: string; at: number } | null>(null);
+
+  const back = useCallback(() => {
+    const from = began.current;
+    const all = boxes();
+    (all.find((box) => box.dataset.select === from?.id) ?? all[Math.min(from?.at ?? 0, all.length - 1)])?.focus();
+  }, []);
+
+  useEffect(() => {
+    if (!shown) return undefined;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== 'a' || event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
+      if (event.target instanceof Element && event.target.closest(TYPING)) return;
+      event.preventDefault();
+      pointed.current = false;
+      bar.current?.querySelector('button')?.focus();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [shown]);
+
+  useEffect(() => {
+    if (shown || !began.current || pointed.current) return undefined;
+    // After the menu something was chosen in has handed the focus to its button, which has gone.
+    const handle = setTimeout(() => {
+      if (!document.activeElement || document.activeElement === document.body) back();
+      began.current = null;
+    }, 0);
+    return () => clearTimeout(handle);
+  }, [shown, back]);
+
+  return {
+    ref: bar,
+    'aria-keyshortcuts': 'A',
+    onFocus: () => {
+      const [id] = selection.ids;
+      if (id) began.current = { id, at: boxes().findIndex((box) => box.dataset.select === id) };
+    },
+    onPointerDown: () => { pointed.current = true; },
+    onKeyDown: (event: React.KeyboardEvent) => {
+      pointed.current = false;
+      // Its own Escape. One pressed in a menu of the bar arrives here as well, and has closed the menu.
+      if (event.key === 'Escape' && bar.current?.contains(event.target as Node)) back();
+    },
+  };
 }
 
 /** A stand-in so a row without selection can still call the hook unconditionally. */

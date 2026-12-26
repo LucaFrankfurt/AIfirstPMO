@@ -6,7 +6,9 @@ sidebar:
 ---
 
 Click the checkbox in front of a task, or hold <kbd>Shift</kbd> and click a second one to take
-the range. A bar appears at the foot of the screen with what you can do to the lot.
+the range. A bar appears at the foot of the screen with what you can do to the lot. From the keyboard
+<kbd>A</kbd> goes to the bar and <kbd>Esc</kbd> back to the row. Guests, who may only read, have no
+checkboxes.
 
 ## What you can change together
 

@@ -11,8 +11,8 @@ import { priorityKey, useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { remove, restore } from '../../kernel/sync/mutations';
 import { useChangeTasks } from './use-gate';
 import { byId, list, together, useQuery } from '../../kernel/sync/store';
-import { useMembers, useSession } from '../../kernel/identity/session';
-import type { Selection } from '../../kernel/design-system/selection';
+import { useCanWrite, useMembers, useSession } from '../../kernel/identity/session';
+import { useSelectionBar, type Selection } from '../../kernel/design-system/selection';
 import { askable } from './review';
 import { choicesFor, columnsOf, namesakes, type Choice } from './choices';
 import { useCycles, useLabels, useRefile, useStates } from './task-parts';
@@ -28,6 +28,9 @@ import { useToast } from '../../kernel/design-system/ui/toast';
 /**
  * The bar that appears once something is selected. Fixed to the bottom, above
  * the mobile tab bar, because that is where a thumb already is.
+ *
+ * Not for a guest, who may only read: every change here is one the server turns
+ * down, and the bar had already said "Changed 1 task" by then.
  */
 export function SelectionBar({ selection, tasks }: { selection: Selection; tasks: Task[] }) {
   const t = useT();
@@ -37,8 +40,10 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
   const { workspaceId, role } = useSession();
   const refile = useRefile();
   const change = useChangeTasks();
+  const canWrite = useCanWrite();
 
-  const selected = useMemo(() => tasks.filter((task) => selection.has(task.id)), [tasks, selection]);
+  const selected = useMemo(() => (canWrite ? tasks.filter((task) => selection.has(task.id)) : []), [canWrite, tasks, selection]);
+  const bar = useSelectionBar(selection, selected.length > 0);
   const projectIds = new Set(selected.map((task) => task.project_id));
   const soleProject = projectIds.size === 1 ? [...projectIds][0] : undefined;
 
@@ -245,7 +250,7 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
 
   return (
     <>
-      <div className="selection-bar" role="region" aria-label={t('select.barLabel')}>
+      <div {...bar} className="selection-bar" role="region" aria-label={t('select.barLabel')}>
         <span className="count">{t('select.count', { count })}</span>
 
         <TaskExtras tasks={selected} show={2} />
