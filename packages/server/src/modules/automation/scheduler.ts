@@ -16,7 +16,7 @@ import { uid } from '../../kernel/platform/ids.ts';
 import { todayFor, translatorFor } from '../../kernel/i18n/i18n.ts';
 import { createNotification } from '../notifications/notify.ts';
 import { canSeeProject, writeEntity, type WriteOpts } from '../../kernel/write-path/repo.ts';
-import { runClock, runWaits } from './clock.ts';
+import { clockTurns, runClock, runWaits } from './clock.ts';
 import { dayOfTask } from './facts.ts';
 import { pruneRuns } from './log.ts';
 import { applyRetention } from '../trash/trash.ts';
@@ -238,7 +238,8 @@ function part(name: string, work: () => number | void): number {
   }
 }
 
-export function sweep(now = Date.now()): Record<string, number> {
+/** `rules` runs the clock's rules in one go. The server's own round leaves them out and takes them in turns; see `rulesInTurns`. */
+export function sweep(now = Date.now(), rules: (now: number) => number = runClock): Record<string, number> {
   const counted: Record<string, number> = {};
   for (const chore of chores) {
     const done = part(chore.name ?? 'a chore', () => chore.run(now));
@@ -247,7 +248,7 @@ export function sweep(now = Date.now()): Record<string, number> {
   return {
     reminders: part('reminders', () => remindAboutDueTasks(now)),
     recurred: part('repeating tasks', () => rollRecurringTasks()),
-    rules: part('rules', () => runClock(now)),
+    rules: part('rules', () => rules(now)),
     // Off unless somebody set a window. It runs on the hourly tick rather than
     // on a daily one because the cutoff is an age, not a date: running it
     // twice in one day purges nothing the first pass did not already take.
@@ -257,15 +258,41 @@ export function sweep(now = Date.now()): Record<string, number> {
   };
 }
 
+/**
+ * The clock's rules with an answer to whoever is waiting after each of them.
+ *
+ * Everything here runs in the one thread that also answers the app. A rule
+ * takes a moment to look through a large workspace, and fifty moments in a row
+ * were a server that seemed to have gone down once an hour.
+ */
+async function rulesInTurns(now: number): Promise<number> {
+  try {
+    const turns = clockTurns(now);
+    let turn = turns.next();
+    while (!turn.done) {
+      await new Promise((next) => { setImmediate(next); });
+      if (!timer) return 0;
+      turn = turns.next();
+    }
+    return turn.value;
+  } catch (error) {
+    console.error('[scheduler] rules failed', error);
+    return 0;
+  }
+}
+
 export function startScheduler(): void {
   if (timer || process.env.NODE_ENV === 'test') return;
   // Pages somebody has stopped editing. A minute's own timer, because an hour
   // is too long to wait for "the page was changed" and the query is one index.
   waits = setInterval(() => { part('pages left alone', () => runWaits()); }, MINUTE);
   waits.unref?.();
-  const tick = () => {
+  const tick = async () => {
     try {
-      const done = sweep();
+      const now = Date.now();
+      const done = sweep(now, () => 0);
+      done.rules = await rulesInTurns(now);
+      if (!timer) return;
       if (done.reminders || done.recurred || done.rules || done.purged) {
         console.log(`[scheduler] ${done.reminders} reminders, ${done.recurred} repeats, ${done.rules} rules, ${done.purged} purged`);
       }
@@ -293,10 +320,10 @@ export function startScheduler(): void {
       for (const told of result.told) if (!told.ok) console.error(`[backup] ${told.kind} could not be told: ${told.detail}`);
     }).catch((error) => console.error('[backup] failed', error));
   };
-  timer = setInterval(tick, HOUR);
+  timer = setInterval(() => void tick(), HOUR);
   timer.unref?.();
   // Once at boot, so an instance that is restarted daily still reminds anybody.
-  setTimeout(tick, 5_000).unref?.();
+  setTimeout(() => void tick(), 5_000).unref?.();
 }
 
 export function stopScheduler(): void {

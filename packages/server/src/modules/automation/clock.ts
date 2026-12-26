@@ -15,14 +15,20 @@
  * - **As nobody.** It used to act as each task's creator. A creator who had
  *   left could not see their own old project, and that stopped every rule on
  *   the server that came after.
+ * - **What is handled is not looked at again.** Every rule used to read every
+ *   late task of the workspace each hour, and ask a dozen questions about each,
+ *   to find out from its marks that there was nothing to do. With ten thousand
+ *   tasks and fifty rules nobody got an answer from the server for eight seconds.
  */
 import { addDays, todayIn, type RuleWhen } from '@kolibri/shared';
 import { all, get, run, type Row } from '../../kernel/platform/db/index.ts';
+import { todayFor } from '../../kernel/i18n/i18n.ts';
 import { onWrite } from '../../kernel/write-path/repo.ts';
-import { definitionFor, letIn, listening, missedBy, newChain, reaches, rulesOf, runRule } from './engine.ts';
+import { definitionFor, fitting, letIn, listening, memo, newChain, reaches, rulesOf, runRule, type Rule } from './engine.ts';
 import type { RuleEvent } from './events.ts';
-import { dayOfTask, spellFor } from './facts.ts';
+import { dayOfTask, spellFor, whoseDay } from './facts.ts';
 import { mark, marked } from './log.ts';
+
 const DAY = 86_400_000;
 
 /** Tasks one rule may take in one pass. The rest wait for the next, an hour later. */
@@ -35,69 +41,81 @@ interface Due {
   days: number;
 }
 
-const OPEN = `t.deleted_at IS NULL AND t.archived = 0 AND t.completed_at IS NULL
-  AND EXISTS (SELECT 1 FROM states s WHERE s.id = t.state_id AND s.group_key NOT IN ('completed', 'cancelled'))`;
+const OPEN = `t.completed_at IS NULL AND s.group_key NOT IN ('completed', 'cancelled')`;
 
-/** The tasks a clock's trigger is about right now, whether or not it has handled them. Or whether one of them still is. */
-export function matching(rule: Row, when: RuleWhen, now = Date.now(), only: string | null = null, home = (rule.project_id as string | null) ?? null): Due[] {
-  const scope = `t.workspace_id = ?1 AND (?2 IS NULL OR t.project_id = ?2) AND (?4 IS NULL OR t.id = ?4)`;
-  const names = definitionFor(rule)?.names;
-  const found = ((): Due[] => {
-    switch (when.on) {
-      case 'due': {
-        // Every zone's day is within one of this, so the window holds each task's own.
-        const latest = addDays(new Date(now).toISOString().slice(0, 10), 1 - when.days);
-        return all<Row>(
-          `SELECT t.* FROM tasks t WHERE ${scope} AND ${OPEN} AND t.due_date IS NOT NULL AND t.due_date <> '' AND t.due_date <= ?3 ORDER BY t.due_date`,
-          rule.workspace_id, home, latest, only,
-        ).flatMap((task) => {
-          const due = String(task.due_date);
-          const today = dayOfTask(task, now);
-          if (due > addDays(today, -when.days)) return [];
-          // "Two days before" has nothing left to say about a date that has passed.
-          if (when.days < 0 && due < today) return [];
-          return [{ task, mark: `due:${task.id}:${due}`, days: Math.abs(when.days) }];
-        });
-      }
-      case 'waiting': return all<Row>(
-        `SELECT t.*, s.group_key FROM tasks t JOIN states s ON s.id = t.state_id
-          WHERE ${scope} AND t.deleted_at IS NULL AND t.archived = 0 AND t.state_since IS NOT NULL AND t.state_since <= ?3 ORDER BY t.state_since`,
-        rule.workspace_id, home, now - when.days * DAY, only,
-      ).flatMap((task) => {
-        const states = when.states?.length
-          ? rule.project_id ? when.states : spellFor(String(task.project_id), { state: when.states }, names).state ?? []
-          : null;
-        if (states ? !states.includes(String(task.state_id)) : !when.groups?.includes(task.group_key)) return [];
-        return [{ task, mark: `in:${task.id}:${task.state_since}`, days: Math.floor((now - Number(task.state_since)) / DAY) }];
+/** The whole days from one date to another, both as a due date is written. */
+const daysFrom = (from: string, to: string): number => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY);
+
+/**
+ * The tasks a clock's trigger is about right now and the rule has not handled.
+ * Or whether one of them still is.
+ *
+ * The database is asked for no more than that. A rule reaches the same projects
+ * and means the same columns for all of their tasks, so that is worked out
+ * before the question and not for each row of the answer. `home` narrows it to
+ * one project the caller knows the rule reaches.
+ */
+export function matching(rule: Row, when: RuleWhen, now = Date.now(), only: string | null = null, home: string | null = null): Due[] {
+  const projects = home ? [home] : rule.project_id ? [String(rule.project_id)]
+    : all<Row>(`SELECT id FROM projects WHERE workspace_id = ?1 AND (?2 IS NULL OR id = (SELECT project_id FROM tasks WHERE id = ?2))`, rule.workspace_id, only)
+      .map((row) => String(row.id)).filter((id) => reaches(rule, id));
+  /** `key` is what is handled once this has run, and what a mark that is there already is compared with. */
+  const find = (key: string, first: string, where: string, ...params: unknown[]): { task: Row; mark: string }[] => all<Row>(
+    `SELECT t.*, ${key} AS sweep_mark FROM tasks t JOIN states s ON s.id = t.state_id
+      WHERE t.project_id IN (SELECT value FROM json_each(?1)) AND (?2 IS NULL OR t.id = ?2) AND t.deleted_at IS NULL AND t.archived = 0
+        AND NOT EXISTS (SELECT 1 FROM rule_marks m WHERE m.rule_id = ?3 AND m.mark = ${key})
+        AND ${where} ORDER BY ${first}`,
+    JSON.stringify(projects), only, rule.id, ...params,
+  ).map((task) => ({ task, mark: String(task.sweep_mark) }));
+
+  switch (when.on) {
+    case 'due': {
+      // Every zone's day is within one of this, so the window holds each task's own.
+      const utc = new Date(now).toISOString().slice(0, 10);
+      const zones = memo((whose: string) => todayFor(whose, now));
+      return find(
+        `'due:' || t.id || ':' || t.due_date`, 't.due_date', `${OPEN} AND t.due_date <> '' AND t.due_date BETWEEN ?4 AND ?5`,
+        // "Two days before" has nothing left to say about a date that has passed.
+        when.days < 0 ? addDays(utc, -1) : '', addDays(utc, 1 - when.days),
+      ).flatMap(({ task, mark: handled }) => {
+        const late = daysFrom(String(task.due_date), zones(whoseDay(task)));
+        if (late < when.days || (when.days < 0 && late > 0)) return [];
+        // How late it is and not what the rule says: a task found forty days
+        // after its date is forty days overdue to whoever reads the message.
+        return [{ task, mark: handled, days: Math.abs(late) }];
       });
-      case 'quiet': return all<Row>(
-        `SELECT t.* FROM tasks t WHERE ${scope} AND ${OPEN} AND COALESCE(t.touched_at, t.created_at) <= ?3 ORDER BY t.touched_at`,
-        rule.workspace_id, home, now - when.days * DAY, only,
-      ).map((task) => {
-        const since = Number(task.touched_at ?? task.created_at);
-        return { task, mark: `quiet:${task.id}:${since}`, days: Math.floor((now - since) / DAY) };
-      });
-      default: return [];
     }
-  })();
-  return found.filter(({ task }) => reaches(rule, String(task.project_id)));
+    case 'waiting': {
+      const names = definitionFor(rule)?.names;
+      const states = when.states?.length
+        ? [...new Set(rule.project_id ? when.states : projects.flatMap((id) => spellFor(id, { state: when.states }, names).state ?? []))] : null;
+      return find(
+        `'in:' || t.id || ':' || t.state_since`, 't.state_since',
+        `t.state_since <= ?4 AND ${states ? 't.state_id' : 's.group_key'} IN (SELECT value FROM json_each(?5))`,
+        now - when.days * DAY, JSON.stringify(states ?? when.groups ?? []),
+      ).map(({ task, mark: handled }) => ({ task, mark: handled, days: Math.floor((now - Number(task.state_since)) / DAY) }));
+    }
+    case 'quiet': return find(
+      `'quiet:' || t.id || ':' || COALESCE(t.touched_at, t.created_at)`, 't.touched_at', `${OPEN} AND COALESCE(t.touched_at, t.created_at) <= ?4`,
+      now - when.days * DAY,
+    ).map(({ task, mark: handled }) => ({ task, mark: handled, days: Math.floor((now - Number(task.touched_at ?? task.created_at)) / DAY) }));
+    default: return [];
+  }
 }
 
 /**
- * What of it is still to be done.
+ * What the rule would take today: matching, and its conditions hold as well.
  *
  * The ones its conditions do not want are left out here, before anything is
  * counted: they are never marked, because they may be wanted tomorrow, and a
  * hundred of them once filled every pass and kept the rule from the rest.
  */
-export const pending = (rule: Row, when: RuleWhen, now = Date.now()): Due[] =>
-  present(rule, when, now).filter((due) => !marked(String(rule.id), due.mark));
-
-/** The ones the rule would take today: matching, and its conditions hold as well. In one project, where only that is asked about. */
 export function present(rule: Row, when: RuleWhen, now = Date.now(), home?: string): Due[] {
   const definition = definitionFor(rule);
   const found = matching(rule, when, now, null, home);
-  return definition ? found.filter(({ task }) => !missedBy({ row: rule, definition }, task, '', now)) : found;
+  if (!definition) return found;
+  const fits = fitting({ row: rule, definition }, now);
+  return found.filter(({ task }) => fits(task));
 }
 
 /**
@@ -142,30 +160,54 @@ export const installSettling = (): void => onWrite((entity, row, before) => {
 
 const isClock = (when: RuleWhen): boolean => when.on === 'due' || when.on === 'waiting' || when.on === 'quiet';
 
-export function runClock(now = Date.now()): number {
+/**
+ * The rules of the clock, one after another, with a pause after each.
+ *
+ * Whoever draws the turns decides what a pause is: `runClock` goes straight
+ * on, and the server on its hourly round answers whoever has been waiting.
+ * One rule's pass is not divided: what it finds has to be true when it acts.
+ */
+export function* clockTurns(now = Date.now()): Generator<void, number> {
   let ran = 0;
   const workspaces = all<Row>(`SELECT DISTINCT workspace_id FROM automations WHERE enabled = 1 AND deleted_at IS NULL`);
   for (const { workspace_id: workspaceId } of workspaces) {
-    for (const rule of rulesOf(String(workspaceId))) {
-      const { when } = rule.definition;
+    for (const { row: listed, definition: { when } } of rulesOf(String(workspaceId))) {
       if (!isClock(when)) continue;
-      const chain = newChain();
-      for (const found of listening(rule, '', chain, () => pending(rule.row, when, now).slice(0, PER_SWEEP)) ?? []) {
-        // Looked at once more: the one before it may have finished this one.
-        const [due] = matching(rule.row, when, now, String(found.task.id));
-        if (!due || due.mark !== found.mark) continue;
-        const event: RuleEvent = { on: when.on, subject: due.task, days: due.days };
-        const outcome = runRule(rule, event, { actorId: '', chain: newChain() });
-        // A condition that does not hold today may tomorrow. Everything else is
-        // settled: a failure is in the log and was told, and saying it again
-        // every hour is how one bad task used to fill a day.
-        if (outcome.skipped !== 'conditions') mark(String(rule.row.id), due.mark);
-        if (outcome.skipped === '') ran++;
-      }
-      wentRound(rule.row, now);
+      // As it is by now: somebody may have changed it, or switched it off, since the round began.
+      const row = get<Row>(`SELECT * FROM automations WHERE id = ? AND enabled = 1 AND deleted_at IS NULL`, listed.id);
+      const definition = row && definitionFor(row);
+      if (!definition) continue;
+      ran += take({ row, definition }, now);
+      wentRound(row, now);
+      yield;
     }
   }
   return ran;
+}
+
+function take(rule: Rule, now: number): number {
+  const { when } = rule.definition;
+  let ran = 0;
+  for (const found of listening(rule, '', newChain(), () => present(rule.row, when, now).slice(0, PER_SWEEP)) ?? []) {
+    // Looked at once more: the one before it may have finished this one.
+    const [due] = matching(rule.row, when, now, String(found.task.id));
+    if (!due || due.mark !== found.mark) continue;
+    const event: RuleEvent = { on: when.on, subject: due.task, days: due.days };
+    const outcome = runRule(rule, event, { actorId: '', chain: newChain() });
+    // A condition that does not hold today may tomorrow. Everything else is
+    // settled: a failure is in the log and was told, and saying it again
+    // every hour is how one bad task used to fill a day.
+    if (outcome.skipped !== 'conditions') mark(String(rule.row.id), due.mark);
+    if (outcome.skipped === '') ran++;
+  }
+  return ran;
+}
+
+export function runClock(now = Date.now()): number {
+  const turns = clockTurns(now);
+  let turn = turns.next();
+  while (!turn.done) turn = turns.next();
+  return turn.value;
 }
 
 /** Pages left alone long enough for their edit to be one. */

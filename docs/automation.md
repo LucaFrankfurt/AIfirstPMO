@@ -197,7 +197,8 @@ somebody commenting.
 
 ## Rules about time
 
-Nothing happens to a task when a date arrives, so once an hour the server looks.
+Nothing happens to a task when a date arrives, so once an hour the server looks, one rule after the other,
+and answers whoever is waiting for it in between.
 
 - **"n days or more", not "exactly n".** Asking for the one day meant a deadline pulled forward in the
   afternoon was never seen and a server that was off that day never caught up.
@@ -209,6 +210,8 @@ Nothing happens to a task when a date arrives, so once an hour the server looks.
   well; the switch in the list never does. The same goes for old work that comes to a rule: a copied
   project, a file or a table read in, a private project that lets the rule in or is opened to everybody.
 - **Nobody did it.** *Leave out whoever set it off* has nobody to leave out, and `{actor}` is empty.
+- **`{days}` is the real number.** A rule that says "2 days overdue" finds a task that is forty days late as
+  well, and its message says forty.
 
 "Touched by nobody" counts people. A rule's own change does not make a task look looked after.
 

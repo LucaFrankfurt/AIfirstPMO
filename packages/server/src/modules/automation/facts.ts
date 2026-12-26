@@ -105,9 +105,10 @@ export const spellFor = (projectId: string, filters: Filters, names?: Record<str
   return labelsOf(projectId).filter((row) => row.id === id || sameName(String(row.name), name)).map((row) => String(row.id));
 });
 
-/** A task's calendar is its first assignee's, else its creator's, else the server's. */
-export const dayOfTask = (task: Row, at = Date.now()): string =>
-  todayFor(parseIds(task.assignees)[0] ?? (task.created_by as string | null), at);
+/** Whose calendar a task goes by: its first assignee's, else its creator's, else the server's. */
+export const whoseDay = (task: Row): string => String(parseIds(task.assignees)[0] ?? task.created_by ?? '');
+
+export const dayOfTask = (task: Row, at = Date.now()): string => todayFor(whoseDay(task), at);
 
 /* ------------------------------------------------------------ for the plan */
 

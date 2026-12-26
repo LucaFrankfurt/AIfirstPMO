@@ -85,9 +85,14 @@ export function insteadOf(task: Task, filter: Filters, at: ViewLookup): Filters 
   }
 }
 
-/** Whether any of the rule's conditions holds. None at all is "always". */
-export const meetsAny = (task: Task, conditions: Filters[], at: ViewLookup): boolean =>
-  !conditions.length || conditions.some((filters) => askable(filters, at) && viewFilter(filters, at)(task));
+/** Whether any of a rule's conditions holds, as a question to ask of many tasks. None at all is "always". */
+export function meeting(conditions: Filters[], at: ViewLookup): (task: Task) => boolean {
+  if (!conditions.length) return () => true;
+  const asked = conditions.filter((filters) => askable(filters, at)).map((filters) => viewFilter(filters, at));
+  return (task) => asked.some((holds) => holds(task));
+}
+
+export const meetsAny = (task: Task, conditions: Filters[], at: ViewLookup): boolean => meeting(conditions, at)(task);
 
 /**
  * Ids that stand for their names, spelt out for one project.

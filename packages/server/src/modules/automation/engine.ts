@@ -25,8 +25,8 @@
  *   What it did says so: in the task's history, in the message, in the webhook.
  */
 import {
-  DEFAULT_RULE_CHANNELS, actionSpec, checkFilters, definitionOf, fillText, insteadOf, meetsAny, planSteps, subjectOf, unfilled,
-  type EntityName, type Filters, type Plan, type RuleDefinition, type RuleStep, type StateGroup,
+  DEFAULT_RULE_CHANNELS, actionSpec, checkFilters, definitionOf, fillText, insteadOf, meeting, meetsAny, planSteps, subjectOf, unfilled,
+  type EntityName, type Filters, type Plan, type RuleDefinition, type RuleStep, type StateGroup, type Task,
 } from '@kolibri/shared';
 import { all, get, run, savepoint, type Row } from '../../kernel/platform/db/index.ts';
 import { env } from '../../kernel/platform/env.ts';
@@ -424,14 +424,39 @@ export interface RunContext {
 const files = (definition: RuleDefinition): boolean => definition.then.some((step) => step.do === 'file' || step.do === 'task');
 
 /** The conditions this task does not meet, or null when it meets enough of them. */
-export function missedBy(rule: Rule, task: Row, actorId: string, now?: number): Filters[] | null {
-  const { definition } = rule;
+function missedBy({ row, definition }: Rule, task: Row, actorId: string): Filters[] | null {
   if (!definition.if.length) return null;
-  const at = lookup(actorId || String(task.created_by ?? ''), now);
-  const conditions = definition.if.map((filters) => spelt(rule, String(task.project_id), filters));
+  const at = lookup(actorId || String(task.created_by ?? ''));
+  const conditions = definition.if.map((filters) => spelt({ row, definition }, String(task.project_id), filters));
   const read = taskOf(task);
   return meetsAny(read, conditions, at) ? null
     : conditions.flatMap((filters) => checkFilters(read, filters, at).filter((entry) => !entry.ok).map((entry) => entry.filter));
+}
+
+/**
+ * Whether tasks meet a rule's conditions, for a clock that asks it of
+ * thousands: what a name means in a project, and what day it is for somebody,
+ * is looked up once and not once a task.
+ */
+export function fitting(rule: Rule, now: number): (task: Row) => boolean {
+  if (!rule.definition.if.length) return () => true;
+  const at = memo((whose: string) => lookup(whose, now));
+  const holds = memo((where: string) => {
+    const [projectId, whose] = where.split(' ');
+    return meeting(rule.definition.if.map((filters) => spelt(rule, projectId, filters)), at(whose));
+  });
+  // The row as it is, with the two lists a filter reads: the whole of what a
+  // client is sent would be most of the work, and no condition asks for it.
+  return (task) => holds(`${task.project_id} ${task.created_by ?? ''}`)({ ...task, assignees: parseIds(task.assignees), labels: parseIds(task.labels) } as unknown as Task);
+}
+
+/** Worked out the first time it is asked for, for as long as whoever asks holds on to this. */
+export function memo<T>(find: (key: string) => T): (key: string) => T {
+  const known = new Map<string, T>();
+  return (key) => {
+    if (!known.has(key)) known.set(key, find(key));
+    return known.get(key)!;
+  };
 }
 
 /** One rule against one thing that happened. Never throws: what goes wrong is written down. */
