@@ -61,10 +61,10 @@ export interface ViewQuery {
 /** The clauses worth asking the database first: one value on the row, one column. */
 const COLUMNS = {
   state: 'state_id', cycle: 'cycle_id', module: 'module_id',
-  project: 'project_id', priority: 'priority', created_by: 'created_by',
+  project: 'project_id', priority: 'priority', created_by: 'created_by', reviewer: 'reviewer_id',
 } as const;
 
-const LISTS = ['state', 'group', 'priority', 'assignee', 'label', 'cycle', 'module', 'project'] as const;
+const LISTS = ['state', 'group', 'priority', 'assignee', 'reviewer', 'label', 'cycle', 'module', 'project'] as const;
 
 /** One clause as a list of answers; a bare string is one answer, and anything else is nothing asked. */
 const answersOf = (raw: unknown): string[] | undefined => {

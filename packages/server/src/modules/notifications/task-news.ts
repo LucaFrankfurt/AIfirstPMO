@@ -10,11 +10,14 @@
  * who hears is narrower still. Finished and dropped go to everybody with a
  * stake: who is on it, who filed it, who asked to be told. Sent back goes to
  * whoever is on it, because they are the ones who can do something about it.
+ * And being asked to look at something goes to the one person who was asked.
  */
-import { isDoneGroup, stateNews, type Column, type EntityName } from '@kolibri/shared';
+import {
+  excerpt, isDoneGroup, isReviewColumn, SENT_BACK, stateNews, waitsForReview, type Column, type EntityName, type ReviewColumn,
+} from '@kolibri/shared';
 import { all, get, type Row } from '../../kernel/platform/db/index.ts';
 import { translatorFor } from '../../kernel/i18n/i18n.ts';
-import { canSeeSubject, parseIds, type WriteOpts } from '../../kernel/write-path/repo.ts';
+import { canSeeSubject, displayName, parseIds, type WriteOpts } from '../../kernel/write-path/repo.ts';
 import { cameAbout, didItThemselves, faceFor, isNews } from './audience.ts';
 import { createNotification } from './notify.ts';
 
@@ -23,6 +26,8 @@ type Translator = ReturnType<typeof translatorFor>;
 export interface TaskNotice {
   kind: string;
   title: (t: Translator) => string;
+  /** What somebody said with it, where they did. */
+  body?: string | null;
 }
 
 const columnOf = (stateId: unknown): (Column & { name: string }) | undefined =>
@@ -35,9 +40,14 @@ export function aboutState(
   row: Row, before: Row, changed: Record<string, unknown>, opts: WriteOpts,
 ): Map<string, TaskNotice> {
   const told = new Map<string, TaskNotice>();
-  if (changed.state_id === undefined || before.state_id === row.state_id || row.deleted_at) return told;
+  // Pressed as an answer to a review rather than read off where the card
+  // landed: a project may keep its review column before the ones for work, and
+  // one with no such column has nothing to move.
+  const answered = opts.cause?.ref === SENT_BACK;
+  const moved = changed.state_id !== undefined && before.state_id !== row.state_id;
+  if ((!moved && !answered) || row.deleted_at) return told;
   const to = columnOf(row.state_id);
-  const news = stateNews(columnOf(before.state_id), to);
+  const news = answered ? 'sent_back' : stateNews(columnOf(before.state_id), to);
   if (!news) return told;
   // Filed under another project, its column was picked by meaning from a
   // different set. Two orders that were never one line have no "back".
@@ -48,7 +58,8 @@ export function aboutState(
     kind: news,
     title: (t) => news === 'finished' ? t('notify.finished', names)
       : news === 'dropped' ? t('notify.dropped', names)
-        : t('notify.sentBack', { ...names, state: to!.name }),
+        : t('notify.sentBack', { ...names, state: to?.name ?? '' }),
+    body: answered ? sentenceWith(row, opts) : null,
   };
   const audience = news === 'sent_back'
     ? parseIds(row.assignees)
@@ -56,6 +67,62 @@ export function aboutState(
   for (const userId of audience) {
     if (userId && !didItThemselves(userId, opts)) told.set(userId, notice);
   }
+  return told;
+}
+
+/** How old a comment may be and still be what somebody said on sending the work back. */
+const JUST_NOW = 60 * 60_000;
+
+/**
+ * What the reviewer wrote on sending it back.
+ *
+ * Their comment, which arrives as a write of its own just before the move. Its
+ * notice is held back from the people on the task — see the comment branch in
+ * `effects.ts` — because one answer is one thing to be told, and "sent back"
+ * without the reason is a notice that only sends somebody looking for it.
+ */
+const sentenceWith = (row: Row, opts: WriteOpts): string | null => {
+  const said = get<Row>(
+    `SELECT body FROM comments WHERE task_id = ? AND author_id = ? AND deleted_at IS NULL AND created_at > ?
+      ORDER BY created_at DESC, rowid DESC LIMIT 1`, row.id, opts.actorId, Date.now() - JUST_NOW,
+  );
+  return said ? excerpt(String(said.body ?? ''), 280) : null;
+};
+
+/* ------------------------------------------------------- asked to look at it */
+
+/**
+ * Somebody is asked to review this task: named on it, or waited for again.
+ *
+ * Named is news whatever column it is in, and says which of the two it is.
+ * Where it waits already, somebody is asking them to look; where it is still
+ * being worked on, they are told they will be asked. Every later arrival in a
+ * review column is the next round, and theirs too — the name stayed on the
+ * task for that. Not the other way round: a card that merely moves between two
+ * open columns of a project without one asks nobody anything.
+ */
+export function aboutReview(row: Row, before: Row | undefined, opts: WriteOpts): Map<string, TaskNotice> {
+  const told = new Map<string, TaskNotice>();
+  const reviewer = String(row.reviewer_id ?? '');
+  if (!reviewer || row.deleted_at || didItThemselves(reviewer, opts)) return told;
+  const named = reviewer !== String(before?.reviewer_id ?? '');
+  const arrived = !!before && before.state_id !== row.state_id
+    && isReviewColumn(columnOf(row.state_id)) && !isReviewColumn(columnOf(before.state_id));
+  if (!named && !arrived) return told;
+
+  const waits = waitsForReview(row as never, all<Row>(
+    `SELECT id, name, group_key, sort_order FROM states WHERE project_id = ? AND deleted_at IS NULL`, row.project_id,
+  ) as unknown as ReviewColumn[]);
+  if (!named && !waits) return told;
+  const names = { identifier: row.identifier, title: row.title };
+  told.set(reviewer, {
+    kind: 'review_requested',
+    title: (t) => !waits ? t('notify.reviewNamed', names)
+      // "Ada asks you" only where there is an Ada: a rule asks nobody, and
+      // somebody's own assistant would be them asking themselves.
+      : named && faceFor(reviewer, opts) ? t('notify.reviewAsked', { ...names, name: displayName(opts.actorId) })
+        : t('notify.reviewWaiting', names),
+  });
   return told;
 }
 

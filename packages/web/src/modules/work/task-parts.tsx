@@ -1,6 +1,7 @@
 import { Fragment, type ReactNode } from 'react';
 import { useBlockedBy } from './blocked';
 import { useCardFacts } from './card-facts';
+import { useOpenReview } from './review';
 import { movedSentence } from './refile';
 import {
   labelApplies,
@@ -469,7 +470,7 @@ export function LabelChips({ ids, projectId }: { ids: string[]; projectId?: stri
  * larger target for a pointer.
  */
 export function TaskRow({
-  task, onOpen, showProject, selection, order,
+  task, onOpen, showProject, selection, order, review,
 }: {
   task: Task;
   onOpen: (task: Task) => void;
@@ -477,6 +478,8 @@ export function TaskRow({
   selection?: Selection;
   /** The visible order, so a shift-click knows what "in between" means. */
   order?: string[];
+  /** What a list of reviews says in place of whom the task waits for: the reader knows it is them. */
+  review?: string;
 }) {
   const t = useT();
   const state = stateOf(task);
@@ -488,6 +491,8 @@ export function TaskRow({
   const people = (task.assignees ?? []).map((id) => members.get(id)).filter(Boolean) as any[];
   const subtasks = useQuery(() => listBy('task', 'parent_id', task.id), [task.id]);
   const blockedBy = useBlockedBy(task);
+  const reviewer = members.get(useOpenReview(task) ?? '')?.name;
+  const looking = review ?? (reviewer && t('task.reviewBy', { name: reviewer }));
   const picked = !!selection?.has(task.id);
   const { swallowClick, ...press } = useLongPressSelect(task.id, order ?? [task.id], selection ?? EMPTY_SELECTION);
 
@@ -515,6 +520,7 @@ export function TaskRow({
             rather than among the columns: most rows have none, and a gap that
             wide between a title and its date is a table with a hole in it. */}
         {blockedBy && <span className="blocked">{t('task.blockedBy', { tasks: blockedBy })}</span>}
+        {looking && <span className="looking">{looking}</span>}
       </span>
       <span className="meta">
         <span className="labels"><LabelChips ids={task.labels ?? []} projectId={task.project_id} /></span>
@@ -594,6 +600,7 @@ export function TaskCard({
   const showCycle = facts.includes('cycle') && cycle && cycle.id !== implied?.cycleId;
   const people = (task.assignees ?? []).map((id) => members.get(id)).filter(Boolean) as any[];
   const blockedBy = useBlockedBy(task);
+  const reviewer = members.get(useOpenReview(task) ?? '')?.name;
   return (
     <article
       className={`task-card${dragging ? ' dragging' : ''}${opened === task.id ? ' opened' : ''}`}
@@ -667,6 +674,7 @@ export function TaskCard({
       </div>
       <div className="footer">
         {blockedBy && <span className="truncate text-label text-muted">{t('task.blockedBy', { tasks: blockedBy })}</span>}
+        {reviewer && <span className="truncate text-label text-muted">{t('task.reviewBy', { name: reviewer })}</span>}
         <LabelChips ids={task.labels ?? []} projectId={task.project_id} />
         {showCycle && (
           <span className={factLine} title={t('task.cycle')}>

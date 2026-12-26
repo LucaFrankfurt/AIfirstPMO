@@ -15,6 +15,7 @@ the range. A bar appears at the foot of the screen with what you can do to the l
 | State | Moves them all to one workflow state |
 | Priority | |
 | Assignee | Adds, replaces or clears |
+| Reviewer | *Ask for a review*, behind the three dots. Offers the people who can open every project in the selection |
 | Labels | Adds or removes, rather than replacing — so a bulk *add* does not wipe what each already had |
 | Cycle | Including out of one, which is how you clean up at the end of a sprint |
 | Module | |

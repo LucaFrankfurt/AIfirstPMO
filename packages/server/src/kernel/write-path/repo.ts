@@ -37,7 +37,7 @@ export type Door = (typeof DOORS)[number];
 
 export interface Cause {
   door: Door;
-  /** The rule or the hook, where one of them is what did it. */
+  /** The rule or the hook, where one of them is what did it; `SENT_BACK` where a person answered a review. */
   ref?: string | null;
   /** What to call it in the trail, kept because the row behind `ref` may go. */
   name?: string | null;
@@ -780,7 +780,7 @@ const stripMarkdown = (text: string): string =>
  */
 const TRACKED_FIELDS = new Set([
   'title', 'state_id', 'priority', 'assignees', 'due_date', 'cycle_id', 'module_id', 'estimate',
-  'parent_id', 'archived', 'labels', 'access', 'project_id', 'is_template', 'public_knowledge',
+  'parent_id', 'archived', 'labels', 'access', 'project_id', 'is_template', 'public_knowledge', 'reviewer_id',
 ]);
 
 /**

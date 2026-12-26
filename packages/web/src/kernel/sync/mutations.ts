@@ -171,6 +171,8 @@ const filingOf = (row: Task) => ({
   cycle_id: row.cycle_id ?? null,
   module_id: row.module_id ?? null,
   parent_id: row.parent_id ?? null,
+  // The server takes the name off where that person cannot open the project it went to.
+  ...(row.reviewer_id ? { reviewer_id: row.reviewer_id } : {}),
   ...(row.completed_at ? { completed_at: row.completed_at } : {}),
   sort_order: row.sort_order,
 });

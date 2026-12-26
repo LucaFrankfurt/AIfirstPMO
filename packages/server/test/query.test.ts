@@ -66,6 +66,13 @@ describe('what a query can ask', () => {
     assert.deepEqual(parse('assignee = ada@example.com').filters.assignee, ['u-ada']);
   });
 
+  it('asks who reviews it in the same words as who is on it', () => {
+    assert.deepEqual(parse('reviewer = me').filters.reviewer, ['u-me']);
+    assert.deepEqual(parse('reviewer in (ada@example.com, none)').filters.reviewer, ['u-ada', '']);
+    assert.deepEqual(parse('reviewer != "Ada Lovelace"').filters.not?.reviewer, ['u-ada']);
+    assert.equal(parse('reviewer = Nobodyknown').errors.length, 1);
+  });
+
   it('resolves a project by key or by name', () => {
     assert.deepEqual(parse('project = WEB').filters.project, ['p-web']);
     assert.deepEqual(parse('project = Website').filters.project, ['p-web']);
@@ -198,6 +205,7 @@ describe('printing one back', () => {
     round('is: done');
     round('due = overdue');
     round('cycle = none');
+    round('reviewer in (me, none) AND reviewer != ada@example.com');
   });
 
   it('survives it with a search in it, quotes and minus and all', () => {

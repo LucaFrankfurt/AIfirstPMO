@@ -12,6 +12,7 @@ import { remove, restore, updateTasks } from '../../kernel/sync/mutations';
 import { byId, list, useQuery } from '../../kernel/sync/store';
 import { useMembers, useSession } from '../../kernel/identity/session';
 import type { Selection } from '../../kernel/design-system/selection';
+import { askable } from './review';
 import { useLabels, useRefile, useStates } from './task-parts';
 import { TaskExtras } from './task-extras';
 import { Button } from '../../kernel/design-system/ui/button';
@@ -68,6 +69,10 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
     [workspaceId, soleProject],
   );
 
+  // Whoever can open all of it: one person, however many projects.
+  const inProjects = [...projectIds].sort().join();
+  const reviewers = useQuery(() => askable(members, inProjects ? inProjects.split(',') : []), [members, inProjects]);
+
   if (!selected.length) return null;
 
   /**
@@ -82,10 +87,11 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
   const applyToAll = (
     patch: Record<string, unknown> | ((task: Task) => Record<string, unknown>),
     message: TranslationKey = 'select.applied',
+    names: Record<string, string> = {},
   ) => {
     const { count: changed, undo } = updateTasks(selected, patch);
     // Nothing to say when they were all that already, and nothing to undo.
-    if (changed) toast(t(message, { count: changed }), { label: t('action.undo'), run: undo });
+    if (changed) toast(t(message, { ...names, count: changed }), { label: t('action.undo'), run: undo });
     selection.clear();
   };
 
@@ -263,6 +269,26 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
           title={t('common.more')}
           label={t('common.moreActions')}
           items={[
+            {
+              id: 'ask-review',
+              label: t('task.askReview'),
+              icon: <Icon name="eye" size={14} />,
+              search: reviewers.length > 8,
+              items: [
+                ...reviewers.map((member) => ({
+                  id: `review-${member.id}`,
+                  label: member.name,
+                  icon: <Avatar user={member} size={18} />,
+                  selected: all((task) => task.reviewer_id === member.id),
+                  onSelect: () => applyToAll({ reviewer_id: member.id }, 'select.asked', { name: member.name }),
+                })),
+                {
+                  id: 'review-none', section: t('select.clearSection'), label: t('common.nobody'),
+                  selected: all((task) => !task.reviewer_id),
+                  onSelect: () => applyToAll({ reviewer_id: null }),
+                },
+              ],
+            },
             {
               id: 'archive',
               label: t('action.archive'),

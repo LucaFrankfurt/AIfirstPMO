@@ -89,6 +89,7 @@ is: open AND cycle = none
 | `is` | `group` | `backlog` `unstarted` `started` `completed` `cancelled`, or `done` / `open` |
 | `priority` | `p` | `urgent` `high` `medium` `low` `none` |
 | `assignee` | `assigned` | a name, an email address, or `me` |
+| `reviewer` | | whoever is asked to look at it: a name, an email address, or `me` |
 | `label` | `tag` | a label's name |
 | `cycle` | `sprint` | a cycle's name |
 | `module` | `milestone` | a module's name |

@@ -21,6 +21,7 @@ never means missing something — it means you have to look.
 | **Comment** | On a page you wrote, or one you have already commented on | no |
 | **Finished**, **Cancelled** | A task you are on, following, or created | no |
 | **Sent back** | A task you are on went back a step, or was opened again | yes |
+| **Review** | Somebody asks you to look at a task, or one you were asked about is ready for you | yes |
 | **Can start** | The last thing a task of yours was waiting for is out of the way — the project's lead hears it when nobody is on the task | yes |
 | **Date moved** | The schedule moved a task you are on, because what it waits for got later | no |
 | **Due soon** | A task you are on is due within two days, or is already past due | yes |
@@ -45,8 +46,8 @@ your phone marks it read on your laptop.
 *Settings → Notifications.* In rough order of how much they help:
 
 **A summary instead of each one** — off, daily or weekly. It widens the batching window for you
-alone. Mentions and assignments still go out on the normal window; a digest that swallows those
-is a digest people turn off.
+alone. Mentions, assignments and requests for a review still go out on the normal window; a digest
+that swallows those is a digest people turn off.
 
 **Only what needs me** — per channel. Drops everything not marked important above.
 

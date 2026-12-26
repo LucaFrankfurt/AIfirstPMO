@@ -197,7 +197,7 @@ class Reader {
 }
 
 type RuleGroup = (typeof STATE_GROUPS)[number];
-const LISTS = new Set(['state', 'group', 'priority', 'assignee', 'label', 'cycle', 'module', 'project', 'created_by']);
+const LISTS = new Set(['state', 'group', 'priority', 'assignee', 'label', 'cycle', 'module', 'project', 'created_by', 'reviewer']);
 
 /** Without the keys that hold nothing, so a definition reads the same however it was written. */
 function clean<T extends object>(value: T): T {

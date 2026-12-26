@@ -4,6 +4,7 @@ import {
   GENERIC_SUBJECTS,
   PRODUCT_LINK_KINDS,
   definitionOf,
+  SENT_BACK,
   entityDef,
   isCrossWorkspace,
   isGuestWritable,
@@ -720,6 +721,8 @@ export function registerSyncRoutes(router: Router): void {
  */
 function pressed(button: unknown, workspaceId: string, actorId: string): { cause?: Cause } {
   if (typeof button !== 'string') return {};
+  // Not a rule's: the answer to a review, whose comment and move are told as one.
+  if (button === SENT_BACK) return { cause: { door: 'person', ref: SENT_BACK } };
   const rule = get<Row>(`SELECT * FROM automations WHERE id = ? AND workspace_id = ?`, button, workspaceId);
   const own = rule && definitionOf(rule)?.when.on === 'button' && (!rule.project_id || canSeeProject(actorId, String(rule.project_id)));
   return own ? { cause: { door: 'button', ref: String(rule.id), name: String(rule.name) } } : {};

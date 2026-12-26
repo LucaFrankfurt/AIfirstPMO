@@ -135,6 +135,7 @@ class Speaker {
     listed(filters.module, 'module', 'if.module', 'if.noModule');
     plain(filters.project, 'project', 'if.project');
     plain(filters.created_by, 'user', 'if.created_by');
+    listed(filters.reviewer, 'user', 'if.reviewer', 'if.noReviewer');
     if (filters.text) out.push(this.say('if.text', { x: filters.text }));
     if (filters.due) out.push(this.say(`if.due.${filters.due}`));
     if (filters.blocked !== undefined) out.push(this.say(filters.blocked ? 'if.blocked' : 'if.unblocked'));
@@ -162,6 +163,7 @@ class Speaker {
       listed(not.cycle, 'cycle', 'if.not.cycle', 'if.not.noCycle');
       listed(not.module, 'module', 'if.not.module', 'if.not.noModule');
       plain(not.project, 'project', 'if.not.project');
+      listed(not.reviewer, 'user', 'if.not.reviewer', 'if.not.noReviewer');
     }
     return out;
   }

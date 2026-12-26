@@ -25,6 +25,7 @@ is: open AND cycle = none
 | `is` | `group` | `backlog` `unstarted` `started` `completed` `cancelled`, or `done` / `open` |
 | `priority` | `p` | `urgent` `high` `medium` `low` `none` |
 | `assignee` | `assigned` | A name, an email address, or `me` |
+| `reviewer` | | Whoever is asked to look at it: a name, an email address, or `me` |
 | `label` | `tag` | A label's name |
 | `cycle` | `sprint` | A cycle's name |
 | `module` | `milestone` | A module's name |

@@ -79,6 +79,16 @@ describe('what a filter asks of a task', () => {
     assert.equal(passes({ created_by: [] }), true, 'an empty list asks nothing');
   });
 
+  it('knows who is asked to look at it, and that nobody is an answer', () => {
+    assert.equal(passes({ reviewer: ['u-ada'] }), false, 'Ada is on it, which is not reviewing it');
+    assert.equal(passes({ reviewer: ['u-ada'] }, { reviewer_id: 'u-ada' }), true);
+    assert.equal(passes({ reviewer: [''] }), true, 'a row from before the field has nobody');
+    assert.equal(passes({ reviewer: [''] }, { reviewer_id: null }), true);
+    assert.equal(passes({ reviewer: [''] }, { reviewer_id: 'u-ada' }), false);
+    assert.equal(passes({ not: { reviewer: ['u-ada'] } }, { reviewer_id: 'u-ada' }), false);
+    assert.equal(passes({ not: { reviewer: [''] } }), false);
+  });
+
   /*
    * `assignee = none` parsed to `['']` from the start, and an empty list never
    * holds `''` — so "nobody is on it" filtered every task away, the unassigned

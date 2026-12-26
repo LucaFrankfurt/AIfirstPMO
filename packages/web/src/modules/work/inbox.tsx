@@ -36,6 +36,7 @@ const KIND_ICON: Record<string, IconName> = {
   assigned: 'mywork', due_soon: 'clock', overdue: 'clock', page_changed: 'page', decision: 'vote', agenda: 'calendar',
   incident: 'incident', incident_major: 'alert', support: 'headset', intake: 'inbox', product: 'product',
   rule: 'bolt', rule_problem: 'alert', finished: 'check', dropped: 'close', sent_back: 'undo', unblocked: 'play', date_moved: 'gantt',
+  review_requested: 'eye',
 };
 
 /** The kinds that are somebody saying something, and so can be answered. */

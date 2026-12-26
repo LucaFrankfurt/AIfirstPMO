@@ -253,6 +253,8 @@ export const IMPORTANT_KINDS = [
   // notice, because a rule that has stopped looks like one with nothing to do.
   // What a rule *says* is not here — where that goes is the project's to decide.
   'rule_problem',
+  // Somebody asked you, by name, to look at their work. It waits until you do.
+  'review_requested',
 ] as const;
 
 /**

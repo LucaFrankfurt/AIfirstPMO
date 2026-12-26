@@ -825,6 +825,7 @@ export const taskView = (row: Row) => ({
   state: get<Row>(`SELECT name, group_key FROM states WHERE id = ?`, row.state_id)?.name ?? null,
   priority: row.priority,
   assignees: JSON.parse(row.assignees ?? '[]'),
+  reviewer_id: row.reviewer_id ?? null,
   labels: JSON.parse(row.labels ?? '[]'),
   due_date: row.due_date,
   estimate: row.estimate,

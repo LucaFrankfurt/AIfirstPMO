@@ -15,6 +15,7 @@ every channel off never means missing something — it just means you have to lo
 | `finished` | A task you are on, filed, or asked to hear about was finished | no |
 | `dropped` | …or was cancelled | no |
 | `sent_back` | A task you are on went back a step: from *In Review* to *In Progress*, or out of *Done* again | yes |
+| `review_requested` | Somebody asks you to look at a task, or one you were already asked about reaches the review column | yes |
 | `unblocked` | The last open task yours was waiting for is finished or cancelled — told to the project's lead when nobody is on it | yes |
 | `date_moved` | The schedule moved the date of a task you are on, because a task it waits for got later | no |
 | `due_soon` | A task you are on is due within two days, or is already past due | yes |
@@ -34,6 +35,14 @@ arrives in a two-hour summary is one answered too late to matter. A **critical i
 same way: an outage announced in tomorrow morning's digest is announced after it is over. Both answers come from a single
 definition in `packages/shared/src/modules/chat/chat.ts`, so the two cannot quietly drift apart — which they had,
 under a comment claiming they matched.
+
+A **review** is asked of one named person, the task's *Reviewer*, and only they are told. How it is
+said depends on where the task is: *"Ada asks you to look at WEB-12"* where it waits already, *"Yours
+to review once it is ready"* while it is still being worked on, and *"Waiting for your review"* each
+time it reaches the review column after that. Whoever puts themselves down for it hears nothing. When
+the reviewer sends it back, their sentence is written as a comment and the people on the task get one
+notice, `sent_back`, with the sentence in it, instead of a comment and a move one after the other.
+Everybody else who follows the task hears of the comment as usual.
 
 No other change of column is a notice. A team moves cards a dozen times a day, and a bell that rang
 for each would be one nobody looks at; these are the moves that end something somebody else is
@@ -111,8 +120,8 @@ both back.
 ## A summary instead of each one
 
 **Settings → Notifications → A summary instead of each one**: off, daily or weekly. It widens the
-batching window for that person only. Mentions and assignments still go out on the normal window —
-a digest that swallows those is a digest people turn off.
+batching window for that person only. Mentions, assignments and requests for a review still go out on
+the normal window — a digest that swallows those is a digest people turn off.
 
 ## Email
 

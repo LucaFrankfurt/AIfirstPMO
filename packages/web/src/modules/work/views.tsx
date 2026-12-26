@@ -323,6 +323,28 @@ export function ViewControls({
       ],
     },
     {
+      id: 'f-reviewer',
+      label: t('task.reviewer'),
+      hint: chosen('reviewer'),
+      search: members.length > 8,
+      items: [
+        ...members.map((member) => ({
+          id: `reviewer-${member.id}`,
+          label: member.name,
+          selected: view.filters.reviewer?.includes(member.id),
+          onSelect: () => toggle('reviewer', member.id),
+          keepOpen: true,
+        })),
+        {
+          id: 'reviewer-none',
+          label: t('common.nobody'),
+          selected: view.filters.reviewer?.includes(''),
+          onSelect: () => toggle('reviewer', ''),
+          keepOpen: true,
+        },
+      ],
+    },
+    {
       id: 'f-label',
       label: t('view.groupLabel'),
       hint: chosen('label'),

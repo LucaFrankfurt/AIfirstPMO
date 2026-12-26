@@ -273,7 +273,7 @@ export function batchNotifications(now = Date.now()): number {
     const pending = all<Row>(
       `SELECT * FROM notifications
         WHERE user_id = ? AND emailed_at IS NULL AND deleted_at IS NULL AND read_at IS NULL
-          AND (created_at <= ? OR (kind IN ('mention','assigned') AND created_at <= ?))
+          AND (created_at <= ? OR (kind IN ('mention','assigned','review_requested') AND created_at <= ?))
         ORDER BY created_at`,
       userId, own, cutoff,
     );

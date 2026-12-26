@@ -64,6 +64,7 @@ const FIELDS = {
   group: 'group', is: 'group',
   priority: 'priority', p: 'priority',
   assignee: 'assignee', assigned: 'assignee',
+  reviewer: 'reviewer',
   label: 'label', tag: 'label',
   cycle: 'cycle', sprint: 'cycle',
   module: 'module', milestone: 'module',
@@ -76,7 +77,7 @@ type FilterKey = (typeof FIELDS)[keyof typeof FIELDS];
 
 /** Which vocabulary list resolves a name for each field. */
 const LOOKUP: Partial<Record<FilterKey, keyof QueryVocabulary>> = {
-  state: 'states', assignee: 'people',
+  state: 'states', assignee: 'people', reviewer: 'people',
   label: 'labels', cycle: 'cycles', module: 'modules', project: 'projects',
 };
 
@@ -293,7 +294,7 @@ export function parseQuery(input: string, vocabulary: QueryVocabulary = {}): Que
     for (const value of values) {
       const want = fold(value.text);
 
-      if (key === 'assignee' && want === 'me') {
+      if (LOOKUP[key] === 'people' && want === 'me') {
         if (vocabulary.meId) resolved.push(vocabulary.meId);
         else fail('`me` needs a signed-in person, and there is not one here', value);
         continue;
@@ -460,7 +461,7 @@ export function printQuery(filters: Filters, vocabulary: QueryVocabulary = {}): 
     clauses.push(`${key} ${operator} ${value}`);
   };
 
-  const ORDER: FilterKey[] = ['project', 'state', 'group', 'priority', 'assignee', 'label', 'cycle', 'module'];
+  const ORDER: FilterKey[] = ['project', 'state', 'group', 'priority', 'assignee', 'reviewer', 'label', 'cycle', 'module'];
   for (const key of ORDER) emit(key, (filters as Record<string, unknown>)[key] as string[], false);
   for (const key of ORDER) emit(key, (filters.not as Record<string, string[]> | undefined)?.[key], true);
 

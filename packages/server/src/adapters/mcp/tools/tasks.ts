@@ -1,7 +1,9 @@
 /**
  * The backlog: reading it, filing into it, and moving things through it.
  */
-import { byDueDate, PRIORITIES, readFieldValue, RELATION_KINDS, type RelationKind } from '@kolibri/shared';
+import {
+  byDueDate, PRIORITIES, readFieldValue, RELATION_KINDS, waitsForReview, type RelationKind, type ReviewColumn,
+} from '@kolibri/shared';
 import { all, get, limitOf, type Row, tx } from '../../../kernel/platform/db/index.ts';
 import {
   coversProjectSql, deleteEntity, parseIds, visibleProjectIds, visibleProjectsSql, writeEntity,
@@ -43,8 +45,37 @@ function nobodyOn(tasks: Row[]): { note?: string } {
   };
 }
 
-/** The four lists `my_work` splits somebody's open work into. */
-const MY_WORK_LISTS = ['overdue', 'today', 'upcoming', 'unscheduled'] as const;
+/** The four lists `my_work` splits somebody's open work into, and what others wait for them to look at. */
+const MY_WORK_LISTS = ['overdue', 'today', 'upcoming', 'unscheduled', 'review'] as const;
+
+/**
+ * What waits for this person to look at it, whoever has waited longest first.
+ *
+ * The question is `waitsForReview`, the one the day's screen asks. Since when
+ * is the later of two moments: when the task came to its column, and when they
+ * were last asked.
+ */
+function reviewsFor(userId: string, workspaceId: string, shown: (task: Row) => boolean): Row[] {
+  const columns = new Map<string, ReviewColumn[]>();
+  const of = (projectId: string): ReviewColumn[] => {
+    if (!columns.has(projectId)) {
+      columns.set(projectId, all<Row>(
+        `SELECT id, name, group_key, sort_order FROM states WHERE project_id = ? AND deleted_at IS NULL`, projectId,
+      ) as unknown as ReviewColumn[]);
+    }
+    return columns.get(projectId)!;
+  };
+  return all<Row>(
+    `SELECT t.*, max(COALESCE(t.state_since, t.created_at), COALESCE((
+              SELECT max(n.created_at) FROM notifications n
+               WHERE n.task_id = t.id AND n.user_id = t.reviewer_id AND n.kind = 'review_requested'), 0)) AS waiting_since
+       FROM tasks t
+      WHERE t.workspace_id = ? AND t.reviewer_id = ? AND t.deleted_at IS NULL AND t.archived = 0
+      ORDER BY waiting_since`,
+    workspaceId, userId,
+  ).filter((task) => shown(task) && waitsForReview(task as never, of(String(task.project_id))))
+    .map((task) => ({ ...taskView(task), waiting_since: task.waiting_since }));
+}
 
 export const taskTools: ToolDef[] = [
   {
@@ -178,6 +209,7 @@ export const taskTools: ToolDef[] = [
         created_at: task.created_at,
         completed_at: task.completed_at,
         project: get<Row>(`SELECT id, key, name FROM projects WHERE id = ?`, task.project_id),
+        reviewer: task.reviewer_id ? get<Row>(`SELECT id, name FROM users WHERE id = ?`, task.reviewer_id) ?? null : null,
         // The fields the project asks — its own and the ones shared with it.
         fields: all<Row>(
           `SELECT f.id, f.name, f.kind, v.value
@@ -364,7 +396,7 @@ export const taskTools: ToolDef[] = [
   {
     name: 'update_task',
     title: 'Update task',
-    description: 'Change any field of a task: title, description, state, priority, assignees, dates, cycle, module, parent — and the project it is filed in.',
+    description: 'Change any field of a task: title, description, state, priority, assignees, reviewer, dates, cycle, module, parent — and the project it is filed in.',
     schema: {
       type: 'object',
       required: ['task'],
@@ -379,6 +411,10 @@ export const taskTools: ToolDef[] = [
         state: { type: 'string' },
         priority: { type: 'string', enum: [...PRIORITIES] },
         assignees: { type: 'array', items: { type: 'string' } },
+        reviewer: {
+          type: ['string', 'null'],
+          description: 'The one person asked to look at it — user id, email or name — or null for nobody. They are told, and it waits in their `my_work` while the task is in a review column.',
+        },
         labels: { type: 'array', items: { type: 'string' } },
         due_date: { type: ['string', 'null'] },
         start_date: { type: ['string', 'null'] },
@@ -438,6 +474,9 @@ export const taskTools: ToolDef[] = [
           throw new McpError('`assignees` must be a list of user ids, emails or names');
         }
         patch.assignees = args.assignees.map((ref: string) => String(findMember(ref, workspaceId).id));
+      }
+      if (args.reviewer !== undefined) {
+        patch.reviewer_id = args.reviewer === null || args.reviewer === '' ? null : String(findMember(String(args.reviewer), workspaceId).id);
       }
       if (args.labels !== undefined) {
         if (!Array.isArray(args.labels)) throw new McpError('`labels` must be a list of label names or ids');
@@ -623,14 +662,15 @@ export const taskTools: ToolDef[] = [
     description:
       'Everything assigned to the token owner across the workspace, split into overdue, today, upcoming and unscheduled — '
       + 'soonest due first, then the more urgent. `project` narrows to one project, `only` returns one of the four lists, '
-      + 'and `flat` returns them as one list in that order, which is the dashboard\'s "my open tasks".',
+      + 'and `flat` returns them as one list in that order, which is the dashboard\'s "my open tasks". A fifth list, `review`, is '
+      + 'what others have asked them to look at, longest waiting first.',
     readOnly: true,
     schema: {
       type: 'object',
       properties: {
         project: { type: 'string', description: 'Only tasks in this project, by key, id or name' },
-        only: { type: 'string', enum: [...MY_WORK_LISTS], description: 'Only this one of the four lists' },
-        flat: { type: 'boolean', description: 'One list, soonest due first and undated last, instead of four' },
+        only: { type: 'string', enum: [...MY_WORK_LISTS], description: 'Only this one of the lists' },
+        flat: { type: 'boolean', description: 'One list of what they are on, soonest due first and undated last, instead of four' },
         workspace_id: { type: 'string' },
       },
     },
@@ -658,6 +698,7 @@ export const taskTools: ToolDef[] = [
         today: rows.filter((t) => t.due_date === today),
         upcoming: rows.filter((t) => t.due_date && t.due_date > today),
         unscheduled: rows.filter((t) => !t.due_date),
+        review: reviewsFor(ctx.auth.userId, workspaceId, (task) => visible.has(task.project_id) && (!project || task.project_id === project)),
       };
       return only ? { [only]: lists[only as keyof typeof lists] } : lists;
     },

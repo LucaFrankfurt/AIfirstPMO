@@ -3238,7 +3238,10 @@ export interface Mutation {
   /** Only the fields the user actually touched. */
   patch: Record<string, unknown>;
   hlc: HLC;
-  /** The button somebody pressed, when this is part of what it does. Their change all the same; the history says how. */
+  /**
+   * The button somebody pressed, when this is part of what it does. Their change all the same; the history says how.
+   * A rule's id, or `SENT_BACK` for the one the app was born with whose two changes are one thing to say.
+   */
   button?: ID;
 }
 

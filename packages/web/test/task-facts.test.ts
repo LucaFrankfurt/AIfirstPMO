@@ -85,6 +85,8 @@ describe('a line of the trail', () => {
     assert.equal(says('cycle_id', null, 's5'), 'Ada changed the cycle: No cycle → Sprint 5');
     assert.equal(says('due_date', '2026-12-28', null), `Ada changed the due date: ${shortDate('2026-12-28')} → No date`);
     assert.equal(says('estimate', null, '3'), 'Ada changed the estimate: – → 3');
+    assert.equal(says('reviewer_id', null, 'lin'), 'Ada changed the reviewer: Nobody → Lin');
+    assert.equal(says('reviewer_id', 'left-long-ago', null), 'Ada changed the reviewer: Someone → Nobody');
   });
 
   it('says who came and who went, rather than two lists to compare', () => {

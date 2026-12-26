@@ -265,7 +265,7 @@ export function readQuery(input: string, options: FacetOption[], vocabulary: Que
 export const onlyWorkCanAnswer = (filters: Filters): boolean =>
   WORK_KEYS.some((key) => filters[key]?.length || filters.not?.[key]?.length) || !!filters.due;
 
-const WORK_KEYS = ['state', 'group', 'priority', 'cycle', 'module', 'assignee', 'label'] as const;
+const WORK_KEYS = ['state', 'group', 'priority', 'cycle', 'module', 'assignee', 'reviewer', 'label'] as const;
 
 /**
  * Whether the line narrows by anything but its words.

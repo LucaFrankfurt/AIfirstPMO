@@ -17,6 +17,7 @@ export type Remap = (kind: RefKind, id: ID) => ID | null;
 
 const FILTER_REFS = {
   state: 'state', label: 'label', project: 'project', cycle: 'cycle', module: 'module', assignee: 'user', created_by: 'user',
+  reviewer: 'user',
 } as const satisfies Partial<Record<keyof Filters, RefKind>>;
 
 const CHANGE_REFS: Record<string, RefKind> = { labels: 'label', cycle_id: 'cycle', module_id: 'module' };

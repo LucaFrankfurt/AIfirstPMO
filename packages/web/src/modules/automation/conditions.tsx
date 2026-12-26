@@ -21,10 +21,10 @@ import { useFields } from '../work/fields';
 import { columnsFor, labelsFor } from './mirror';
 import { Things } from './parts';
 
-const LISTS = ['state', 'group', 'priority', 'assignee', 'label', 'cycle', 'module', 'created_by', 'project'] as const;
+const LISTS = ['state', 'group', 'priority', 'assignee', 'label', 'cycle', 'module', 'created_by', 'reviewer', 'project'] as const;
 type ListKey = (typeof LISTS)[number];
 /** The ones that can be asked the other way round. */
-const NEGATED = new Set<ListKey>(['state', 'group', 'priority', 'assignee', 'label', 'cycle', 'module', 'project']);
+const NEGATED = new Set<ListKey>(['state', 'group', 'priority', 'assignee', 'label', 'cycle', 'module', 'reviewer', 'project']);
 const SINGLES = ['due', 'blocked', 'subtasks', 'waiting', 'quiet', 'text'] as const;
 type SingleKey = (typeof SINGLES)[number];
 
@@ -168,6 +168,7 @@ function useOptions(key: ListKey, projectId: string | null): { id: string; label
     case 'priority': return PRIORITIES.map((priority) => ({ id: priority, label: t(priorityKey(priority)) }));
     case 'assignee': return [{ id: '', label: t('task.unassigned') }, ...named(members)];
     case 'created_by': return named(members);
+    case 'reviewer': return [{ id: '', label: t('common.nobody') }, ...named(members)];
     case 'label': return [none, ...named(labels)];
     case 'cycle': return [none, ...named(cycles)];
     case 'module': return [none, ...named(modules)];

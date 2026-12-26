@@ -12,7 +12,7 @@
  * transaction it waits for the commit. See `onCommitted` for the whole of that
  * argument.
  */
-import { assignedLines, assignmentCounts, excerpt, withoutAssignees, type EntityName } from '@kolibri/shared';
+import { assignedLines, assignmentCounts, excerpt, SENT_BACK, withoutAssignees, type EntityName } from '@kolibri/shared';
 import { all, get, type Row } from '../../kernel/platform/db/index.ts';
 import { translatorFor } from '../../kernel/i18n/i18n.ts';
 
@@ -23,7 +23,7 @@ import {
 } from '../../kernel/write-path/repo.ts';
 import { cameAbout, didItThemselves, faceFor, isNews } from './audience.ts';
 import { createNotification } from './notify.ts';
-import { aboutState, tellFreed } from './task-news.ts';
+import { aboutReview, aboutState, tellFreed } from './task-news.ts';
 import { hasFeature } from '../../kernel/platform/features.ts';
 
 /**
@@ -55,7 +55,7 @@ function notify(entity: EntityName, row: Row, before: Row | undefined, changed: 
   // Finished, dropped or sent back. Over an assignment in the same write,
   // because what became of the task is the newer half of it.
   if (entity === 'task' && before) {
-    for (const [userId, notice] of aboutState(row, before, changed, opts)) targets.set(userId, { ...notice, body: null });
+    for (const [userId, notice] of aboutState(row, before, changed, opts)) targets.set(userId, { ...notice, body: notice.body ?? null });
   }
 
   // Where a mention can be written: a comment, a task's description, a page's
@@ -107,6 +107,10 @@ function notify(entity: EntityName, row: Row, before: Row | undefined, changed: 
           body: String(row.body ?? '').slice(0, 280),
         });
       }
+      // What a reviewer wrote on sending it back: whoever is on it hears it
+      // with the move that follows, as one notice — `sentenceWith`. Everybody
+      // else hears of a comment, as of any other.
+      if (opts.cause?.ref === SENT_BACK) for (const userId of parseIds(task.assignees)) targets.delete(userId);
     }
   }
 
@@ -205,6 +209,12 @@ function notify(entity: EntityName, row: Row, before: Row | undefined, changed: 
         body: null,
       });
     }
+  }
+
+  // Asked to look at it, last: over being assigned it in the same write, or
+  // named in its text, because it is the one that says what to do.
+  if (entity === 'task') {
+    for (const [userId, notice] of aboutReview(row, before, opts)) targets.set(userId, { ...notice, body: null });
   }
 
   // A ballot is the one thing here that tells the whole workspace, and it is

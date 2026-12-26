@@ -30,7 +30,7 @@ import type { LucideIcon } from 'lucide-react';
 import {
   Archive, Bell, BookOpen, Bookmark, Calendar, CalendarRange, ChartColumn, ChartGantt, Check, CheckCheck, ChevronDown,
   ChevronLeft, ChevronRight, ChevronUp, CircleAlert, CircleCheck, CircleHelp, ClipboardList, Clock, CloudOff, Copy,
-  CornerLeftUp, EllipsisVertical, FileText, Flame, Folder, Funnel, Globe, GripVertical, Hash, Headset, History, House,
+  CornerLeftUp, EllipsisVertical, Eye, FileText, Flame, Folder, Funnel, Globe, GripVertical, Hash, Headset, History, House,
   Image, Inbox, Info, IterationCw, KeyRound, LayoutDashboard, LayoutGrid, Layers, Link, List, ListTree, LogOut, Mail, MapPin,
   Maximize2, Menu, MessageSquare, MessagesSquare, Milestone, Minimize2, Minus, Moon, Package, PanelLeft, PanelRight, PanelsTopLeft,
   Paperclip, Pause, Pencil, Play, Plus, RefreshCw, Redo2, Reply, Scan, Search, SendHorizontal, Server, Settings,
@@ -123,6 +123,8 @@ const ICONS = {
   collapse: Minimize2,
   alert: CircleAlert,
   clock: Clock,
+  // Somebody is asked to look at it. Not `check`, which is the answer.
+  eye: Eye,
   offline: CloudOff,
   // The five areas (`nav.ts`), and the places in them that had been sharing a
   // drawing: *Teams* and *Team planner* were both `users`, *Portfolio* and

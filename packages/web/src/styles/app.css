@@ -2027,8 +2027,8 @@ mark.anchor.active { background: color-mix(in srgb, var(--accent) 18%, transpare
 .task-row .where .project { flex: 0 1 auto; max-width: 160px; font-size: var(--text-label); color: var(--fg-muted); }
 .task-row .where .project { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Whole, where the project may be cut: "Blocked by …" has lost the half that says by what. */
-.task-row .where .blocked { flex: none; max-width: 100%; font-size: var(--text-label); color: var(--fg-muted); }
-.task-row .where .blocked { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-row .where :is(.blocked, .looking) { flex: none; max-width: 100%; font-size: var(--text-label); color: var(--fg-muted); }
+.task-row .where :is(.blocked, .looking) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-row .id { font-size: var(--text-label); color: var(--fg-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .task-row .meta { display: flex; align-items: center; gap: 12px; flex: none; }
 .task-row .labels { display: flex; gap: 10px; min-width: 0; }

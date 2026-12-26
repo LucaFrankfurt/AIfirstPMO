@@ -26,6 +26,7 @@ import { TodayMeetings } from '../../meetings/today';
 import { MyPageLines, useMyPageLines } from '../../pages/my-lines';
 import { InboxList, useInbox } from '../inbox';
 import { NewTaskButton, PhoneTools } from '../new-task';
+import { WaitingReviews } from '../review-parts';
 
 /* ----------------------------------------------------------------- today */
 
@@ -90,6 +91,8 @@ export function MyWork() {
             {unread.length > 0 && <strong className="text-accent">{t('inbox.new', { count: unread.length })}</strong>}
             <Icon name="chevronRight" size={15} className="text-muted" />
           </Link>
+
+          <WaitingReviews />
 
           <TodayMeetings />
 

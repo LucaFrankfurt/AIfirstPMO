@@ -12,7 +12,7 @@ import {
   relocate, soleLink, TASK_TITLE_MAX,
 } from '@kolibri/shared';
 import { all, get, nextSeq, type Row, run } from '../../../kernel/platform/db/index.ts';
-import { badRequest, forbidden } from '../../../kernel/platform/http.ts';
+import { badRequest, forbidden, HttpError } from '../../../kernel/platform/http.ts';
 import {
   canSeePage, canSeeProject, canSeeSubject, canSeeTask, type EntityRule, isWorkspaceAdmin, parseIds, settleAuthored,
   settleProjectScope, wouldLoop, writeEntity, type WriteOpts,
@@ -71,6 +71,21 @@ function guardProjectTarget(values: Record<string, unknown>, existing: Row | und
   if (project.workspace_id === opts.workspaceId && !canSeeProject(opts.actorId, String(values.project_id))) {
     throw forbidden('That project is private');
   }
+}
+
+/**
+ * Whoever is asked to look can open what they are asked about.
+ *
+ * A name from another workspace, of somebody who has left, or of a guest who
+ * is not on this private project would be a review nobody is ever told about:
+ * the notice, the list and the task itself are all kept from them. Asked of
+ * the change and not of the field, so a task whose reviewer has since left can
+ * still be edited by a client that sends it back whole.
+ */
+function guardReviewer(values: Record<string, unknown>, existing: Row | undefined): void {
+  if (!values.reviewer_id || values.reviewer_id === existing?.reviewer_id) return;
+  if (canSeeProject(String(values.reviewer_id), String(values.project_id ?? existing?.project_id ?? ''))) return;
+  throw new HttpError(400, 'Only somebody who can open this project can be asked to review a task in it', 'reviewer_outside');
 }
 
 /** `YYYY-MM-DD`, and a day the calendar has: every date comparison in the app is a string comparison. */
@@ -357,6 +372,9 @@ function settleProjectMove(
   if (landing.labels.join() !== task.labels.join()) settle('labels', JSON.stringify(landing.labels));
   if (landing.cycle_id !== task.cycle_id) settle('cycle_id', landing.cycle_id);
   if (landing.module_id !== task.module_id) settle('module_id', landing.module_id);
+  // Not on the project it went to: asked about something they cannot open.
+  const reviewer = asId(effective('reviewer_id'));
+  if (reviewer && !canSeeProject(reviewer, destination)) settle('reviewer_id', null);
 }
 
 /**
@@ -751,6 +769,7 @@ export const workRules = {
     if (entity === 'task') {
       guardTaskFields(values);
       guardProjectTarget(values, existing, opts);
+      guardReviewer(values, existing);
     }
     if (entity === 'task' && values.state_id !== undefined) guardTransition(String(values.state_id), opts);
     if (entity === 'comment') guardCommentWrite(values, existing, opts);

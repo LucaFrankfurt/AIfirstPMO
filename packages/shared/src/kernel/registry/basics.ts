@@ -58,6 +58,8 @@ export interface Filters {
   module?: ID[];
   project?: ID[];
   created_by?: ID[];
+  /** Who is asked to look at it. `''` is nobody. */
+  reviewer?: ID[];
   /**
    * Custom field answers: the field's id, then the answers that pass. Two
    * reserved tokens let a filter ask about a field with no list of options —
@@ -92,5 +94,6 @@ export interface Filters {
     cycle?: ID[];
     module?: ID[];
     project?: ID[];
+    reviewer?: ID[];
   };
 }

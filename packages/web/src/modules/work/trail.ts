@@ -29,6 +29,7 @@ const FIELDS: Record<string, { name: TranslationKey; none?: TranslationKey }> = 
   state_id: { name: 'task.activityOf.state', none: 'task.noState' },
   priority: { name: 'task.activityOf.priority' },
   assignees: { name: 'task.activityOf.assignees' },
+  reviewer_id: { name: 'task.activityOf.reviewer', none: 'common.nobody' },
   labels: { name: 'task.activityOf.labels' },
   due_date: { name: 'task.activityOf.due', none: 'due.groupNone' },
   start_date: { name: 'task.activityOf.start', none: 'due.groupNone' },
@@ -86,6 +87,7 @@ function whatChanged(entry: Activity, people: Map<string, User>, t: Translate): 
   const said = (value: string | null): string => {
     if (value === null || value === '') return about.none ? t(about.none) : '–';
     if (field === 'priority') return t(priorityKey(value));
+    if (field === 'reviewer_id') return people.get(value)?.name ?? t('common.someone');
     if (field === 'due_date' || field === 'start_date') return shortDate(value) || value;
     return NAMED[field] ? nameOf(NAMED[field], value, t) : value;
   };

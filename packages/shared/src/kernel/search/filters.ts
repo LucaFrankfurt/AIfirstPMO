@@ -88,6 +88,7 @@ export function passesFilters(task: Task, filters: Filters, at: FilterLookup): b
   // Who asked for it, which is not who is on it. `''` is a task nobody is on
   // record for: one a form or a webhook made.
   if (filters.created_by?.length && !filters.created_by.includes(task.created_by ?? '')) return false;
+  if (filters.reviewer?.length && !filters.reviewer.includes(task.reviewer_id ?? '')) return false;
 
   // The same questions the other way round. Written out beside the positive
   // ones rather than derived from them: a loop over field names would be
@@ -101,6 +102,7 @@ export function passesFilters(task: Task, filters: Filters, at: FilterLookup): b
     if (not.project?.includes(task.project_id)) return false;
     if (not.cycle?.includes(task.cycle_id ?? '')) return false;
     if (not.module?.includes(task.module_id ?? '')) return false;
+    if (not.reviewer?.includes(task.reviewer_id ?? '')) return false;
     // A list: excluded when *any* of the task's values is named. "Not assigned
     // to Ada" means the ones Ada is not on, including the ones she shares.
     if (not.assignee && holdsAny(task.assignees, not.assignee)) return false;

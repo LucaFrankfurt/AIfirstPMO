@@ -149,6 +149,7 @@ before(() => tx(() => {
       module_id: pick([null, null, 'm-1']),
       due_date: pick([null, '', ...[-30, -1, 0, 1, HORIZON_DAYS, HORIZON_DAYS + 1, 40].map((days) => addDays(day, days))]),
       created_by: pick([null, 'u-ada', 'u-lin']),
+      reviewer_id: pick([null, null, 'u-ada', 'u-lin']),
       archived: chance(0.05) ? 1 : 0,
       deleted_at: chance(0.05) ? now : null,
     });
@@ -198,6 +199,7 @@ function somebodysFilter({ chance, pick, some }: ReturnType<typeof seeded>): Fil
     group: GROUPS,
     priority: PRIORITIES,
     assignee: ['u-ada', 'u-lin', 'u-far', ''],
+    reviewer: ['u-ada', 'u-lin', 'u-far', ''],
     label: ['l-bug', 'l-idea', 'l-ops', ''],
     cycle: ['c-1', 'c-2', ''],
     module: ['m-1', ''],
@@ -247,7 +249,7 @@ describe('a view on the server and on the screen', () => {
     const clauses: Filters[] = [
       { state: ['s-started-p-site'] }, { group: ['started'] }, { priority: ['urgent'] }, { assignee: ['u-ada'] },
       { label: ['l-bug'] }, { cycle: ['c-1'] }, { cycle: [''] }, { module: ['m-1'] }, { project: ['p-shop'] },
-      { created_by: ['u-ada'] }, { created_by: [''] },
+      { created_by: ['u-ada'] }, { created_by: [''] }, { reviewer: ['u-ada'] }, { reviewer: [''] }, { not: { reviewer: [''] } },
       { due: 'overdue' }, { due: 'today' }, { due: 'week' }, { due: 'none' }, { text: 'late' }, { text: '-late' },
       ...Object.keys(KINDS).filter((field) => field !== 'f-gone').map((field) => ({ field: { [field]: ['*'] } })),
       { not: { group: ['started'] } }, { not: { cycle: [''] } }, { not: { assignee: ['u-ada'] } },

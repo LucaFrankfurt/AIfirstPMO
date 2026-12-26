@@ -16,6 +16,8 @@ import { Relations } from './Relations';
 import { nextListed } from './refile';
 import { TaskExtras } from './task-extras';
 import { extrasAbout, onLeaving } from '../../kernel/design-system/extras';
+import { inReview } from './review';
+import { ReviewerPicker, ReviewQuestion, useReviewMenu } from './review-parts';
 import { TaskTime } from '../time/time';
 import { TaskFields } from './fields';
 import { TaskTrail } from './task-trail';
@@ -67,6 +69,8 @@ function Properties({ task }: { task: Task }) {
   const t = useT();
   const [all, setAll] = useState(false);
   const extra: { key: string; set: boolean; row: ReactNode }[] = [
+    // In the column for it with nobody named is a question too: whom to ask.
+    { key: 'reviewer', set: !!task.reviewer_id || inReview(task), row: <Property name={t('task.reviewer')}><ReviewerPicker task={task} /></Property> },
     { key: 'labels', set: !!task.labels?.length, row: <Property name={t('task.labels')}><LabelPicker task={task} /></Property> },
     { key: 'module', set: !!task.module_id, row: <Property name={t('task.module')}><ModulePicker task={task} /></Property> },
     { key: 'parent', set: !!task.parent_id, row: <Property name={t('task.parent')}><ParentPicker task={task} /></Property> },
@@ -148,6 +152,7 @@ export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
   const members = useMemberMap();
   const toast = useToast();
   const removal = useDeleteTask();
+  const review = useReviewMenu(task);
 
   const [title, setTitle] = useState(task?.title ?? '');
   const [editingDescription, setEditingDescription] = useState(false);
@@ -256,6 +261,7 @@ export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
               variant="ghost" size="iconSm"
               label={t('common.moreActions')}
               items={[
+                ...review.items,
                 { id: 'copy', label: t('action.copyLink'), icon: <Icon name="link" size={14} />, onSelect: () => {
                   void navigator.clipboard?.writeText(`${location.origin}/t/${task.id}`);
                   toast(t('common.copied'));
@@ -304,6 +310,7 @@ export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
           }}
         />
 
+        <ReviewQuestion task={task} />
         <TaskExtras tasks={[task]} show={4} className="mb-3 mt-1" />
 
         <Properties task={task} />
@@ -458,6 +465,7 @@ export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
         </div>
       </Pane>
       {removal.dialog}
+      {review.dialog}
     </>
   );
 }

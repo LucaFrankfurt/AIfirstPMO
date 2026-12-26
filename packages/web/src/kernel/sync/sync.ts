@@ -311,7 +311,7 @@ async function persist(changes: ChangeSet, db = idb.currentMirror()): Promise<vo
 /** The button whose changes are being queued right now. */
 let pressing: string | null = null;
 
-/** Everything `work` changes is the button's doing, and the history will say so. */
+/** Everything `work` changes is the button's doing, and the history will say so: a rule's id, or `SENT_BACK`. */
 export function asButton(id: string, work: () => void): void {
   pressing = id;
   try { work(); } finally { pressing = null; }

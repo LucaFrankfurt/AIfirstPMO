@@ -432,7 +432,7 @@ describe('an instance with no bot configured', () => {
 describe('what counts as important', () => {
   it('is one definition, and the instant channels add exactly one kind to it', async () => {
     const { isImportantFor } = await import('@kolibri/shared');
-    for (const kind of ['assigned', 'mention', 'invite', 'due_soon', 'sent_back', 'unblocked']) {
+    for (const kind of ['assigned', 'mention', 'invite', 'due_soon', 'sent_back', 'unblocked', 'review_requested']) {
       assert.equal(isImportantFor('email', kind), true, kind);
       assert.equal(isImportantFor('instant', kind), true, kind);
     }

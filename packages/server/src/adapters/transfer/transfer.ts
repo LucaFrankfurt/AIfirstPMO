@@ -568,6 +568,8 @@ export function importProject(workspaceId: string, actorId: string, doc: Project
         module_id: to(row.module_id),
         labels: list(row.labels).map(to).filter(Boolean),
         assignees: whoList(row.assignees),
+        // A document from before tasks had one says nothing about it, rather than "nobody".
+        reviewer_id: row.reviewer_id === undefined ? undefined : who(row.reviewer_id),
         subscribers: whoList(row.subscribers),
         created_by: who(row.created_by) ?? actorId,
         // The meeting a task came out of is not in a project document, so the

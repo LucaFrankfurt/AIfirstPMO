@@ -8,9 +8,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  actionsFor, allows, ACTIONS, definitionOf, fromLegacy, oneLine, pathsOf, planSteps, problemsOf, pushesBack, refsOf, remapFilters, remapRule,
+  actionsFor, allows, ACTIONS, definitionOf, readShape, fromLegacy, oneLine, pathsOf, planSteps, problemsOf, pushesBack, refsOf, remapFilters, remapRule,
   RULE_ACTIONS, RULE_MOMENTS, RULE_TRIGGERS, sayRule, titleLabels, TRIGGERS, valueAt, fillText, unknownPlaceholders,
-  type PlanContext, type RuleDefinition, type RuleStep, type RuleWhen, type Task,
+  type Filters, type PlanContext, type RuleDefinition, type RuleStep, type RuleWhen, type Task,
 } from '@kolibri/shared';
 import { de } from '../../shared/src/modules/automation/phrases/de.ts';
 import { en } from '../../shared/src/modules/automation/phrases/en.ts';
@@ -82,15 +82,15 @@ describe('the ids in a rule', () => {
     { do: 'move', project: 'p1', state: 's2' }, { do: 'label', add: ['l1'], remove: ['l2'] },
     { do: 'assign', how: 'add', who: [{ kind: 'user', ref: 'u1' }, { kind: 'lead' }] }, { do: 'file', template: 't1', who: [{ kind: 'team', ref: 'x1' }] },
     { do: 'send', hook: 'h1' },
-  ], [{ label: ['l1', ''], not: { state: ['s2'] }, assignee: ['u1'], field: { f1: ['*'] } }]);
+  ], [{ label: ['l1', ''], not: { state: ['s2'], reviewer: ['u3'] }, assignee: ['u1'], reviewer: ['u2', ''], field: { f1: ['*'] } }]);
 
   it('are all found and all replaced', () => {
     assert.deepEqual(refsOf(everything).map((ref) => `${ref.kind}:${ref.id}`).sort(),
-      ['field:f1', 'label:l1', 'label:l2', 'project:p1', 'state:s1', 'state:s2', 'team:x1', 'template:t1', 'user:u1', 'webhook:h1']);
+      ['field:f1', 'label:l1', 'label:l2', 'project:p1', 'state:s1', 'state:s2', 'team:x1', 'template:t1', 'user:u1', 'user:u2', 'user:u3', 'webhook:h1']);
     const { value, lost } = remapRule(everything, (kind, id) => (kind === 'template' ? null : `${id}'`));
     assert.deepEqual(lost, [{ kind: 'template', id: 't1' }]);
     const text = JSON.stringify(value);
-    for (const id of ['s1', 's2', 'l1', 'l2', 'p1', 'u1', 'h1', 'x1', 'f1']) assert.ok(!text.includes(`"${id}"`), `${id} is left`);
+    for (const id of ['s1', 's2', 'l1', 'l2', 'p1', 'u1', 'u2', 'u3', 'h1', 'x1', 'f1']) assert.ok(!text.includes(`"${id}"`), `${id} is left`);
     assert.ok(text.includes(`["l1'",""]`), 'and "no label" is not an id');
   });
 
@@ -165,6 +165,10 @@ describe('a rule in words', () => {
     assert.equal(oneLine(sayRule(rule({ on: 'entered', states: ['s1'] }, [{ do: 'move', project: 'p1', state: 's2' }]), 'x', names, 'de'), 'de'),
       'Wenn eine Aufgabe nach In Review kommt: nach Kolibri, Backlog verschieben.');
     assert.deepEqual(sayRule(rule({ on: 'entered', states: ['nope'] }, [{ do: 'archive' }]), 'x', names).when, 'a task enters a deleted column');
+    const only = (locale: string, filters: Filters) => sayRule(rule({ on: 'created' }, [{ do: 'archive' }], [filters]), 'x', names, locale).only[0];
+    assert.deepEqual(only('en', { reviewer: ['', 'u1'] }), ['nobody is asked to review it or Ada is asked to review it']);
+    assert.deepEqual(only('de', { reviewer: [''], not: { reviewer: ['u1'] } }), ['niemand sie prüfen soll', 'Ada sie nicht prüfen soll']);
+    assert.deepEqual(only('fr', { not: { reviewer: [''] } }), ['quelqu’un doit la relire']);
   });
 
   it('has words for every trigger, moment and action', () => {
@@ -207,3 +211,54 @@ describe('two rules at once', () => {
     assert.ok(!pushesBack(there, there));
   });
 });
+
+describe('what arrives as a rule', () => {
+  const whens: RuleWhen[] = [
+    { on: 'created' }, { on: 'entered', states: ['s1'], groups: ['started'] }, { on: 'sent_back' }, { on: 'arrived' }, { on: 'assigned' }, { on: 'unassigned' },
+    { on: 'changed', field: 'priority', to: ['high'] }, { on: 'commented' }, { on: 'unblocked' }, { on: 'subtasks_done' }, { on: 'due', days: -2 },
+    { on: 'waiting', groups: ['started'], days: 3 }, { on: 'quiet', days: 14 }, { on: 'page_edited' }, { on: 'button', icon: '✅', ask: [{ id: 'who', kind: 'person', label: 'Who?', required: true }] },
+    { on: 'pull_request', hook: 'h1', what: 'merged' }, { on: 'moment', moment: 'incident_opened' },
+    { on: 'call', hook: 'h1', match: [{ path: 'a.b', is: ['c'] }], tasks_in: ['d'], key: 'e', done: { path: 'f', is: ['g'] } },
+  ];
+  const steps: RuleStep[] = [
+    { do: 'move', project: 'p1', state: 's1' }, { do: 'assign', how: 'if_nobody', who: [{ kind: 'actor' }] }, { do: 'review', who: [{ kind: 'role', ref: 'admin' }] },
+    { do: 'priority', to: 'high' }, { do: 'due', in_days: null }, { do: 'label', add: ['l1'], remove: ['l2'] }, { do: 'label_prefix' }, { do: 'archive' }, { do: 'finish_subtasks' },
+    { do: 'comment', text: 'x' }, { do: 'tell', who: [{ kind: 'user', ref: 'u1' }], text: 'x' }, { do: 'file', template: 't1', who: [], each: true, link: '', target: null },
+    { do: 'task', project: 'p1', title: 'x', body: 'y', who: [] }, { do: 'send', hook: 'h1', text: 'x' }, { do: 'set', patch: { estimate: 3 } },
+  ];
+  // Every question a view can ask. One that is added to `Filters` and not to
+  // the door below would be refused, which is the better of the two mistakes.
+  const filters: Required<Omit<RuleDefinition['if'][number], never>> = {
+    state: ['s1'], group: ['started'], priority: ['low'], assignee: [''], label: ['l1'], cycle: ['c'], module: ['m'], project: ['p1'], created_by: ['u1'], reviewer: ['u1'],
+    field: { f1: ['*'] }, text: 'till', due: 'overdue', blocked: false, quiet: 14, waiting: 3, subtasks: 'none',
+    not: { state: ['s1'], group: ['started'], priority: ['low'], assignee: ['u1'], label: ['l1'], cycle: ['c'], module: ['m'], project: ['p1'], reviewer: ['u1'] },
+  };
+
+  it('comes through whole: every trigger, every question, every step', () => {
+    assert.deepEqual([...new Set(whens.map((when) => when.on))].sort(), [...RULE_TRIGGERS].sort());
+    assert.deepEqual([...new Set(steps.map((step) => step.do))].sort(), [...RULE_ACTIONS].sort());
+    for (const when of whens) {
+      const written = { v: 1 as const, when, if: [filters], then: steps, options: { once: true }, names: { s1: 'In Review' } };
+      for (const strict of [true, false]) assert.deepEqual(readShape(JSON.parse(JSON.stringify(written)), strict).definition, written, when.on);
+    }
+  });
+
+  it('is refused where a type is wrong, and says where', () => {
+    const base = { v: 1, when: { on: 'created' }, if: [], then: [{ do: 'archive' }] };
+    const cases: [unknown, string][] = [
+      [null, 'definition'], ['x', 'definition'], [[], 'definition'], [{ ...base, v: 2 }, 'v'], [{ ...base, when: { on: 'nothing' } }, 'when.on'],
+      [{ ...base, when: { on: 'changed', field: 'priority', to: 'urgent' } }, 'when.to'], [{ ...base, when: { on: 'entered', groups: { length: 1 } } }, 'when.groups'],
+      [{ ...base, when: { on: 'entered', states: [1] } }, 'when.states.0'], [{ ...base, when: { on: 'due', days: '3' } }, 'when.days'],
+      [{ ...base, if: {} }, 'if'], [{ ...base, if: [{ label: 'x' }] }, 'if.0.label'], [{ ...base, if: [{ colour: ['blue'] }] }, 'if.0.colour'],
+      [{ ...base, if: [{ not: { due: ['today'] } }] }, 'if.0.not.due'], [{ ...base, if: [{ blocked: 'yes' }] }, 'if.0.blocked'],
+      [{ ...base, then: 'archive' }, 'then'], [{ ...base, then: [{ do: 'fly' }] }, 'then.0.do'], [{ ...base, then: [{ do: 'tell', who: 'me', text: 'x' }] }, 'then.0.who'],
+      [{ ...base, then: [{ do: 'set', patch: [] }] }, 'then.0.patch'],
+    ];
+    for (const [given, wrong] of cases) for (const strict of [true, false]) assert.equal(readShape(given, strict).wrong, wrong, JSON.stringify(given));
+    // A word that is not one: refused on the way in, and read as it is once it is stored.
+    const word = { ...base, then: [{ do: 'priority', to: 'banana' }] };
+    assert.equal(readShape(word, true).wrong, 'then.0.to');
+    assert.ok(readShape(word, false).definition);
+  });
+});
+

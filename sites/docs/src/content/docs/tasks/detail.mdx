@@ -33,6 +33,7 @@ your desk can differ.
 | **State** | One of the project's workflow states. What it *counts as* — backlog, not started, in progress, finished, dropped — is what the rest of the app reasons about |
 | **Priority** | Urgent, high, medium, low, or none |
 | **Assignees** | Several people can be on one task |
+| **Reviewer** | The one person who is asked to look at it. See [below](#asking-for-a-review) |
 | **Labels** | The project's own vocabulary. A task can wear any number |
 | **Estimate** | A number of **points** — see below |
 | **Due date** | A day, not a time. This is what the calendar feed and the due-soon reminder read |
@@ -74,6 +75,30 @@ Blocking is the one relation that does something beyond linking. The
 a line in each moved task's trail saying which task did it. A task that is waiting says *Blocked by
 WEB-9* on its row and its card, and when the last thing in its way is finished, the people on it
 are told it can start.
+
+## Asking for a review
+
+**Ask for a review** in the task's menu, or the **Reviewer** field, names one person. They are told,
+and the task's row and card say *Review: Ada* for as long as it waits for her.
+
+It waits while the task is in the project's review column. Kolibri knows that column by its name:
+*In Review*, *To Be Reviewed*, *Approval*, and the same in German and French. You can name the
+reviewer earlier; they are told now that it will be theirs, and again when it is ready. In a project
+without a review column, a task waits from the moment somebody is named until it is finished.
+
+Whoever is asked finds the task at the top of [My work](/planning/portfolio/#my-work), under *Waiting
+for your review*, and two buttons in the task itself:
+
+- **Approve** moves it to the first column that counts as finished.
+- **Send back** asks what is still missing. The answer is kept as a comment, the task goes back to
+  the column it was worked on in, and the people on it get one notice with the sentence in it. The
+  reviewer stays the same, so the next round goes to the person who knows the first one.
+
+Both can be undone from the line that confirms them, and both work offline. Anybody else who may edit
+the task finds the same two in its menu, because a review should not stop when somebody is on holiday.
+
+Only somebody who can open the project can be asked. A task moved to a private project its reviewer is
+not in loses the reviewer.
 
 ## Following a task
 
