@@ -19,6 +19,7 @@ import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import { after, before, describe, it } from 'node:test';
 import type { AddressInfo } from 'node:net';
+import { Clock, relocate, type ProjectVocabulary } from '@kolibri/shared';
 
 const { server } = await import('../src/index.ts');
 const { get, all } = await import('../src/kernel/platform/db/index.ts');
@@ -153,6 +154,40 @@ describe('a task filed under a different project', () => {
     assert.equal(moved.module_id, null, 'and no module');
   });
 
+  it('keeps a review a review where the other project has a column by that name', async () => {
+    // Two columns are `started` in the seeded workflow, and the review is the
+    // second of them: by group alone it arrived as work in progress.
+    const row = await makeTask('Read the contract', { state_id: named(statesOf(from), 'In Review') });
+    await patch(`/api/tasks/${row.id}`, { project_id: to });
+    assert.equal(task(row.id).state_id, named(statesOf(to), 'In Review'));
+  });
+
+  it('keeps what the whole workspace shares: its labels, a cycle and a module that cover both', async () => {
+    const customer = await ok(`/api/workspaces/${workspaceId}/labels`, { name: 'customer', color: '#00f' });
+    const cycle = await ok(`/api/workspaces/${workspaceId}/cycles`, {
+      name: 'Fortnight', start_date: '2026-09-01', end_date: '2026-09-14',
+    });
+    const module_ = await ok(`/api/workspaces/${workspaceId}/modules`, { projects: [from, to], name: 'Platform' });
+    const row = await makeTask('Sign the order', { labels: [customer.id], cycle_id: cycle.id, module_id: module_.id });
+
+    await patch(`/api/tasks/${row.id}`, { project_id: to });
+
+    const moved = task(row.id);
+    assert.deepEqual(JSON.parse(moved.labels), [customer.id]);
+    assert.equal(moved.cycle_id, cycle.id);
+    assert.equal(moved.module_id, module_.id);
+  });
+
+  it('reads labels sent with the move as the destination’s, and by the word where they are not', async () => {
+    const here = await ok(`/api/workspaces/${workspaceId}/labels`, { project_id: from, name: 'security', color: '#f00' });
+    const there = await ok(`/api/workspaces/${workspaceId}/labels`, { project_id: to, name: 'Security', color: '#f00' });
+    const own = await ok(`/api/workspaces/${workspaceId}/labels`, { project_id: to, name: 'endpoint', color: '#f00' });
+    const row = await makeTask('Rotate the keys');
+
+    await patch(`/api/tasks/${row.id}`, { project_id: to, labels: [here.id, own.id] });
+    assert.deepEqual(JSON.parse(task(row.id).labels), [there.id, own.id]);
+  });
+
   it('tells the caller what it decided, rather than silently correcting it', async () => {
     const started = statesOf(from).find((state) => state.group_key === 'started')!;
     const row = await makeTask('Rewrite the onboarding copy', { state_id: started.id });
@@ -279,7 +314,7 @@ describe('the sub-tasks of a task that moved', () => {
  *
  * The rule is old — a project with tasks in it is refused the flag — and it had
  * a hole the other way round: nothing stopped a task being moved *into* a
- * container. The interface's own guard is in `moveTaskToProject`, which REST,
+ * container. The interface's own guard is in `moveTasksToProject`, which REST,
  * MCP, an import and an automation all go around, and a container draws a list
  * of projects rather than a board, so the task arrived somewhere with no screen
  * that shows it.
@@ -347,5 +382,110 @@ describe('update_task over MCP', () => {
       'an assistant reads a `forced` field as success, so this one throws',
     );
     assert.equal(task(row.id).project_id, from);
+  });
+});
+
+/**
+ * The same move, made on a screen and made by a script.
+ *
+ * The interface decides a move over its own copy of the rows and sends the
+ * whole answer; REST sends `project_id` and lets the server decide. Both ask
+ * `relocate`, and for a while that was not enough: the interface cleared the
+ * cycle the function told it to clear and the server knew better. So this
+ * makes one move both ways, over what a device is really sent, and compares
+ * the rows.
+ */
+describe('one move through both doors', () => {
+  const clock = new Clock('screen');
+  const push = async (mutations: { id: string; patch: Record<string, unknown> }[]): Promise<any> => ok('/api/sync/push', {
+    workspaceId, clientId: 'screen',
+    mutations: mutations.map(({ id, patch: values }) => ({
+      id: crypto.randomUUID(), entity: 'task', entityId: id, op: 'upsert', patch: values, hlc: clock.now(),
+    })),
+  });
+  /** What `vocabularyOf` in the client's mutations reads, out of what the client is sent. */
+  const mirror = async (): Promise<(projectId: string) => ProjectVocabulary> => {
+    const { changes } = await ok(`/api/sync/pull?workspace=${workspaceId}&since=0`);
+    const live = (rows: any[] = []) => rows.filter((row) => !row.deleted_at);
+    return (projectId) => ({
+      id: projectId,
+      states: live(changes.state).filter((row) => row.project_id === projectId),
+      labels: live(changes.label).filter((row) => !row.project_id || row.project_id === projectId),
+      cycles: live(changes.cycle),
+      modules: live(changes.module),
+      defaultStateId: changes.project.find((row: any) => row.id === projectId)?.default_state_id,
+    });
+  };
+  const filed = (id: string) => {
+    const { project_id, state_id, labels, cycle_id, module_id, parent_id } = task(id);
+    return { project_id, state_id, labels: JSON.parse(labels), cycle_id, module_id, parent_id };
+  };
+
+  it('ends in the same row, and the server has nothing to correct in the screen’s', async () => {
+    const label = async (name: string, project_id: string | null) =>
+      (await ok(`/api/workspaces/${workspaceId}/labels`, { name, color: '#0ff', ...(project_id ? { project_id } : {}) })).id;
+    const labels = [await label('legal', from), await label('feature-x', from), await label('partner', null)];
+    await label('Feature-X', to);
+    const cycle = async (name: string, extra: Record<string, unknown>) => (await ok(`/api/workspaces/${workspaceId}/cycles`, {
+      name, start_date: '2026-10-01', end_date: '2026-10-14', ...extra,
+    })).id;
+    const shared = await cycle('Both of them', { projects: [from, to] });
+    const own = await cycle('Only here', { project_id: from });
+
+    for (const extra of [
+      { state_id: named(statesOf(from), 'In Review'), labels, cycle_id: shared },
+      { state_id: statesOf(from)[0].id, labels: labels.slice(0, 1), cycle_id: own },
+    ]) {
+      const [script, screen] = [await makeTask('By a script', extra), await makeTask('On a screen', extra)];
+      const offers = await mirror();
+
+      await patch(`/api/tasks/${script.id}`, { project_id: to });
+      const sent = { ...relocate(screen, offers(from), offers(to)), project_id: to };
+      const answer = await push([{ id: screen.id, patch: sent }]);
+
+      assert.deepEqual(filed(screen.id), filed(script.id));
+      assert.deepEqual(answer.rejected, []);
+      // The two dates are the server's to say: when it came to its column, and when somebody touched it.
+      const corrected = (answer.patched.task ?? []).map(({ id, seq, updated_at, state_since, touched_at, ...rest }: any) => rest);
+      assert.deepEqual(corrected, [{}], 'nothing else came back changed');
+      const kept = { ...sent, parent_id: null };
+      assert.deepEqual(filed(screen.id), kept);
+    }
+  });
+
+  it('puts a tree back row by row, one that was already over there included', async () => {
+    // What the undo of a move sends: parents first, each with everything it
+    // held. The server takes a sub-tree along with its parent, so the row that
+    // had never left the other project is dragged too, until its own write.
+    const review = named(statesOf(from), 'In Review');
+    const parent = await makeTask('Whole', { state_id: review });
+    const middle = await makeTask('Already there', { parent_id: parent.id, project_id: to });
+    const leaf = await makeTask('Behind it', { parent_id: middle.id, state_id: review });
+    const ids = [parent.id, middle.id, leaf.id];
+    const before = ids.map(filed);
+
+    await patch(`/api/tasks/${parent.id}`, { project_id: to });
+    assert.deepEqual(ids.map((id) => task(id).project_id), [to, to, to]);
+
+    const answer = await push(ids.map((id, i) => ({ id, patch: before[i] })));
+    assert.deepEqual(answer.rejected, []);
+    assert.deepEqual(ids.map(filed), before);
+  });
+
+  it('keeps the day a task was finished when an undo finishes it again', async () => {
+    const done = statesOf(from).find((state) => state.group_key === 'completed')!.id;
+    const row = await makeTask('Long since done', { state_id: done });
+    const finished = task(row.id).completed_at - 86_400_000;
+    await push([{ id: row.id, patch: { completed_at: finished } }]);
+
+    await push([{ id: row.id, patch: { state_id: statesOf(from)[0].id } }]);
+    assert.equal(task(row.id).completed_at, null);
+    await push([{ id: row.id, patch: { state_id: done, completed_at: finished } }]);
+    assert.equal(task(row.id).completed_at, finished);
+
+    // A day still to come is not one anybody finished anything on.
+    await push([{ id: row.id, patch: { state_id: statesOf(from)[0].id } }]);
+    await push([{ id: row.id, patch: { state_id: done, completed_at: Date.now() + 86_400_000 } }]);
+    assert.ok(task(row.id).completed_at <= Date.now());
   });
 });

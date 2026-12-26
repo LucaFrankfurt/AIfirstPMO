@@ -7,12 +7,12 @@
 import { useMemo } from 'react';
 import type { Task } from '@kolibri/shared';
 import { PRIORITIES, coversProject, labelApplies } from '@kolibri/shared';
-import { priorityKey, useT } from '../../kernel/i18n/i18n';
-import { moveTaskToProject, remove, restore, update } from '../../kernel/sync/mutations';
+import { priorityKey, useT, type TranslationKey } from '../../kernel/i18n/i18n';
+import { remove, restore, updateTasks } from '../../kernel/sync/mutations';
 import { byId, list, useQuery } from '../../kernel/sync/store';
 import { useMembers, useSession } from '../../kernel/identity/session';
 import type { Selection } from '../../kernel/design-system/selection';
-import { useLabels, useStates } from './task-parts';
+import { useLabels, useRefile, useStates } from './task-parts';
 import { Button } from '../../kernel/design-system/ui/button';
 import { Avatar } from '../../kernel/design-system/ui/avatar';
 import { Icon } from '../../kernel/design-system/ui/icon';
@@ -31,6 +31,7 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
   const { confirm, dialog } = useConfirm();
   const members = useMembers();
   const { workspaceId } = useSession();
+  const refile = useRefile();
 
   const selected = useMemo(() => tasks.filter((task) => selection.has(task.id)), [tasks, selection]);
   // One project, or several? Everything project-scoped hangs off this answer.
@@ -68,33 +69,26 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
 
   if (!selected.length) return null;
 
-  const applyToAll = (patch: Record<string, unknown> | ((task: Task) => Record<string, unknown>), message: string) => {
-    for (const task of selected) update('task', task.id, typeof patch === 'function' ? patch(task) : patch);
-    toast(message);
-    selection.clear();
-  };
-
   /**
-   * File the lot under another project.
+   * One change to all of them, one line that says so, one way back.
    *
-   * Not `applyToAll`, because this is not a field being set: each row's state,
-   * labels, cycle and module have to be re-resolved against the destination,
-   * and a parent takes its sub-tasks with it. `moveTaskToProject` is that
-   * rule, and it answers how many rows it actually moved — which is why the
-   * count below is summed rather than taken from the selection. A parent and
-   * its child both selected is one move, not two.
+   * Only deleting and archiving could be taken back, on the reasoning that
+   * those are the two that lose something. A bar over forty rows loses more by
+   * a slip than either: one wrong tap and forty tasks have an owner, a column
+   * or a cycle nobody chose, with what they had before written down nowhere.
+   * `updateTasks` writes it down.
    */
-  const moveToProject = (project: { id: string; name: string }) => {
-    let moved = 0;
-    for (const task of selected) moved += moveTaskToProject(task, project.id);
-    // Nothing to say when nothing moved — picking the project the rows are
-    // already in is a no-op, not a failure.
-    if (moved) toast(t('select.movedToProject', { count: moved, project: project.name }));
+  const applyToAll = (
+    patch: Record<string, unknown> | ((task: Task) => Record<string, unknown>),
+    message: TranslationKey = 'select.applied',
+  ) => {
+    const { count: changed, undo } = updateTasks(selected, patch);
+    // Nothing to say when they were all that already, and nothing to undo.
+    if (changed) toast(t(message, { count: changed }), { label: t('action.undo'), run: undo });
     selection.clear();
   };
 
   const count = selected.length;
-  const done = t('select.applied', { count });
 
   /*
    * What the whole selection already holds, marked the way a single task's
@@ -109,7 +103,7 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
     label: state.name,
     icon: <StateDot group={state.group_key} color={state.color} />,
     selected: all((task) => task.state_id === state.id),
-    onSelect: () => applyToAll({ state_id: state.id }, done),
+    onSelect: () => applyToAll({ state_id: state.id }),
   }));
 
   const priorityItems: MenuItem[] = PRIORITIES.map((priority) => ({
@@ -117,25 +111,54 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
     label: t(priorityKey(priority)),
     icon: <PriorityBars priority={priority} />,
     selected: all((task) => task.priority === priority),
-    onSelect: () => applyToAll({ priority }, done),
+    onSelect: () => applyToAll({ priority }),
   }));
 
-  // Assigning replaces, adding a label adds: the first is a decision about who
-  // owns the work, the second is a tag among others.
-  const assigneeItems: MenuItem[] = [
-    ...members.map((member) => ({
-      id: member.id,
-      label: member.name,
-      icon: <Avatar user={member} size={18} />,
-      // Assigning replaces, so the row is what each task has only when it is
-      // the one person on all of them.
-      selected: all((task) => (task.assignees ?? []).length === 1 && task.assignees[0] === member.id),
-      onSelect: () => applyToAll({ assignees: [member.id] }, done),
-    })),
+  /*
+   * Adding and replacing, as two drawers with the harmless one first.
+   *
+   * There was one list, and choosing from it replaced whoever was on the tasks.
+   * That is the right word for handing work over and the wrong one for joining
+   * it, and the menu never said which it meant: somebody adding a reviewer to
+   * ten tasks took ten people off them.
+   */
+  const peopleItems = (
+    way: string, holds: (task: Task, id: string) => boolean, after: (task: Task, id: string) => string[],
+  ): MenuItem[] => members.map((member) => ({
+    // Told apart, because a search lays both drawers out in one list.
+    id: `${way}-${member.id}`,
+    label: member.name,
+    icon: <Avatar user={member} size={18} />,
+    selected: all((task) => holds(task, member.id)),
+    onSelect: () => applyToAll((task) => ({ assignees: after(task, member.id) })),
+  }));
+  const assigneeItems: MenuEntry[] = [
+    {
+      id: 'add',
+      label: t('select.addAssignee'),
+      icon: <Icon name="plus" size={14} />,
+      search: members.length > 8,
+      items: peopleItems(
+        'add',
+        (task, id) => (task.assignees ?? []).includes(id),
+        (task, id) => [...new Set([...(task.assignees ?? []), id])],
+      ),
+    },
+    {
+      id: 'replace',
+      label: t('select.replaceAssignees'),
+      icon: <Icon name="users" size={14} />,
+      search: members.length > 8,
+      items: peopleItems(
+        'replace',
+        (task, id) => task.assignees?.length === 1 && task.assignees[0] === id,
+        (_task, id) => [id],
+      ),
+    },
     {
       id: 'none', section: t('select.clearSection'), label: t('select.unassign'),
       selected: all((task) => !(task.assignees ?? []).length),
-      onSelect: () => applyToAll({ assignees: [] }, done),
+      onSelect: () => applyToAll({ assignees: [] }),
     },
   ];
 
@@ -154,10 +177,7 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
       items: labels.map((label) => ({
         id: label.id,
         label: label.name,
-        onSelect: () => applyToAll(
-          (task) => ({ labels: [...new Set([...(task.labels ?? []), label.id])] }),
-          done,
-        ),
+        onSelect: () => applyToAll((task) => ({ labels: [...new Set([...(task.labels ?? []), label.id])] })),
       })),
     },
     {
@@ -168,7 +188,7 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
       items: carried.map((label) => ({
         id: `remove-${label.id}`,
         label: label.name,
-        onSelect: () => applyToAll((task) => ({ labels: (task.labels ?? []).filter((id) => id !== label.id) }), done),
+        onSelect: () => applyToAll((task) => ({ labels: (task.labels ?? []).filter((id) => id !== label.id) })),
       })),
     },
   ];
@@ -178,12 +198,12 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
       id: cycle.id,
       label: cycle.name,
       selected: all((task) => task.cycle_id === cycle.id),
-      onSelect: () => applyToAll({ cycle_id: cycle.id }, done),
+      onSelect: () => applyToAll({ cycle_id: cycle.id }),
     })),
     {
       id: 'none', section: t('select.clearSection'), label: t('select.noCycle'),
       selected: all((task) => !task.cycle_id),
-      onSelect: () => applyToAll({ cycle_id: null }, done),
+      onSelect: () => applyToAll({ cycle_id: null }),
     },
   ];
 
@@ -192,16 +212,19 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
       <div className="selection-bar" role="region" aria-label={t('select.barLabel')}>
         <span className="count">{t('select.count', { count })}</span>
 
+        {/* Each is named out loud as well as in words: on a phone the words are
+            hidden and a row of icons is what is left, which a screen reader
+            read as "button, button, button". */}
         {soleProject ? (
           <>
-            <MenuButton variant="secondary" size="sm" items={stateItems} search={states.length > 8}>
+            <MenuButton variant="secondary" size="sm" label={t('task.state')} items={stateItems} search={states.length > 8}>
               <StateDot /> <span className="hide-sm">{t('task.state')}</span>
             </MenuButton>
-            <MenuButton variant="secondary" size="sm" items={labelItems} search={labels.length > 8}>
+            <MenuButton variant="secondary" size="sm" label={t('task.labels')} items={labelItems} search={labels.length > 8}>
               <Icon name="tag" size={14} /> <span className="hide-sm">{t('task.labels')}</span>
             </MenuButton>
             {cycles.length > 0 && (
-              <MenuButton variant="secondary" size="sm" items={cycleItems}>
+              <MenuButton variant="secondary" size="sm" label={t('task.cycle')} items={cycleItems}>
                 <Icon name="cycle" size={14} /> <span className="hide-sm">{t('task.cycle')}</span>
               </MenuButton>
             )}
@@ -211,10 +234,10 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
           <span className="text-muted hide-sm text-label">{t('select.mixedProjects')}</span>
         )}
 
-        <MenuButton variant="secondary" size="sm" items={priorityItems}>
+        <MenuButton variant="secondary" size="sm" label={t('task.priority')} items={priorityItems}>
           <Icon name="bolt" size={14} /> <span className="hide-sm">{t('task.priority')}</span>
         </MenuButton>
-        <MenuButton variant="secondary" size="sm" items={assigneeItems} search={members.length > 8}>
+        <MenuButton variant="secondary" size="sm" label={t('task.assignees')} items={assigneeItems} search={members.length > 8}>
           <Icon name="users" size={14} /> <span className="hide-sm">{t('task.assignees')}</span>
         </MenuButton>
         {targets.length > 0 && (
@@ -225,7 +248,7 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
             items={targets.map((project) => ({
               id: project.id,
               label: project.name,
-              onSelect: () => moveToProject(project),
+              onSelect: () => { refile(selected.map((task) => task.id), project.id); selection.clear(); },
             }))}
           >
             <Icon name="folder" size={14} /> <span className="hide-sm">{t('task.project')}</span>
@@ -241,21 +264,12 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
               id: 'archive',
               label: t('action.archive'),
               icon: <Icon name="archive" size={14} />,
-              onSelect: () => {
-                // Undo un-archives only what this archived, not what already was.
-                const ids = selected.filter((task) => !task.archived).map((task) => task.id);
-                for (const id of ids) update('task', id, { archived: 1 });
-                toast(t('select.archived', { count }), {
-                  label: t('action.undo'),
-                  run: () => { for (const id of ids) update('task', id, { archived: 0 }); },
-                });
-                selection.clear();
-              },
+              onSelect: () => applyToAll({ archived: 1 }, 'select.archived'),
             },
             {
               id: 'unarchive',
               label: t('action.unarchive'),
-              onSelect: () => applyToAll({ archived: 0 }, done),
+              onSelect: () => applyToAll({ archived: 0 }),
             },
             {
               id: 'delete',

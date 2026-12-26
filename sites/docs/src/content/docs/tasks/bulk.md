@@ -18,9 +18,12 @@ the range. A bar appears at the foot of the screen with what you can do to the l
 | Labels | Adds or removes, rather than replacing — so a bulk *add* does not wipe what each already had |
 | Cycle | Including out of one, which is how you clean up at the end of a sprint |
 | Module | |
-| Project | Re-keys every one of them; see [the task itself](/tasks/detail/#moving-a-task-to-another-project) |
+| Project | Files them all under another one, sub-tasks included. Identifiers stay; the line that confirms it names what could not come along |
 | Archive | |
 | Delete | To the trash, which means it is undoable |
+
+Each of these can be taken back from the line that confirms it: **Undo** puts back what every task
+had before.
 
 Selection survives scrolling and re-grouping, so you can select four things on a board, regroup
 by assignee and still have them.

@@ -13,24 +13,45 @@
  */
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
-import { carryAnswers, fieldValueId, relocate, type CarriedField, type ProjectVocabulary, type Scoped } from '@kolibri/shared';
+import {
+  carryAnswers, fieldValueId, leftBehind, relocate, type CarriedField, type ProjectVocabulary, type Scoped, type Task,
+} from '@kolibri/shared';
 import { installBrowser } from './browser.ts';
 
 installBrowser();
 
 const { applyChanges, byId, list, reset } = await import('../src/kernel/sync/store');
-const { moveTaskToProject } = await import('../src/kernel/sync/mutations');
+const { moveTasksToProject, update, updateTasks } = await import('../src/kernel/sync/mutations');
+const { movedSentence, nextListed } = await import('../src/modules/work/refile');
+const { loadLocale, translate } = await import('../src/kernel/i18n/i18n');
 
-const state = (id: string, group: string, order = 'V') => ({ id, group_key: group as never, sort_order: order });
+const state = (id: string, group: string, order = 'V', name = id) => ({ id, name, group_key: group as never, sort_order: order });
+const label = (id: string, name: string, project_id: string | null) => ({ id, name, project_id });
+
+/** What both projects can see: one of everything that is shared, and one that is not. */
+const SHARED = {
+  cycles: [
+    { id: 'sprint-12', project_id: 'web', projects: [] },
+    { id: 'fortnight', project_id: null, projects: [] },
+    { id: 'web-and-api', project_id: null, projects: ['web', 'api'] },
+    { id: 'web-and-ops', project_id: null, projects: ['web', 'ops'] },
+  ],
+  modules: [{ id: 'checkout', project_id: 'web', projects: [] }, { id: 'platform', project_id: null, projects: ['web', 'api'] }],
+};
+const CUSTOMER = label('customer', 'customer', null);
 
 const WEB: ProjectVocabulary = {
+  ...SHARED,
+  id: 'web',
   states: [state('w-todo', 'unstarted', 'A'), state('w-doing', 'started', 'B'), state('w-done', 'completed', 'C')],
-  labels: [{ id: 'w-reg', name: 'Regression' }, { id: 'w-photo', name: 'needs-photography' }],
+  labels: [label('w-reg', 'Regression', 'web'), label('w-photo', 'needs-photography', 'web'), CUSTOMER],
 };
 
 const API: ProjectVocabulary = {
+  ...SHARED,
+  id: 'api',
   states: [state('a-backlog', 'backlog', 'A'), state('a-wip', 'started', 'B'), state('a-shipped', 'completed', 'C')],
-  labels: [{ id: 'a-reg', name: 'regression' }],
+  labels: [label('a-reg', 'regression', 'api'), CUSTOMER],
 };
 
 const carrying = (over: Partial<Scoped> = {}): Scoped =>
@@ -59,7 +80,7 @@ describe('what changes when a task is filed elsewhere', () => {
   });
 
   it('answers null rather than an id from the wrong project when there are no columns', () => {
-    const empty: ProjectVocabulary = { states: [], labels: [] };
+    const empty: ProjectVocabulary = { ...API, states: [], labels: [] };
     assert.equal(relocate(carrying({ state_id: 'w-doing' }), WEB, empty).state_id, null);
   });
 
@@ -72,10 +93,69 @@ describe('what changes when a task is filed elsewhere', () => {
     assert.deepEqual(relocate(carrying({ labels: ['w-photo'] }), WEB, API).labels, []);
   });
 
-  it('always leaves the cycle and the module behind', () => {
-    const landed = relocate(carrying({ cycle_id: 'sprint-12', module_id: 'checkout' }), WEB, API);
-    assert.equal(landed.cycle_id, null);
-    assert.equal(landed.module_id, null);
+  // It used to say "always leaves the cycle and the module behind", and the
+  // server went back and asked whether they covered the destination. So one
+  // move had two answers, and the screen's was the one that lost the sprint.
+  it('leaves a cycle and a module behind that do not cover the destination', () => {
+    for (const cycle_id of ['sprint-12', 'web-and-ops', 'deleted-since']) {
+      assert.equal(relocate(carrying({ cycle_id }), WEB, API).cycle_id, null, cycle_id);
+    }
+    assert.equal(relocate(carrying({ module_id: 'checkout' }), WEB, API).module_id, null);
+  });
+
+  it('brings a cycle and a module along that do', () => {
+    for (const cycle_id of ['fortnight', 'web-and-api']) {
+      assert.equal(relocate(carrying({ cycle_id }), WEB, API).cycle_id, cycle_id);
+    }
+    assert.equal(relocate(carrying({ module_id: 'platform' }), WEB, API).module_id, 'platform');
+  });
+
+  it('prefers the column of the same name among those that mean the same', () => {
+    const from = { ...WEB, states: [...WEB.states, state('w-review', 'started', 'BB', 'In Review')] };
+    const to = { ...API, states: [...API.states, state('a-review', 'started', 'BB', 'in review ')] };
+    assert.equal(relocate(carrying({ state_id: 'w-review' }), from, to).state_id, 'a-review', 'a review stays a review');
+    assert.equal(relocate(carrying({ state_id: 'w-review' }), from, API).state_id, 'a-wip', 'and is work under way where there is none');
+  });
+
+  it('does not follow a name into a column that means something else', () => {
+    const from = { ...WEB, states: [state('w-review', 'started', 'A', 'Review')] };
+    const to = { ...API, states: [state('a-wip', 'started', 'B', 'Doing'), state('a-review', 'completed', 'A', 'Review')] };
+    assert.equal(relocate(carrying({ state_id: 'w-review' }), from, to).state_id, 'a-wip');
+  });
+
+  it('keeps a column that is already one of the destination’s', () => {
+    assert.equal(relocate(carrying({ state_id: 'a-shipped' }), WEB, API).state_id, 'a-shipped');
+  });
+
+  it('keeps a label of the whole workspace, beside the ones found by name', () => {
+    assert.deepEqual(relocate(carrying({ labels: ['customer', 'w-reg'] }), WEB, API).labels, ['customer', 'a-reg']);
+  });
+
+  it('finds a project’s word among the workspace’s, but takes the destination’s own first', () => {
+    const shared = label('all-reg', 'Regression', null);
+    const only = { ...API, labels: [shared] };
+    assert.deepEqual(relocate(carrying({ labels: ['w-reg'] }), WEB, only).labels, ['all-reg']);
+    const both = { ...API, labels: [shared, label('a-reg', 'regression', 'api')] };
+    assert.deepEqual(relocate(carrying({ labels: ['w-reg'] }), WEB, both).labels, ['a-reg']);
+  });
+
+  it('decides the same whatever order the rows were read in', () => {
+    // A Map in the browser, whatever SQLite returns on the server.
+    const tied = [state('a-one', 'started', 'B', 'One'), state('a-two', 'started', 'B', 'Two')];
+    const twins = [label('l-1', 'Regression', 'api'), label('l-2', 'regression', 'api')];
+    const task = carrying({ state_id: 'w-doing', labels: ['w-reg'] });
+    assert.deepEqual(
+      relocate(task, WEB, { ...API, states: tied, labels: twins }),
+      relocate(task, WEB, { ...API, states: [...tied].reverse(), labels: [...twins].reverse() }),
+    );
+  });
+
+  it('says what it could not bring, and nothing about what it could', () => {
+    assert.deepEqual(
+      leftBehind(carrying({ labels: ['w-reg', 'customer', 'w-photo', 'gone'], cycle_id: 'sprint-12', module_id: 'platform' }), WEB, API),
+      { labels: ['w-photo'], cycle_id: 'sprint-12', module_id: null },
+      'a label nobody can name any more was not lost by this move',
+    );
   });
 
   it('is not upset by a task pointing at things the source project no longer has', () => {
@@ -123,7 +203,7 @@ describe('what the client moves when a task is refiled', () => {
       task: [task('parent'), task('child', { parent_id: 'parent' }), task('grandchild', { parent_id: 'child' })],
     } as any);
 
-    assert.equal(moveTaskToProject(byId('task', 'parent')!, 'api'), 3, 'the parent and two below it');
+    assert.equal(moveTasksToProject(['parent'], 'api').ids.length, 3, 'the parent and two below it');
     for (const id of ['parent', 'child', 'grandchild']) {
       assert.equal(byId('task', id)!.project_id, 'api', id);
     }
@@ -132,7 +212,7 @@ describe('what the client moves when a task is refiled', () => {
   it('leaves everything that is not under it alone', () => {
     applyChanges({ task: [task('parent'), task('child', { parent_id: 'parent' }), task('stranger')] } as any);
 
-    moveTaskToProject(byId('task', 'parent')!, 'api');
+    moveTasksToProject(['parent'], 'api');
 
     assert.equal(byId('task', 'stranger')!.project_id, 'web');
   });
@@ -145,7 +225,7 @@ describe('what the client moves when a task is refiled', () => {
       ],
     } as any);
 
-    moveTaskToProject(byId('task', 'parent')!, 'api');
+    moveTasksToProject(['parent'], 'api');
 
     const order = list('task', (row) => row.project_id === 'api')
       .sort((a, b) => (a.sort_order! < b.sort_order! ? -1 : 1))
@@ -162,7 +242,7 @@ describe('what the client moves when a task is refiled', () => {
       ],
     } as any);
 
-    moveTaskToProject(byId('task', 'parent')!, 'api');
+    moveTasksToProject(['parent'], 'api');
 
     const child = byId('task', 'child')!;
     assert.equal(child.state_id, 'a-wip', 'the column that means the same thing in the new project');
@@ -178,7 +258,7 @@ describe('what the client moves when a task is refiled', () => {
       ],
     } as any);
 
-    assert.equal(moveTaskToProject(byId('task', 'parent')!, 'api'), 2, 'the parent and the grandchild; the child was there');
+    assert.equal(moveTasksToProject(['parent'], 'api').ids.length, 2, 'the parent and the grandchild; the child was there');
     assert.equal(byId('task', 'grandchild')!.project_id, 'api');
   });
 
@@ -186,9 +266,9 @@ describe('what the client moves when a task is refiled', () => {
     applyChanges({ task: [task('lonely')] } as any);
     const row = () => byId('task', 'lonely')!;
 
-    assert.equal(moveTaskToProject(row(), 'folder'), 0, 'a container holds projects, not tasks');
-    assert.equal(moveTaskToProject(row(), 'old'), 0, 'an archived project is not a destination');
-    assert.equal(moveTaskToProject(row(), 'web'), 0, 'and a drop onto its own project is not a move');
+    assert.deepEqual(moveTasksToProject(['lonely'], 'folder').ids, [], 'a container holds projects, not tasks');
+    assert.deepEqual(moveTasksToProject(['lonely'], 'old').ids, [], 'an archived project is not a destination');
+    assert.deepEqual(moveTasksToProject(['lonely'], 'web').ids, [], 'and a drop onto its own project is not a move');
     assert.equal(row().project_id, 'web');
   });
 
@@ -199,7 +279,7 @@ describe('what the client moves when a task is refiled', () => {
       task: [task('a', { parent_id: 'b' }), task('b', { parent_id: 'a' })],
     } as any);
 
-    assert.equal(moveTaskToProject(byId('task', 'a')!, 'api'), 2);
+    assert.equal(moveTasksToProject(['a'], 'api').ids.length, 2);
     assert.equal(byId('task', 'b')!.project_id, 'api');
   });
 });
@@ -298,7 +378,7 @@ describe('what the client writes for the answers when a task is refiled', () => 
       fieldValue: [answer('t', 'impact', 'high')],
     } as any);
 
-    moveTaskToProject(byId('task', 't')!, 'api');
+    moveTasksToProject(['t'], 'api');
 
     const row = byId('fieldValue', fieldValueId('t', 'impact'))!;
     assert.equal(row.project_id, 'api', 'filed where the devices that show it will be sent it');
@@ -308,7 +388,7 @@ describe('what the client writes for the answers when a task is refiled', () => 
   it('widens a field the destination does not ask', () => {
     applyChanges({ field: [field('risk')], task: [task('t')], fieldValue: [answer('t', 'risk', '3')] } as any);
 
-    moveTaskToProject(byId('task', 't')!, 'api');
+    moveTasksToProject(['t'], 'api');
 
     const risk = byId('field', 'risk')!;
     assert.equal(risk.project_id, null);
@@ -326,7 +406,7 @@ describe('what the client writes for the answers when a task is refiled', () => 
       fieldValue: [answer('t', 'w-impact', 'high')],
     } as any);
 
-    moveTaskToProject(byId('task', 't')!, 'api');
+    moveTasksToProject(['t'], 'api');
 
     const copy = byId('fieldValue', fieldValueId('t', 'a-impact'))!;
     assert.equal(copy.value, 'high');
@@ -344,9 +424,245 @@ describe('what the client writes for the answers when a task is refiled', () => 
       fieldValue: [answer('child', 'risk', '5')],
     } as any);
 
-    moveTaskToProject(byId('task', 'parent')!, 'api');
+    moveTasksToProject(['parent'], 'api');
 
     assert.equal(byId('fieldValue', fieldValueId('child', 'risk'))!.project_id, 'api');
     assert.deepEqual(byId('field', 'risk')!.projects, ['web', 'api']);
+  });
+});
+
+/**
+ * The way back (daily work: a wrong project is one slip away from the right
+ * one, and what it cost had to be put back from memory).
+ *
+ * The undo is not a second move. A second move decides everything again and
+ * arrives near where it began; this has to arrive exactly there.
+ */
+describe('taking a move back', () => {
+  const project = (id: string) => ({ id, name: id, workspace_id: 'w', archived: 0, is_container: 0 });
+  const task = (id: string, extra: Record<string, unknown> = {}) => ({
+    id, title: id, identifier: id.toUpperCase(), workspace_id: 'w', project_id: 'web', parent_id: null, state_id: 'w-review',
+    labels: ['w-photo', 'customer'], cycle_id: 'sprint-12', module_id: 'checkout', assignees: [], sort_order: 'M', ...extra,
+  });
+  const field = (id: string, extra: Record<string, unknown> = {}) =>
+    ({ id, workspace_id: 'w', name: id, kind: 'text', options: [], archived: 0, sort_order: 'V', project_id: 'web', projects: [], ...extra });
+  const answer = (taskId: string, fieldId: string, value: string, project_id = 'web') =>
+    ({ id: fieldValueId(taskId, fieldId), workspace_id: 'w', project_id, task_id: taskId, field_id: fieldId, value });
+  /** Every field a move or its undo could have touched. */
+  const snapshot = () => ({
+    tasks: list('task').map(({ updated_at: _at, ...row }) => row).sort((a, b) => a.id.localeCompare(b.id)),
+    fields: list('field').map(({ updated_at: _at, ...row }) => row).sort((a, b) => a.id.localeCompare(b.id)),
+    answers: list('fieldValue').map(({ updated_at: _at, ...row }) => row).sort((a, b) => a.id.localeCompare(b.id)),
+  });
+
+  beforeEach(() => {
+    reset();
+    applyChanges({
+      project: [project('web'), project('api'), project('ops')],
+      state: [
+        { ...state('w-doing', 'started', 'A', 'In Progress'), project_id: 'web' },
+        { ...state('w-review', 'started', 'B', 'In Review'), project_id: 'web' },
+        { ...state('a-backlog', 'backlog', 'A', 'Backlog'), project_id: 'api' },
+        { ...state('a-wip', 'started', 'B', 'In Progress'), project_id: 'api' },
+      ],
+      label: [label('w-photo', 'needs-photography', 'web'), CUSTOMER],
+      cycle: [{ id: 'sprint-12', name: 'Sprint 12', project_id: 'web', projects: [] }],
+      module: [{ id: 'checkout', name: 'Checkout', project_id: 'web', projects: [] }],
+    } as any);
+  });
+
+  it('puts back the project, column, labels, cycle, module, parent and place in the list', () => {
+    applyChanges({ task: [task('above'), task('t', { parent_id: 'above' }), task('under', { parent_id: 't', sort_order: 'N' })] } as any);
+    const before = snapshot();
+
+    const moved = moveTasksToProject(['t'], 'api');
+    assert.deepEqual(moved.ids, ['t', 'under']);
+    assert.deepEqual(byId('task', 't')!.labels, ['customer'], 'the workspace’s label came along');
+    assert.notDeepEqual(snapshot(), before);
+
+    moved.undo();
+    assert.deepEqual(snapshot(), before);
+  });
+
+  it('puts back the answers, and the fields the move changed for them', () => {
+    applyChanges({
+      field: [
+        field('risk'),
+        field('w-impact', { name: 'Impact', kind: 'select', options: ['low', 'high'] }),
+        field('a-impact', { name: 'Impact', kind: 'select', options: ['low'], project_id: 'api' }),
+        field('w-tags', { name: 'Tags', kind: 'multi_select', options: ['a', 'b'] }),
+        field('a-tags', { name: 'Tags', kind: 'multi_select', options: ['a'], project_id: 'api' }),
+      ],
+      task: [task('t'), task('u'), task('sitting', { project_id: 'api', state_id: 'a-wip', labels: [], cycle_id: null, module_id: null })],
+      fieldValue: [
+        answer('t', 'risk', '3'), answer('t', 'w-impact', 'high'), answer('u', 'risk', '5'), answer('u', 'w-tags', '["b"]'),
+        // From an earlier stay in the other project, and about to be written over.
+        answer('t', 'a-impact', 'low'),
+        answer('sitting', 'a-impact', 'low', 'api'),
+      ],
+    } as any);
+    const before = snapshot();
+
+    const moved = moveTasksToProject(['t', 'u'], 'api');
+    assert.equal(byId('fieldValue', fieldValueId('t', 'a-impact'))!.value, 'high');
+    assert.deepEqual(byId('field', 'a-tags')!.options, ['a', 'b']);
+    assert.deepEqual(byId('field', 'risk')!.projects, ['web', 'api']);
+
+    moved.undo();
+    assert.deepEqual(snapshot(), before);
+  });
+
+  it('leaves a field asked where somebody else’s answer needs it by now', () => {
+    applyChanges({ field: [field('risk')], task: [task('t'), task('u')], fieldValue: [answer('t', 'risk', '3'), answer('u', 'risk', '5')] } as any);
+
+    const first = moveTasksToProject(['t'], 'api');
+    moveTasksToProject(['u'], 'api');
+    first.undo();
+
+    assert.equal(byId('task', 't')!.project_id, 'web');
+    assert.deepEqual(byId('field', 'risk')!.projects, ['web', 'api'], 'narrowing it would hide the other task’s answer');
+  });
+
+  it('is one move for a selection, parent and child both ticked, whichever came first', () => {
+    applyChanges({ task: [task('parent'), task('child', { parent_id: 'parent', sort_order: 'N' }), task('other', { sort_order: 'O' })] } as any);
+    const before = snapshot();
+
+    const moved = moveTasksToProject(['child', 'parent', 'other'], 'api');
+    assert.deepEqual(moved.ids, ['parent', 'child', 'other'], 'each once, a parent before its child');
+
+    moved.undo();
+    assert.deepEqual(snapshot(), before);
+  });
+
+  it('leaves a task that has gone on to a third project where it went', () => {
+    applyChanges({ task: [task('t'), task('u')] } as any);
+    const moved = moveTasksToProject(['t', 'u'], 'api');
+    update('task', 't', { project_id: 'ops' });
+
+    moved.undo();
+    assert.equal(byId('task', 't')!.project_id, 'ops');
+    assert.equal(byId('task', 'u')!.project_id, 'web');
+  });
+});
+
+describe('changing a selection, and taking it back', () => {
+  const task = (id: string, extra: Record<string, unknown> = {}) =>
+    ({ id, title: id, workspace_id: 'w', project_id: 'web', assignees: ['ada'], priority: 'low', sort_order: 'V', ...extra });
+  const rows = (...ids: string[]): Task[] => ids.map((id) => byId('task', id)!);
+  const adding = (id: string) => (row: Task) => ({ assignees: [...new Set([...(row.assignees ?? []), id])] });
+
+  beforeEach(() => reset());
+
+  it('gives every task back what it had', () => {
+    applyChanges({ task: [task('one'), task('two', { assignees: ['alan', 'grace'] }), task('three', { assignees: undefined })] } as any);
+
+    const { count, undo } = updateTasks(rows('one', 'two', 'three'), { assignees: ['alan'] });
+    assert.equal(count, 3);
+    assert.deepEqual(byId('task', 'two')!.assignees, ['alan']);
+
+    undo();
+    assert.deepEqual(rows('one', 'two', 'three').map((row) => row.assignees), [['ada'], ['alan', 'grace'], []],
+      'a list this device never received comes back as an empty one, not as nothing');
+  });
+
+  it('adds somebody without taking anybody off', () => {
+    applyChanges({ task: [task('one'), task('two', { assignees: ['alan'] })] } as any);
+    const { count, undo } = updateTasks(rows('one', 'two'), adding('alan'));
+
+    assert.deepEqual(rows('one', 'two').map((row) => row.assignees), [['ada', 'alan'], ['alan']]);
+    assert.equal(count, 1, 'the one that already had him is not counted as changed');
+
+    undo();
+    assert.deepEqual(rows('one', 'two').map((row) => row.assignees), [['ada'], ['alan']]);
+  });
+
+  it('says when a finished task had been finished, not only that it was', () => {
+    applyChanges({ task: [task('one', { state_id: 'done', completed_at: 1000 })] } as any);
+    const { undo } = updateTasks(rows('one'), { state_id: 'doing' });
+    // What the server answers a reopened task with.
+    applyChanges({ task: [{ id: 'one', completed_at: null }] } as any);
+
+    undo();
+    assert.equal(byId('task', 'one')!.state_id, 'done');
+    assert.equal(byId('task', 'one')!.completed_at, 1000);
+  });
+
+  it('does not take back what somebody has decided since', () => {
+    applyChanges({ task: [task('one'), task('two')] } as any);
+    const { undo } = updateTasks(rows('one', 'two'), { priority: 'urgent' });
+    update('task', 'one', { priority: 'high' });
+
+    undo();
+    assert.equal(byId('task', 'one')!.priority, 'high');
+    assert.equal(byId('task', 'two')!.priority, 'low');
+  });
+});
+
+describe('what the toast says about a move', () => {
+  const task = (id: string, extra: Record<string, unknown> = {}) => ({
+    id, title: id, identifier: id.toUpperCase(), workspace_id: 'w', project_id: 'web', parent_id: null, state_id: 'w-doing',
+    labels: [], cycle_id: null, module_id: null, sort_order: 'M', ...extra,
+  });
+  const say = (locale: 'en' | 'de' | 'fr', ids: string[]): string =>
+    movedSentence((key, vars) => translate(locale, key, vars), locale, ids, 'api', moveTasksToProject(ids, 'api'));
+
+  beforeEach(async () => {
+    await Promise.all([loadLocale('de'), loadLocale('fr')]);
+    reset();
+    applyChanges({
+      project: ['web', 'api'].map((id) => ({ id, name: id === 'web' ? 'Website' : 'Public API', workspace_id: 'w', archived: 0, is_container: 0 })),
+      state: [
+        { ...state('w-doing', 'started', 'A'), project_id: 'web' },
+        { ...state('w-idea', 'backlog', 'B'), project_id: 'web' },
+        { ...state('a-backlog', 'backlog', 'A', 'Backlog'), project_id: 'api' },
+        { ...state('a-wip', 'started', 'B', 'In Progress'), project_id: 'api' },
+      ],
+      label: ['legal', 'design', 'print', 'video', 'audio'].map((name) => label(name, name, 'web')),
+      cycle: [{ id: 'sprint-12', name: 'Sprint 12', project_id: 'web', projects: [] }],
+      module: [{ id: 'checkout', name: 'Checkout', project_id: 'web', projects: [] }],
+    } as any);
+  });
+
+  it('names the column it landed in', () => {
+    applyChanges({ task: [task('idea-1'), task('idea-2')] } as any);
+    assert.equal(say('en', ['idea-1']), 'IDEA-1 moved to Public API, In Progress');
+    assert.equal(say('de', ['idea-2']), 'IDEA-2 nach Public API (In Progress) verschoben');
+  });
+
+  it('names what did not come along', () => {
+    const lost = { state_id: 'w-idea', labels: ['legal'] };
+    applyChanges({ task: [task('idea-1', lost), task('idea-2', lost), task('idea-3', { ...lost, cycle_id: 'sprint-12' })] } as any);
+    assert.equal(say('en', ['idea-1']), 'IDEA-1 moved to Public API, Backlog. Label legal did not come along.');
+    assert.equal(say('de', ['idea-2']), 'IDEA-2 nach Public API (Backlog) verschoben. Label legal ist nicht mitgekommen.');
+    assert.equal(say('fr', ['idea-3']),
+      'IDEA-3 déplacée vers Public API, Backlog. Étiquette legal et cycle Sprint 12 n’ont pas suivi.');
+  });
+
+  it('is one line for a selection, with each loss named once', () => {
+    applyChanges({
+      task: [
+        task('one', { labels: ['legal', 'design'], module_id: 'checkout' }), task('two', { labels: ['legal'] }),
+        task('part', { parent_id: 'two', state_id: 'w-idea' }),
+      ],
+    } as any);
+    assert.equal(say('en', ['one', 'two']),
+      'Moved 3 tasks to Public API, In Progress. Labels legal and design and module Checkout did not come along.');
+  });
+
+  it('names no column when they landed in several, and counts what is too long to list', () => {
+    applyChanges({ task: [task('one', { labels: ['legal', 'design', 'print', 'video', 'audio'] }), task('two', { state_id: 'w-idea' })] } as any);
+    assert.equal(say('en', ['one', 'two']), 'Moved 2 tasks to Public API. Labels legal, design, print, and 2 more did not come along.');
+  });
+});
+
+describe('where the pane goes after the open task was moved', () => {
+  it('is the next one in the list, past the sub-tasks that went too', () => {
+    assert.equal(nextListed(['a', 'b', 'c'], 'b', ['b']), 'c');
+    assert.equal(nextListed(['a', 'b', 'b1', 'c'], 'b', ['b', 'b1']), 'c');
+  });
+
+  it('is nowhere for the last one, or for a task that was not opened from a list', () => {
+    assert.equal(nextListed(['a', 'b'], 'b', ['b']), undefined);
+    assert.equal(nextListed(['a', 'b'], 'elsewhere', ['elsewhere']), undefined);
   });
 });

@@ -674,9 +674,15 @@ describe('a confirmation', () => {
 // UX-04: a bulk delete or archive had no way back short of the trash, and the trash was three taps deep.
 describe('a bulk delete or archive', () => {
   it('can be undone from its toast', () => {
+    // Archiving kept an undo of its own here while every other bulk change had
+    // none. They all go through one function now, which is what is checked:
+    // that it offers the undo, and that nothing on the bar writes around it.
+    // What the undo puts back is `updateTasks` in relocate.test.ts.
     const tasks = readFileSync(join(SRC, 'modules/work/selection-bar.tsx'), 'utf8');
-    const archive = tasks.slice(tasks.indexOf("id: 'archive'"), tasks.indexOf("id: 'unarchive'"));
-    assert.match(archive, /label: t\('action\.undo'\)[^]*archived: 0/, 'archiving tasks offers no undo');
+    const apply = tasks.slice(tasks.indexOf('const applyToAll'), tasks.indexOf('selection.clear();'));
+    assert.match(apply, /= updateTasks\(selected, patch\)[^]*label: t\('action\.undo'\), run: undo/, 'a bulk change offers no undo');
+    assert.match(tasks, /applyToAll\(\{ archived: 1 \}/, 'archiving tasks bypasses the undo');
+    assert.doesNotMatch(tasks, /\bupdate\(/, 'a bulk change is written without an undo');
     assert.match(tasks.slice(tasks.indexOf("id: 'delete'")), /label: t\('action\.undo'\)[^]*restore\('task'/, 'deleting tasks offers no undo');
 
     const pages = readFileSync(join(SRC, 'modules/pages/page-bulk.tsx'), 'utf8');

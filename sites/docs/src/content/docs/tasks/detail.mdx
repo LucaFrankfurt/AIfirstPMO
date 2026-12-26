@@ -111,10 +111,12 @@ destroyed by one click; the click that destroys is always a second, separate, ad
 
 ## Moving a task to another project
 
-Change its project. The identifier changes — `WEB-42` becomes `API-17` — because the identifier
-says which project it is in, and a task in `API` numbered `WEB-42` would be a lie that outlives
-everybody who understood it. Links to the old identifier stop resolving; the task's internal id
-does not change, so a link made through the interface still lands.
+Change its project. The identifier stays — `WEB-42` is still `WEB-42` in *API* — because it is an
+address people have pasted into commit messages and chats, and an address has to go on pointing at
+what it pointed at.
 
-If the identifier being stable matters more to you than it being honest, close the task and open
-a new one, and say so in the description.
+It lands in the column that means the same there, by the same name where there is one, and its
+sub-tasks go with it. Labels the whole workspace shares stay on it, and so do those the other
+project has by the same word; a cycle or a module comes along when it covers both projects. The
+line that confirms the move names the column and whatever could not come along, and **Undo** on it
+puts everything back as it was.

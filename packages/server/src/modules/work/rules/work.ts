@@ -137,8 +137,14 @@ function applyTaskInvariants(values: Record<string, unknown>, existing: Row | un
     const done = isDoneGroup(state?.group_key);
     const wasDone = existing?.completed_at != null;
     if (done && !wasDone) {
-      values.completed_at = Date.now();
-      forced.completed_at = values.completed_at;
+      // An undo that finishes a task again says when it had been finished:
+      // forty tasks put back into Done today were not all finished today, and
+      // the cycle's numbers would count them as if they were.
+      const said = existing ? Number(values.completed_at) : 0;
+      if (!(said > 0 && said <= Date.now())) {
+        values.completed_at = Date.now();
+        forced.completed_at = values.completed_at;
+      }
     } else if (!done && wasDone) {
       values.completed_at = null;
       forced.completed_at = null;
@@ -153,14 +159,25 @@ function applyTaskInvariants(values: Record<string, unknown>, existing: Row | un
  * column in another project" means.
  */
 export function vocabularyOf(projectId: string): ProjectVocabulary {
+  const project = get<Row>(`SELECT workspace_id, default_state_id FROM projects WHERE id = ?`, projectId);
+  const shared = (table: 'cycles' | 'modules') => all<Row>(
+    `SELECT id, project_id, projects FROM ${table} WHERE workspace_id = ? AND deleted_at IS NULL`, project?.workspace_id ?? null,
+  ).map((row) => ({ id: String(row.id), project_id: asId(row.project_id), projects: parseIds(row.projects) }));
   return {
+    id: projectId,
     states: all<Row>(
-      `SELECT id, group_key, sort_order FROM states WHERE project_id = ? AND deleted_at IS NULL`, projectId,
-    ).map((row) => ({ id: String(row.id), group_key: row.group_key as never, sort_order: String(row.sort_order ?? '') })),
+      `SELECT id, name, group_key, sort_order FROM states WHERE project_id = ? AND deleted_at IS NULL`, projectId,
+    ).map((row) => ({
+      id: String(row.id), name: String(row.name ?? ''), group_key: row.group_key as never, sort_order: String(row.sort_order ?? ''),
+    })),
     labels: all<Row>(
-      `SELECT id, name FROM labels WHERE project_id = ? AND deleted_at IS NULL`, projectId,
-    ).map((row) => ({ id: String(row.id), name: String(row.name ?? '') })),
-    defaultStateId: asId(get<Row>(`SELECT default_state_id FROM projects WHERE id = ?`, projectId)?.default_state_id),
+      `SELECT id, name, project_id FROM labels
+        WHERE workspace_id = ? AND (project_id = ? OR project_id IS NULL) AND deleted_at IS NULL`,
+      project?.workspace_id ?? null, projectId,
+    ).map((row) => ({ id: String(row.id), name: String(row.name ?? ''), project_id: asId(row.project_id) })),
+    cycles: shared('cycles'),
+    modules: shared('modules'),
+    defaultStateId: asId(project?.default_state_id),
   };
 }
 /**
@@ -287,8 +304,10 @@ function cascadeTask(task: Row, restoring: boolean, opts: WriteOpts): void {
  * any of which would otherwise leave the row in a column its new board does
  * not have and wearing labels nothing can render.
  *
- * Each field is checked rather than overwritten, so a client that already did
- * the work is left alone and only what is actually wrong comes back `forced`.
+ * `relocate` answers for the task as this write would leave it, and whatever
+ * already belongs where it is going comes back from it unchanged. So a client
+ * that did the work is left alone, a caller that named a column of the
+ * destination has it, and only what is actually wrong comes back `forced`.
  */
 function settleProjectMove(
   values: Record<string, unknown>, existing: Row, forced: Record<string, unknown>,
@@ -301,7 +320,7 @@ function settleProjectMove(
    * The rule itself is old: a project with tasks in it is refused the flag, a
    * few lines further down. The hole was the other direction. Nothing stopped
    * a `PATCH {project_id: <a container>}`, and the interface's own guard is in
-   * `moveTaskToProject`, which REST, MCP, an import and an automation all go
+   * `moveTasksToProject`, which REST, MCP, an import and an automation all go
    * around. A container renders a list of projects and no board at all, so the
    * task arrived somewhere with no screen that shows it.
    *
@@ -314,50 +333,25 @@ function settleProjectMove(
     return;
   }
 
-  const landing = relocate(
-    {
-      state_id: asId(existing.state_id),
-      labels: parseIds(existing.labels),
-      cycle_id: asId(existing.cycle_id),
-      module_id: asId(existing.module_id),
-    },
-    vocabularyOf(String(existing.project_id)),
-    vocabularyOf(destination),
-  );
+  const from = vocabularyOf(String(existing.project_id));
+  const to = vocabularyOf(destination);
   const effective = (field: string): unknown => (values[field] !== undefined ? values[field] : existing[field]);
-  const belongs = (table: 'states' | 'labels', value: unknown): boolean =>
-    typeof value === 'string' && !!get<Row>(
-      `SELECT 1 AS found FROM ${table} WHERE id = ? AND project_id = ? AND deleted_at IS NULL`,
-      value, destination,
-    );
-
-  /**
-   * The same question for a cycle or a module, which are not one project's.
-   *
-   * Both may cover several projects or all of them, so `project_id = ?` is
-   * the wrong test: a shared fortnight has no owner at all, so a task moved
-   * from Web to Mobile *inside that fortnight* failed the check and was
-   * silently dropped out of it. Nobody would have attributed that to the
-   * move. `coversProject` is the rule in TypeScript; this is it in SQL.
-   */
-  const covers = (table: 'cycles' | 'modules', value: unknown): boolean =>
-    typeof value === 'string' && !!get<Row>(
-      `SELECT 1 AS found FROM ${table}
-        WHERE id = ? AND deleted_at IS NULL
-          AND ((json_array_length(projects) = 0 AND (project_id IS NULL OR project_id = ?))
-               OR EXISTS (SELECT 1 FROM json_each(projects) WHERE json_each.value = ?))`,
-      value, destination, destination,
-    );
+  // A column of neither project says nothing about how far the task is; the one it sits in does.
+  const named = asId(values.state_id);
+  const known = [...from.states, ...to.states].some((state) => state.id === named);
+  const task = {
+    state_id: known ? named : asId(existing.state_id),
+    labels: parseIds(effective('labels')),
+    cycle_id: asId(effective('cycle_id')),
+    module_id: asId(effective('module_id')),
+  };
+  const landing = relocate(task, from, to);
   const settle = (field: string, value: unknown) => { values[field] = value; forced[field] = value; };
 
-  if (!belongs('states', effective('state_id'))) settle('state_id', landing.state_id);
-  if (parseIds(effective('labels')).some((label) => !belongs('labels', label))) {
-    settle('labels', JSON.stringify(landing.labels));
-  }
-  // Cleared only when the destination really is outside them — a shared one
-  // follows the task across, which is the whole point of it being shared.
-  if (asId(effective('cycle_id')) && !covers('cycles', effective('cycle_id'))) settle('cycle_id', null);
-  if (asId(effective('module_id')) && !covers('modules', effective('module_id'))) settle('module_id', null);
+  if (landing.state_id !== asId(effective('state_id'))) settle('state_id', landing.state_id);
+  if (landing.labels.join() !== task.labels.join()) settle('labels', JSON.stringify(landing.labels));
+  if (landing.cycle_id !== task.cycle_id) settle('cycle_id', landing.cycle_id);
+  if (landing.module_id !== task.module_id) settle('module_id', landing.module_id);
 }
 
 /**
@@ -404,7 +398,7 @@ function followParent(task: Row, opts: WriteOpts): void {
  * A moved task's custom-field answers, which go where it went (KOL-15).
  *
  * The rule is `carryAnswers` in `@kolibri/shared`; the interface applies it
- * itself in `moveTaskToProject`, and this is the same rule for a move that did
+ * itself in `moveTasksToProject`, and this is the same rule for a move that did
  * not come from a screen. Run as an effect, after the task's row has its new
  * project, and once per row of a sub-tree, since `followParent` writes each
  * child and each child's write comes back through here.

@@ -1,4 +1,4 @@
-import { Fragment, Suspense, lazy, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Task } from '@kolibri/shared';
 import { useTabStrip } from '../../kernel/design-system/tab-strip';
 import { TabButton, TabList } from '../../kernel/design-system/ui/tabs';
@@ -13,6 +13,7 @@ import { TaskAgendaOrigin } from '../meetings/meeting-parts';
 import { Markdown, MarkdownEditor } from '../pages/Markdown';
 import { CommentBar, Comments } from './comments';
 import { Relations } from './Relations';
+import { nextListed } from './refile';
 import { TaskTime } from '../time/time';
 import { TaskFields } from './fields';
 import { TaskTrail } from './task-trail';
@@ -109,15 +110,19 @@ function Properties({ task }: { task: Task }) {
 }
 
 /**
- * The task before and after this one on the screen behind.
+ * The tasks on the screen behind, in the order it draws them.
  *
  * Read off that screen rather than worked out from the store: which tasks are
  * listed, in which groups and in what order is what the view, its filter and
  * its folded groups decided, and the one place all of that has come together
  * is the list somebody is looking at.
  */
+const listed = (): string[] =>
+  [...new Set([...document.querySelectorAll<HTMLElement>('#content [data-task]')].map((row) => row.dataset.task!))];
+
+/** The task before and after this one on that screen. */
 function neighbour(taskId: string, step: 1 | -1): string | undefined {
-  const ids = [...new Set([...document.querySelectorAll<HTMLElement>('#content [data-task]')].map((row) => row.dataset.task!))];
+  const ids = listed();
   const at = ids.indexOf(taskId);
   return at < 0 ? undefined : ids[at + step];
 }
@@ -150,6 +155,8 @@ export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
   const strip = useTabStrip(tab);
   const [newSubtask, setNewSubtask] = useState('');
   const [around, setAround] = useState<{ before?: string; after?: string }>({});
+  const unsent = useRef(false);
+  const onDraft = useCallback((has: boolean) => { unsent.current = has; }, []);
 
   const comments = useQuery(
     () => list('comment', (c) => c.task_id === taskId).sort((a, b) => a.created_at - b.created_at),
@@ -195,6 +202,24 @@ export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
     if (next) onStep(next);
   };
 
+  /**
+   * File this one elsewhere, and go on to the next in the list.
+   *
+   * Moving is how an item in a triage list is finished with, and it used to be
+   * where the pane went dead: the task had left the list behind, so it had no
+   * neighbours, and every item ended with a close and a new open. The list is
+   * read before the move for that reason. Nothing after it, and the task
+   * stays; so it does while something here is half written, because stepping on
+   * would throw it away over a choice that never mentioned it.
+   */
+  const refiled = (move: () => string[]) => {
+    const behind = listed();
+    const halfWritten = unsent.current || !!newSubtask.trim()
+      || (editingDescription && description !== (task.description ?? ''));
+    const next = nextListed(behind, taskId, move());
+    if (next && !halfWritten) onStep(next);
+  };
+
   return (
     <>
       <Pane
@@ -203,7 +228,7 @@ export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
         title={
           <span className="flex min-w-0 items-center gap-1">
             <span className="mono font-mono text-label font-normal text-muted">{task.identifier}</span>
-            <ProjectPicker task={task} />
+            <ProjectPicker task={task} onMove={refiled} />
           </span>
         }
         tools={
@@ -243,7 +268,7 @@ export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
             </MenuButton>
           </>
         }
-        footer={canWrite ? <CommentBar target={{ task_id: task.id }} reply={reply} /> : undefined}
+        footer={canWrite ? <CommentBar target={{ task_id: task.id }} reply={reply} onDraft={onDraft} /> : undefined}
       >
         {/* Above the title, because "what is this a part of" is read before the
             title rather than after it. */}

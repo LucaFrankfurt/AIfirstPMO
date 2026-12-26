@@ -4771,6 +4771,7 @@
           },
           "kind": {
             "type": "string",
+            "description": "What happened; the list is in docs/notifications.md. A device meets kinds newer than itself, so it is a string.",
             "readOnly": true
           },
           "meeting_id": {
@@ -7934,6 +7935,41 @@
               "string",
               "null"
             ],
+            "readOnly": true
+          },
+          "last_received_at": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "When something last arrived at an incoming hook, and what came of it. Missing on older rows.",
+            "readOnly": true
+          },
+          "last_result": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "done",
+                  "no-task",
+                  "no-commits",
+                  "repeat"
+                ]
+              },
+              "linked": {
+                "type": "number"
+              },
+              "closed": {
+                "type": "number"
+              },
+              "held": {
+                "type": "number"
+              }
+            },
             "readOnly": true
           },
           "last_sent_at": {
@@ -35542,6 +35578,39 @@
       "get": {
         "operationId": "getWorkspacesRulesUnowned",
         "summary": "GET /api/workspaces/:ws/rules/unowned",
+        "description": "Defined in `packages/server/src/modules/automation/routes/rules.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "ws",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "postWorkspacesRulesUnowned",
+        "summary": "POST /api/workspaces/:ws/rules/unowned",
         "description": "Defined in `packages/server/src/modules/automation/routes/rules.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
         "tags": [
           "hand-written"

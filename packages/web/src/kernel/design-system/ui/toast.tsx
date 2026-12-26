@@ -54,7 +54,10 @@ export function ToastHost({ children }: { children: ReactNode }) {
         // Centred above the bottom bar on a phone, and in the corner of the
         // eye on a desktop. Inverse, so it is the one thing on the screen that
         // is not one of the screen's own surfaces — the Material snackbar.
-        <div className="pointer-events-none fixed bottom-[calc(80px+env(safe-area-inset-bottom))] left-1/2 z-[100] flex -translate-x-1/2 flex-col items-center gap-2 min-[600px]:bottom-6">
+        // Spanning the window rather than hung from its middle: a box that
+        // starts at 50% has only the other half to be wide in, and a sentence
+        // of two lines came out as nine on a phone.
+        <div className="pointer-events-none fixed inset-x-4 bottom-[calc(80px+env(safe-area-inset-bottom))] z-[100] flex flex-col items-center gap-2 min-[600px]:bottom-6">
           {toasts.map((toast) => (
             <div
               // `toast` draws nothing; the walkthrough finds an undo by it.

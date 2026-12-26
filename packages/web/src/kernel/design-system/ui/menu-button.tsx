@@ -1,7 +1,7 @@
 /** A button that opens a menu of commands, with drawers for the lists that grow with a workspace. */
 import {
   Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
-  type FocusEvent as ReactFocusEvent, type ReactNode, type RefObject,
+  type FocusEvent as ReactFocusEvent, type PointerEvent, type ReactNode, type RefObject,
 } from 'react';
 import type { VariantProps } from 'class-variance-authority';
 import { matchesTerms, parseTerms } from '@kolibri/shared';
@@ -528,6 +528,7 @@ export function MenuButton({
    * every render by most callers and holding the object would pin a stale one.
    */
   const narrow = useNarrow();
+  const [open, setOpen] = useState(false);
   const [drilled, setDrilled] = useState<string | null>(null);
   const level = drilled ? items.find((entry) => isGroup(entry) && entry.id === drilled) as MenuGroup | undefined : undefined;
 
@@ -579,7 +580,7 @@ export function MenuButton({
     );
   };
   return (
-    <Menu onOpenChange={(open) => { if (!open) { setQuery(''); setDrilled(null); } }}>
+    <Menu open={open} onOpenChange={(next) => { setOpen(next); if (!next) { setQuery(''); setDrilled(null); } }}>
       <MenuTrigger asChild>
         <button
           className={cn(buttonVariants({ variant, size }), className)}
@@ -590,6 +591,22 @@ export function MenuButton({
           aria-label={label ?? (hasText(children) ? undefined : title)}
           disabled={disabled}
           type="button"
+          /*
+           * A sheet opens when the finger is lifted, not when it lands.
+           *
+           * Radix opens on the press, which is right for a menu that hangs off
+           * its button: the same press can go on to a row and be let go there.
+           * A sheet comes up from the bottom edge, and a button that stands at
+           * the bottom edge itself — every one on the selection bar — is under
+           * it by the time the finger leaves. The tap that opened the menu then
+           * landed on whichever row had come up beneath it, so touching
+           * "Priority" set one and touching "Move to project" moved the lot,
+           * with the menu never seen.
+           */
+          {...(narrow ? {
+            onPointerDown: (event: PointerEvent) => event.preventDefault(),
+            onClick: () => setOpen(true),
+          } : {})}
         >
           {children}
         </button>

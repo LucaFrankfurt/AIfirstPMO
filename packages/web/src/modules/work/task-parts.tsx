@@ -1,16 +1,17 @@
 import { Fragment, type ReactNode } from 'react';
 import { useBlockedBy } from './blocked';
 import { useCardFacts } from './card-facts';
+import { movedSentence } from './refile';
 import {
   labelApplies,
   PRIORITIES, ancestry, coversProject, descendants, fieldKeys, isDoneGroup, mayEnter,
   type Cycle, type Filters, type Label, type Layout, type Module, type State, type Task,
 } from '@kolibri/shared';
 import { byId, list, listBy, useQuery } from '../../kernel/sync/store';
-import { byOrder, moveTaskToProject, remove, restore, toggleAssignee, toggleLabel, update } from '../../kernel/sync/mutations';
+import { byOrder, moveTasksToProject, remove, restore, toggleAssignee, toggleLabel, update } from '../../kernel/sync/mutations';
 import { dueClass, dueWord, shiftDay, shortDate, today } from '../../kernel/design-system/format';
 import { useOpenedTask } from '../../kernel/design-system/navigation';
-import { priorityKey, useT, type Translate } from '../../kernel/i18n/i18n';
+import { priorityKey, useI18n, useT, type Translate } from '../../kernel/i18n/i18n';
 import { useCanWrite, useMemberMap, useMembers, useSession } from '../../kernel/identity/session';
 import { EMPTY_SELECTION, SelectBox, useLongPressSelect, type Selection } from '../../kernel/design-system/selection';
 import { cn } from '../../kernel/design-system/cn';
@@ -25,11 +26,12 @@ import { useToast } from '../../kernel/design-system/ui/toast';
 /* ------------------------------------------------------------------ moving */
 
 /**
- * Filing a task under a different project, with the sentence that says so.
+ * Filing tasks under a different project, with the sentence that says so.
  *
  * One function for every way in, because they are the same act: dropping a
- * card on a project in the sidebar, choosing one from the card's own menu, and
- * picking one in the sheet. Only the first of those is a drag, and it is the
+ * card on a project in the sidebar, choosing one from the card's own menu,
+ * picking one in the sheet, and doing any of it to a whole selection. Only the
+ * first of those is a drag, and it is the
  * one that reaches the fewest people — a phone has no HTML5 drag and a
  * keyboard has none at all, so a move that exists only for a mouse is a move
  * most of this app's screens cannot make. The board was also the only screen
@@ -37,24 +39,26 @@ import { useToast } from '../../kernel/design-system/ui/toast';
  * calendar or a pasted link had no way out of its project at all, which is
  * what `ProjectPicker` below is for.
  *
- * It says what happened out loud because the card leaves the board it was on.
- * A row vanishing with nothing said reads as a deletion.
+ * It says what happened out loud because the card leaves the board it was on:
+ * a row vanishing with nothing said reads as a deletion. And it can be taken
+ * back from the same line, whole — see `moveTasksToProject`. The two lists of
+ * projects this hangs off are long and look alike, and what a wrong one cost
+ * was a column, labels and a sprint to put back from memory.
+ *
+ * Answers with the tasks that moved, for a caller that has somewhere to go on
+ * to.
  */
-export function useRefile(): (taskId: string, projectId: string) => void {
-  const t = useT();
+export function useRefile(): (taskIds: string[], projectId: string) => string[] {
+  const { t, locale } = useI18n();
   const toast = useToast();
-  return (taskId, projectId) => {
-    const task = byId('task', taskId);
-    const destination = byId('project', projectId);
-    if (!task || !destination) return;
-    const moved = moveTaskToProject(task, projectId);
-    if (!moved) return;
-    // The sub-tasks came too, and saying so is the point: the card that left
-    // the board is the one somebody dragged, and the other three rows that
-    // left with it are not on screen to be noticed.
-    toast(moved > 1
-      ? t('task.movedWithSubtasks', { task: task.identifier, project: destination.name, count: moved - 1 })
-      : t('task.movedToProject', { task: task.identifier, project: destination.name }));
+  return (taskIds, projectId) => {
+    const moved = moveTasksToProject(taskIds, projectId);
+    // Nothing to say when nothing moved: picking the project a task is already
+    // in is a no-op, not a failure.
+    if (moved.ids.length) {
+      toast(movedSentence(t, locale, taskIds, projectId, moved), { label: t('action.undo'), run: moved.undo });
+    }
+    return moved.ids;
   };
 }
 
@@ -307,7 +311,11 @@ export function ParentPicker({ task }: { task: Task }) {
  * `useRefile` does the move, so the sheet, the card menu and the sidebar drop
  * cannot disagree about what one is.
  */
-export function ProjectPicker({ task }: { task: Task }) {
+export function ProjectPicker({ task, onMove }: {
+  task: Task;
+  /** Makes the move itself, for a pane with something to do before and after it. */
+  onMove?: (move: () => string[]) => void;
+}) {
   const t = useT();
   const refile = useRefile();
   const projects = useProjectTargets(task);
@@ -316,7 +324,11 @@ export function ProjectPicker({ task }: { task: Task }) {
   const items: MenuItem[] = projects.map((project) => ({
     id: project.id,
     label: project.name,
-    onSelect: () => refile(task.id, project.id),
+    onSelect: () => {
+      const move = () => refile([task.id], project.id);
+      if (onMove) onMove(move);
+      else move();
+    },
   }));
 
   return (
@@ -622,7 +634,7 @@ export function TaskCard({
                   items: projects.map((project) => ({
                     id: `project-${project.id}`,
                     label: project.name,
-                    onSelect: () => refile(task.id, project.id),
+                    onSelect: () => refile([task.id], project.id),
                   })),
                 }] : []),
                 // Last, and red: the one row here that is not a move.

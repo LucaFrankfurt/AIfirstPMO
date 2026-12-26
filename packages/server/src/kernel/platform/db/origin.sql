@@ -1857,3 +1857,10 @@ CREATE TABLE rule_waits (
   due_at     INTEGER NOT NULL,
   PRIMARY KEY (rule_id, subject_id)
 );
+
+CREATE TABLE webhook_arrivals (
+  webhook_id   TEXT NOT NULL,
+  delivery     TEXT NOT NULL,
+  arrived_at   INTEGER NOT NULL,
+  PRIMARY KEY (webhook_id, delivery)
+);

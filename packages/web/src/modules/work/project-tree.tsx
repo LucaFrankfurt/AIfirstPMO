@@ -146,7 +146,7 @@ export function ProjectTree() {
           onDragEnd={() => { setDragging(null); setDropTarget(null); }}
           onDragOver={() => setDropTarget(project.id)}
           onDrop={() => reparent(project.id)}
-          onTaskDrop={(taskId) => { setDropTarget(null); refile(taskId, project.id); }}
+          onTaskDrop={(taskId) => { setDropTarget(null); refile([taskId], project.id); }}
           dragging={dragging === project.id}
         />
       ))}

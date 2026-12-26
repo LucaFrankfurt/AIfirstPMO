@@ -1415,9 +1415,13 @@ await step('a task filed from the sheet takes its sub-tasks with it', async () =
   await target.click();
   await page.waitForTimeout(1500);
 
-  if (!(await page.locator(`.sheet button[title="${LABELS.moveToProject}"]`).innerText()).includes('Public API')) {
-    throw new Error('the sheet still shows the project it left');
-  }
+  // Said out loud, with the column it is in now and the way back, because the
+  // sheet has gone on to the next task of the list and shows neither.
+  const said = (await page.locator(`.toast:has-text("${parent}")`).innerText()).replace(/\s+/g, ' ');
+  if (!said.includes('Public API')) throw new Error(`the move was not said: "${said}"`);
+  if (!said.includes(LABELS.undo)) throw new Error(`the move cannot be taken back: "${said}"`);
+  const next = (await page.locator('.sheet .mono').first().innerText()).trim();
+  if (next === parent) throw new Error('the sheet stayed on the task that left the list');
 
   /*
    * And the server agrees about both rows — the half a local move cannot
@@ -1453,7 +1457,7 @@ await step('a task filed from the sheet takes its sub-tasks with it', async () =
   if (landed.child.project !== 'Public API') throw new Error(`the sub-task stayed in ${landed.child.project}`);
   if (!landed.child.stateBelongsHere) throw new Error('the sub-task kept a column of the project it left');
   if (!/^WEB-/.test(landed.top.identifier)) throw new Error(`the identifier became ${landed.top.identifier}`);
-  console.log('     ', landed.top.identifier, 'and', landed.child.identifier, 'are both in Public API');
+  console.log('     ', landed.top.identifier, 'and', landed.child.identifier, 'are both in Public API; the sheet went on to', next);
 });
 
 /**
@@ -1587,8 +1591,11 @@ await step('an existing milestone can be re-scoped, and says what that costs', a
  * Its two tasks are made here and ticked by name, for the reason the drag step
  * gives: a step that consumes what a later one reads is a step that passes
  * once. It leaves the project on the layout it found it on for the same reason.
+ *
+ * Moved, taken back, and moved again: the undo is one press for the lot, and it
+ * has to reach the server and not only the screen.
  */
-await step('a selection is filed elsewhere in one go', async () => {
+await step('a selection is filed elsewhere in one go, and taken back in one', async () => {
   await page.keyboard.press('Escape');
   await openProject(page);
   await page.waitForTimeout(600);
@@ -1606,36 +1613,49 @@ await step('a selection is filed elsewhere in one go', async () => {
   await page.waitForSelector('.task-row', { timeout: 6000 });
 
   const picked = [];
-  for (const title of titles) {
-    const row = page.locator('.task-row').filter({ hasText: title }).first();
-    await row.waitFor({ timeout: 6000 });
-    // A list row spells its identifier in `.id`; only a board card uses `.mono`.
-    picked.push((await row.locator('.id').first().innerText()).trim());
-    await row.locator(`input[aria-label="${LABELS.selectRow}"]`).check();
-  }
-
   const bar = page.locator('.selection-bar');
-  await bar.waitFor({ timeout: 5000 });
-  const button = bar.locator(`button[title="${LABELS.moveToProject}"]`);
-  if (!(await button.count())) throw new Error('the selection bar offers no project');
-  await button.click();
-  await page.waitForTimeout(400);
-  await page.locator('[role=menuitem], [role=menuitemradio]').filter({ hasText: 'Mobile app' }).first().click();
-  await page.waitForTimeout(1600);
-
-  if (await page.locator('.selection-bar').count()) throw new Error('the selection outlived the move');
-
-  const stranded = await page.evaluate(async (identifiers) => {
+  const refile = async () => {
+    picked.length = 0;
+    for (const title of titles) {
+      const row = page.locator('.task-row').filter({ hasText: title }).first();
+      await row.waitFor({ timeout: 6000 });
+      // A list row spells its identifier in `.id`; only a board card uses `.mono`.
+      picked.push((await row.locator('.id').first().innerText()).trim());
+      await row.locator(`input[aria-label="${LABELS.selectRow}"]`).check();
+    }
+    await bar.waitFor({ timeout: 5000 });
+    const button = bar.locator(`button[title="${LABELS.moveToProject}"]`);
+    if (!(await button.count())) throw new Error('the selection bar offers no project');
+    await button.click();
+    await page.waitForTimeout(400);
+    await page.locator('[role=menuitem], [role=menuitemradio]').filter({ hasText: 'Mobile app' }).first().click();
+    await page.waitForTimeout(1600);
+    if (await bar.count()) throw new Error('the selection outlived the move');
+  };
+  /** Which of the picked tasks the server has somewhere other than in this project. */
+  const notIn = (name) => page.evaluate(async ([identifiers, wanted]) => {
     const ws = localStorage.getItem('kolibri.workspace');
     const json = async (url) => (await fetch(url, { credentials: 'include' })).json();
     const rows = await json(`/api/workspaces/${ws}/tasks?limit=400`);
     const projects = await json(`/api/workspaces/${ws}/projects`);
-    const mobile = (projects.projects ?? projects).find((one) => one.name === 'Mobile app')?.id;
+    const id = (projects.projects ?? projects).find((one) => one.name === wanted)?.id;
     return (rows.tasks ?? rows)
-      .filter((task) => identifiers.includes(task.identifier) && task.project_id !== mobile)
+      .filter((task) => identifiers.includes(task.identifier) && task.project_id !== id)
       .map((task) => task.identifier);
-  }, picked);
+  }, [picked, name]);
+
+  await refile();
+  let stranded = await notIn('Mobile app');
   if (stranded.length) throw new Error(`still where they were: ${stranded.join(', ')}`);
+
+  await page.locator(`.toast:has-text("Mobile app") button:has-text("${LABELS.undo}")`).last().click();
+  await page.waitForTimeout(1200);
+  stranded = await notIn('Website');
+  if (stranded.length) throw new Error(`the undo left these behind: ${stranded.join(', ')}`);
+
+  await refile();
+  stranded = await notIn('Mobile app');
+  if (stranded.length) throw new Error(`still where they were the second time: ${stranded.join(', ')}`);
   console.log('     ', picked.join(' and '), 'are in Mobile app');
 
   // Left on the layout the step before it was using.
@@ -3947,6 +3967,37 @@ await step('a drawer on a phone opens into the menu, and a tap in it acts', asyn
   const back = (await m.locator('main').innerText()).replace(/\s+/g, ' ');
   if (!back.includes(RUNGS.final)) throw new Error(`left the handbook off ${RUNGS.final}: ${back.slice(0, 120)}`);
   await m.screenshot({ path: `${shots}/8-mobile-menu.png` });
+
+  /*
+   * And the same sheet from a button that stands where it comes up.
+   *
+   * The selection bar is fixed to the bottom edge, so its menus open over it.
+   * They opened on the press, the finger was lifted over a row, and the row was
+   * chosen: touching "Move to project" moved the task to whichever project had
+   * come up underneath. A real tap, because a synthetic click has no lift.
+   */
+  const website = await m.evaluate(async () => {
+    const ws = localStorage.getItem('kolibri.workspace');
+    const body = await (await fetch(`/api/workspaces/${ws}/projects`, { credentials: 'include' })).json();
+    return (body.projects ?? body).find((one) => one.name === 'Website').id;
+  });
+  await m.goto(`${base}/projects/${website}`, { waitUntil: 'networkidle' });
+  await m.locator(`button[aria-pressed][title="${LABELS.list}"]`).click();
+  const row = m.locator('.task-row').first();
+  await row.waitFor({ timeout: 6000 });
+  await row.dispatchEvent('pointerdown', { pointerType: 'touch', bubbles: true });
+  await m.waitForTimeout(600);
+  await row.dispatchEvent('pointerup', { pointerType: 'touch', bubbles: true });
+  const bar = m.locator('.selection-bar');
+  await bar.waitFor({ timeout: 5000 });
+  const nameless = await bar.locator('button').evaluateAll((buttons) => buttons
+    .filter((button) => !(button.getAttribute('aria-label') || button.title || button.innerText.trim())).length);
+  if (nameless) throw new Error(`${nameless} buttons on the selection bar have no name where their words are hidden`);
+  await bar.locator(`button[title="${LABELS.moveToProject}"]`).tap();
+  await m.waitForTimeout(600);
+  if (!(await bar.count())) throw new Error('a tap on "move to project" moved the task instead of asking where to');
+  if (!(await m.locator('[role=menu] [role=menuitem]').count())) throw new Error('a tap on "move to project" opened nothing');
+  await m.keyboard.press('Escape');
   await phone.close();
 });
 

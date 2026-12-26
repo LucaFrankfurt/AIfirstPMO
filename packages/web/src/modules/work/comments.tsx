@@ -45,7 +45,12 @@ const attachTarget = (target: CommentTarget): AttachTo =>
  * began with scrolling past all of that. The editor underneath is the chat's —
  * `@`, `#`, a pasted screenshot — with the send button on the same line.
  */
-export function CommentBar({ target, reply }: { target: CommentTarget; reply?: boolean }) {
+export function CommentBar({ target, reply, onDraft }: {
+  target: CommentTarget;
+  reply?: boolean;
+  /** Whether there is a sentence here nobody has sent, for a pane about to show something else. */
+  onDraft?: (unsent: boolean) => void;
+}) {
   const t = useT();
   const me = useMe();
   const canWrite = useCanWrite();
@@ -54,6 +59,8 @@ export function CommentBar({ target, reply }: { target: CommentTarget; reply?: b
   // A draft is about the thing it was typed under. The pane shows the next task
   // in place of this one, and half a sentence must not follow somebody there.
   useEffect(() => setDraft(''), [key]);
+  const unsent = !!draft.trim();
+  useEffect(() => onDraft?.(unsent), [unsent, onDraft]);
   if (!canWrite) return null;
   const send = () => {
     if (!draft.trim()) return;

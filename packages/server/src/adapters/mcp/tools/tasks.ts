@@ -372,7 +372,7 @@ export const taskTools: ToolDef[] = [
         task: { type: 'string' },
         project: {
           type: 'string',
-          description: 'File the task under another project — id, key or name. Its state and labels are re-resolved there by meaning rather than by name, a cycle or module the destination is outside of is cleared, its sub-tasks follow it, and its identifier does not change. Its custom-field answers come along: kept when the destination asks the same field, copied into the destination\'s field of the same name and kind, and otherwise the field is extended to the destination.',
+          description: 'File the task under another project — id, key or name. It lands in the column that means the same there (the one by the same name, where several do), keeps the workspace\'s labels and any the destination has by the same word, keeps a cycle or module that covers the destination and loses one that does not, its sub-tasks follow it, and its identifier does not change. Its custom-field answers come along: kept when the destination asks the same field, copied into the destination\'s field of the same name and kind, and otherwise the field is extended to the destination.',
         },
         title: { type: 'string' },
         description: { type: 'string' },

@@ -740,7 +740,9 @@ would close them in — is in [`docs/comparison.md`](docs/comparison.md).
       on a touch screen; then state, labels, cycle, priority, assignee, archive or delete for all of
       them. The actions that belong to a project disappear when the selection spans two, because
       states and labels do. Written locally like every other change, so it works offline —
-      `POST /tasks/bulk` stays for API and MCP callers, who have no outbox.
+      `POST /tasks/bulk` stays for API and MCP callers, who have no outbox. Every one of them has an
+      Undo that puts back what each task had, and assigning says whether it adds a person or
+      replaces everybody.
 - [x] **Trash and archive browser, and the end of the trash.** Settings → Data lists what was
       deleted or archived, with a way back. The browser needed no new endpoint: a delete keeps the
       row and syncs it as a tombstone — that is how two devices agree it is gone — so the data was
@@ -839,9 +841,16 @@ would close them in — is in [`docs/comparison.md`](docs/comparison.md).
 - [x] **A task can be moved to another project from anywhere, and it takes its sub-tasks.**
       The rule for the move has been in `@kolibri/shared` since the board learned to drop a card on
       a project in the sidebar: re-resolve everything scoped to the old project against the new one
-      — the column by *meaning* rather than by name, so "In Arbeit" lands in "Doing"; labels by the
-      word they spell; a cycle or module cleared unless it covers the destination too — and keep the
-      identifier, because `WEB-3` is an address somebody pasted into a commit message.
+      — the column by *meaning* rather than by name, so "In Arbeit" lands in "Doing", except that
+      among several columns that mean the same the one by the same name wins, so a review arrives as
+      a review; labels by the word they spell, and the whole workspace's as they are; a cycle or
+      module cleared unless it covers the destination too — and keep the identifier, because `WEB-3`
+      is an address somebody pasted into a commit message.
+      **The move says what it did and can be taken back.** The toast names the column and whatever
+      had no counterpart there, and Undo writes back what each row held — project, column, labels,
+      cycle, module, parent, place in the list and custom-field answers — rather than moving it back,
+      which would decide everything a second time. One toast and one Undo for a selection. The pane
+      goes on to the next task of the list it was opened from.
       **What was missing was every way in but one.** The move lived on the board card's own menu and
       on an HTML5 drag onto the sidebar, so a task opened from a list, a table, a search hit, the
       calendar, My Work or a pasted link could not leave its project at all, a selection of forty
@@ -1882,7 +1891,7 @@ follows is what was deliberately *not* built, and why, so that none of it is re-
       that one column and can never invent one — and both the terminal and a comment above the table
       say so rather than leaving it to be inferred. Doing it properly means rebuilding the table
       instead of altering it, in a generator that so far only ever adds. It is one column out of the
-      **147** the list carries; the other undroppable-looking eight turned out to be something else
+      **151** the list carries; the other undroppable-looking eight turned out to be something else
       entirely, list entries for columns `CREATE TABLE` never creates at all, which is the shape
       everything here is trying to reach. The shape comparison inherits the same blind spot: the
       recorded table carries the `UNIQUE`, so the check believes an upgraded instance has it, while
