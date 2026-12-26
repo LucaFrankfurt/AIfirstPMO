@@ -86,7 +86,7 @@ rule is for is said in its *when*.
 
 | | |
 |---|---|
-| **Change the task** | move it to a column, to another project, or both · set the priority · set or clear the due date · add or remove labels · turn a `[Bug]` at the start of the title into the label · finish its sub-tasks · archive it |
+| **Change the task** | move it to a column, to another project, or both · set the priority · set or clear the due date · add or remove labels · turn a `[Bug]` at the start of the title into the label · finish its sub-tasks, the ones directly under it · archive it |
 | **People** | put somebody on it, as well as, instead of, or only if nobody is · ask for a review · tell somebody |
 | **Write** | a comment · a new task from a template · a new task written in the rule |
 | **Other systems** | send it out over a connection |
@@ -99,7 +99,7 @@ with it always go to the matching column.
 A column can ask for something before a task comes in, somebody on it, a due date, an estimate, and
 refuse one without. It refuses a rule as well: the step is skipped, names what was missing, and the
 others go on. A rule that brings what is asked for in the same run gets in, in whatever order its steps
-stand.
+stand, and that includes one that finishes the sub-tasks.
 
 Steps run in order and each sees what the one before it did. One that comes to nothing, because the
 column does not exist there or somebody is on it already, is skipped and says so in the log; the others
@@ -171,7 +171,9 @@ own:
 - **A rule runs once per task in it.** Whatever its neighbours do, it is not asked again.
 - **A task changes its column once in it.** When two rules would move the same task, the first one in the
   list does and the second one writes down that it had been moved already. That is why the list has an
-  order.
+  order. Every rule waiting for the change is asked, from the top of the list down, and only then the
+  ones they set off, so a rule further down cannot get ahead because an earlier one set it off. A button
+  is somebody moving the task: the rules may still answer that once, as they do any other move.
 - **A rule that creates tasks does not run on tasks a rule created**, sub-tasks included, unless you ask
   for exactly that. The task carries which rule filed it from the moment it exists.
 - **It writes so many rows and no more** (`MAX_WRITES`). At the limit it stops, and the log says so. A
@@ -185,6 +187,9 @@ them.
 done, everything the rule did is put back and written down, and the card somebody was moving moves. It
 used to take their change down with it, with an error about a project they had never opened. After five
 failures in a row the rule is switched off, and whoever saved it last is told, with the reason.
+
+One change can be news to several tasks: what finishes frees everything that waited only for it, and the
+rule runs for each of them.
 
 What starts no rule: an import, and a date that moved because the task before it did. The first is old
 data arriving, the second is not anybody's decision about that task. A comment a rule wrote is not

@@ -3,7 +3,7 @@
  *
  * Called from the write path for every write, synchronously and inside its
  * transaction — `create_tasks_batch` promises every task or none, and that has
- * to include what a rule files. What keeps that from being dangerous is four
+ * to include what a rule files. What keeps that from being dangerous is five
  * things, and each of them is here because it was missing once:
  *
  * - **A rule fails alone.** Each runs in a savepoint. One that cannot do its
@@ -13,6 +13,10 @@
  *   runs once per task in it, a task changes its column once in it, and it
  *   writes so much and no more. A depth limit was the only guard before, and a
  *   depth of three let one new task become eighty-five.
+ * - **The list decides.** Every rule waiting for a change is asked, in the
+ *   order of the list, before anything one of them set off is heard; see
+ *   `settling`. Otherwise the last rule of the list could move a task before
+ *   the second one was asked, only because the first one had set it off.
  * - **A rule knows its own work.** A task carries the rule that filed it from
  *   the moment it exists, sub-tasks included, so no rule files a follow-up to
  *   its own follow-up unless somebody asks for exactly that.
@@ -47,16 +51,42 @@ export interface Chain {
   id: string;
   /** `rule:task` pairs that have run. */
   ran: Set<string>;
-  /** Tasks whose column a rule has already chosen. */
+  /** Tasks whose column a rule has already chosen. A button is no rule: whoever presses it may still be answered by one. */
   moved: Set<string>;
   writes: number;
+  /** What the rules running now have set off, to be heard after them. Null while none is running. See `settling`. */
+  waiting: (() => void)[] | null;
   /** Set when another system set it off, which may be answering something said here. */
   outside?: boolean;
   /** `rule:task` pairs that had run in this chain before it left and came back. */
   before?: ReadonlySet<string>;
 }
 
-export const newChain = (): Chain => ({ id: uid(), ran: new Set(), moved: new Set(), writes: 0 });
+export const newChain = (): Chain => ({ id: uid(), ran: new Set(), moved: new Set(), writes: 0, waiting: null });
+
+/**
+ * Ask some rules, and only then hear what they set off.
+ *
+ * A rule's write used to be heard on the spot, so what the first rule of a list
+ * set off ran before the second rule had been asked. "The first one in the
+ * list moves it" was then true of every pair of rules except the ones that set
+ * each other off, which are the ones somebody orders a list for.
+ *
+ * Whoever is first in the chain waits for all of it. Everybody further in has
+ * their writes put at the end of the queue by `hearWrite`.
+ */
+export function settling<T>(chain: Chain, ask: () => T): T {
+  if (chain.waiting) return ask();
+  const waiting: (() => void)[] = [];
+  chain.waiting = waiting;
+  try {
+    const answer = ask();
+    for (let next = waiting.shift(); next; next = waiting.shift()) next();
+    return answer;
+  } finally {
+    chain.waiting = null;
+  }
+}
 
 /**
  * The chain a call from outside belongs to.
@@ -261,7 +291,10 @@ export function hearWrite(entity: EntityName, row: Row, before: Row | undefined,
   if (!rules.length) return;
   const events = eventsOf(entity, row, before, changed, opts);
   if (!events.length) return;
-  hearEvents(rules, events, opts.actorId, (opts.cause?.chain as Chain | undefined) ?? newChain(), byHand(opts));
+  const chain = (opts.cause?.chain as Chain | undefined) ?? newChain();
+  const hear = () => hearEvents(rules, events, opts.actorId, chain, byHand(opts));
+  if (chain.waiting) chain.waiting.push(hear);
+  else hear();
 }
 
 /** Fields that follow from a change rather than being one. */
@@ -296,15 +329,30 @@ function pressedInApp(entity: EntityName, row: Row, before: Row | undefined, cha
 const byHand = (opts: WriteOpts): boolean => !opts.cause || opts.cause.door === 'person' || opts.cause.door === 'button';
 
 export function hearEvents(rules: Rule[], events: RuleEvent[], actorId: string, chain: Chain, hand = true): void {
-  for (const rule of rules) {
-    // One write is one thing that happened, however many ways a rule could
-    // have heard of it.
-    const event = listening(rule, actorId, chain, () =>
-      events.find((candidate) => hears(rule, candidate) && reaches(rule.row, candidate.subject.project_id as string | null)));
-    if (!event) continue;
-    if (event.on === 'page_edited') wait(rule.row, event.subject, actorId);
-    else runRule(rule, event, { actorId, chain, hand });
+  settling(chain, () => {
+    for (const rule of rules) {
+      for (const event of listening(rule, actorId, chain, () => heardBy(rule, events)) ?? []) {
+        if (event.on === 'page_edited') wait(rule.row, event.subject, actorId);
+        else runRule(rule, event, { actorId, chain, hand });
+      }
+    }
+  });
+}
+
+/**
+ * What of it is for this rule: one thing for each task it is about.
+ *
+ * One write is one thing that happened to a task, however many ways a rule
+ * could have heard of it. But it can be news to several tasks: finishing what
+ * three others were waiting for frees all three, and the rule is for each.
+ */
+function heardBy(rule: Rule, events: RuleEvent[]): RuleEvent[] {
+  const found = new Map<string, RuleEvent>();
+  for (const event of events) {
+    const about = String(event.subject.id);
+    if (!found.has(about) && hears(rule, event) && reaches(rule.row, event.subject.project_id as string | null)) found.set(about, event);
   }
+  return [...found.values()];
 }
 
 /**
@@ -357,6 +405,12 @@ export interface RunContext {
   /** Which step of the button each of these is, where the app has done the others: the log counts as the button does. */
   numbers?: readonly number[];
   /**
+   * The sub-tasks this press has finished along with their parents. Where one
+   * of them was selected beside its parent it is done with, in whichever order
+   * the two were named.
+   */
+  finished?: Set<string>;
+  /**
    * The open task an earlier call about the same thing was filed as, and which
    * of its texts still read the way the rule wrote them. It is brought up to
    * date then, and nothing else in the rule happens a second time.
@@ -381,7 +435,10 @@ export function missedBy(rule: Rule, task: Row, actorId: string, now?: number): 
 }
 
 /** One rule against one thing that happened. Never throws: what goes wrong is written down. */
-export function runRule(rule: Rule, event: RuleEvent, context: RunContext): Outcome {
+export const runRule = (rule: Rule, event: RuleEvent, context: RunContext): Outcome =>
+  settling(context.chain, () => runOne(rule, event, context));
+
+function runOne(rule: Rule, event: RuleEvent, context: RunContext): Outcome {
   const { row, definition } = rule;
   const about = subjectOf(definition.when);
   const { chain, actorId } = context;
@@ -407,9 +464,10 @@ export function runRule(rule: Rule, event: RuleEvent, context: RunContext): Outc
   if (about === 'task' && event.subject.rule_id && !options.filed && asks) return nothing('generated-task');
   if (options.once && what && !context.known && marked(String(row.id), `once:${what}`)) return nothing('already-run');
 
-  // What the rules set off by this one did is taken back with it, and so is the
-  // memory of it: a task a failed rule had moved has not been moved.
-  const before = { ran: new Set(chain.ran), moved: new Set(chain.moved) };
+  // What it did is taken back when it fails, and so is the memory of it: a task
+  // it had moved has not been moved, what it had set off never happened, and
+  // the rows it wrote do not count against the rules that come after.
+  const before = { ran: new Set(chain.ran), moved: new Set(chain.moved), writes: chain.writes, waiting: chain.waiting?.length ?? 0 };
   try {
     const outcome = savepoint(() => {
       // Read again: the rule before this one may have changed it, or taken it
@@ -448,6 +506,8 @@ export function runRule(rule: Rule, event: RuleEvent, context: RunContext): Outc
     const limit = error instanceof LimitReached;
     chain.ran = before.ran.add(key);
     chain.moved = before.moved;
+    chain.writes = before.writes;
+    chain.waiting?.splice(before.waiting);
     const detail = { error: error instanceof Error ? error.message : String(error) };
     record({ ...where, skipped: limit ? 'limit' : 'failed', detail });
     // A person who may not do what their button does is not a rule that broke.
@@ -496,23 +556,35 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
       rest = rest.filter(({ step }) => step.do === 'task').slice(0, 1);
       if (!rest.length) skipped.push({ index: 0, why: 'known' });
     } else if (about === 'task') {
-      const plan = planSteps(definition.then, taskOf(subject), planContextFor(subject, {
+      const planned = (): Plan => planSteps(definition.then, taskOf(subject), planContextFor(subject, {
         actorId: context.actorId,
         excludeActor: !!definition.options?.skip_actor,
         answers,
         names: definition.names,
-        mayMove: !chain.moved.has(String(subject.id)),
+        mayMove: !chain.moved.has(String(subject.id)) && !context.finished?.has(String(subject.id)),
         mayFile: () => true,
       }));
+      let plan = planned();
       rest = plan.rest;
+      // The one thing a column asks for that a step brings and no edit of the
+      // task itself does. So it is brought first, and the column asked again.
+      const parts = plan.skipped.some((entry) => entry.needs?.includes('subtasks')) && rest.find(({ step }) => step.do === 'finish_subtasks');
+      if (parts) {
+        const why = doStep(parts.step);
+        if (why) skipped.push({ index: parts.index, why });
+        plan = planned();
+        rest = plan.rest.filter(({ index }) => index !== parts.index);
+      }
       skipped.push(...plan.skipped);
       const patch: Record<string, unknown> = { ...plan.patch, ...(plan.project ? { project_id: plan.project.id } : {}) };
       if (Object.keys(patch).length) {
         guardTaskFields(patch);
         if (patch.state_id && cause.door === 'rule') mayMoveInto(String(patch.state_id), authorRole(row));
-        detail.changed = Object.entries(patch).map(([field, to]) => ({ field, from: valueOf(subject, field), to }));
-        // Before the write, because the write is where the next rule hears of it.
-        if (patch.state_id || patch.project_id) chain.moved.add(String(subject.id));
+        detail.changed = [...Object.entries(patch).map(([field, to]) => ({ field, from: valueOf(subject, field), to })), ...(detail.changed ?? [])];
+        // Not for a button: a press is somebody moving the task, and what the
+        // rules make of a move does not depend on which hand made it. The app
+        // makes the same press as an ordinary edit, with no chain at all.
+        if ((patch.state_id || patch.project_id) && !context.button) chain.moved.add(String(subject.id));
         task = writeEntity('task', String(subject.id), patch, opts()).row;
       }
     }
@@ -683,22 +755,26 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
         task.id,
       ).filter((child) => (context.button ? canSeeProject(context.actorId, String(child.project_id)) : within(row, child.project_id)));
       if (!open.length) return 'already';
-      const changes = detail.changed ?? [];
-      let kept = 0;
+      const changes = [...(detail.changed ?? [])];
+      const before = changes.length;
+      const kept: string[] = [];
       for (const child of open) {
+        // A sub-task is a task: once in a chain, and by the first rule that does.
+        if (!context.button && chain.moved.has(String(child.id))) { kept.push('moved'); continue; }
         const done = get<Row>(
           `SELECT id FROM states WHERE project_id = ? AND group_key = 'completed' AND deleted_at IS NULL ORDER BY sort_order LIMIT 1`, child.project_id,
         );
-        if (!done) continue;
+        if (!done) { kept.push('no_column'); continue; }
         // Each part is asked what a card would be. One the column will not have
         // stays open, and the parent says how many went.
-        if (keptOut(String(done.id), taskOf(child)).length) { kept++; continue; }
+        if (keptOut(String(done.id), taskOf(child)).length) { kept.push('needs'); continue; }
         if (cause.door === 'rule') mayMoveInto(String(done.id), authorRole(row));
-        chain.moved.add(String(child.id));
+        if (context.button) context.finished?.add(String(child.id));
+        else chain.moved.add(String(child.id));
         writeEntity('task', String(child.id), { state_id: done.id }, opts());
         changes.push({ field: `subtask:${child.id}`, from: child.state_id, to: done.id });
       }
-      if (kept === open.length) return 'needs';
+      if (changes.length === before) return kept[0];
       detail.changed = changes;
       return null;
     }

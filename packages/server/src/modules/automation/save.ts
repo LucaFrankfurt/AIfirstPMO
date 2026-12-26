@@ -225,7 +225,7 @@ export function pressButton(
   for (const question of people) {
     if (!roleOf(String(rule.workspace_id), answers[question.id])) throw badRequest(`“${question.label}” needs somebody from this workspace`);
   }
-  const chain = newChain();
+  const finished = new Set<string>();
   return taskIds.map((id) => {
     const task = get<Row>(`SELECT * FROM tasks WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL`, id, rule.workspace_id);
     // One answer per task, whatever became of the one before: some are done
@@ -236,12 +236,13 @@ export function pressButton(
     if (!task || !canSeeTask(userId, id) || !(reaches(rule, String(task.project_id)) || (steps && reaches(rule, carriedFrom(rule, task, userId))))) {
       return { task_id: id, outcome: { skipped: 'not-found', detail: {}, createdTaskId: null } };
     }
-    chain.writes = 0;
     return tx(() => {
       if (part.id && !firstTime(`${part.id}:${id}`, rule.workspace_id)) return { task_id: id, outcome: { skipped: 'again', detail: {}, createdTaskId: null } };
+      // A press each, also where one press named them all: what the rules made of
+      // the first task says nothing about what is done to the second.
       return {
         task_id: id,
-        outcome: runRule({ row: rule, definition }, { on: 'button', subject: task }, { actorId: userId, chain, hand, button: true, answers, numbers: steps }),
+        outcome: runRule({ row: rule, definition }, { on: 'button', subject: task }, { actorId: userId, chain: newChain(), hand, button: true, answers, numbers: steps, finished }),
       };
     });
   });

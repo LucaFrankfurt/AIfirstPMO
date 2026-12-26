@@ -12,7 +12,7 @@ import { env } from '../../kernel/platform/env.ts';
 import { hasFeature } from '../../kernel/platform/features.ts';
 import type { Moment } from '../../kernel/write-path/moments.ts';
 import { displayName } from '../../kernel/write-path/repo.ts';
-import { newChain, reaches, rulesOf, runRule, type Chain } from './engine.ts';
+import { newChain, reaches, rulesOf, runRule, settling, type Chain } from './engine.ts';
 
 /**
  * Whether this rule may hear of it.
@@ -39,19 +39,21 @@ export function hearMoment(moment: RuleMoment, what: Moment): void {
 
   const door = what.cause?.door ?? 'person';
   const chain = (what.cause?.chain as Chain | undefined) ?? newChain();
-  for (const rule of waiting) {
-    runRule(rule, {
-      on: 'moment', seenBy: what.seenBy, link: what.url,
-      // One that belongs to no project is worked on in the rule's own.
-      subject: { ...what.subject, project_id: what.projectId ?? (what.projects?.includes(rule.row.project_id) ? rule.row.project_id : null) },
-    }, {
-      actorId: what.actorId, chain, hand: door === 'person' || door === 'button',
-      vars: {
-        title: what.title,
-        url: `${env.publicUrl || ''}${what.url}`,
-        actor: what.actorId ? displayName(what.actorId) : what.actorName ?? '',
-        details: String(what.details ?? '').slice(0, 4000),
-      },
-    });
-  }
+  settling(chain, () => {
+    for (const rule of waiting) {
+      runRule(rule, {
+        on: 'moment', seenBy: what.seenBy, link: what.url,
+        // One that belongs to no project is worked on in the rule's own.
+        subject: { ...what.subject, project_id: what.projectId ?? (what.projects?.includes(rule.row.project_id) ? rule.row.project_id : null) },
+      }, {
+        actorId: what.actorId, chain, hand: door === 'person' || door === 'button',
+        vars: {
+          title: what.title,
+          url: `${env.publicUrl || ''}${what.url}`,
+          actor: what.actorId ? displayName(what.actorId) : what.actorName ?? '',
+          details: String(what.details ?? '').slice(0, 4000),
+        },
+      });
+    }
+  });
 }
