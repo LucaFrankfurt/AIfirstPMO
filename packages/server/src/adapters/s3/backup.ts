@@ -91,6 +91,26 @@ async function put(key: string, body: Buffer, type: string): Promise<void> {
 }
 
 /**
+ * A listing answered with `NoSuchKey`: the endpoint is some bucket's own
+ * address, so what should have been the bucket was read as an object in it.
+ *
+ * It is a 404 like the one for a bucket that is not there yet, and was taken
+ * for that — writes and reads agree with each other in such a place, so the
+ * test passed and every night was green, with a restore list that said the
+ * bucket was empty. `env.ts` takes the bucket's name off an endpoint where it
+ * can tell; this is for the rest — another bucket's address, a provider whose
+ * hosts it does not know, a domain of somebody's own.
+ *
+ * It names the backups' endpoint and never the uploads', even where that is the
+ * one borrowed: the uploads are where that address says they are.
+ */
+const misplaced = (error: unknown): Error | null =>
+  (error instanceof s3.S3Error && error.status === 404 && error.code === 'NoSuchKey'
+    ? new Error('The endpoint is the address of one bucket rather than of the store, so nothing sent there could be listed or restored — '
+      + 'set the backups’ endpoint to the store’s own, like https://s3.fr-par.scw.cloud, without a bucket’s name in it')
+    : null);
+
+/**
  * The blob keys the bucket already holds, in one listing rather than a
  * question per file — a thousand keys a request instead of one.
  *
@@ -103,6 +123,8 @@ async function held(prefix: string): Promise<Set<string> | null> {
     for await (const page of s3.listAll(config(), prefix)) for (const item of page.keys) keys.add(item.key);
     return keys;
   } catch (error) {
+    const wrong = misplaced(error);
+    if (wrong) throw wrong;
     if (error instanceof s3.S3Error && error.status === 404) return keys;
     if (error instanceof s3.S3Error && error.status === 403) return null;
     throw error;
@@ -197,7 +219,9 @@ const destination: Destination = {
   /**
    * Written and read back, because a key that can write but not read is a key
    * the nightly copy works with and a restore does not — and the restore is
-   * the half nobody tries until they need it.
+   * the half nobody tries until they need it. Listed as well, because that is
+   * where a restore starts: `held` throws where the endpoint is not a store's.
+   * A key that may not list is let through, as it is every night.
    */
   async test() {
     const { problem } = state();
@@ -206,13 +230,16 @@ const destination: Destination = {
     await put(key, Buffer.from('Written by Kolibri to check the backup settings. Safe to delete.\n'), 'text/plain');
     try {
       if (!(await present(key))) throw new Error('The bucket took a test object and then could not find it');
+      await held(key);
     } catch (error) {
       if (error instanceof s3.S3Error && error.status === 403) {
         throw new Error('The bucket takes backups, but this key may not read them back — a restore from it would fail');
       }
       throw error;
+    } finally {
+      // However it went: a test that fails is the one that gets pressed again.
+      await s3.deleteObject(config(), key).catch(() => undefined);
     }
-    await s3.deleteObject(config(), key).catch(() => undefined);
     return where();
   },
 
@@ -224,6 +251,8 @@ const destination: Destination = {
         for (const folder of page.prefixes) names.push(folder.slice(prefix.length).replace(/\/$/, ''));
       }
     } catch (error) {
+      const wrong = misplaced(error);
+      if (wrong) throw wrong;
       // No bucket yet is no backups yet, not a failure: the first night makes it.
       if (!(error instanceof s3.S3Error) || error.status !== 404) throw error;
     }

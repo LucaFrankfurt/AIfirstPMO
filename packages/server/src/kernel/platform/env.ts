@@ -368,6 +368,38 @@ export function regionOf(endpoint: string): string {
 }
 
 /**
+ * The store's own address, given a bucket's.
+ *
+ * A bucket has an address of its own at most providers —
+ * `https://kolibri-backups.s3.fr-par.scw.cloud` — and that is an easy thing to
+ * paste into a field called Endpoint. The name was then put in the path as well, so
+ * every object went to `kolibri-backups/backups/…` *inside* the bucket: the
+ * test passed, every night was green, and the listing a restore starts from
+ * found nothing. With the region left empty it at least failed, as a wrong
+ * region.
+ *
+ * Only a host that opens with this very bucket's name, and only where what is
+ * left is still recognisably a store: `minio.example.com` with a bucket called
+ * `minio` is an endpoint, and taking the name off would break it. What this
+ * does not recognise is caught by what the store answers — see `misplaced` in
+ * `adapters/s3/backup.ts`.
+ */
+function storeOf(endpoint: string, bucket: string): string {
+  let url: URL;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    return endpoint;
+  }
+  const name = `${bucket.toLowerCase()}.`;
+  if (!bucket || !url.hostname.startsWith(name)) return endpoint;
+  const rest = url.hostname.slice(name.length);
+  if (!/^s3[.-]/.test(rest) && regionOf(`https://${rest}`) === 'us-east-1') return endpoint;
+  url.hostname = rest;
+  return url.toString().replace(/\/+$/, '');
+}
+
+/**
  * Backups, and the places one can go.
  *
  * Three of them, and any one is enough to switch the nightly run on:
@@ -395,10 +427,13 @@ export function regionOf(endpoint: string): string {
  */
 const computeBackup = () => {
   const offsite = bool(process.env.KOLIBRI_BACKUP_OFFSITE, false);
-  const own = setting('KOLIBRI_BACKUP_S3_ENDPOINT')?.replace(/\/+$/, '');
-  const borrowed = !own && storage.kind === 's3';
-  const endpoint = own ?? (borrowed ? storage.s3.endpoint : '');
   const bucket = setting('KOLIBRI_BACKUP_S3_BUCKET') ?? (offsite && storage.kind === 's3' ? storage.s3.bucket : '');
+  const typed = setting('KOLIBRI_BACKUP_S3_ENDPOINT')?.replace(/\/+$/, '');
+  const own = typed && storeOf(typed, bucket);
+  const borrowed = !own && storage.kind === 's3';
+  // Borrowed exactly as the uploads have it, a bucket's own address included:
+  // that is where they are, and correcting it here would look for them elsewhere.
+  const endpoint = own || (borrowed ? storage.s3.endpoint : '');
   // Through `text`, not `bool`: compose writes an empty string for an unset
   // `${…:-}`, and `bool('')` is a firm "no" rather than "work it out".
   const pathStyle = text(process.env.KOLIBRI_BACKUP_S3_PATH_STYLE);

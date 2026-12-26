@@ -30,14 +30,20 @@ const hmac = (key: Buffer | string, value: string): Buffer => createHmac('sha256
  * `DeliveryError` carries `permanent`: what to do next depends on it. A 404 on
  * a list is a bucket that is not there yet, a 403 is a key that may write but
  * not read — and both are worth a different sentence from "failed".
+ *
+ * The store's own code comes along where it gave one, because a 404 is not
+ * always the same 404: `NoSuchBucket` on a list is a bucket still to be made,
+ * `NoSuchKey` on a list means it was never asked of a bucket at all.
  */
 export class S3Error extends Error {
   readonly status: number;
+  readonly code: string;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, code = '') {
     super(message);
     this.name = 'S3Error';
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -228,12 +234,14 @@ const unescapeXml = (value: string): string =>
  * not exist` is what somebody pressing Test needs to read; the envelope around
  * it is noise, and a page of it in a toast hides the one word that matters.
  */
-async function refusal(response: Response): Promise<string> {
+async function refused(what: string, response: Response): Promise<S3Error> {
   const body = await response.text().catch(() => '');
-  const code = /<Code>([\s\S]*?)<\/Code>/.exec(body)?.[1];
+  const code = unescapeXml(/<Code>([\s\S]*?)<\/Code>/.exec(body)?.[1] ?? '').trim();
   const said = /<Message>([\s\S]*?)<\/Message>/.exec(body)?.[1];
-  if (code) return `${response.status} ${unescapeXml(code)}${said ? ` — ${unescapeXml(said)}` : ''}`;
-  return `${response.status} ${body.replace(/\s+/g, ' ').trim().slice(0, 200)}`.trim();
+  const line = code
+    ? `${response.status} ${code}${said ? ` — ${unescapeXml(said)}` : ''}`
+    : `${response.status} ${body.replace(/\s+/g, ' ').trim().slice(0, 200)}`.trim();
+  return new S3Error(`${what}: ${line}`, response.status, code);
 }
 
 export async function putObject(config: S3Config, key: string, body: Buffer, contentType: string): Promise<void> {
@@ -242,13 +250,13 @@ export async function putObject(config: S3Config, key: string, body: Buffer, con
     'content-length': String(body.length),
   });
   const response = await fetch(signed.url, { method: 'PUT', headers: signed.headers, body: new Uint8Array(body) });
-  if (!response.ok) throw new S3Error(`S3 PUT ${key} failed: ${await refusal(response)}`, response.status);
+  if (!response.ok) throw await refused(`S3 PUT ${key} failed`, response);
 }
 
 export async function getObject(config: S3Config, key: string): Promise<Response> {
   const signed = signRequest(config, 'GET', key, EMPTY_SHA256);
   const response = await fetch(signed.url, { headers: signed.headers });
-  if (!response.ok) throw new S3Error(`S3 GET ${key} failed: ${await refusal(response)}`, response.status);
+  if (!response.ok) throw await refused(`S3 GET ${key} failed`, response);
   return response;
 }
 
@@ -293,7 +301,7 @@ export async function listObjects(
   if (options.token) url.searchParams.set('continuation-token', options.token);
   const signed = signUrl(config, 'GET', url, EMPTY_SHA256);
   const response = await fetch(signed.url, { headers: signed.headers });
-  if (!response.ok) throw new S3Error(`S3 LIST ${prefix} failed: ${await refusal(response)}`, response.status);
+  if (!response.ok) throw await refused(`S3 LIST ${prefix} failed`, response);
 
   const xml = await response.text();
   const keys = [...xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)].map((match) => ({
@@ -341,6 +349,6 @@ export async function ensureBucket(config: S3Config): Promise<void> {
   const create = signUrl(config, 'PUT', url, EMPTY_SHA256);
   const response = await fetch(create.url, { method: 'PUT', headers: create.headers });
   if (!response.ok && response.status !== 409) {
-    throw new S3Error(`Could not create bucket ${config.bucket}: ${await refusal(response)}`, response.status);
+    throw await refused(`Could not create bucket ${config.bucket}`, response);
   }
 }
