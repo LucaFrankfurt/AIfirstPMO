@@ -14,6 +14,8 @@ import { Markdown, MarkdownEditor } from '../pages/Markdown';
 import { CommentBar, Comments } from './comments';
 import { Relations } from './Relations';
 import { nextListed } from './refile';
+import { TaskExtras } from './task-extras';
+import { extrasAbout, onLeaving } from '../../kernel/design-system/extras';
 import { TaskTime } from '../time/time';
 import { TaskFields } from './fields';
 import { TaskTrail } from './task-trail';
@@ -157,6 +159,9 @@ export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
   const [around, setAround] = useState<{ before?: string; after?: string }>({});
   const unsent = useRef(false);
   const onDraft = useCallback((has: boolean) => { unsent.current = has; }, []);
+  /** A button finished with this one: on to the next, as after a move. See `kernel/design-system/extras.ts`. */
+  const leaving = useRef<(ids: string[]) => void>(() => undefined);
+  useEffect(() => onLeaving((ids) => leaving.current(ids)), []);
 
   const comments = useQuery(
     () => list('comment', (c) => c.task_id === taskId).sort((a, b) => a.created_at - b.created_at),
@@ -219,6 +224,14 @@ export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
     const next = nextListed(behind, taskId, move());
     if (next && !halfWritten) onStep(next);
   };
+  leaving.current = (ids) => {
+    if (!ids.includes(taskId)) return;
+    // What stood after it when it was opened, before the list as it is now:
+    // the task may already be drawn in its new column, and what follows it
+    // there is not what somebody working down the list comes to next.
+    const next = around.after && !ids.includes(around.after) ? around.after : nextListed(listed(), taskId, ids);
+    if (next && !unsent.current) onStep(next);
+  };
 
   return (
     <>
@@ -257,6 +270,7 @@ export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
                     subscribers: current.includes(me) ? current.filter((id) => id !== me) : [...current, me],
                   });
                 } },
+              ...extrasAbout(task).map((extra) => ({ id: extra.id, label: extra.label, icon: <Icon name="bolt" size={14} />, onSelect: extra.run })),
               { id: 'archive', label: task.archived ? t('action.unarchive') : t('action.archive'), icon: <Icon name="archive" size={14} />,
                   onSelect: () => update('task', task.id, { archived: task.archived ? 0 : 1 }) },
                 { id: 'delete', label: t('task.delete'), icon: <Icon name="trash" size={14} />, danger: true, onSelect: async () => {
@@ -289,6 +303,8 @@ export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
             event.currentTarget.blur();
           }}
         />
+
+        <TaskExtras tasks={[task]} show={4} className="mb-3 mt-1" />
 
         <Properties task={task} />
 

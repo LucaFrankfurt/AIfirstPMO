@@ -126,18 +126,6 @@ function WebhookList() {
   );
 }
 
-function LastDelivery({ hook }: { hook: Webhook }) {
-  const t = useT();
-  return (
-    <div className="text-muted text-caption mt-1.5">
-      {t('hooks.lastResult')}:{' '}
-      {hook.last_sent_at
-        ? `${hook.last_status ?? '—'} ${hook.last_error ? `· ${hook.last_error}` : ''} · ${relativeTime(hook.last_sent_at)}`
-        : t('hooks.never')}
-    </div>
-  );
-}
-
 function WebhookForms() {
   const t = useT();
   const toast = useToast();

@@ -20,7 +20,7 @@ import { addDays, type RuleWhen } from '@kolibri/shared';
 import { all, get, run, type Row } from '../../kernel/platform/db/index.ts';
 import { todayFor } from '../../kernel/i18n/i18n.ts';
 import { parseIds } from '../../kernel/write-path/repo.ts';
-import { definitionFor, newChain, reaches, rulesOf, runRule } from './engine.ts';
+import { definitionFor, missedBy, newChain, reaches, rulesOf, runRule } from './engine.ts';
 import type { RuleEvent } from './events.ts';
 import { spellFor } from './facts.ts';
 import { mark, marked } from './log.ts';
@@ -93,6 +93,13 @@ export function matching(rule: Row, when: RuleWhen, now = Date.now()): Due[] {
 export const pending = (rule: Row, when: RuleWhen, now = Date.now()): Due[] =>
   matching(rule, when, now).filter((due) => !marked(String(rule.id), due.mark));
 
+/** The ones the rule would take today: matching, and its conditions hold as well. */
+export function present(rule: Row, when: RuleWhen, now = Date.now()): Due[] {
+  const definition = definitionFor(rule);
+  const found = matching(rule, when, now);
+  return definition ? found.filter(({ task }) => !missedBy({ row: rule, definition }, task, '', now)) : found;
+}
+
 /**
  * Take what matches today as read, without doing anything about it.
  *
@@ -102,7 +109,7 @@ export const pending = (rule: Row, when: RuleWhen, now = Date.now()): Due[] =>
  * overdue since spring, in one go.
  */
 export function settle(rule: Row, when: RuleWhen, now = Date.now()): number {
-  const due = matching(rule, when, now);
+  const due = present(rule, when, now);
   for (const entry of due) mark(String(rule.id), entry.mark);
   return due.length;
 }
@@ -137,7 +144,8 @@ export function runWaits(now = Date.now()): number {
     const row = get<Row>(`SELECT * FROM automations WHERE id = ? AND enabled = 1 AND deleted_at IS NULL`, waiting.rule_id);
     const page = get<Row>(`SELECT * FROM pages WHERE id = ? AND deleted_at IS NULL`, waiting.subject_id);
     const definition = row && definitionFor(row);
-    if (!row || !page || !definition || !reaches(row, page.project_id as string | null)) continue;
+    // Asked again: it may have been made private since it was edited.
+    if (!row || !page || page.access === 'private' || !definition || !reaches(row, page.project_id as string | null)) continue;
     const outcome = runRule({ row, definition }, { on: 'page_edited', subject: page }, { actorId: String(waiting.actor_id ?? ''), chain: newChain() });
     if (outcome.skipped === '') ran++;
   }

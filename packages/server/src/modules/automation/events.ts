@@ -39,6 +39,8 @@ export function eventsOf(entity: EntityName, row: Row, before: Row | undefined, 
     return task ? [{ on: 'commented', subject: task }] : [];
   }
   if (entity === 'page') {
+    // A page only its author may read stays out of what a team's rules say.
+    if (row.access === 'private') return [];
     return before && changed.content !== undefined && String(before.content ?? '') !== String(row.content ?? '')
       ? [{ on: 'page_edited', subject: row }] : [];
   }

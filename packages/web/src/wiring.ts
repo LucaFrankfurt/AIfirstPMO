@@ -17,6 +17,7 @@ import { installPresence } from './modules/chat/presence';
 import { installGuideHint } from './modules/guide/hint';
 import { installRoadmapRuleQueue } from './modules/products/rule-queue';
 import { installDashboardStandardQueue } from './kernel/dashboard/standard';
+import { installRuleExtras } from './modules/automation/install-extras';
 import { installWorkTiles } from './modules/work/install-tiles';
 import { installRoadmapTiles } from './modules/products/install-tiles';
 import { installBudgetTiles } from './modules/budgets/install-tiles';
@@ -45,6 +46,8 @@ export function installEffects(): void {
   installIncidentTiles();
   installDecisionTiles();
   installMeetingTiles();
+  // Buttons a workspace built itself, on tasks, selections and columns.
+  installRuleExtras();
   installNativeFiles();
   // The channel's name is read when it is made, in whatever language is current then.
   installAppPush(() => translate(currentLocale(), 'push.channel'));

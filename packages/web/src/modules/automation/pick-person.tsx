@@ -1,0 +1,65 @@
+/**
+ * One person out of the team, from the keyboard: type a few letters, Enter.
+ *
+ * The list stands open under the box rather than in a menu. A button is
+ * pressed on ten tasks in a row, and a select asked for four keys each time —
+ * open it, find the name, close it, submit — where this asks for one name and
+ * one Enter.
+ */
+import { useMemo, useState } from 'react';
+import { matchesTerms, parseTerms } from '@kolibri/shared';
+import { useMe, useMembers } from '../../kernel/identity/session';
+import { useT } from '../../kernel/i18n/i18n';
+import { cn } from '../../kernel/design-system/cn';
+import { Avatar } from '../../kernel/design-system/ui/avatar';
+import { Input } from '../../kernel/design-system/ui/field';
+import { Icon } from '../../kernel/design-system/ui/icon';
+
+export function PickPerson({ id, label, first, value, onChange, onEnter }: {
+  id: string; label: string; first: boolean; value: string; onChange: (id: string) => void;
+  /** Enter on a name: chosen, and on to whatever comes next. */
+  onEnter: (id: string) => void;
+}) {
+  const t = useT();
+  const me = useMe();
+  const members = useMembers();
+  const [query, setQuery] = useState('');
+  // Oneself first: "who takes it" is answered with "I do" more often than with any other name.
+  const people = useMemo(() => {
+    const terms = parseTerms(query);
+    return [...members].sort((a, b) => Number(b.id === me) - Number(a.id === me)).filter((member) => !terms.length || matchesTerms(member.name, terms));
+  }, [members, me, query]);
+  const [at, setAt] = useState(-1);
+  const active = query.trim() && at < 0 ? 0 : at;
+  const move = (by: number) => setAt((now) => Math.max(0, Math.min(people.length - 1, (now < 0 && by > 0 ? -1 : now) + by)));
+  return (
+    <div className="rounded border border-line-strong bg-raised">
+      <Input
+        id={id} autoFocus={first} role="combobox" autoComplete="off" className="border-transparent"
+        aria-expanded="true" aria-controls={`${id}-list`} aria-activedescendant={people[active] ? `${id}-${people[active].id}` : undefined}
+        placeholder={t('rule.press.find')} value={query}
+        onChange={(event) => { setQuery(event.target.value); setAt(-1); }}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowDown') { event.preventDefault(); move(1); }
+          if (event.key === 'ArrowUp') { event.preventDefault(); move(-1); }
+          if (event.key === 'Enter' && people[active]) { event.preventDefault(); onEnter(people[active].id); }
+        }}
+      />
+      <div id={`${id}-list`} role="listbox" aria-label={label} className="max-h-52 overflow-auto border-t border-line p-1">
+        {people.map((member, index) => (
+          // Out of the tab order: the box above is where the keyboard is, and it says which one is meant.
+          <button
+            type="button" tabIndex={-1} key={member.id} id={`${id}-${member.id}`} role="option" aria-selected={member.id === value}
+            className={cn('flex h-9 w-full cursor-pointer items-center gap-2 rounded-sm px-2 text-start text-body', index === active && 'bg-hover', member.id === value && 'bg-accent-soft font-medium')}
+            onMouseEnter={() => setAt(index)} onClick={() => onChange(member.id === value ? '' : member.id)}
+          >
+            <Avatar user={member} size={18} />
+            <span className="min-w-0 flex-1 truncate">{member.name}{member.id === me ? ` (${t('rule.press.you')})` : ''}</span>
+            {member.id === value && <Icon name="check" size={14} />}
+          </button>
+        ))}
+        {!people.length && <div className="px-2 py-2 text-label text-muted">{t('common.nothingHere')}</div>}
+      </div>
+    </div>
+  );
+}

@@ -14,7 +14,7 @@ import { canSeeProject, canSeeTask, isWorkspaceAdmin, serialize, type Cause } fr
 import { definitionFor, reaches } from '../engine.ts';
 import { runsFor } from '../log.ts';
 import { mayEditRule, versionsOf } from '../rules/automation.ts';
-import { pressButton, restoreVersion, saveRule, setLetIn, tryRule, type RuleInput } from '../save.ts';
+import { adoptRules, pressButton, restoreVersion, saveRule, setLetIn, tryRule, type RuleInput } from '../save.ts';
 import { instantiateTemplate } from '../templates.ts';
 
 const causeOf = (auth: Auth): Cause | undefined => (auth.tokenId ? { door: 'api' } : undefined);
@@ -179,6 +179,13 @@ export function registerRuleRoutes(router: Router): void {
     return all<Row>(
       `SELECT * FROM automations WHERE workspace_id = ? AND deleted_at IS NULL AND created_by IS NULL ORDER BY created_at`, ctx.params.ws,
     ).filter((row) => !row.project_id || canSeeProject(auth.userId, String(row.project_id))).map((row) => serialize('automation', row));
+  });
+
+  /** Looked over and kept: from here on they are this administrator's. */
+  router.post('/api/workspaces/:ws/rules/unowned', (ctx: Ctx) => {
+    const auth = writer(ctx, ctx.params.ws);
+    if (!isWorkspaceAdmin(ctx.params.ws, auth.userId)) throw forbidden('Only an administrator can take these over');
+    return { adopted: adoptRules(ctx.params.ws, auth.userId) };
   });
 
   /**

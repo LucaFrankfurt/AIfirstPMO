@@ -6,6 +6,7 @@ import { TaskDetail } from './modules/work/TaskDetail';
 import { Empty } from './kernel/design-system/ui/empty';
 import { Sheet } from './kernel/design-system/ui/sheet';
 import { ToastHost } from './kernel/design-system/ui/toast';
+import { RuleHost } from './modules/automation/host';
 import { PersonCards } from './kernel/identity/person-card';
 import { Button } from './kernel/design-system/ui/button';
 import { WelcomeTour } from './modules/guide/tour';
@@ -304,6 +305,7 @@ export default function App() {
 
   return (
     <ToastHost>
+      <RuleHost />
       <ShownTask.Provider value={shownTask}>
       <AppShell
         beside={(

@@ -155,7 +155,7 @@ describe('a pull still on the network when the workspace changes (WEB-03)', () =
     await settle(10);
 
     const pulls = server.requests.filter((path) => path.startsWith('/api/sync/pull?workspace=ws-D'));
-    assert.equal(pulls[0], '/api/sync/pull?workspace=ws-D&since=0', `D is pulled from its own beginning (${pulls})`);
+    assert.equal(pulls[0], '/api/sync/pull?workspace=ws-D&since=0&knows=rules', `D is pulled from its own beginning (${pulls})`);
     assert.equal((await idb.getMeta('sync', idb.mirrorName('ada', 'ws-D'))).cursor, 200, 'and keeps its own cursor, not 5000');
     assert.deepEqual(ids(store.listAll('project')), ['proj-D'], 'C’s late answer is not on screen');
     assert.deepEqual(ids(await idb.readAll('project', idb.mirrorName('ada', 'ws-D'))), ['proj-D'], 'nor on disk');
@@ -267,7 +267,7 @@ describe('a session that ends while changes are queued (WEB-01)', () => {
     await settle(10);
     assert.ok(server.pushes.some((push) => push.status === 200 && push.workspaceId === 'ws-G'), 'sent once signed in again');
     assert.equal((await idb.readAll(idb.OUTBOX, mirror)).length, 0);
-    assert.ok(server.requests.includes('/api/sync/pull?workspace=ws-G&since=0'),
+    assert.ok(server.requests.includes('/api/sync/pull?workspace=ws-G&since=0&knows=rules'),
       'and the workspace downloaded again, since the 401 may have been a restored server');
   });
 

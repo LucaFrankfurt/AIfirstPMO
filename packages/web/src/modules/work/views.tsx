@@ -32,6 +32,7 @@ import { navCount } from '../../kernel/design-system/ui/nav';
 import { Popover, PopoverContent, PopoverTrigger } from '../../kernel/design-system/ui/popover';
 import { GanttView } from '../planning/gantt';
 import { useDeleteState } from '../planning/delete-state';
+import { columnExtras } from '../../kernel/design-system/extras';
 import { NewColumn } from '../planning/new-column';
 import { CARD_FACTS, toggleCardFact, useCardFacts, type CardFact } from './card-facts';
 import { Segmented, SegmentedItem } from '../../kernel/design-system/ui/segmented';
@@ -775,6 +776,9 @@ export function BoardView({
                     icon: <Icon name="chevronRight" size={13} />,
                     onSelect: () => moveColumn(group.id, groups[columnAt + 1].id, false),
                   }] : []),
+                  ...columnExtras(byId('state', group.id)).map((extra) => ({
+                    id: extra.id, label: extra.label, icon: <Icon name="bolt" size={13} />, onSelect: extra.run,
+                  })),
                   // A project keeps one column, so the last one has no delete.
                   ...(groups.length > 1 ? [{
                     id: 'delete',

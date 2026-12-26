@@ -1,0 +1,31 @@
+/** The workspace's own buttons, handed to the places that show them. See `kernel/design-system/extras.ts`. */
+import { RULE_VERSION, worksOffline } from '@kolibri/shared';
+import { provideExtras } from '../../kernel/design-system/extras';
+import { currentLocale, translate } from '../../kernel/i18n/i18n';
+import { askToPress, openRule, showRuns } from './host-events';
+import { buttonsFor } from './press';
+
+export function installRuleExtras(): void {
+  const t = (key: Parameters<typeof translate>[1]) => translate(currentLocale(), key);
+  provideExtras({
+    forTasks: (tasks) => buttonsFor(tasks).map(({ rule, definition }) => ({
+      id: rule.id,
+      label: rule.name,
+      icon: definition.when.on === 'button' ? definition.when.icon : undefined,
+      run: () => askToPress(rule, tasks),
+      // Said on the button rather than after it: what it does needs the server.
+      ...(!navigator.onLine && !worksOffline(definition) ? { unavailable: t('rule.press.offline') } : {}),
+    })),
+    about: (task) => [{ id: 'rule-runs', label: t('rule.log.onTask'), run: () => showRuns(task) }],
+    forColumn: (state) => [
+      {
+        id: 'rule-entered', label: t('rule.column.entered'),
+        run: () => openRule({ seed: { project_id: state.project_id, definition: { v: RULE_VERSION, when: { on: 'entered', states: [state.id] }, if: [], then: [], options: {} } } }),
+      },
+      {
+        id: 'rule-waiting', label: t('rule.column.waiting'),
+        run: () => openRule({ seed: { project_id: state.project_id, definition: { v: RULE_VERSION, when: { on: 'waiting', states: [state.id], days: 3 }, if: [], then: [], options: {} } } }),
+      },
+    ],
+  });
+}

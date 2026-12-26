@@ -62,6 +62,12 @@ const read = (id: string): any => get(`SELECT * FROM tasks WHERE id = ?`, id);
 const rule = (p: Project | null, definition: Partial<RuleDefinition>, extra: Record<string, unknown> = {}, who = ada) => api(who, `/api/workspaces/${ws}/rules`, {
   name: 'Rule', project_id: p?.id ?? null, definition: { v: 1, if: [], options: {}, ...definition }, ...extra,
 });
+/** A rule that is fine when it is saved and cannot do its last step when it runs. */
+const broken = async (p: Project, when: RuleDefinition['when'], then: RuleDefinition['then'] = []) => {
+  const made = await rule(p, { when, then: [...then, { do: 'priority', to: 'low' }] });
+  run(`UPDATE automations SET definition = replace(definition, '"to":"low"', '"to":"banana"'), seq = seq + 1000000 WHERE id = ?`, made.id);
+  return made;
+};
 const runs = (id: string): any[] => all(`SELECT * FROM automation_runs WHERE automation_id = ? ORDER BY created_at, rowid`, id)
   .map((row: any) => ({ ...row, detail: row.detail ? JSON.parse(row.detail) : null }));
 const told = (who: Who, kind = 'rule') => all<any>(`SELECT * FROM notifications WHERE user_id = ? AND kind = ?`, who.id, kind);
@@ -90,11 +96,7 @@ describe('a rule that cannot do its job', () => {
   it('leaves the person’s change alone, says why, and tells whoever saved it', async () => {
     const open = await project();
     const secret = await project({ visibility: 'private' });
-    const made = await rule(open, {
-      when: { on: 'entered', states: [open.states['In Review']] },
-      then: [{ do: 'task', project: secret.id, title: 'Look at {identifier}', who: [{ kind: 'lead' }] }, { do: 'set', patch: { priority: 'banana' } }],
-    }).catch((error: Error) => error);
-    assert.ok(!(made instanceof Error), String(made));
+    const made = await broken(open, { on: 'entered', states: [open.states['In Review']] }, [{ do: 'task', project: secret.id, title: 'Look at {identifier}', who: [{ kind: 'lead' }] }]);
 
     const mine = await task(open, {}, lin);
     const answer = await raw(lin, `/api/tasks/${mine.id}`, { state_id: open.states['In Review'] }, 'PATCH');
@@ -109,7 +111,7 @@ describe('a rule that cannot do its job', () => {
 
   it('is switched off after five failures in a row, and says so', async () => {
     const p = await project();
-    const made = await rule(p, { when: { on: 'commented' }, then: [{ do: 'set', patch: { due_date: 'someday' } }] });
+    const made = await broken(p, { on: 'commented' });
     const mine = await task(p);
     for (let n = 0; n < 6; n += 1) await api(ada, `/api/workspaces/${ws}/comments`, { task_id: mine.id, body: 'again' });
     const row: any = get(`SELECT * FROM automations WHERE id = ?`, made.id);
@@ -120,7 +122,7 @@ describe('a rule that cannot do its job', () => {
 
   it('goes on with the next rule', async () => {
     const p = await project();
-    await rule(p, { when: { on: 'created' }, then: [{ do: 'set', patch: { priority: 'banana' } }] });
+    await broken(p, { on: 'created' });
     const second = await rule(p, { when: { on: 'created' }, then: [{ do: 'priority', to: 'high' }] });
     const mine = await task(p);
     assert.equal(mine.priority, 'high', 'and the answer already says so');
@@ -225,6 +227,7 @@ describe('who may write a rule', () => {
       ['moves into one', open, { when: { on: 'created' }, then: [{ do: 'move', project: secret.id }] }],
       ['watches one', secret, { when: { on: 'created' }, then: [{ do: 'priority', to: 'low' }] }],
       ['moves into a column they may not use', guarded, { when: { on: 'created' }, then: [{ do: 'move', state: guarded.states.Done }] }],
+      ['sets what no task can hold', open, { when: { on: 'created' }, then: [{ do: 'set', patch: { priority: 'banana' } }] }],
       ['calls another system', open, { when: { on: 'created' }, then: [{ do: 'send', hook: 'nowhere' }] }],
     ];
     for (const [what, where, definition] of tries) {
@@ -366,6 +369,10 @@ describe('what sets a rule off', () => {
     assert.equal(runWaits(Date.now() + 11 * 60_000), 1);
     assert.equal(heard('page Handbook'), 1);
     assert.equal(runs(made.id)[0].page_id, page.id);
+    // A page only its author may read stays out of what the team's rules say.
+    const own = await api(ada, `/api/workspaces/${ws}/pages`, { project_id: p.id, title: 'My notes', content: 'a', access: 'private' });
+    await api(ada, `/api/pages/${own.id}`, { content: 'ab' }, 'PATCH');
+    assert.equal(runWaits(Date.now() + 11 * 60_000), 0);
     // The pair that once made every page in its project impossible to save.
     const { status } = await raw(ada, `/api/workspaces/${ws}/rules`, { name: 'x', project_id: p.id, definition: { v: 1, if: [], when: { on: 'page_edited' }, then: [{ do: 'priority', to: 'low' }] } });
     assert.equal(status, 400);

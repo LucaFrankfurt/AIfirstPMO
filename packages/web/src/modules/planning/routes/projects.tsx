@@ -57,6 +57,8 @@ import { ProjectTransfer } from '../../../adapters/transfer/project-transfer';
  * `docs/modules.md`. This makes the reach visible and cheap; it does not
  * pretend to remove it — the module contract's slots are what does that.
  */
+/** What happens by itself here. Fetched with the settings tab, not with every board. */
+const ProjectRules = lazy(() => import('../../automation/project-rules').then((m) => ({ default: m.ProjectRules })));
 const ProjectKpis = lazy(() => import('../../kpis/routes/kpis').then((m) => ({ default: m.ProjectKpis })));
 
 /**
@@ -597,6 +599,7 @@ export function ProjectPage() {
             fields: <ProjectFields projectId={id} />,
             time: <ProjectTime projectId={id} />,
             transfer: <ProjectTransfer projectId={id} />,
+            rules: <Suspense fallback={null}><ProjectRules projectId={id} /></Suspense>,
           }}
         />
       )}

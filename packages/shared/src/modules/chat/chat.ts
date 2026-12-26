@@ -249,6 +249,10 @@ export const IMPORTANT_KINDS = [
   // was finished or dropped, and that the schedule moved a date, is news too —
   // but news that asks for nothing, so those three stay in the inbox.
   'sent_back', 'unblocked',
+  // A rule somebody wrote that cannot do its job any more: nobody else will
+  // notice, because a rule that has stopped looks like one with nothing to do.
+  // What a rule *says* is not here — where that goes is the project's to decide.
+  'rule_problem',
 ] as const;
 
 /**

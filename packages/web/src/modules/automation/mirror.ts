@@ -1,0 +1,157 @@
+/**
+ * What a rule reads, answered from this device's copy.
+ *
+ * The server has the same questions in `automation/facts.ts` and answers them
+ * from the database. They have to agree, because a button pressed on a train
+ * is planned here and the changes are sent on as they are: so the decisions
+ * are the shared `planSteps`, and only the looking-up is written twice.
+ */
+import {
+  definitionOf, isDoneGroup, labelApplies, meetsAny, relocate, sameName, widen,
+  type Automation, type Filters, type Label, type NameOf, type PlanContext, type ProjectVocabulary, type Recipient, type RefKind,
+  type RuleDefinition, type Scoped, type State, type Task,
+} from '@kolibri/shared';
+import { byId, list, tables } from '../../kernel/sync/store';
+import { byOrder } from '../../kernel/sync/mutations';
+import { today } from '../../kernel/design-system/format';
+import { viewLookup } from '../work/lookup';
+
+const TABLE = {
+  state: 'state', label: 'label', project: 'project', cycle: 'cycle', module: 'module', user: 'user',
+  team: 'team', template: 'template', webhook: 'webhook', field: 'field',
+} as const satisfies Record<RefKind, string>;
+
+/** What an id is called, or what the rule remembers it was called. */
+export const namesOf = (definition?: RuleDefinition | null): NameOf => (kind, id) => {
+  const row = byId(TABLE[kind], id) as { name?: string } | undefined;
+  return row?.name ?? definition?.names?.[id];
+};
+
+/** For `problemsOf`: whether an id points at something, and whether that is gone. */
+export function look(kind: RefKind, id: string): { gone?: boolean } | undefined {
+  const row = tables[TABLE[kind]].get(id) as { deleted_at?: number | null; archived?: number } | undefined;
+  if (!row) return undefined;
+  return { gone: !!row.deleted_at || (kind === 'template' && !!row.archived) };
+}
+
+export const readRule = (row: Automation): RuleDefinition | null => definitionOf(row);
+
+/* ------------------------------------------------------- columns and labels */
+
+export const columnsOf = (projectId: string): State[] => list('state', (row) => row.project_id === projectId).sort(byOrder);
+
+/**
+ * The columns a rule can name: its project's, or for the whole workspace one
+ * of each name — an id stands for its name there, so two columns called the
+ * same are one choice.
+ */
+export function columnsFor(projectId: string | null): State[] {
+  if (projectId) return columnsOf(projectId);
+  const open = new Set(list('project', (row) => !row.archived && !row.is_container).map((row) => row.id));
+  const seen: State[] = [];
+  for (const state of list('state', (row) => open.has(row.project_id)).sort(byOrder)) {
+    if (!seen.some((known) => sameName(known.name, state.name))) seen.push(state);
+  }
+  return seen;
+}
+
+const wears = (label: Label, projectId: string): boolean => labelApplies(label, 'task') && (!label.project_id || label.project_id === projectId);
+
+export function labelsFor(projectId: string | null): Label[] {
+  const seen: Label[] = [];
+  for (const label of list('label', (row) => (projectId ? wears(row, projectId) : labelApplies(row, 'task')))) {
+    if (projectId || !seen.some((known) => sameName(known.name, label.name))) seen.push(label);
+  }
+  return seen.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function columnIn(projectId: string, stateId: string, names: RuleDefinition['names']): string | null {
+  const known = tables.state.get(stateId);
+  if (known && !known.deleted_at && known.project_id === projectId) return stateId;
+  const name = known?.name ?? names?.[stateId];
+  return (name && columnsOf(projectId).find((row) => sameName(row.name, name))?.id) || null;
+}
+
+/** A project's own labels before the workspace's, as the server reads them. */
+const labelsIn = (projectId: string): Label[] => list('label', (row) => wears(row, projectId))
+  .sort((a, b) => Number(!a.project_id) - Number(!b.project_id) || a.name.localeCompare(b.name));
+
+function labelIn(projectId: string, labelId: string, names: RuleDefinition['names']): string | null {
+  const known = tables.label.get(labelId);
+  if (known && !known.deleted_at && wears(known, projectId)) return labelId;
+  const name = known?.name ?? names?.[labelId];
+  return (name && labelsIn(projectId).find((row) => sameName(row.name, name))?.id) || null;
+}
+
+/* ----------------------------------------------------------------- matching */
+
+const spellFor = (projectId: string, filters: Filters, names: RuleDefinition['names']): Filters => widen(filters, (kind, id) => {
+  const here = kind === 'state' ? columnIn(projectId, id, names) : labelIn(projectId, id, names);
+  return here ? [here] : [];
+});
+
+/** Whether a rule's conditions hold for this task, on this device. */
+export function holds(rule: Automation, definition: RuleDefinition, task: Task): boolean {
+  const conditions = rule.project_id ? definition.if : definition.if.map((filters) => spellFor(task.project_id, filters, definition.names));
+  return meetsAny(task, conditions, viewLookup());
+}
+
+/* ----------------------------------------------------------------- planning */
+
+/** Who the selectors come to. The server drops anybody who may not open the project; a device knows only the members of the workspace. */
+function people(who: Recipient[], task: Task, me: string, skipActor: boolean, answers: Record<string, string>): string[] {
+  const out: string[] = [];
+  const add = (id: unknown) => { if (typeof id === 'string' && id && !out.includes(id)) out.push(id); };
+  const lead = () => add(byId('project', task.project_id)?.lead_id);
+  for (const entry of who) {
+    switch (entry.kind) {
+      case 'user': add(entry.ref); break;
+      case 'assignees': (task.assignees ?? []).forEach(add); break;
+      case 'creator': add(task.created_by); break;
+      case 'actor': add(me); break;
+      case 'lead': lead(); break;
+      case 'responsible': if (task.assignees?.length) task.assignees.forEach(add); else lead(); break;
+      case 'reviewer': if (task.reviewer_id) add(task.reviewer_id); else lead(); break;
+      case 'answer': add(answers[String(entry.ref ?? '')]); break;
+      case 'team': list('teamMember', (row) => row.team_id === entry.ref).forEach((row) => add(row.user_id)); break;
+      case 'role': list('member', (row) => row.role === entry.ref).forEach((row) => add(row.user_id)); break;
+      default:
+    }
+  }
+  const asked = who.some((entry) => entry.kind === 'actor' || entry.kind === 'answer');
+  const project = byId('project', task.project_id);
+  const members = new Set(list('member').map((row) => row.user_id));
+  const inside = project?.visibility === 'private'
+    ? new Set(list('projectMember', (row) => row.project_id === project.id).map((row) => row.user_id))
+    : null;
+  return out.filter((id) => members.has(id) && (!inside || inside.has(id)) && (asked || !skipActor || id !== me));
+}
+
+export function planContext(definition: RuleDefinition, task: Task, me: string, answers: Record<string, string>, vocabulary: (projectId: string) => ProjectVocabulary): PlanContext {
+  const { names } = definition;
+  return {
+    today: today(),
+    people: (who, now) => people(who, now, me, !!definition.options?.skip_actor, answers),
+    column: (project, state) => columnIn(project, state, names),
+    label: (project, label) => labelIn(project, label, names),
+    labelNamed: (project, word) => labelsIn(project).find((row) => sameName(row.name, word))?.id ?? null,
+    landing: (project): Scoped | null => {
+      const target = byId('project', project);
+      if (!target || target.is_container || target.archived) return null;
+      return relocate(task, vocabulary(task.project_id), vocabulary(project));
+    },
+  };
+}
+
+/* ------------------------------------------------------------------- lists */
+
+/** The rules as they run: in the order somebody gave them. */
+export const rulesIn = (scope: { workspace: string; project?: string | null }): Automation[] =>
+  list('automation', (row) => row.workspace_id === scope.workspace && (scope.project === undefined || (row.project_id ?? null) === scope.project))
+    .sort((a, b) => byOrder(a, b) || a.created_at - b.created_at);
+
+/** Open tasks to try a rule on: the ones touched last first. */
+export const recentTasks = (projectId: string | null, limit = 60): Task[] =>
+  list('task', (row) => !row.archived && (!projectId || row.project_id === projectId) && !isDoneGroup(byId('state', row.state_id)?.group_key))
+    .sort((a, b) => b.updated_at - a.updated_at).slice(0, limit);
+

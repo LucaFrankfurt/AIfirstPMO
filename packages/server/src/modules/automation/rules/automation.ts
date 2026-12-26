@@ -14,12 +14,12 @@
  * the name, the order, a deletion, and the flat columns an older client or a
  * script still writes.
  */
-import { problemsOf, type RuleDefinition } from '@kolibri/shared';
+import { definitionOf, problemsOf, type RuleDefinition } from '@kolibri/shared';
 import { all, get, run, type Row } from '../../../kernel/platform/db/index.ts';
 import { badRequest, forbidden } from '../../../kernel/platform/http.ts';
 import { uid } from '../../../kernel/platform/ids.ts';
 import { canSeeProject, isWorkspaceAdmin, type EntityRule, type WriteOpts } from '../../../kernel/write-path/repo.ts';
-import { mayMoveInto } from '../../work/rules/work.ts';
+import { guardTaskFields, mayMoveInto } from '../../work/rules/work.ts';
 import { settle } from '../clock.ts';
 import { definitionFor } from '../engine.ts';
 import { lookFor } from '../facts.ts';
@@ -51,6 +51,8 @@ export function guardDefinition(workspaceId: string, projectId: string | null, u
   if (problems.length) throw Object.assign(badRequest('This rule cannot work as it is'), { details: { problems } });
   for (const step of definition.then) {
     if (step.do === 'move' && step.state) mayMoveInto(step.state, role);
+    // A value no task can hold is refused here, not each time the rule runs.
+    if (step.do === 'set') guardTaskFields({ ...step.patch });
     if (step.do === 'file') {
       const target = get<Row>(`SELECT target_project_id FROM templates WHERE id = ?`, step.template)?.target_project_id;
       if (target && !canSeeProject(userId, String(target))) throw forbidden('That template files into a project you cannot open');
@@ -95,7 +97,7 @@ export const ruleRules = {
       throw badRequest('This rule was made in a newer version of Kolibri. Update the app to change it.');
     }
     const next = { ...existing, ...values } as Row;
-    const definition = definitionFor({ ...next, id: `draft:${id}`, seq: -Math.random() });
+    const definition = definitionOf(next);
     if (!definition) throw badRequest('Unknown kind of rule');
     guardDefinition(workspaceId, (next.project_id as string | null) ?? null, opts.actorId, definition);
   },

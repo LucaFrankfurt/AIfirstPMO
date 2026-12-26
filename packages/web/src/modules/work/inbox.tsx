@@ -35,7 +35,7 @@ export function useInbox(): Notification[] {
 const KIND_ICON: Record<string, IconName> = {
   assigned: 'mywork', due_soon: 'clock', overdue: 'clock', page_changed: 'page', decision: 'vote', agenda: 'calendar',
   incident: 'incident', incident_major: 'alert', support: 'headset', intake: 'inbox', product: 'product',
-  finished: 'check', dropped: 'close', sent_back: 'undo', unblocked: 'play', date_moved: 'gantt',
+  rule: 'bolt', rule_problem: 'alert', finished: 'check', dropped: 'close', sent_back: 'undo', unblocked: 'play', date_moved: 'gantt',
 };
 
 /** The kinds that are somebody saying something, and so can be answered. */
@@ -65,6 +65,8 @@ function useFollow(): (notification: Notification, how?: { reply?: boolean }) =>
     // conversation is at the top.
     else if (notification.conversation_id) navigate(`/support/${notification.conversation_id}`);
     else if (notification.kind === 'support') navigate('/support');
+    // A rule stopped working: the rules, which say why.
+    else if (notification.kind === 'rule_problem') navigate('/settings?tab=automation');
     // Put on an incident, or a P1 opened: the incident itself. Read
     // defensively — older rows have no such field.
     else if (notification.incident_id) navigate(`/incidents/${notification.incident_id}`);

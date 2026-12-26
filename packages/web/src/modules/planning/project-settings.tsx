@@ -53,6 +53,8 @@ export interface SettingsSlots {
   time: ReactNode;
   /** Importing into and exporting the project, from the transfer adapter. */
   transfer: ReactNode;
+  /** Its rules and buttons, and where their messages go, from `automation`. */
+  rules: ReactNode;
 }
 
 export function ProjectSettings({ projectId, slots }: { projectId: string; slots: SettingsSlots }) {
@@ -381,6 +383,8 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
           <Button type="submit" title={t('action.add')}><Icon name="plus" size={14} /></Button>
         </form>
       </fieldset>
+
+      {slots.rules}
 
       <SectionHeading>{t('time.title')}</SectionHeading>
       {slots.time}

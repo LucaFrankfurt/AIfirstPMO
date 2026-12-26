@@ -13,6 +13,7 @@ import { byId, list, useQuery } from '../../kernel/sync/store';
 import { useMembers, useSession } from '../../kernel/identity/session';
 import type { Selection } from '../../kernel/design-system/selection';
 import { useLabels, useRefile, useStates } from './task-parts';
+import { TaskExtras } from './task-extras';
 import { Button } from '../../kernel/design-system/ui/button';
 import { Avatar } from '../../kernel/design-system/ui/avatar';
 import { Icon } from '../../kernel/design-system/ui/icon';
@@ -211,6 +212,8 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
     <>
       <div className="selection-bar" role="region" aria-label={t('select.barLabel')}>
         <span className="count">{t('select.count', { count })}</span>
+
+        <TaskExtras tasks={selected} show={2} />
 
         {/* Each is named out loud as well as in words: on a phone the words are
             hidden and a row of icons is what is left, which a screen reader

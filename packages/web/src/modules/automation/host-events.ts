@@ -1,0 +1,27 @@
+/**
+ * Opening the builder, or a button's question, from anywhere.
+ *
+ * A column's menu, the search palette and a task's pane all open the same two
+ * dialogs, and none of them can hold one: a menu is gone the moment something
+ * in it is chosen. So they ask, and `RuleHost` — mounted once, beside the
+ * toasts — answers.
+ */
+import type { Automation, Task } from '@kolibri/shared';
+import type { RuleSeed } from './editor';
+
+export type RuleRequest =
+  | { open: 'editor'; ruleId?: string; seed?: RuleSeed }
+  | { open: 'press'; rule: Automation; tasks: Task[] }
+  | { open: 'runs'; task: Task };
+
+type Listener = (request: RuleRequest) => void;
+let listener: Listener | null = null;
+
+export function onRuleRequest(next: Listener): () => void {
+  listener = next;
+  return () => { if (listener === next) listener = null; };
+}
+
+export const openRule = (request: { ruleId?: string; seed?: RuleSeed }): void => listener?.({ open: 'editor', ...request });
+export const showRuns = (task: Task): void => listener?.({ open: 'runs', task });
+export const askToPress = (rule: Automation, tasks: Task[]): void => listener?.({ open: 'press', rule, tasks });

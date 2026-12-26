@@ -3449,14 +3449,52 @@ mark.anchor.active { background: color-mix(in srgb, var(--accent) 18%, transpare
 .auto-switch.on > i { margin-inline-start: 16px; }
 .auto-switch:disabled { cursor: not-allowed; opacity: 0.6; }
 
-.auto-h { font-size: var(--text-label); font-weight: 700; text-transform: uppercase; letter-spacing: .04em;
-  color: var(--fg-muted); margin: 18px 0 8px; }
+/* The rule builder: a column of boxes read from top to bottom. */
+.rule-head { margin: 18px 0 6px; font-size: var(--text-label); font-weight: 700; color: var(--fg-soft); }
+.rule-box { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-raised); }
+.rule-box .rule-line:first-child { margin-top: 0; }
+.rule-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; min-width: 0; }
+.rule-number {
+  display: inline-grid; place-items: center; width: 22px; height: 22px; flex: none; border-radius: 50%;
+  background: var(--bg-active); font-size: var(--text-label); font-variant-numeric: tabular-nums;
+}
+.rule-or { margin: 6px 0 6px 12px; font-size: var(--text-label); color: var(--fg-soft); }
+.rule-name {
+  height: 24px; padding: 0 8px; cursor: pointer; border: 1px solid var(--line); border-radius: var(--radius-sm);
+  background: var(--bg-raised); font-size: var(--text-caption); color: var(--fg-soft);
+}
+.rule-name:hover { background: var(--bg-hover); color: var(--fg); }
+.rule-present { margin: 8px 0 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius); font-size: var(--text-body); }
+.rule-said { margin-top: 18px; padding: 10px 12px; border-radius: var(--radius); background: var(--accent-soft); font-size: var(--text-body); line-height: 1.5; }
+.rule-try { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.rule-check { display: flex; align-items: flex-start; gap: 7px; padding: 2px 0; font-size: var(--text-body); }
+.rule-check > :first-child { flex: none; margin-top: 4px; }
+.rule-check > .rule-dot { margin-top: 7px; }
+.rule-dot { display: inline-block; width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--line-strong); }
+.rule-dot.ok { background: var(--ok); }
+.rule-dot.bad { background: var(--danger); }
+.rule-sample { margin-top: 10px; max-height: 280px; overflow: auto; border-top: 1px solid var(--line); padding-top: 8px; }
+.rule-sample-row { display: flex; align-items: center; gap: 8px; padding: 2px 0; font-size: var(--text-label); }
 
-.auto-run { display: flex; align-items: center; gap: 9px; padding: 8px 0; border-top: 1px solid var(--line); }
-.auto-run:first-of-type { border-top: none; }
-.auto-run-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); flex: none; }
-.auto-run-dot.skipped { background: var(--line-strong); }
-.auto-when { display: flex; align-items: center; gap: 6px; font-size: var(--text-caption); color: var(--fg-muted); flex: none; }
+/* The list, the log and the notes above them. */
+.rule-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+.rule-row:first-child, .rule-run:first-child { border-top: none; }
+.rule-row.off .rule-open { opacity: 0.65; }
+.rule-row .auto-switch { margin-top: 2px; }
+.rule-open { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: inherit; text-align: start; cursor: pointer; }
+.rule-open:disabled { cursor: default; }
+.rule-run { display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.rule-run > .rule-dot { margin-top: 7px; }
+.rule-note {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 12px 0; padding: 10px 12px;
+  border: 1px solid var(--line-strong); border-radius: var(--radius); font-size: var(--text-body);
+}
+.rule-starters { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+.rule-starter {
+  padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-raised);
+  color: inherit; text-align: start; cursor: pointer;
+}
+.rule-starter:hover { border-color: var(--line-strong); background: var(--bg-hover); }
 
 .gx-auto { flex-direction: row; align-items: stretch; gap: 8px; }
 .gx-auto .gx-tpl, .gx-auto .gx-auto-out { flex: 1; min-width: 0; }

@@ -46,6 +46,7 @@ const shots = process.env.KOLIBRI_SHOT_DIR ?? (locale === 'en' ? '/tmp/shots' : 
  */
 const LABELS = {
   en: {
+    deleteWord: 'Delete', newRule: 'New rule', ruleStarter: /Whoever starts/, ruleTry: /Try it/, ruleDeleted: /Deleted lately/, newButton: 'New button', buttonStarter: /^Accept/,
     board: 'Board', newTask: 'New task', createTask: 'Create task', pages: 'Pages',
     guide: 'Guide', welcome: 'Welcome', log: 'Log',
     newChannel: 'New channel', createChannel: 'Create channel', send: 'Send',
@@ -81,6 +82,7 @@ const LABELS = {
     supportResolve: 'Resolve', supportMakeTask: 'Make a task', visitorDone: 'Mark as resolved',
   },
   de: {
+    deleteWord: 'Löschen', newRule: 'Neue Regel', ruleStarter: /Wer anfängt/, ruleTry: /ausprobieren/, ruleDeleted: /Zuletzt gelöscht/, newButton: 'Neuer Knopf', buttonStarter: /^Annehmen/,
     board: 'Board', newTask: 'Neue Aufgabe', createTask: 'Aufgabe anlegen', pages: 'Seiten',
     guide: 'Anleitung', welcome: 'Willkommen', log: 'Protokoll',
     newChannel: 'Neuer Kanal', createChannel: 'Kanal anlegen', send: 'Senden',
@@ -116,6 +118,7 @@ const LABELS = {
     supportResolve: 'Erledigen', supportMakeTask: 'Aufgabe erstellen', visitorDone: 'Als erledigt markieren',
   },
   fr: {
+    deleteWord: 'Supprimer', newRule: 'Nouvelle règle', ruleStarter: /Qui commence/, ruleTry: /Essayer/, ruleDeleted: /Supprimées récemment/, newButton: 'Nouveau bouton', buttonStarter: /^Accepter/,
     board: 'Tableau', newTask: 'Nouvelle tâche', createTask: 'Créer la tâche', pages: 'Pages',
     guide: 'Guide', welcome: 'Bienvenue', log: 'Journal',
     newChannel: 'Nouveau salon', createChannel: 'Créer le salon', send: 'Envoyer',
@@ -4273,30 +4276,87 @@ await step('setup checklist reflects the workspace, empty screens offer help', a
   console.log('     settings deep link opened:', tab);
 });
 
-await step('templates and rules are set up and readable', async () => {
+await step('a rule is built from a suggestion, tried, saved, switched, deleted and brought back', async () => {
   await page.goto(`${base}/settings?tab=automation`, { waitUntil: 'networkidle' });
-  await page.waitForSelector('.auto-row', { timeout: 5000 });
-  const templates = await page.locator('.auto-row .auto-glyph').count();
-  const rules = await page.locator('.auto-switch').count();
-  console.log('     templates:', templates, ' rules:', rules);
-  if (!templates || !rules) throw new Error('the seeded template or rule is missing');
-  if (!await page.locator('.auto-switch.on').count()) throw new Error('the seeded rule is off');
+  await page.waitForSelector('.rule-row', { timeout: 5000 });
+  if (!await page.locator('.auto-row .auto-glyph').count()) throw new Error('the seeded template is missing');
+  // Every rule is said in words, whichever trigger it has: the old list knew two of the six.
+  const said = await page.locator('.rule-row .rule-open').allInnerTexts();
+  if (said.some((text) => /rule\.[a-z]|undefined|\{/i.test(text))) throw new Error(`a rule the list cannot say: ${said.join(' | ')}`);
 
-  // The log opens and says something, even before the rule has ever fired.
-  await page.locator(`.auto-row button:has-text("${LABELS.log}")`).first().click();
-  await page.waitForSelector('.sheet');
-  const log = await page.locator('.sheet .body').innerText();
-  if (/auto\.[a-z]|tpl\.[a-z]/i.test(log)) throw new Error(`untranslated key in the log: ${log.slice(0, 60)}`);
-  await page.keyboard.press('Escape');
-  await page.waitForTimeout(250);
+  // "Whoever starts it is on it": when, one condition, one step, all filled in.
+  await page.getByRole('button', { name: LABELS.newRule }).click();
+  await page.getByRole('menuitem', { name: LABELS.ruleStarter }).click();
+  await page.waitForSelector('#rule-title');
+  const sentence = await page.locator('.rule-said').innerText();
+  if (!/\S{3,}.*:.*\S{3,}/s.test(sentence)) throw new Error(`the sentence under the rule says nothing: ${sentence}`);
 
-  // The rule editor opens with its recipient rows.
-  await page.locator('.auto-row').last().locator('button').last().click();
-  await page.waitForSelector('#rule-name', { timeout: 5000 });
-  const recipients = await page.locator('.auto-recipient').count();
-  if (!recipients) throw new Error('the rule editor shows no recipients');
-  console.log('     recipient rows in the editor:', recipients);
-  await page.keyboard.press('Escape');
+  // Tried on a real task, and nothing changes by it.
+  await page.getByRole('button', { name: LABELS.ruleTry }).click();
+  await page.locator('[role=menuitem]').first().click();
+  await page.waitForSelector('.rule-try [role=status] .rule-check', { timeout: 8000 });
+  const answer = await page.locator('.rule-try [role=status]').innerText();
+  if (/rule\.[a-z]/i.test(answer)) throw new Error(`untranslated key in the answer: ${answer}`);
+  console.log('     tried it:', answer.replace(/\s+/g, ' ').slice(0, 90));
+
+  const before = await page.evaluate(() => document.querySelectorAll('.rule-row').length);
+  await page.locator('#rule-title').fill('Smoke rule');
+  await page.getByRole('button', { name: LABELS.save, exact: true }).click();
+  await page.waitForSelector('#rule-title', { state: 'detached' });
+  const row = page.locator('.rule-row', { hasText: 'Smoke rule' });
+  await row.waitFor({ timeout: 8000 });
+
+  // Off and on is one press; the sentence stays readable either way.
+  await row.locator('.auto-switch').click();
+  if (await row.locator('.auto-switch.on').count()) throw new Error('the switch did not switch');
+
+  // Deleted, and back from the list of deleted ones as it was.
+  await row.locator('button').last().click();
+  await page.locator('[role=menuitem]').last().click();
+  await page.locator('.sheet').getByRole('button', { name: LABELS.deleteWord, exact: true }).click();
+  await row.waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: LABELS.ruleDeleted }).click();
+  await page.locator('.rule-run', { hasText: 'Smoke rule' }).getByRole('button').click();
+  await page.locator('.rule-row', { hasText: 'Smoke rule' }).waitFor({ timeout: 8000 });
+  const after = await page.evaluate(() => document.querySelectorAll('.rule-row').length);
+  if (after !== before + 1) throw new Error(`${before} rules before, ${after} after`);
+  console.log('     rules:', after);
+});
+
+await step('a button of one’s own is pressed with the keyboard, and taken back', async () => {
+  await page.getByRole('button', { name: LABELS.newButton }).click();
+  await page.getByRole('menuitem', { name: LABELS.buttonStarter }).click();
+  await page.waitForSelector('#rule-title');
+  await page.locator('#rule-title').fill('Smoke button');
+  await page.getByRole('button', { name: LABELS.save, exact: true }).click();
+  await page.waitForSelector('#rule-title', { state: 'detached' });
+
+  await page.goto(`${base}/`, { waitUntil: 'networkidle' });
+  const [id] = await page.evaluate(() => [...document.querySelectorAll('#content [data-task]')].map((entry) => entry.dataset.task));
+  await page.goto(`${base}/t/${id}`, { waitUntil: 'networkidle' });
+  const where = () => page.evaluate(async (task) => (await (await fetch(`/api/tasks/${task}`)).json()).project_id, id);
+  const home = await where();
+  await page.getByRole('button', { name: 'Smoke button' }).click();
+  await page.waitForSelector('[role=combobox]');
+  // One name, one Enter: that is the whole form.
+  await page.keyboard.type('a');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.toast');
+  await page.waitForTimeout(700);
+  if (await where() === home) throw new Error('the button left the task where it was');
+  await page.locator('.toast button').first().click();
+  await page.waitForTimeout(900);
+  if (await where() !== home) throw new Error('Undo did not bring the task back');
+
+  // And away with both, so a second run of this script finds the same workspace.
+  await page.goto(`${base}/settings?tab=automation`, { waitUntil: 'networkidle' });
+  for (const name of ['Smoke button', 'Smoke rule']) {
+    const row = page.locator('.rule-row', { hasText: name });
+    await row.locator('button').last().click();
+    await page.locator('[role=menuitem]').last().click();
+    await page.locator('.sheet').getByRole('button', { name: LABELS.deleteWord, exact: true }).click();
+    await row.waitFor({ state: 'detached' });
+  }
 });
 await page.screenshot({ path: `${shots}/8-automation.png` });
 

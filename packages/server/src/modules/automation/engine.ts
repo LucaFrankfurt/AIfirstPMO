@@ -30,7 +30,7 @@ import { translatorFor } from '../../kernel/i18n/i18n.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 import { serverClock } from '../../kernel/write-path/bootstrap.ts';
 import {
-  canSeeTask, displayName, onWrite, parseIds, withCause, writeEntity, type WriteOpts,
+  canSeePage, canSeeTask, displayName, onWrite, parseIds, withCause, writeEntity, type WriteOpts,
 } from '../../kernel/write-path/repo.ts';
 import { createNotification } from '../notifications/notify.ts';
 import { guardTaskFields, mayMoveInto } from '../work/rules/work.ts';
@@ -239,6 +239,17 @@ export interface RunContext {
 /** Steps that file something, and so could answer themselves. */
 const files = (definition: RuleDefinition): boolean => definition.then.some((step) => step.do === 'file' || step.do === 'task');
 
+/** The conditions this task does not meet, or null when it meets enough of them. */
+export function missedBy(rule: Rule, task: Row, actorId: string, now?: number): Filters[] | null {
+  const { definition } = rule;
+  if (!definition.if.length) return null;
+  const at = lookup(actorId || String(task.created_by ?? ''), now);
+  const conditions = definition.if.map((filters) => spelt(rule, String(task.project_id), filters));
+  const read = taskOf(task);
+  return meetsAny(read, conditions, at) ? null
+    : conditions.flatMap((filters) => checkFilters(read, filters, at).filter((entry) => !entry.ok).map((entry) => entry.filter));
+}
+
 /** One rule against one thing that happened. Never throws: what goes wrong is written down. */
 export function runRule(rule: Rule, event: RuleEvent, context: RunContext): Outcome {
   const { row, definition } = rule;
@@ -265,11 +276,8 @@ export function runRule(rule: Rule, event: RuleEvent, context: RunContext): Outc
       // Read again: the rule before this one may have changed it.
       const subject = about === 'task' ? get<Row>(`SELECT * FROM tasks WHERE id = ?`, id) ?? event.subject : event.subject;
       if (about === 'task' && definition.if.length) {
-        const at = lookup(actorId || String(subject.created_by ?? ''));
-        const conditions = definition.if.map((filters) => spelt(rule, String(subject.project_id), filters));
-        const task = taskOf(subject);
-        if (!meetsAny(task, conditions, at)) {
-          const missed = conditions.flatMap((filters) => checkFilters(task, filters, at).filter((entry) => !entry.ok).map((entry) => entry.filter));
+        const missed = missedBy(rule, subject, actorId);
+        if (missed) {
           return { skipped: 'conditions', detail: { missed }, createdTaskId: null } satisfies Outcome;
         }
       }
@@ -387,19 +395,22 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
       const home = (task.project_id as string | null) ?? (row.project_id as string | null) ?? null;
       switch (step.do) {
         case 'tell': {
-          const readers = people(step.who, home, true).filter((id) => about !== 'task' || canSeeTask(id, String(task.id)));
+          const readers = people(step.who, home, true).filter((id) => (about === 'task' ? canSeeTask(id, String(task.id))
+            : about !== 'page' || canSeePage(id, String(task.id))));
           if (!readers.length) return 'nobody';
+          const told: string[] = [];
           for (const userId of readers) {
             // Somebody's own "off" comes before what the project decided.
             const own = get<Row>(`SELECT rule_prefs FROM users WHERE id = ?`, userId)?.rule_prefs;
             if (own === 'off') continue;
+            told.push(userId);
             createNotification({
               workspaceId, userId, kind: 'rule', title: text(step.text).slice(0, 300), body: String(row.name),
               taskId: about === 'task' ? String(task.id) : null, pageId: about === 'page' ? String(task.id) : null,
               projectId: about === 'none' ? home : null, channels: own === 'inbox' ? ['inbox'] : channelsOf(project),
             });
           }
-          detail.told = [...new Set([...(detail.told ?? []), ...readers])];
+          detail.told = [...new Set([...(detail.told ?? []), ...told])];
           return null;
         }
         case 'comment':

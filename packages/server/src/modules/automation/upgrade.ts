@@ -7,7 +7,9 @@
  * Without the last two an upgrade would itself set rules off — once for every
  * task that was handled long ago.
  */
-import { get, run } from '../../kernel/platform/db/index.ts';
+import { all, get, nextSeq, run, type Row } from '../../kernel/platform/db/index.ts';
+import { LOCALES, translate, type Locale } from '../../kernel/i18n/i18n.ts';
+import { parseIds } from '../../kernel/write-path/repo.ts';
 import { settleOldClocks } from './clock.ts';
 
 export function upgradeRules(): void {
@@ -21,4 +23,22 @@ export function upgradeRules(): void {
     );
   }
   settleOldClocks();
+  tickListsForReviews();
+}
+
+/**
+ * The review every project was given, without its loose ends.
+ *
+ * Its checklist became three sub-tasks nobody was on, and finishing the review
+ * left them open: the real workspace this was measured in had one unassigned
+ * task in six from here. Only the template as it was seeded, in whichever
+ * language — one somebody has written anything into is theirs, and keeps
+ * making sub-tasks until they say otherwise.
+ */
+function tickListsForReviews(): void {
+  const seeded = new Set((Object.keys(LOCALES) as Locale[]).map((locale) =>
+    JSON.stringify((['seed.feedbackSub1', 'seed.feedbackSub2', 'seed.feedbackSub3'] as const).map((key) => translate(locale, key)))));
+  for (const row of all<Row>(`SELECT id, subtasks FROM templates WHERE kind = 'feedback' AND as_subtasks = 1 AND updated_at = created_at AND deleted_at IS NULL`)) {
+    if (seeded.has(JSON.stringify(parseIds(row.subtasks)))) run(`UPDATE templates SET as_subtasks = 0, seq = ? WHERE id = ?`, nextSeq(), row.id);
+  }
 }

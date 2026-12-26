@@ -11,6 +11,7 @@ import { api } from '../../../kernel/sync/api';
 import { relativeTime } from '../../../kernel/design-system/format';
 import { useFeature, useRunsWorkspace, useSeesMoney, useSession } from '../../../kernel/identity/session';
 import { AutomationSettings } from '../../automation/settings';
+import { RuleMessages } from '../../automation/rule-messages';
 import { Trash } from '../../trash/trash';
 import { AuditLog, Webhooks } from '../admin';
 import { tokenScope } from '../tokens';
@@ -410,6 +411,7 @@ function Notifications() {
       <PushToggle />
 
       <TelegramConnection />
+      <RuleMessages />
 
       <Suppressions />
 

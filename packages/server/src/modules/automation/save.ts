@@ -19,8 +19,8 @@ import { all, get, tx, type Row } from '../../kernel/platform/db/index.ts';
 import { badRequest, forbidden, HttpError, notFound } from '../../kernel/platform/http.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 import { serverClock } from '../../kernel/write-path/bootstrap.ts';
-import { canSeeTask, onWrite, serialize, writeEntity, type Cause, type WriteOpts } from '../../kernel/write-path/repo.ts';
-import { matching, settle } from './clock.ts';
+import { canSeeProject, canSeeTask, onWrite, serialize, writeEntity, type Cause, type WriteOpts } from '../../kernel/write-path/repo.ts';
+import { present, settle } from './clock.ts';
 import { definitionFor, letIn, newChain, runRule, tellOwners, type LetIn, type Outcome } from './engine.ts';
 import { lookup, spellFor, taskOf } from './facts.ts';
 import { guardDefinition, mayEditRule, roleOf } from './rules/automation.ts';
@@ -125,15 +125,16 @@ export function tryRule(workspaceId: string, userId: string, input: RuleInput, t
   const row: Row = {
     id: `try:${uid()}`, workspace_id: workspaceId, project_id: input.project_id || null, name: input.name || 'Rule',
     saved_by: userId, saved_at: null, saved_role: roleOf(workspaceId, userId), enabled: 1, seq: 0,
+    definition: JSON.stringify(definition),
   };
   const { when } = definition;
   const clock = when.on === 'due' || when.on === 'waiting' || when.on === 'quiet';
-  const found = clock ? matching(row, when).filter(({ task }) => canSeeTask(userId, String(task.id))) : null;
-  const present = found && {
+  const found = clock ? present(row, when).filter(({ task }) => canSeeTask(userId, String(task.id))) : null;
+  const already = found && {
     count: found.length,
     tasks: found.slice(0, 5).map(({ task }) => ({ id: String(task.id), identifier: String(task.identifier), title: String(task.title) })),
   };
-  if (!taskId) return { checks: [], outcome: null, present };
+  if (!taskId) return { checks: [], outcome: null, present: already };
 
   const task = get<Row>(`SELECT * FROM tasks WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL`, taskId, workspaceId);
   if (!task || !canSeeTask(userId, taskId)) throw notFound('Task not found');
@@ -154,7 +155,7 @@ export function tryRule(workspaceId: string, userId: string, input: RuleInput, t
   } catch (error) {
     if (!(error instanceof Back)) throw error;
   }
-  return { checks, outcome, present };
+  return { checks, outcome, present: already };
 }
 
 /* ---------------------------------------------------------------- pressing */
@@ -267,6 +268,18 @@ export function setLetIn(project: Row, rule: Row, allow: boolean, userId: string
     workspaceId: String(project.workspace_id), actorId: userId, hlc: serverClock.now(), system: true,
   });
   return next;
+}
+
+/** Rules from before anybody was recorded, taken over by the administrator who read them. */
+export function adoptRules(workspaceId: string, userId: string): number {
+  const rows = all<Row>(`SELECT id, project_id FROM automations WHERE workspace_id = ? AND deleted_at IS NULL AND created_by IS NULL`, workspaceId)
+    .filter((row) => !row.project_id || canSeeProject(userId, String(row.project_id)));
+  for (const row of rows) {
+    writeEntity('automation', String(row.id), { created_by: userId, saved_by: userId }, {
+      workspaceId, actorId: userId, hlc: serverClock.now(), system: true,
+    });
+  }
+  return rows.length;
 }
 
 /** A rule put back the way it was. */

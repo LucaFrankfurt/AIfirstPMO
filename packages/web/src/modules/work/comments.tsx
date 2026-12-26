@@ -246,6 +246,8 @@ export function Comments({ target, empty, anchor, onAnchorDone, source, active, 
                   {guest ? (entry.guest_name || t('comment.anonymous')) : (author?.name ?? t('common.someone'))}
                 </span>
                 {guest && <Chip>{t('comment.fromOutside')}</Chip>}
+                {/* Nobody typed it: a rule wrote it, set off by the person named here. */}
+                {entry.rule_name && <Chip>{t('comment.fromRule', { name: entry.rule_name })}</Chip>}
                 <span className="when">{relativeTime(entry.created_at)}</span>
                 {/* Only that it was, not when: a second timestamp beside the
                     first reads as two comments, and what anybody actually

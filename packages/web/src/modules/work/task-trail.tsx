@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import type { Activity, Task } from '@kolibri/shared';
 import { exactTime, relativeTime } from '../../kernel/design-system/format';
+import { useMinute } from '../../kernel/design-system/minute';
 import { Avatar } from '../../kernel/design-system/ui/avatar';
 import { Icon } from '../../kernel/design-system/ui/icon';
 import { usePeople } from '../../kernel/identity/session';
@@ -10,6 +11,7 @@ import { api } from '../../kernel/sync/api';
 import { trailLine } from './trail';
 
 export function TaskTrail({ task }: { task: Task }) {
+  useMinute(); // re-reads the ages below once a minute — `design-system/minute.ts`
   const t = useT();
   // Everybody known, not the members alone: somebody who has left the
   // workspace is still who moved the card in March.
