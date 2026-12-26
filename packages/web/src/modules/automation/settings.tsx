@@ -43,12 +43,18 @@ export function NewRule({ projectId, names, button }: { projectId: string | null
   const blank = () => openRule({ seed: { project_id: projectId, definition: { ...EMPTY, when: button ? { on: 'button' } : { on: 'entered' } } } });
   const label = t(button ? 'rule.newButton' : 'rule.new');
   if (!offered.length) return <Button size="sm" onClick={blank}><Icon name="plus" size={13} /> {label}</Button>;
+  const starters = offered.map((starter) => ({
+    id: starter.id, label: t(starter.name), about: t(starter.hint), onSelect: () => openRule({ seed: startFrom(starter, projectId, t) }),
+  }));
   return (
     <MenuButton
       size="sm" variant="secondary" align="end"
       items={[
         { id: 'blank', label: t('rule.blank'), onSelect: blank },
-        ...offered.map((starter) => ({ id: starter.id, label: t(starter.name), section: t('rule.startFrom'), about: t(starter.hint), onSelect: () => openRule({ seed: startFrom(starter, projectId, t) }) })),
+        // Each says in a line what it is for, and seven of those are taller than
+        // what is left of the window under a button halfway down the settings.
+        ...(starters.length > 4 ? [{ id: 'starters', label: t('rule.startFrom'), items: starters }]
+          : starters.map((starter) => ({ ...starter, section: t('rule.startFrom') }))),
       ]}
     >
       <Icon name="plus" size={13} /> <span>{label}</span>

@@ -4289,6 +4289,8 @@ await step('a rule is built from a suggestion, tried, saved, switched, deleted a
 
   // "Whoever starts it is on it": when, one condition, one step, all filled in.
   await page.getByRole('button', { name: LABELS.newRule }).click();
+  // The suggestions are a drawer: a line under each says what it is for.
+  await page.getByRole('menuitem').last().click();
   await page.getByRole('menuitem', { name: LABELS.ruleStarter }).click();
   await page.waitForSelector('#rule-title');
   const sentence = await page.locator('.rule-said').innerText();
