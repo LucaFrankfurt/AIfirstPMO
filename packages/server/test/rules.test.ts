@@ -371,6 +371,47 @@ describe('what sets a rule off', () => {
     assert.deepEqual((await task(p, { state_id: p.states['In Progress'], assignees: [ada.id] }, lin)).assignees, [ada.id]);
   });
 
+  it('counts work created with a value as becoming that value, and as no change where none is named', async () => {
+    const p = await project();
+    const cycle = await api(ada, `/api/workspaces/${ws}/cycles`, { project_id: p.id, name: 'Sprint', start_date: '2026-01-01', end_date: '2026-01-14' });
+    await rule(p, { when: { on: 'changed', field: 'priority', to: ['urgent'] }, then: says('urgent {title}') });
+    // In a rule for every project a label stands for its name, here as well.
+    await rule(null, { when: { on: 'changed', field: 'labels', to: [(await project()).labels.bug] }, then: says('labelled {title}') });
+    await rule(p, { when: { on: 'changed', field: 'cycle_id', to: [cycle.id] }, then: says('planned {title}') });
+    await rule(p, { when: { on: 'changed', field: 'priority', to: ['none'] }, then: says('lost {title}') });
+    const any = await rule(p, { when: { on: 'changed', field: 'priority' }, then: says('any {title}') });
+    await rule(p, { when: { on: 'changed', field: 'estimate' }, then: says('estimated {title}') });
+    const all = (title: string) => ['urgent', 'labelled', 'planned', 'lost', 'any', 'estimated'].filter((word) => heard(`${word} ${title}`));
+
+    await task(p, { title: 'Payment fails', priority: 'urgent', labels: [p.labels.feature, p.labels.bug], cycle_id: cycle.id, estimate: 3 }, lin);
+    assert.deepEqual(all('Payment fails'), ['urgent', 'labelled', 'planned']);
+    assert.equal(heard('urgent Payment fails'), 1);
+    const plain = await task(p, { title: 'Plain' });
+    assert.deepEqual(all('Plain'), []);
+    assert.equal(runs(any.id).length, 0, 'creating a task is no change of its priority');
+    await patch(plain.id, { priority: 'urgent' });
+    await patch(plain.id, { priority: 'none' });
+    assert.deepEqual(all('Plain'), ['urgent', 'lost', 'any']);
+  });
+
+  it('counts it for what a rule files from a template, and not for a copy or a table read in', async () => {
+    const p = await project();
+    const bug = await api(ada, `/api/workspaces/${ws}/templates`, { project_id: p.id, name: 'Bug', title: 'Look into {identifier}', kind: 'task', priority: 'urgent' });
+    const urgent = await rule(p, { when: { on: 'changed', field: 'priority', to: ['urgent'] }, then: [{ do: 'assign', how: 'add', who: [{ kind: 'user', ref: lin.id }] }] });
+    await rule(p, { when: { on: 'commented' }, then: [{ do: 'file', template: bug.id, who: [{ kind: 'user', ref: ada.id }] }] });
+    const first = await task(p, { title: 'First' });
+    await api(ada, `/api/workspaces/${ws}/comments`, { task_id: first.id, body: 'hm' });
+    const filed = get<any>(`SELECT * FROM tasks WHERE project_id = ? AND title LIKE 'Look into%'`, p.id);
+    assert.deepEqual(JSON.parse(filed.assignees).sort(), [ada.id, lin.id].sort());
+    assert.equal(runs(urgent.id).length, 1);
+
+    const wide = await rule(null, { when: { on: 'changed', field: 'priority', to: ['urgent'] }, then: [{ do: 'archive' }] });
+    await api(ada, `/api/workspaces/${ws}/projects/${p.id}/copy`, { name: 'Copy', include: { tasks: true } });
+    await api(ada, `/api/workspaces/${ws}/import`, { project_id: p.id, csv: 'Title,Priority\nFrom a table,urgent\n', dry_run: false });
+    assert.equal(get<any>(`SELECT priority FROM tasks WHERE title = 'From a table'`).priority, 'urgent');
+    assert.deepEqual([runs(wide.id).length, runs(urgent.id).length], [0, 1]);
+  });
+
   it('hears a parent’s last part and a blocker’s end', async () => {
     const p = await project();
     await rule(p, { when: { on: 'subtasks_done' }, then: [{ do: 'move', state: p.states['In Review'] }] });

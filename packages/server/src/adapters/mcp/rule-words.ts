@@ -37,7 +37,7 @@ export const WHEN: { readonly [K in RuleTrigger]: { example: Extract<RuleWhen, {
   unassigned: { example: { on: 'unassigned' }, fields: {} },
   changed: {
     example: { on: 'changed', field: 'priority', to: ['urgent'] },
-    fields: { field: `One of: ${RULE_FIELDS.join(', ')}`, to: 'Only when it becomes one of these: priorities, or names of labels, cycles or modules. Left out: any change' },
+    fields: { field: `One of: ${RULE_FIELDS.join(', ')}`, to: 'Only when it becomes one of these: priorities, or names of labels, cycles or modules. A task created with it counts. Left out: any change, and creating a task is none' },
   },
   commented: { example: { on: 'commented' }, fields: {} },
   unblocked: { example: { on: 'unblocked' }, fields: {} },

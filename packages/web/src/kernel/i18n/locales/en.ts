@@ -4402,6 +4402,8 @@ export const en = {
   'rule.whichField': 'Which field',
   'rule.toAnything': 'to anything',
   'rule.anyLabel': 'any label',
+  'rule.changed.born': 'Also when a task is created that way.',
+  'rule.changed.only': 'Not when a task is created. For that there is “{created}”.',
   'rule.moment': 'What happens',
   'rule.fromOutside': 'Anybody can cause this from outside, so it can file work and tell people, and never change a task that is already there.',
   'rule.pullRequest': 'Pull request',

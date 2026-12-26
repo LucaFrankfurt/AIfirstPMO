@@ -22,6 +22,8 @@ export interface RuleEvent {
   field?: RuleField;
   /** For `changed`: what it is now, or for labels what was added. */
   to?: string[];
+  /** For `changed`: the task was created with it, so there was no change, only a value it became. */
+  born?: boolean;
   /** For the clock's: how many days. */
   days?: number;
   /** A clock's: what it has handled once this has run, so it does not come round again. */
@@ -98,14 +100,15 @@ function taskEvents(row: Row, before: Row | undefined, changed: Record<string, u
     if (before && present.length && !people.length) out.push({ on: 'unassigned', subject: row });
   }
 
-  if (before) {
-    for (const field of RULE_FIELDS) {
-      if (changed[field] === undefined || String(before[field] ?? '') === String(row[field] ?? '')) continue;
-      const to = field === 'labels'
-        ? parseIds(row.labels).filter((id) => !parseIds(before.labels).includes(id))
-        : [String(row[field] ?? '')];
-      out.push({ on: 'changed', subject: row, field, to });
-    }
+  for (const field of RULE_FIELDS) {
+    if (before && (changed[field] === undefined || String(before[field] ?? '') === String(row[field] ?? ''))) continue;
+    const to = field === 'labels'
+      ? parseIds(row.labels).filter((id) => !parseIds(before?.labels).includes(id))
+      : [String(row[field] ?? '')];
+    if (before) out.push({ on: 'changed', subject: row, field, to });
+    // Filed as urgent, it is urgent from then on, and that is how a report
+    // usually arrives. What nobody gave it, it has not become.
+    else if (to.some((value) => value && !(field === 'priority' && value === 'none'))) out.push({ on: 'changed', subject: row, field, to, born: true });
   }
 
   // Finishing or dropping a task is news to its neighbours.

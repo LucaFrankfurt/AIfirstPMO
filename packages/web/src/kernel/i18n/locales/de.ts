@@ -4394,6 +4394,8 @@ export const de: Catalogue = {
   'rule.whichField': 'Welches Feld',
   'rule.toAnything': 'auf einen beliebigen Wert',
   'rule.anyLabel': 'irgendein Label',
+  'rule.changed.born': 'Auch wenn eine Aufgabe schon so angelegt wird.',
+  'rule.changed.only': 'Nicht, wenn eine Aufgabe angelegt wird. Dafür gibt es „{created}“.',
   'rule.moment': 'Was passiert',
   'rule.fromOutside': 'Das kann jeder von außen auslösen. Deshalb kann es Aufgaben anlegen und Leute informieren, aber nie eine vorhandene Aufgabe ändern.',
   'rule.pullRequest': 'Pull Request',

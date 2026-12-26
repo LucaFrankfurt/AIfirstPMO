@@ -274,7 +274,8 @@ function hears(rule: Rule, event: RuleEvent): boolean {
     }
     case 'changed': {
       if (when.field !== event.field) return false;
-      if (!when.to?.length) return true;
+      // "Changes", with no value named, is about a task that was there before.
+      if (!when.to?.length) return !event.born;
       if (when.field === 'labels' && !rule.row.project_id) {
         return !!spelt(rule, String(event.subject.project_id), { label: when.to }).label?.some((id) => event.to!.includes(id));
       }

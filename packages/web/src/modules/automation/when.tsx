@@ -158,25 +158,31 @@ function Changed({ when, projectId, onChange }: { when: Extract<RuleWhen, { on: 
   const to = when.to ?? [];
   const set = (next: string[]) => onChange({ on: 'changed', field: when.field, ...(next.length ? { to: next } : {}) });
   return (
-    <div className={row}>
-      <Select
-        className="w-auto" aria-label={t('rule.whichField')} value={when.field}
-        onChange={(event) => onChange({ on: 'changed', field: event.target.value as RuleField })}
-      >
-        {RULE_FIELDS.map((field) => <option key={field} value={field}>{t(`rule.field.${field}` as TranslationKey)}</option>)}
-      </Select>
-      {when.field === 'priority' && (
-        <Things ids={to} onChange={set} label={t('rule.toAnything')} missing=""
-          options={PRIORITIES.map((priority) => ({ id: priority, label: t(priorityKey(priority)) }))} />
-      )}
-      {when.field === 'labels' && <Labels projectId={projectId} ids={to} onChange={set} label={t('rule.anyLabel')} />}
-      {when.field === 'cycle_id' && (
-        <Things ids={to} onChange={set} label={t('rule.toAnything')} missing={t('rule.kind.cycle')} options={cycles.map((cycle) => ({ id: cycle.id, label: cycle.name }))} />
-      )}
-      {when.field === 'module_id' && (
-        <Things ids={to} onChange={set} label={t('rule.toAnything')} missing={t('rule.kind.module')} options={modules.map((module) => ({ id: module.id, label: module.name }))} />
-      )}
-    </div>
+    <>
+      <div className={row}>
+        <Select
+          className="w-auto" aria-label={t('rule.whichField')} value={when.field}
+          onChange={(event) => onChange({ on: 'changed', field: event.target.value as RuleField })}
+        >
+          {RULE_FIELDS.map((field) => <option key={field} value={field}>{t(`rule.field.${field}` as TranslationKey)}</option>)}
+        </Select>
+        {when.field === 'priority' && (
+          <Things ids={to} onChange={set} label={t('rule.toAnything')} missing=""
+            options={PRIORITIES.map((priority) => ({ id: priority, label: t(priorityKey(priority)) }))} />
+        )}
+        {when.field === 'labels' && <Labels projectId={projectId} ids={to} onChange={set} label={t('rule.anyLabel')} />}
+        {when.field === 'cycle_id' && (
+          <Things ids={to} onChange={set} label={t('rule.toAnything')} missing={t('rule.kind.cycle')} options={cycles.map((cycle) => ({ id: cycle.id, label: cycle.name }))} />
+        )}
+        {when.field === 'module_id' && (
+          <Things ids={to} onChange={set} label={t('rule.toAnything')} missing={t('rule.kind.module')} options={modules.map((module) => ({ id: module.id, label: module.name }))} />
+        )}
+      </div>
+      {/* A bug is mostly filed as urgent and not made so: whether that counts depends on whether a value is named. */}
+      <p className="m-0 mt-1.5 text-label text-muted">
+        {to.some((value) => value !== 'none') ? t('rule.changed.born') : t('rule.changed.only', { created: t('rule.on.created') })}
+      </p>
+    </>
   );
 }
 

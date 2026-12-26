@@ -48,6 +48,12 @@ the three languages, and holds the mistakes out that come of putting clauses tog
 kind it fires only when the kind changes, so going from one in-progress column to the next is not
 starting a second time.
 
+*A field changes* to a value you name counts a task that is created with it as well, as entering a column
+does: a bug filed as urgent has become urgent, whether by hand, from a template, by another rule or as the
+next round of a repeating task. So does a label, a cycle or a module it is created with. Without a value it is about
+tasks that were there before, and "no priority" is not something a new task has become. The editor says
+which of the two it is under the field.
+
 In a rule for every project a column stands for its name. "To Be Reviewed" was picked in one project
 and means the column called the same in the next; a project without one is left alone. The definition
 keeps the names it was saved with, so that still holds after the project it was picked in is gone.
@@ -208,8 +214,8 @@ failures in a row the rule is switched off, and whoever saved it last is told, w
 One change can be news to several tasks: what finishes frees everything that waited only for it, and the
 rule runs for each of them.
 
-What starts no rule: an import, and a date that moved because the task before it did. The first is old
-data arriving, the second is not anybody's decision about that task. A comment a rule wrote is not
+What starts no rule: an import, a copied project, and a date that moved because the task before it did. The first two are old
+work arriving, the third is not anybody's decision about that task. A comment a rule wrote is not
 somebody commenting.
 
 ## Rules about time

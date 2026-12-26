@@ -4391,6 +4391,8 @@ export const fr: Catalogue = {
   'rule.whichField': 'Quel champ',
   'rule.toAnything': 'quelle que soit la valeur',
   'rule.anyLabel': 'n’importe quelle étiquette',
+  'rule.changed.born': 'Aussi quand une tâche est créée ainsi.',
+  'rule.changed.only': 'Pas à la création d’une tâche. Pour cela, il y a « {created} ».',
   'rule.moment': 'Ce qui se passe',
   'rule.fromOutside': 'N’importe qui peut le déclencher de l’extérieur : cela peut créer une tâche et prévenir quelqu’un, jamais modifier une tâche existante.',
   'rule.pullRequest': 'Pull request',
