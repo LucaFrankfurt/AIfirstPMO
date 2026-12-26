@@ -267,6 +267,27 @@ describe('coming back after a reload', () => {
   });
 });
 
+describe('a connection that goes between a change and the pull behind it', () => {
+  it('leaves the whole task on the disk, and not only what the server decided about it', async () => {
+    const { id } = await otherDevice(`/api/workspaces/${workspaceId}/tasks`, { project_id: projectId, title: 'The till is slow' });
+    await sync.pull();
+    const through = globalThis.fetch;
+    globalThis.fetch = ((url: string, init?: RequestInit) =>
+      (String(url).includes('/sync/pull') ? Promise.reject(new TypeError('Failed to fetch')) : through(url, init))) as typeof fetch;
+    try {
+      mutations.update('task', id, { priority: 'high' });
+      await sync.flush();
+      assert.equal(sync.getStatus().pending, 0, 'the change is with the server');
+      const saved = (await idb.readAll('task')).find((one: { id: string }) => one.id === id);
+      assert.deepEqual([saved?.title, saved?.project_id, saved?.priority], ['The till is slow', projectId, 'high']);
+      assert.ok(saved?.touched_at, 'with the date the server put on it');
+    } finally {
+      globalThis.fetch = through;
+    }
+    await sync.pull();
+  });
+});
+
 describe('a mirror an older app writes into as well', () => {
   it('is read again from the start, so a rule that runs is in the list', async () => {
     const states = await otherDevice(`/api/workspaces/${workspaceId}/states?project_id=${projectId}`);

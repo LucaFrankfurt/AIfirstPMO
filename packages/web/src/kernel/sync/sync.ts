@@ -335,6 +335,17 @@ async function persist(changes: ChangeSet, db = idb.currentMirror()): Promise<vo
   for (const { store, keys } of purgedRows(changes)) await idb.removeMany(store, keys, db);
 }
 
+/**
+ * The rows an answer to a push is about, whole.
+ *
+ * It names only what the server decided, a date or an identifier, and the disk
+ * keeps rows. Written down as it came, a task was its date and nothing else
+ * until the pull behind the push had been: a tunnel in between, and the app
+ * opened there again without the title, the project and the column.
+ */
+const asHeld = (echo: ChangeSet): ChangeSet => Object.fromEntries(Object.entries(echo).map(([entity, rows]) =>
+  [entity, (rows as { id: string }[]).map((row) => tables[entity as EntityName].get(row.id) ?? row)]));
+
 /* -------------------------------------------------------------------- push */
 
 /** The button whose changes are being queued right now, and what it has queued so far. */
@@ -555,7 +566,7 @@ async function push(): Promise<void> {
     }
     // The server may have decided values for us (task identifiers, defaults).
     applyChanges(response.patched, unsentByRow());
-    await persist(response.patched, db);
+    await persist(asHeld(response.patched), db);
     for (const mutation of batch) {
       const key = rowKey(mutation.entity, mutation.entityId);
       if (!response.accepted.includes(mutation.id) || !masked.has(key) || isPendingRow(mutation.entity, mutation.entityId)) continue;
