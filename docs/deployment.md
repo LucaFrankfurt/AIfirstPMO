@@ -638,8 +638,9 @@ test** writes an object, reads it back and deletes it again. Everything else is 
   Scaleway (`s3.fr-par.scw.cloud` is `fr-par`), Backblaze, Wasabi, OVH, Hetzner, and Cloudflare R2's
   `auto` — and is `us-east-1` otherwise, which is what MinIO answers to. Type one where that is wrong.
 - **The endpoint** is the store's address, `https://s3.fr-par.scw.cloud`. The bucket's own,
-  `https://kolibri-backups.s3.fr-par.scw.cloud`, works as well: its name is taken off again. An address that belongs to some other bucket, or that Kolibri does not recognise as
-  one, fails the test and the night with a sentence saying so, since nothing sent there could be listed.
+  `https://kolibri-backups.s3.fr-par.scw.cloud`, works as well: its name is taken off again. An
+  address that belongs to some other bucket, or that Kolibri does not recognise as one, fails the test
+  and the night with a sentence saying so, since nothing sent there could be listed.
 - **Addressing** is by subdomain on AWS, which stopped taking the other kind for new buckets in 2020,
   and by path everywhere else. `KOLIBRI_BACKUP_S3_PATH_STYLE` overrides it.
 - **On an instance whose uploads are already in S3**, leave the endpoint empty: the bucket is then on
