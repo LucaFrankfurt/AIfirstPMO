@@ -113,6 +113,9 @@ export const ruleRules = {
       throw forbidden(existing.project_id ? 'That project is private' : 'A rule for the whole workspace is changed by whoever wrote it or an administrator');
     }
     if (opts.op === 'delete') return;
+    // A boolean has been stored as 1 or 0 by the time a rule sees it. Another number is
+    // on to whoever reads it as a truth, and to whoever compares it neither on nor off.
+    if (values.enabled !== undefined && values.enabled !== 0 && values.enabled !== 1) throw badRequest('automation.enabled must be true or false');
     // An edit brings a deleted row back, and for a task that is the point. A rule
     // would be back and on, under whoever saved it last, because a phone that was
     // on a train sends the new name it had been given. Bringing one back is

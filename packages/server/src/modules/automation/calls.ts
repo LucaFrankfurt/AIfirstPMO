@@ -91,7 +91,7 @@ export function hearCall(call: Call): CallResult[] {
     // A push at an address whose rules wait for pull requests is not news to them.
     if (when.on === 'pull_request' && !call.pull) return [];
     const say = teller(row);
-    if (!Number(row.enabled)) return [say('off')];
+    if (Number(row.enabled) !== 1) return [say('off')];
     try {
       const rule = { row, definition };
       return when.on === 'pull_request' ? hearPull(rule, when, call, call.pull!, say) : hearPlain(rule, when, call, say);

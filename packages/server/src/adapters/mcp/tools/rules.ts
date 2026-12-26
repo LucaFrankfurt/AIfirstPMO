@@ -408,7 +408,7 @@ export const ruleTools: ToolDef[] = [
       const rule = findRule(String(args.button), workspaceId, ctx);
       const definition = definitionFor(rule);
       if (definition?.when.on !== 'button') throw new McpError(`“${rule.name}” is a rule, not a button: it runs by itself`);
-      if (!Number(rule.enabled)) throw new McpError(`“${rule.name}” is switched off. A person can switch it on under “${where(ctx)}” (${SWITCH})`);
+      if (Number(rule.enabled) !== 1) throw new McpError(`“${rule.name}” is switched off. A person can switch it on under “${where(ctx)}” (${SWITCH})`);
       const refs = [...new Set((args.tasks as string[]).map((ref) => ref.trim()).filter(Boolean))];
       if (!refs.length || refs.length > 100) throw new McpError('Name between 1 and 100 tasks');
       // Every one of them first: a list with a wrong number in it presses nothing, rather than half.

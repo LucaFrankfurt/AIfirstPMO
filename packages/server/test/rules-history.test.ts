@@ -79,6 +79,9 @@ describe('a rule that uses another system', () => {
     assert.equal((await switchRule(made.id, 1, lin)).status, 403);
     const plain = await rule(p, { when: { on: 'created' }, then: high }, { enabled: false });
     assert.equal((await switchRule(plain.id, 1, lin)).status, 200, 'every other rule of the project is the team’s');
+    // On is one value, and nobody gets around the question with another that would read as on.
+    for (const other of [2, -1, 0.5, '1', null]) assert.equal((await switchRule(made.id, other as number, lin)).status, 400, String(other));
+    assert.equal(row(made.id).enabled, 0);
   });
 });
 
