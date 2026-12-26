@@ -82,7 +82,7 @@ function tellParts(run: Run): void {
       createNotification({
         workspaceId: String(row.workspace_id), userId, kind: 'finished',
         title: t('notify.finishedParts', { count: theirs.length, identifier: whole.identifier, title: whole.title }),
-        body: cameAbout(t, opts), taskId: parentId, actorId: faceFor(userId, opts),
+        body: cameAbout(t, userId, opts), taskId: parentId, actorId: faceFor(userId, opts),
       });
       for (const part of theirs) run.covered.add(`${userId}:${part.row.id}`);
     }

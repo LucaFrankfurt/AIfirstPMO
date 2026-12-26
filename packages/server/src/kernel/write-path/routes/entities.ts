@@ -17,7 +17,7 @@ import { openEnvironmentSql } from '../../../modules/secrets/rules/environments.
 import { exportProject, importProject, type ProjectDoc } from '../../../adapters/transfer/transfer.ts';
 import {
   canSeeBudget, canSeeChannel, canSeeField, canSeeKpi, canSeePage, canSeeProject, canSeeSubject, canSeeTask,
-  coversProjectSql, deleteEntity,
+  coversProjectSql, deleteEntity, lineFor,
   inWriteScope, pageIsVisible, parseIds, quote, serialize, serializeFor, visiblePageSql, visibleProjectsSql, visibleTaskSql,
   writeEntity, type Cause,
 } from '../repo.ts';
@@ -378,8 +378,15 @@ export function registerEntityRoutes(router: Router): void {
         LIMIT ?`,
       ...params, limit,
     );
+    // Where a line was written is not where the task is today, and a page can be its author's alone: what
+    // it is called now is only for whoever may open it.
+    const entries = rows.map((row) => ({
+      ...lineFor(auth.userId, row),
+      ...(row.task_id && !canSeeTask(auth.userId, String(row.task_id)) ? { task_title: null } : {}),
+      ...(row.page_id && !canSeePage(auth.userId, String(row.page_id)) ? { page_title: null, old_value: null, new_value: null } : {}),
+    }));
     const last = rows[rows.length - 1];
-    return { entries: rows, oldest: last?.created_at ?? null, oldest_id: last?.id ?? null };
+    return { entries, oldest: last?.created_at ?? null, oldest_id: last?.id ?? null };
   });
 
   /* -------------------------------------------------------- import */
@@ -944,14 +951,7 @@ export function registerEntityRoutes(router: Router): void {
     return all<Row>(
       `SELECT * FROM activities WHERE task_id = ? ORDER BY created_at DESC LIMIT 200`,
       ctx.params.id,
-    ).map((row) => {
-      const line = serialize('activity', row)!;
-      // What brought it about can be somewhere this reader may not look: the
-      // task that got later, or a private project's rule that sent this one on.
-      const hidden = line.cause_id && (line.via === 'cascade' ? !canSeeTask(auth.userId, String(line.cause_id))
-        : line.via === 'rule' && !canSeeProject(auth.userId, get<Row>(`SELECT project_id FROM automations WHERE id = ?`, line.cause_id)?.project_id));
-      return hidden ? { ...line, cause_id: null, cause_name: null } : line;
-    });
+    ).map((row) => lineFor(auth.userId, serialize('activity', row)!));
   });
 
   router.get('/api/tasks/:id/children', (ctx: Ctx) => {

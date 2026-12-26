@@ -46,7 +46,7 @@ export function hearMoment(moment: RuleMoment, what: Moment): void {
   settling(chain, () => {
     for (const rule of waiting) {
       runRule(rule, {
-        on: 'moment', seenBy: what.seenBy, link: what.url,
+        on: 'moment', seenBy: what.seenBy, link: what.url, covers: what.projects, thing: { event: spec.event, id: String(what.subject.id) },
         // One that belongs to no project is worked on in the rule's own.
         subject: { ...what.subject, project_id: what.projectId ?? (what.projects?.includes(rule.row.project_id) ? rule.row.project_id : null) },
       }, {

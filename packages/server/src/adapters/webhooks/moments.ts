@@ -15,9 +15,6 @@ import type { Moment } from '../../kernel/write-path/moments.ts';
 import { displayName, withCause } from '../../kernel/write-path/repo.ts';
 import { dispatch } from './webhooks.ts';
 
-/** As much of a text as a rule's own step can carry. */
-const DETAILS = 4000;
-
 export function sendMoment(moment: RuleMoment, what: Moment): void {
   const spec = momentSpec(moment);
   if (!spec || (spec.feature && !hasFeature(what.workspaceId, spec.feature))) return;
@@ -31,7 +28,7 @@ export function sendMoment(moment: RuleMoment, what: Moment): void {
     project_id: projectId,
     project_ids: projectId ? [projectId] : what.projects ?? [],
     url: env.publicUrl ? `${env.publicUrl}${what.url}` : null,
-    ...(report ? { share_id: what.subject.share_id, reporter: what.actorName || null } : { details: String(what.details ?? '').slice(0, DETAILS) || null }),
+    ...(report ? { share_id: what.subject.share_id, reporter: what.actorName || null } : { details: what.details ?? null }),
     actor_id: actorId || null,
     actor: actorId ? displayName(actorId) : report ? null : what.actorName || null,
     // Nobody and nothing did it: a day went by, or a deadline.

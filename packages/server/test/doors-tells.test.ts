@@ -1,7 +1,7 @@
 /** What a private project is called, and that there is one, by way of the new doors. */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { ada, all, api, get, guest, lin, max, patch, place, project, pull, raw, read, rule, task, template, told } from './rules-kit.ts';
+import { ada, all, api, get, guest, lin, max, patch, place, project, pull, raw, read, rule, run, task, template, told } from './rules-kit.ts';
 import { tokenOf, tool } from './doors-kit.ts';
 
 const lead = async (...ps: { id: string }[]) => { for (const p of ps) await api(ada, `/api/projects/${p.id}`, { lead_id: ada.id }, 'PATCH'); };
@@ -145,5 +145,112 @@ describe('a workspace’s button on work in a private project', () => {
     assert.equal(await listed(), true);
     await tool(token, 'press_button', { button: made.id, tasks: [mine.id] });
     assert.equal(read(mine.id).priority, 'low');
+  });
+});
+
+/**
+ * "Layoffs, round two" says something about the project it is a rule of, and a
+ * rule that sends a task on leaves its name on a task everybody can open.
+ * Whoever cannot open the project is told that it was a rule.
+ */
+describe('the name of a private project’s rule', () => {
+  const NAME = 'Layoffs, round two';
+  const inPrivate = async (definition: (open: any, secret: any) => Record<string, unknown>) => {
+    const [secret, open] = [await project({ visibility: 'private' }, lin), await project()];
+    return { secret, open, made: await rule(secret, definition(open, secret), { name: NAME }, lin) };
+  };
+  const sendOn = (open: any) => ({ when: { on: 'changed', field: 'priority' }, then: [{ do: 'move', project: open.id }] });
+
+  it('is in the trail and in the change log for its own people, and for nobody else, a rule’s as a button’s', async () => {
+    const byRule = await inPrivate(sendOn);
+    const byButton = await inPrivate((open) => ({ when: { on: 'button' }, then: [{ do: 'move', project: open.id }] }));
+    const cards = [await task(byRule.secret, {}, lin), await task(byButton.secret, {}, lin)];
+    await patch(cards[0].id, { priority: 'high' }, lin);
+    await api(lin, `/api/rules/${byButton.made.id}/press`, { task_ids: [cards[1].id] });
+    for (const [at, { secret, open, made }] of [byRule, byButton].entries()) {
+      assert.equal(read(cards[at].id).project_id, open.id);
+      const trail = await api(ada, `/api/tasks/${cards[at].id}/activity`);
+      const audit = (await api(ada, `/api/workspaces/${place.ws}/audit`)).entries.filter((entry: any) => entry.task_id === cards[at].id);
+      for (const lines of [trail, audit]) {
+        const line = lines.find((entry: any) => entry.field === 'project_id');
+        assert.deepEqual([line.via, line.cause_name, line.old_value, line.new_value], [at ? 'button' : 'rule', null, null, open.id]);
+        assert.ok(![NAME, made.id, secret.id].some((secretly) => JSON.stringify(lines).includes(secretly)));
+      }
+      const own = (await api(lin, `/api/tasks/${cards[at].id}/activity`)).find((entry: any) => entry.field === 'project_id');
+      assert.deepEqual([own.cause_name, own.old_value], [NAME, secret.id]);
+    }
+  });
+
+  it('goes out of the trail with the rule, because nobody can say then whose it was', async () => {
+    const { secret, made } = await inPrivate(sendOn);
+    const everybodys = await rule(null, { when: { on: 'created' }, if: [{ priority: ['low'] }], then: [{ do: 'set', patch: { estimate: 3 } }] }, { name: 'Small things' });
+    const card = await task(secret, {}, lin);
+    await patch(card.id, { priority: 'high' }, lin);
+    const small = await task(await project(), { priority: 'low' });
+    await api(lin, `/api/automations/${made.id}`, undefined, 'DELETE');
+    await api(ada, `/api/automations/${everybodys.id}`, undefined, 'DELETE');
+    await api(ada, `/api/workspaces/${place.ws}/trash/empty`, {});
+    assert.equal(all(`SELECT 1 FROM automations WHERE id IN (?, ?)`, made.id, everybodys.id).length, 0);
+    const named = async (id: string) => [...new Set((await api(ada, `/api/tasks/${id}/activity`)).filter((entry: any) => entry.via === 'rule').map((entry: any) => entry.cause_name))];
+    assert.deepEqual([await named(card.id), await named(small.id)], [[null], ['Small things']]);
+  });
+
+  it('is not in a message about a task that is free to start, nor in one the rule itself sends', async () => {
+    const { secret, open } = await inPrivate((_open, within) => ({ when: { on: 'changed', field: 'priority' }, then: [{ do: 'move', state: within.states.Done }] }));
+    const blocker = await task(secret, { title: 'Sign it' }, lin);
+    const waiting = await task(open, { title: 'Order chairs', assignees: [max.id] });
+    run(`INSERT INTO task_relations (id, workspace_id, task_id, related_task_id, kind, created_at, updated_at, seq, clocks) VALUES (?, ?, ?, ?, 'blocks', 0, 0, 0, '{}')`, crypto.randomUUID(), place.ws, blocker.id, waiting.id);
+    await patch(blocker.id, { priority: 'high' }, lin);
+    assert.deepEqual(told(max, 'unblocked').map(({ body }) => body).slice(-1), ['Order chairs · A rule']);
+
+    const second = await inPrivate((to) => ({ ...sendOn(to), then: [...sendOn(to).then, { do: 'tell', who: [{ kind: 'user', ref: max.id }], text: 'Yours: {title}' }, { do: 'comment', text: 'Handed over' }] }));
+    const card = await task(second.secret, { title: 'Desk 12' }, lin);
+    await patch(card.id, { priority: 'high' }, lin);
+    assert.deepEqual(told(max).slice(-1).map(({ title, body }) => [title, body]), [['Yours: Desk 12', 'A rule, set off by Lin']]);
+    // Everybody who reads the task reads the comment, so it says that a rule wrote it and not which.
+    assert.equal(get<any>(`SELECT rule_name FROM comments WHERE task_id = ?`, card.id).rule_name, '');
+  });
+
+  it('is not sent to a receiver an administrator outside has set up, nor is the column it came from', async () => {
+    const hook = await api(ada, `/api/workspaces/${place.ws}/webhooks`, { name: 'n8n', url: 'https://kolibri.invalid/x', events: 'task.updated,task.moved' });
+    const { secret, open } = await inPrivate(sendOn);
+    const hearing = await api(lin, `/api/workspaces/${place.ws}/states`, { project_id: secret.id, name: 'Dismissal hearing', group_key: 'started' });
+    const card = await task(secret, { state_id: hearing.id }, lin);
+    await patch(card.id, { priority: 'high' }, lin);
+    assert.equal(read(card.id).project_id, open.id);
+    const sent = all<any>(`SELECT event, body FROM webhook_deliveries WHERE webhook_id = ? ORDER BY rowid`, hook.id).map(({ event, body }) => ({ event, data: JSON.parse(body).data }));
+    assert.deepEqual(sent.map(({ event, data }) => [event, data.cause, data.from]), [
+      ['task.updated', { door: 'rule', name: null }, undefined], ['task.moved', { door: 'rule', name: null }, null],
+    ]);
+    await api(ada, `/api/webhooks/${hook.id}`, { enabled: 0 }, 'PATCH');
+  });
+});
+
+describe('a KPI of several projects', () => {
+  /** Ada runs the workspace and is in one of its two private projects; Max runs it too and is in none. */
+  it('names to a receiver only the ones its administrator is in, and its log nothing to one who is in none', async () => {
+    await api(ada, `/api/workspaces/${place.ws}/members/${max.id}`, { role: 'admin' }, 'PATCH');
+    await api(ada, `/api/workspaces/${place.ws}`, { features: { kpi: true } }, 'PATCH');
+    const [mine, theirs] = [await project({ visibility: 'private' }), await project({ visibility: 'private' }, lin)];
+    const hook = await api(ada, `/api/workspaces/${place.ws}/webhooks`, { name: 'n8n', url: 'https://kolibri.invalid/x', events: 'kpi.missed' });
+    const wide = await rule(null, { when: { on: 'moment', moment: 'kpi_missed' }, then: [{ do: 'send', hook: hook.id, text: 'Behind: {title}' }] });
+    for (const [who, one] of [[ada, mine], [lin, theirs]] as const) await api(who, `/api/projects/${one.id}/let-in`, { rule_id: wide.id, allow: true, saved_at: wide.saved_at });
+    const kpi = await api(ada, `/api/workspaces/${place.ws}/kpis`, { name: 'Notice given', project_id: mine.id, unit: 'percent', baseline: 90, cadence: 'yearly' });
+    run(`UPDATE kpis SET project_id = NULL, projects = ? WHERE id = ?`, JSON.stringify([mine.id, theirs.id]), kpi.id);
+    await api(ada, `/api/workspaces/${place.ws}/kpi-targets`, { kpi_id: kpi.id, value: 99 });
+    await api(ada, `/api/workspaces/${place.ws}/kpi-readings`, { kpi_id: kpi.id, value: 95, measured_on: new Date().toISOString().slice(0, 10) });
+
+    const said = all<any>(`SELECT event, body FROM webhook_deliveries WHERE webhook_id = ? ORDER BY event`, hook.id).map(({ event, body }) => [event, JSON.parse(body).data.project_ids]);
+    assert.deepEqual(said, [['kpi.missed', [mine.id]], ['rule.sent', undefined]]);
+    const log = async (who: any) => (await api(who, `/api/webhooks/${hook.id}/deliveries`)).deliveries.map(({ subject }: any) => subject);
+    assert.deepEqual(await log(ada), ['Notice given', 'Notice given']);
+    assert.deepEqual(await log(max), [null, null]);
+
+    // And it takes both to have the connection sent more, or somewhere else.
+    await api(max, `/api/webhooks/${hook.id}`, { url: 'https://kolibri.invalid/max', events: '' }, 'PATCH');
+    run(`UPDATE kpis SET standing = 'fine', standing_told_at = NULL WHERE id = ?`, kpi.id);
+    await api(ada, `/api/workspaces/${place.ws}/kpi-readings`, { kpi_id: kpi.id, value: 94, measured_on: new Date().toISOString().slice(0, 10) });
+    assert.equal(all(`SELECT 1 FROM webhook_deliveries WHERE webhook_id = ?`, hook.id).length, 2);
+    await api(ada, `/api/workspaces/${place.ws}/members/${max.id}`, { role: 'member' }, 'PATCH');
   });
 });

@@ -318,7 +318,7 @@ function notify(entity: EntityName, row: Row, before: Row | undefined, changed: 
       title: payload.title(t),
       // A notice with no words of its own says how it came about: "Assigned"
       // from your own assistant is a sentence with the interesting half missing.
-      body: payload.body ?? cameAbout(t, opts),
+      body: payload.body ?? cameAbout(t, userId, opts),
       // The chat, for the one notice about a task that sends somebody back to
       // the person who asked for it.
       conversationId: payload.conversationId ?? null,
@@ -629,7 +629,7 @@ function allClear(row: Row, before: Row | undefined, opts: WriteOpts): void {
       userId,
       kind: 'incident_over',
       title: t(row.status === 'cancelled' ? 'notify.incidentCancelled' : 'notify.incidentOver', { identifier: String(row.identifier), summary: String(row.summary) }),
-      body: row.resolution ? excerpt(String(row.resolution), 200) : cameAbout(t, opts),
+      body: row.resolution ? excerpt(String(row.resolution), 200) : cameAbout(t, userId, opts),
       incidentId: String(row.id),
       actorId: faceFor(userId, opts),
     });

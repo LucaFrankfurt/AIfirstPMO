@@ -2346,6 +2346,7 @@ export const fr: Catalogue = {
   'comment.fromOutside': 'de l’extérieur — nom non vérifié',
 
   'comment.fromRule': 'par la règle « {name} »',
+  'comment.fromSomeRule': 'par une règle',
   'comment.anonymous': 'Quelqu’un de l’extérieur',
   'share.expires': 'Expire le',
   'share.includeDone': 'Inclure le travail terminé',
@@ -4625,7 +4626,7 @@ export const fr: Catalogue = {
   'rule.problem.private': 'Une règle pour tous les projets est lisible par tous : elle ne peut rien nommer d’un projet privé.',
   'rule.skip.template_moved': 'le modèle a été modifié depuis l’enregistrement de cette règle : relisez les deux, puis enregistrez la règle à nouveau',
 
-  'rule.skip.connection_moved': 'la connexion a maintenant une autre adresse : ouvrez la règle et enregistrez-la à nouveau',
+  'rule.skip.connection_moved': 'la connexion a maintenant une autre adresse ou une autre forme de message : ouvrez la règle et enregistrez-la à nouveau',
   'rule.why.left': 'une autre règle avait déjà emmené la tâche ailleurs',
   'rule.why.not-found': 'cette tâche n’existe plus, ou le bouton n’est pas pour elle',
   'task.activityAlong': '{said}, avec {task}',

@@ -8,7 +8,7 @@ import {
 } from '@kolibri/shared';
 import { all, each, get, limitOf, type Row, tx } from '../../../kernel/platform/db/index.ts';
 import {
-  canSeeProject, coversProjectSql, deleteEntity, parseIds, serialize, visibleProjectIds, visibleProjectsSql, writeEntity,
+  canSeeProject, coversProjectSql, deleteEntity, lineFor, parseIds, serialize, visibleProjectIds, visibleProjectsSql, writeEntity,
 } from '../../../kernel/write-path/repo.ts';
 import { queryVocabulary, viewLookup } from '../../../modules/work/viewquery.ts';
 import { mergeMoves } from '../../../modules/automation/calls.ts';
@@ -314,7 +314,7 @@ export const taskTools: ToolDef[] = [
         activity: all<Row>(
           `SELECT verb, field, old_value, new_value, created_at, actor_id FROM activities
             WHERE task_id = ? ORDER BY created_at DESC LIMIT 20`, task.id,
-        ),
+        ).map((line) => { const { project_id: _where, ...said } = lineFor(ctx.auth.userId, line); return said; }),
       };
     },
   },

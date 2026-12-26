@@ -2352,6 +2352,7 @@ export const en = {
   'comment.fromOutside': 'from outside — name not verified',
 
   'comment.fromRule': 'by the rule “{name}”',
+  'comment.fromSomeRule': 'by a rule',
   'comment.anonymous': 'Someone outside',
   'share.expires': 'Expires',
   'share.includeDone': 'Include finished work',
@@ -4636,7 +4637,7 @@ export const en = {
   'rule.problem.private': 'Everybody can read a rule for every project, so it cannot name anything from a private one.',
   'rule.skip.template_moved': 'the template has been changed since this rule was saved: look at both, then save the rule again',
 
-  'rule.skip.connection_moved': 'the connection now has another address: open the rule and save it again',
+  'rule.skip.connection_moved': 'the connection now has another address or another message shape: open the rule and save it again',
   'rule.why.left': 'another rule had already taken the task somewhere else',
   'rule.why.not-found': 'that task is not there any more, or the button is not for it',
   'task.activityAlong': '{said}, along with {task}',

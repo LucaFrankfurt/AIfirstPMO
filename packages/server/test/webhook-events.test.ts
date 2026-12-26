@@ -236,6 +236,7 @@ describe('a hook limited to one project', () => {
       const mine = heard().filter((entry) => entry.event === event);
       assert.ok(mine.length, `${event} happened in the project and the hook heard nothing`);
       assert.equal(mine[0].body.data.project_id, own);
+      assert.doesNotMatch(JSON.stringify(mine[0].body), /=>/, 'words, and not the source of the function that writes them');
       const { door, name } = mine[0].body.data.cause;
       assert.deepEqual([door, name], DOOR[event] ?? ['person', null]);
 
@@ -317,6 +318,35 @@ describe('what happens in the other areas', () => {
     assert.deepEqual({ title, details, actor, actor_id, cause, id }, {
       title: 'Which database?', details: 'SQLite (1/1)', actor: null, actor_id: null, cause: { door: 'clock', name: null }, id: decision.id,
     });
+  });
+});
+
+describe('what happens in the other areas, in figures', () => {
+  const format = (as: string) => run(`UPDATE webhooks SET format = ? WHERE id = ?`, as, hook);
+  let made = 0;
+  /** A budget that goes over and a KPI that falls behind, and what the hook is told of each. */
+  const both = async (): Promise<any[]> => {
+    const budget = await make('budgets', { project_id: project, name: `Launch ${++made}`, approved: 500_000, currency: 'EUR' });
+    const kpi = await make('kpis', { project_id: project, name: `Uptime ${made}`, unit: 'percent', baseline: 90, cadence: 'yearly' });
+    await make('kpi-targets', { kpi_id: kpi.id, value: 99 });
+    heard();
+    await make('budget-actuals', { budget_id: budget.id, amount: 725_050, spent_on: todayIn() });
+    await make('kpi-readings', { kpi_id: kpi.id, value: 95, measured_on: todayIn() });
+    return heard().filter((entry) => ['budget.exceeded', 'kpi.missed'].includes(entry.event)).map((entry) => entry.body);
+  };
+
+  it('are written the way whoever set the hook up writes them', async () => {
+    const said = (body: any) => body.data.details.replace(/\s/g, ' ');
+    assert.deepEqual((await both()).map(said), ['€7,250.50 / €5,000.00', '95 % / 99 %']);
+    run(`UPDATE users SET locale = 'de' WHERE id = ?`, adaId);
+    try {
+      assert.deepEqual((await both()).map(said), ['7.250,50 € / 5.000,00 €', '95 % / 99 %']);
+      format('slack');
+      assert.deepEqual((await both()).map((body) => body.text.split('\n')[1].replace(/\s/g, ' ')), ['7.250,50 € / 5.000,00 €', '95 % / 99 %']);
+    } finally {
+      format('kolibri');
+      run(`UPDATE users SET locale = NULL WHERE id = ?`, adaId);
+    }
   });
 });
 

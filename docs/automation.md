@@ -263,7 +263,15 @@ whoever presses it sees its name and not that it copies the title somewhere else
 What was agreed to is also where it goes, and what the template says there. A template that is pointed at
 another project afterwards, or gets another title, description or checklist while its tasks leave the
 private project, and a connection that gets another address stop a rule in a private project until somebody
-has read the rule and saved it again. A project's own templates are its own to word.
+has read the rule and saved it again. So does a connection that carried the rule's sentence to a chat and is
+set to send the whole task; the other way round it goes on. A project's own templates are its own to word. A
+KPI and a budget can cover several projects: then every one of them has agreed, and each is asked after.
+
+What is not held is who may read the project a rule files into. Its members let people in and may open it to
+the workspace, and then what was filed there is read by more people than on the day of the yes.
+
+What a private project calls its rules is said to nobody outside it. A task that one of them has sent on, a
+message it writes and a comment it leaves say that it was a rule, and not which one.
 
 ## From outside
 

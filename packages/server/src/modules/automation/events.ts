@@ -29,6 +29,10 @@ export interface RuleEvent {
   /** For a moment in another area: who may be told about it, and where it is in the app. */
   seenBy?: (userId: string) => boolean;
   link?: string;
+  /** Every project it belongs to, where that can be several. */
+  covers?: string[];
+  /** What it is called outside, and its id. */
+  thing?: { event: string; id: string };
   /** A call's: the value that says which thing it is about, where it names no task. */
   about?: string;
 }

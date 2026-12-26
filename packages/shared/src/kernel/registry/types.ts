@@ -1730,7 +1730,7 @@ export interface Comment extends Base {
    * name in a box is a name in a box.
    */
   guest_name: string | null;
-  /** The rule that wrote it, by name; `author_id` is whoever set the rule off. Missing on older rows. */
+  /** The rule that wrote it, by name; `author_id` is whoever set the rule off. Empty where the rule is a private project's and the task is not in it. Missing on older rows. */
   rule_name?: string | null;
   reactions: Record<string, ID[]>;
   /**

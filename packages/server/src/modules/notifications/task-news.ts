@@ -287,7 +287,7 @@ function tell(audience: string[], task: Row, kind: string, opts: WriteOpts, titl
       userId,
       kind,
       title: title(t, userId),
-      body: [task.title, cameAbout(t, opts)].filter(Boolean).join(' · '),
+      body: [task.title, cameAbout(t, userId, opts)].filter(Boolean).join(' · '),
       taskId: String(task.id),
       actorId: faceFor(userId, opts),
     });

@@ -1562,6 +1562,35 @@ export function canSeeSubject(userId: string, kind: AttachmentSubject, id: strin
 }
 
 /**
+ * Whether somebody may know by name what brought a change about.
+ *
+ * It can be somewhere they may not look: the task that got later, a private
+ * project's rule or button that sent this one on, a connection of its own.
+ * "Layoffs, round two" is a sentence about a project, whichever task it was
+ * done to and wherever that task is now. That it was a rule is said to
+ * everybody, by the door, and its name and id to whoever may open where it
+ * belongs. Asked by everything that names a cause: the trail, the change log,
+ * a notice, a call to a receiver.
+ */
+export function knowsCause(userId: string, door: unknown, ref: unknown): boolean {
+  if (!ref) return true;
+  if (door === 'cascade') return canSeeTask(userId, String(ref));
+  // By the row and not by the door: a button pressed by an assistant comes through the assistant's.
+  const table = door === 'hook' ? 'webhooks' : 'automations';
+  return canSeeProject(userId, get<Row>(`SELECT project_id FROM ${table} WHERE id = ?`, ref)?.project_id as string | null | undefined);
+}
+
+/** A line of the trail as one reader may have it: without the name behind it, or the project a task was in, where those are not theirs. */
+export function lineFor(userId: string, line: Row): Row {
+  const out: Row = { ...line, project_id: canSeeProject(userId, line.project_id as string | null) ? line.project_id : null };
+  if (!knowsCause(userId, line.via, line.cause_id)) Object.assign(out, { cause_id: null, cause_name: null });
+  if (line.field === 'project_id') {
+    for (const side of ['old_value', 'new_value']) if (!canSeeProject(userId, line[side] as string | null)) out[side] = null;
+  }
+  return out;
+}
+
+/**
  * Whether somebody may fetch the bytes behind a hash.
  *
  * The file route asked only whether the hash had a row in a workspace of

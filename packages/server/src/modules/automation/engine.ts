@@ -40,7 +40,7 @@ import {
 import { createNotification } from '../notifications/notify.ts';
 import { guardTaskFields, keptOut, mayMoveInto } from '../work/rules/work.ts';
 import { eventsOf, makerOf, type RuleEvent } from './events.ts';
-import { leadsTo, isOpen, lookup, planContextFor, spellFor, taskOf, wordsOf } from './facts.ts';
+import { isOpen, leadsAsAgreed, lookup, planContextFor, spellFor, taskOf, wordsOf } from './facts.ts';
 import { amend, mark, marked, record, type RunDetail, type SkipReason } from './log.ts';
 import { resolveRecipients } from './recipients.ts';
 import { instantiateTemplate, taskVars } from './templates.ts';
@@ -662,11 +662,14 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
      * The rule by its name, and who set it off, where somebody here did: whoever
      * is told would otherwise have to look for that in the log.
      */
-    const signed = (t: ReturnType<typeof translatorFor>): string => {
-      if (!actorName || !isMember(workspaceId, context.actorId)) return String(row.name);
+    const signed = (userId: string): string => {
+      const t = translatorFor(userId);
+      // A rule may tell somebody who is not in its project, and what it is called is that project's.
+      const rule = canSeeProject(userId, row.project_id as string | null) ? String(row.name) : t('notify.viaSomeRule');
+      if (!actorName || !isMember(workspaceId, context.actorId)) return rule;
       const name = context.by === 'assistant' ? t('notify.viaAssistant', { name: actorName })
         : context.by === 'system' ? t('notify.viaApi', { name: actorName }) : actorName;
-      return t('notify.ruleBy', { rule: String(row.name), name });
+      return t('notify.ruleBy', { rule, name });
     };
     const text = (value: string | undefined): string => fillText(value ?? '', vars, context.body).trim();
     /** The same where names are read: a comment, a description. */
@@ -706,7 +709,7 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
             if (own === 'off') continue;
             told.push(userId);
             createNotification({
-              workspaceId, userId, kind: 'rule', title: text(step.text).slice(0, 300), body: signed(translatorFor(userId)),
+              workspaceId, userId, kind: 'rule', title: text(step.text).slice(0, 300), body: signed(userId),
               taskId: about === 'task' ? String(task.id) : null, pageId: about === 'page' ? String(task.id) : null,
               // What has a place of its own opens there; the rest opens its project.
               link: about === 'none' ? event.link ?? null : null,
@@ -720,7 +723,8 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
           writeEntity('comment', uid(), {
             workspace_id: workspaceId, task_id: task.id, body: prose(step.text),
             author_id: context.actorId || row.saved_by || null,
-            ...(cause.door === 'rule' ? { rule_name: String(row.name) } : {}),
+            // Everybody who reads the task reads this. Out of a private project it is a rule's, and not which one's.
+            ...(cause.door === 'rule' ? { rule_name: row.project_id && row.project_id !== task.project_id && !isOpen(row.project_id) ? '' : String(row.name) } : {}),
           }, opts());
           detail.commented = true;
           show(index, 'comment', text(step.text));
@@ -754,12 +758,13 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
         }
         case 'send': {
           if (!senders.length) return 'no_connection';
-          // Whoever runs the workspace may point a connection elsewhere. What a
-          // private project sends to it was agreed to for where it led then.
-          if (home && !isOpen(home) && step.leads !== undefined && step.leads !== leadsTo(step.hook)) return 'connection_moved';
+          // Whoever runs the workspace may point a connection elsewhere, or have
+          // it sent more. What a private project sends to it was agreed to for
+          // where it led and how much it took then.
+          if (closedTo(null) && !leadsAsAgreed(step.leads, step.hook)) return 'connection_moved';
           const payload = {
             workspaceId, rule: { id: String(row.id), name: String(row.name) }, chain: chain.id,
-            text: text(step.text), task: about === 'task' ? task : undefined, vars, projectId: home,
+            text: text(step.text), task: about === 'task' ? task : undefined, vars, projectId: home, thing: event.thing,
           };
           if (!senders.some((send) => send(String(step.hook), payload))) return 'no_connection';
           detail.sent = [...(detail.sent ?? []), String(step.hook)];
@@ -770,6 +775,16 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
         // refuses the pair; a definition from elsewhere is stepped over.
         default: return actionSpec(step.do) ? 'pair' : 'unknown';
       }
+    }
+
+    /**
+     * Whether it comes from a private project other than this one. A KPI or a
+     * budget can be of several, and each of them has let a rule for every
+     * project in; a rule of one of them is that one's.
+     */
+    function closedTo(projectId: string | null): boolean {
+      const from = !row.project_id && event.covers?.length ? event.covers : [task.project_id ?? row.project_id];
+      return from.some((id) => !!id && id !== projectId && !isOpen(id));
     }
 
     /**
@@ -807,7 +822,7 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
       const agreed = step.target !== undefined ? step.target === target : !target || isOpen(target) && isOpen(home);
       // Where private work would leave its project, also with the words the template had then:
       // "one more task" can be made to say the title. The project's own templates are its own to word.
-      const goesOut = !!home && projectId !== home && !isOpen(home);
+      const goesOut = closedTo(projectId);
       if (!agreed || (goesOut && template.project_id !== home && step.says !== wordsOf(template))) return 'template_moved';
       if (leaves(definition.when, row.project_id, projectId)) return 'outside';
       if (!takesWork(projectId)) return 'no_access';
@@ -908,6 +923,8 @@ export interface Sending {
   task?: Row;
   vars: Record<string, string>;
   projectId: string | null;
+  /** What it is about where that is no task: the event outside it goes by, and its id. */
+  thing?: { event: string; id: string };
 }
 export type RuleSender = (connectionId: string, payload: Sending) => boolean;
 

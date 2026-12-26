@@ -22,7 +22,7 @@ export function sendForRule(hookId: string, sending: Sending): boolean {
     hookId, sending.workspaceId,
   );
   if (!hook) return false;
-  const { rule, text, task, vars } = sending;
+  const { rule, text, task, vars, thing } = sending;
   const format = String(hook.format ?? 'kolibri');
   enqueue(hook, {
     event: RULE_SENT,
@@ -31,7 +31,9 @@ export function sendForRule(hookId: string, sending: Sending): boolean {
       : ruleMessage(format, text, { ...vars, rule: rule.name })),
     subject: [vars.identifier, vars.title].filter(Boolean).join(' ') || text || rule.name,
     // What an administrator has to be able to open before the log tells them the subject.
-    about: JSON.stringify({ ...(task ? { task_id: task.id } : {}), ...(sending.projectId ? { project_id: sending.projectId } : {}) }),
+    about: JSON.stringify({
+      ...(task ? { task_id: task.id } : {}), ...(sending.projectId ? { project_id: sending.projectId } : {}), ...(thing ? { of: thing.event, id: thing.id } : {}),
+    }),
   });
   return true;
 }

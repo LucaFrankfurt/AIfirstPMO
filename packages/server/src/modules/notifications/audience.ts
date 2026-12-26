@@ -25,7 +25,7 @@
  * the finish, once from the sentence describing it.
  */
 import type { translatorFor } from '../../kernel/i18n/i18n.ts';
-import { displayName, type Door, type WriteOpts } from '../../kernel/write-path/repo.ts';
+import { displayName, knowsCause, type Door, type WriteOpts } from '../../kernel/write-path/repo.ts';
 
 type Translator = ReturnType<typeof translatorFor>;
 
@@ -74,13 +74,14 @@ export const faceFor = (userId: string, opts: WriteOpts): string | null => {
   return door === 'rule' || door === 'hook' || userId === opts.actorId ? null : opts.actorId;
 };
 
-/** How it came about, in the reader's words; null when a person did it at a screen. */
-export function cameAbout(t: Translator, opts: WriteOpts): string | null {
-  const name = opts.cause?.name ?? null;
+/** How it came about, in the reader's words, and by name where they may know it; null when a person did it at a screen. */
+export function cameAbout(t: Translator, userId: string, opts: WriteOpts): string | null {
+  const known = knowsCause(userId, opts.cause?.door, opts.cause?.ref);
+  const name = known ? opts.cause?.name ?? null : null;
   switch (doorOf(opts)) {
     case 'assistant': return t('notify.viaAssistant', { name: displayName(opts.actorId) });
     case 'api': return t('notify.viaApi', { name: displayName(opts.actorId) });
-    case 'rule': return name ? t('notify.viaRule', { name }) : null;
+    case 'rule': return name ? t('notify.viaRule', { name }) : known ? null : t('notify.viaSomeRule');
     case 'hook': return name ? t('notify.viaHook', { name }) : t('notify.viaCommit');
     default: return null;
   }

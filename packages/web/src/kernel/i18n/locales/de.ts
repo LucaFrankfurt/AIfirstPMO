@@ -2344,6 +2344,7 @@ export const de: Catalogue = {
   'comment.fromOutside': 'von außen — Name ungeprüft',
 
   'comment.fromRule': 'von der Regel „{name}“',
+  'comment.fromSomeRule': 'von einer Regel',
   'comment.anonymous': 'Jemand von außen',
   'share.expires': 'Läuft ab',
   'share.includeDone': 'Erledigtes mitzeigen',
@@ -4628,7 +4629,7 @@ export const de: Catalogue = {
   'rule.problem.private': 'Eine Regel für alle Projekte kann jeder lesen. Deshalb darf sie nichts aus einem privaten Projekt nennen.',
   'rule.skip.template_moved': 'die Vorlage wurde geändert, seit diese Regel gespeichert wurde: Sieh dir beide an und speichere die Regel neu',
 
-  'rule.skip.connection_moved': 'die Verbindung hat jetzt eine andere Adresse: Öffne die Regel und speichere sie neu',
+  'rule.skip.connection_moved': 'die Verbindung hat jetzt eine andere Adresse oder eine andere Nachrichtenform: Öffne die Regel und speichere sie neu',
   'rule.why.left': 'eine andere Regel hatte die Aufgabe schon woanders hingebracht',
   'rule.why.not-found': 'diese Aufgabe gibt es nicht mehr, oder der Knopf ist nicht für sie',
   'task.activityAlong': '{said}, zusammen mit {task}',

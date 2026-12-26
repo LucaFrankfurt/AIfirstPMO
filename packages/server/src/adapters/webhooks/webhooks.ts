@@ -23,7 +23,8 @@ import { afterCommit, all, get, nextSeq, run, tx, type Row } from '../../kernel/
 import { publish } from '../../kernel/platform/bus.ts';
 import { env } from '../../kernel/platform/env.ts';
 import { uid } from '../../kernel/platform/ids.ts';
-import { canSeeBudget, canSeeProject, canSeeSubject, canSeeTask, currentCause, parseIds } from '../../kernel/write-path/repo.ts';
+import { canSeeBudget, canSeeProject, canSeeSubject, canSeeTask, currentCause, knowsCause, mayPointAt, parseIds } from '../../kernel/write-path/repo.ts';
+import { localeOf } from '../../kernel/i18n/i18n.ts';
 import { keyHeader, KeyUnreadable, withoutKey } from './key.ts';
 import { BlockedAddress, send } from './outbound.ts';
 import type { Chain } from '../../modules/automation/engine.ts';
@@ -87,8 +88,34 @@ export function dispatch(workspaceId: string, event: WebhookEvent, payload: Payl
     if (hook.project_id && !projects.has(hook.project_id)) continue;
     // A hook hears what the administrator who made it may read; one from before `created_by` is left as it was.
     if (hook.created_by && !(mayHear(String(hook.created_by), event, payload) && (seenBy?.(String(hook.created_by)) ?? true))) continue;
-    enqueue(hook, { event, body: bodyFor(hook, event, payload), subject: subjectOf(payload), about });
+    enqueue(hook, { event, body: bodyFor(hook, event, readBy(hook, payload)), subject: subjectOf(payload), about });
   }
+}
+
+/** As much of a text as a rule's own step can carry. */
+const DETAILS = 4000;
+
+/**
+ * An event as the administrator behind one hook may read it.
+ *
+ * Most of it is the same for everybody. A figure is not, because how one is
+ * written is a matter of language, and it comes as a function for that reason.
+ * And three things can be about a project they are not in although the event is
+ * not: what brought it about, the column a task has come from, and the others
+ * of several projects a KPI or a budget covers. A hook from before anybody was
+ * written down behind it is sent all of it, as it always was.
+ */
+function readBy(hook: Row, payload: Payload): Payload {
+  const reader = hook.created_by ? String(hook.created_by) : null;
+  const { details, from } = payload;
+  const out: Payload = { ...payload };
+  if (details !== undefined) out.details = String((typeof details === 'function' ? details(localeOf(reader)) : details) ?? '').slice(0, DETAILS) || null;
+  if (!reader) return out;
+  const cause = currentCause();
+  if (!knowsCause(reader, cause?.door, cause?.ref)) out.cause = { ...(payload.cause as Row), name: null };
+  if (from && !mayPointAt(reader, 'states', String((from as Row).id))) out.from = null;
+  if (payload.project_ids) out.project_ids = parseIds(payload.project_ids).filter((id) => canSeeProject(reader, id));
+  return out;
 }
 
 /** A call that is not something the workspace announces: a rule's step sent it, to the one hook it names. */
@@ -123,7 +150,7 @@ const SUBJECT: Record<string, AttachmentSubject> = {
 };
 
 /** Whether this person may read what an event is about. */
-function mayHear(userId: string, event: WebhookEvent, payload: Payload): boolean {
+function mayHear(userId: string, event: string, payload: Payload): boolean {
   if (event === 'project.deleted' && wentWithProject(userId, String(payload.id))) return true;
   const kind = event === 'budget.spent' ? undefined : SUBJECT[event.split('.')[0]];
   return (!kind || canSeeSubject(userId, kind, String(payload.id)))
@@ -438,7 +465,8 @@ export const deliveriesOf = (webhookId: string, readerId: string, limit = 20): R
 function forReader(row: Row, readerId: string): Row {
   const { about, ...line } = row;
   const ids = about ? JSON.parse(String(about)) as Payload : null;
-  return { ...line, subject: ids && mayHear(readerId, row.event as WebhookEvent, ids) ? row.subject : null };
+  // What a rule sent is about what the rule was told of, which is an event of another name.
+  return { ...line, subject: ids && mayHear(readerId, String(ids.of ?? row.event), ids) ? row.subject : null };
 }
 
 /**

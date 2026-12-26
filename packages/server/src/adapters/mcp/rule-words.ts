@@ -267,7 +267,7 @@ const STEP_WHY: { readonly [K in StepSkip]: string } & Record<string, string> = 
   known: 'the task this is about is there already and was brought up to date',
   no_template: 'the template is gone',
   template_moved: 'the template files into another project or says something else than when this rule was saved. A person has to read both and save the rule again',
-  connection_moved: 'the connection has another address than when this rule was saved. A person has to read the rule and save it again',
+  connection_moved: 'the connection has another address or another message shape than when this rule was saved. A person has to read the rule and save it again',
   no_project: 'no project to put it in',
   no_connection: 'the connection is gone or switched off',
   pair: 'nothing here for it to act on',

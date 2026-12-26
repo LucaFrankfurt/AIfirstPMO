@@ -98,6 +98,22 @@ function forgetTrail(entity: EntityName, id: string, named: Set<string>): void {
   if (column !== 'project_id') run(`DELETE FROM notifications WHERE ${column} = ?`, id);
 }
 
+/**
+ * The name of a private project's rule or connection, before its row goes.
+ *
+ * A trail names what was behind a change to whoever may open its project
+ * (`knowsCause`), and once the row is gone nobody can tell whose it was. The
+ * name of one that was everybody's to read stays in the trail.
+ */
+function forgetName(entity: EntityName, id: string): void {
+  if (entity !== 'automation' && entity !== 'webhook') return;
+  run(
+    `UPDATE activities SET cause_name = NULL WHERE cause_id = ?1 AND EXISTS (
+       SELECT 1 FROM ${ENTITIES[entity].table} r LEFT JOIN projects p ON p.id = r.project_id
+        WHERE r.id = ?1 AND r.project_id IS NOT NULL AND coalesce(p.visibility, 'private') <> 'public')`, id,
+  );
+}
+
 export interface Emptied {
   purged: number;
   blobs: number;
@@ -243,6 +259,7 @@ export function emptyTrash(
       );
       for (const row of doomed) {
         hashesIn(get<Row>(`SELECT * FROM ${table} WHERE id = ?`, row.id), named);
+        forgetName(entity, String(row.id));
         run(`DELETE FROM ${table} WHERE id = ?`, row.id);
         unindexForSearch(entity, String(row.id));
         forgetTrail(entity, String(row.id), named);

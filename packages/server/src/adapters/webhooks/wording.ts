@@ -84,7 +84,7 @@ const quoted = (text: string): string =>
 function byline(t: Say, payload: Payload): string {
   const cause = payload.cause as { door?: string; name?: string | null } | undefined;
   const actor = String(payload.actor ?? payload.reporter ?? '');
-  if (cause?.door === 'rule' && cause.name) return t('hook.by.rule', { name: cause.name });
+  if (cause?.door === 'rule') return cause.name ? t('hook.by.rule', { name: cause.name }) : t('hook.by.someRule');
   if (cause?.door === 'hook' && cause.name) return cause.name;
   if (cause?.door === 'assistant' && actor) return t('hook.by.assistant', { name: actor });
   return actor;

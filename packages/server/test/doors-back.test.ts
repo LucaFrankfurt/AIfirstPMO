@@ -46,6 +46,31 @@ describe('a rule that was let in with its connection', () => {
     await api(ada, `/api/workspaces/${place.ws}/members/${max.id}`, { role: 'member' }, 'PATCH');
     assert.deepEqual(sent.filter((entry) => /Terminate/.test(entry.body)).map((entry) => entry.url), []);
   });
+
+  it('goes on with less to the same address, and is asked about again once the whole task would go there', async () => {
+    const [secret, out] = [await project({ visibility: 'private' }), await hook({ url: 'http://127.0.0.1:9/count', format: 'slack' })];
+    const made = await rule(null, { when: { on: 'created' }, then: [{ do: 'send', hook: out.id, text: 'One more was started' }] });
+    await api(ada, `/api/projects/${secret.id}/let-in`, { rule_id: made.id, allow: true, saved_at: made.saved_at });
+    const each = [];
+    for (const format of ['slack', 'discord', 'kolibri', 'slack']) {
+      await api(ada, `/api/webhooks/${out.id}`, { format }, 'PATCH');
+      await task(secret, { title: 'Terminate the lease' });
+      each.push(runs(made.id).at(-1).detail.skipped?.[0].why ?? 'sent');
+    }
+    assert.deepEqual(each, ['sent', 'sent', 'connection_moved', 'sent']);
+    assert.doesNotMatch(all<any>(`SELECT body FROM webhook_deliveries WHERE webhook_id = ?`, out.id).map(({ body }) => body).join(), /Terminate/);
+
+    // Read and saved while it carried the whole task, it may carry less without anybody being asked.
+    const whole = await rule(secret, { when: { on: 'commented' }, then: [{ do: 'send', hook: out.id, text: 'Said' }] });
+    const agreed = async (format: string) => {
+      await api(ada, `/api/webhooks/${out.id}`, { format }, 'PATCH');
+      await api(ada, `/api/workspaces/${place.ws}/comments`, { task_id: (await task(secret)).id, body: 'x' });
+      return runs(whole.id).at(-1).detail.skipped?.[0].why ?? 'sent';
+    };
+    assert.equal(await agreed('kolibri'), 'connection_moved');
+    await api(ada, `/api/rules/${whole.id}`, { name: 'Said', project_id: secret.id, definition: whole.definition, base: whole.saved_at }, 'PUT');
+    assert.deepEqual([await agreed('kolibri'), await agreed('slack')], ['sent', 'sent']);
+  });
 });
 
 describe('a button', () => {

@@ -13,7 +13,7 @@
  * two remedies — delete and say it again, or leave it wrong.
  */
 import { useEffect, useRef, useState } from 'react';
-import { useT } from '../../kernel/i18n/i18n';
+import { useT, type Translate } from '../../kernel/i18n/i18n';
 import { relativeTime } from '../../kernel/design-system/format';
 import { comment as postComment, remove, update } from '../../kernel/sync/mutations';
 import { list, useQuery } from '../../kernel/sync/store';
@@ -36,6 +36,9 @@ export type CommentTarget = { task_id: string; page_id?: never } | { page_id: st
 /** What a file dropped into a comment is filed under — see the note in `Comments`. */
 const attachTarget = (target: CommentTarget): AttachTo =>
   (target.task_id ? { kind: 'task', id: target.task_id } : { kind: 'page', id: target.page_id! });
+
+/** By name, and without one where the rule is of a private project this task is not in. */
+const byRule = (name: string, t: Translate): string => (name ? t('comment.fromRule', { name }) : t('comment.fromSomeRule'));
 
 /**
  * The box a comment is written in, on one line until there is something in it.
@@ -247,10 +250,10 @@ export function Comments({ target, empty, anchor, onAnchorDone, source, active, 
                 </span>
                 {guest && <Chip>{t('comment.fromOutside')}</Chip>}
                 {/* Nobody typed it: a rule wrote it, set off by the person named here. */}
-                {entry.rule_name && (
+                {typeof entry.rule_name === 'string' && (
                   // It gives way before the name and the time do: whole in the tooltip, short in the line.
-                  <Chip className="comment-rule" title={t('comment.fromRule', { name: entry.rule_name })}>
-                    <span className="truncate">{t('comment.fromRule', { name: entry.rule_name })}</span>
+                  <Chip className="comment-rule" title={byRule(entry.rule_name, t)}>
+                    <span className="truncate">{byRule(entry.rule_name, t)}</span>
                   </Chip>
                 )}
                 <span className="when">{relativeTime(entry.created_at)}</span>

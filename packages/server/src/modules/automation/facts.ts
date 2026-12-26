@@ -243,13 +243,29 @@ const agreedOf = (id: string): { target: string | null; says: string | null } =>
 };
 
 /**
- * Where a connection leads, as a mark to compare and not to read: addresses are
- * the administrators'. All of it and not only the server, because at Slack two
- * companies differ in the path.
+ * Where a connection leads and how much goes there, as a mark to compare and
+ * not to read: addresses are the administrators'. All of the address and not
+ * only the server, because at Slack two companies differ in the path. And a
+ * chat is sent the rule's own sentence, where any other receiver is sent the
+ * whole task beside it, so the one is no agreement to the other.
  */
-export const leadsTo = (hook: string): string | null => {
-  const url = get<Row>(`SELECT url FROM webhooks WHERE id = ?`, hook)?.url;
-  return url ? markOf(String(url)) : null;
+const marksOf = (hook: string): { all: string; now: string } | null => {
+  const row = get<Row>(`SELECT url, format FROM webhooks WHERE id = ?`, hook);
+  if (!row?.url) return null;
+  const all = markOf(String(row.url));
+  return { all, now: (row.format ?? 'kolibri') === 'kolibri' ? all : markOf(`${row.url} words`) };
+};
+const leadsTo = (hook: string): string | null => marksOf(hook)?.now ?? null;
+
+/**
+ * Whether a connection still goes where it went when the rule was read, and is
+ * sent no more than then. Less is nothing to ask anybody about. A rule from
+ * before this was written down says nothing about it.
+ */
+export const leadsAsAgreed = (leads: string | null | undefined, hook: string): boolean => {
+  if (leads === undefined) return true;
+  const marks = marksOf(hook);
+  return leads === (marks?.now ?? null) || leads === marks?.all;
 };
 
 /**

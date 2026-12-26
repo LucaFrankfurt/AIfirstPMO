@@ -156,7 +156,8 @@ the checkboxes in *Settings → Automation* are built from:
 The last seven rows are the moments a rule can wait for, over the same port: there is none a rule
 hears and a receiver cannot (`event` in `MOMENTS`, `modules/automation/vocabulary.ts`; a report through the
 public form is `intake.created`). They share one shape, `id`, `title`, `details`, `url`, `project_id` and
-`project_ids`, `actor` and `actor_id`, `cause`, and what else there is to know is read by the `id`. An
+`project_ids`, `actor` and `actor_id`, `cause`, and what else there is to know is read by the `id`. Figures in
+`details` are written in the language of whoever set the hook up. An
 incident and a mail belong to no project, so only a hook without one hears them.
 
 A task payload carries the state's name beside its group, the project's name, labels by name, the
@@ -171,6 +172,10 @@ of people are not in it: `assignee_ids` and `actor_id` resolve through
 passed, or a day went by. `actor` alone cannot tell you: a rule and
 an assistant both act under somebody's name. A receiver that writes back filters on it, or it answers
 its own changes.
+
+A payload names nothing the administrator who set the hook up could not open. Where a private project's rule
+or connection was behind a change `cause.name` is null, `project_ids` leaves that project out, and `from` of
+`task.moved` is null where the column was one of its own.
 
 **A hook with a `project_id`** hears what happens in that project and nothing else. A comment belongs
 to its task's or its page's project, spending to its budget's. A budget, a cycle or a module may cover
@@ -427,7 +432,8 @@ pushed task keeps its length in *working* days rather than being stretched acros
 lands on a day its own project works. Nothing is ever pulled earlier. The cascade is written as the
 server rather than as you, so it triggers no rules and no webhooks. It does leave one line in each
 moved task's trail — `via: "cascade"`, with the blocker in `cause_id` and `cause_name` — and tells
-the people on it.
+the people on it. A trail and the change log say to everybody that a rule, a button or a connection did it,
+and name it, and the project a task was in, only to somebody who may open that project.
 
 ### Task extras
 
