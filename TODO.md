@@ -945,10 +945,8 @@ would close them in — is in [`docs/comparison.md`](docs/comparison.md).
       Both doors — the board and project settings — go through the same `useDeleteState`.
       A rule that waited for the deleted column used to stay on and never fire again; it is switched
       off now, says which column is gone, and whoever saved it last is told.
-      **Known and left open.** The cards are moved as ordinary edits, so each one
-      is a state change like any other — a rule watching the column they land in fires for each. A
-      device that was offline when the column went can still write a task into it: the server checks
-      a `state_id` is live only when the task changes project.
+      **Known and left open.** A device that was offline when the column went can still write a task
+      into it: the server checks a `state_id` is live only when the task changes project.
 - [x] **Comment reactions.** Six of them, counted, with who reacted in the tooltip.
 - [x] **Gantt layout, and the scheduling behind it.** All five layouts are built. Bars are dragged
       to move and resized at the edges, `blocks` relations are drawn as arrows, and moving a task
@@ -1015,9 +1013,12 @@ would close them in — is in [`docs/comparison.md`](docs/comparison.md).
       it is not told" is asked of the door a write came through rather than of whose name is on it, so
       work done by somebody's assistant, token, hook or rule reaches them — see
       `modules/notifications/audience.ts`.
-- [ ] **Deleting a column says "sent back" for each card it empties leftwards.** The client moves the
-      cards one by one before it deletes the column, and each of those is the write a person
-      dragging the card would make. Telling the two apart needs the deletion to be one request.
+- [x] **Deleting a column is one request.** The client used to move the cards one by one before it
+      deleted the column, and each of those was the write a person dragging the card would make: the
+      people on them heard "sent back", and a rule that had just been pointed at the other column ran
+      for every card. Now the server moves the cards, points the rules elsewhere or switches them off
+      and deletes the column in one transaction, runs no rule for the cards and tells nobody. Undo takes
+      all of it back. Without a connection it is still card by card, and the dialog says so.
 - [x] **A review has one named person.** A task names its reviewer; they are told, find it at the top
       of *My work* and answer it in the task: approve, or send back with a sentence. What counts as a
       review column is read off its name, in the three languages the app speaks. Deliberately not

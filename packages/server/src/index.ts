@@ -38,6 +38,7 @@ import { registerSyncRoutes } from './kernel/sync/routes/sync.ts';
 import { registerSupportRoutes } from './modules/support/routes/support.ts';
 import { registerRuleRoutes } from './modules/automation/routes/rules.ts';
 import { registerRuleTidyRoutes } from './modules/automation/routes/tidy.ts';
+import { registerColumnRoutes } from './modules/work/routes/columns.ts';
 import { registerLabelRoutes } from './modules/planning/routes/labels.ts';
 import { registerRoadmapRoutes } from './modules/products/routes/roadmap.ts';
 import { registerDashboardRoutes } from './kernel/identity/routes/dashboard.ts';
@@ -96,6 +97,8 @@ registerRoadmapRoutes(router);
 registerRuleRoutes(router);
 registerRuleTidyRoutes(router);
 registerLabelRoutes(router);
+// `/api/states/:id/remove` is a deletion with its cards, not a row.
+registerColumnRoutes(router);
 // Before the generic routes as well: `/api/workspaces/:ws/dashboard-default` is
 // a setting, not a collection called `dashboard-default`.
 registerDashboardRoutes(router);

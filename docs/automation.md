@@ -314,7 +314,9 @@ When something a rule needs is deleted, a column, a label, a template, the dialo
 the rules and offers another one to use instead. Without an answer the rule is switched off, says why in
 the list, and whoever saved it is told. It is not pointed at another column on its own account: that
 would be a rule nobody wrote. Merging labels of the same name rewrites the rules that use them and runs
-none of them.
+none of them. Deleting a column runs none either, for the tasks that go to another one: with a connection
+the tasks, the rules and the column are one request. Without one the tasks are moved one by one like any
+other, rules can run for them, and the dialog says so.
 
 ## Trying one
 

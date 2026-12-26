@@ -21,7 +21,8 @@ installBrowser();
 const { server } = await import('../../server/src/index.ts');
 const { byId, list } = await import('../src/kernel/sync/store');
 const sync = await import('../src/kernel/sync/sync');
-const { removeState } = await import('../src/modules/planning/state-removal');
+const { updateTasks } = await import('../src/kernel/sync/mutations');
+const { removeState, removeStateAtOnce } = await import('../src/modules/planning/state-removal');
 const { replaceUses, resumeUses, usesOf } = await import('../src/kernel/design-system/uses');
 const { installRuleUses } = await import('../src/modules/automation/install-uses');
 
@@ -88,13 +89,29 @@ describe('the rules a column takes with it', () => {
     const watches = list('automation', (row) => row.name === 'Watches')[0].id;
     const states = () => (byId('automation', watches)!.definition as RuleDefinition).when as { states?: string[] };
     const putBack = await replaceUses('state', columns.Lab.id, columns.Done.id);
-    const undo = removeState(columns.Lab, columns.Done);
-    await sync.flush();
-    await sync.pull();
     assert.deepEqual([states().states, byId('automation', watches)!.enabled], [[columns.Done.id], 1]);
-    undo();
     await putBack();
     assert.deepEqual(states().states, [columns.Lab.id]);
+  });
+
+  it('go with its cards in one request, and run for none of them', async () => {
+    const watches = list('automation', (row) => row.name === 'Watches')[0].id;
+    const ids: string[] = [];
+    for (let i = 0; i < 3; i++) ids.push((await call('/tasks', { project_id: columns.Lab.project_id, title: `Sample ${i}`, state_id: columns.Lab.id })).id);
+    await sync.pull();
+    const cards = () => ids.map((id) => [byId('task', id)!.state_id, byId('task', id)!.priority]);
+    // Handled when they came, and somebody has decided otherwise since.
+    updateTasks(ids.map((id) => byId('task', id)!), { priority: 'low' });
+    const undo = await removeStateAtOnce(columns.Lab, columns['In Progress'], columns['In Progress'].id);
+    assert.equal(byId('state', columns.Lab.id), undefined);
+    assert.deepEqual(cards(), ids.map(() => [columns['In Progress'].id, 'low']));
+    const names = () => [byId('automation', watches)!.enabled, ((byId('automation', watches)!.definition as RuleDefinition).when as { states: string[] }).states];
+    assert.deepEqual(names(), [1, [columns['In Progress'].id]]);
+    assert.equal(sync.getStatus().pending, 0, 'nothing is left for the queue to say again');
+
+    assert.equal(await undo(), true);
+    assert.deepEqual(cards(), ids.map(() => [columns.Lab.id, 'low']));
+    assert.deepEqual(names(), [1, [columns.Lab.id]]);
   });
 
   it('or are switched off, and on again once it is back', async () => {
@@ -111,5 +128,20 @@ describe('the rules a column takes with it', () => {
     await sync.pull();
     assert.deepEqual(on(), [1, 1, 1, 1]);
     assert.equal(byId('automation', paused[0].id)!.paused_reason, null);
+  });
+
+  it('wait for a connection, where the column and its cards do not', async () => {
+    const [id] = list('task', (row) => row.state_id === columns.Lab.id).map((row) => row.id);
+    const undo = await removeStateAtOnce(columns.Lab, columns['In Progress'], columns['In Progress'].id);
+    net.online = false;
+    assert.equal(await undo(), false, 'the rules stay with the other column, and whoever asked is told');
+    assert.ok(byId('state', columns.Lab.id));
+    assert.equal(byId('task', id)!.state_id, columns.Lab.id);
+    await assert.rejects(removeStateAtOnce(columns.Lab, columns['In Progress'], columns['In Progress'].id));
+    assert.ok(byId('state', columns.Lab.id), 'nothing is deleted when the request does not get through');
+    net.online = true;
+    await sync.flush();
+    await sync.pull();
+    assert.deepEqual([byId('state', columns.Lab.id)?.name, byId('task', id)!.state_id], ['Lab', columns.Lab.id]);
   });
 });

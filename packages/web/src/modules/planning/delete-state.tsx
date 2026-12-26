@@ -25,13 +25,19 @@
  * said "then use Abnahme" was at this dialog and was not told. So it names
  * them, and offers another column or switching them off. Which rules those are
  * comes through `kernel/design-system/uses.ts`.
+ *
+ * With a connection all of it is one request, and quiet: the cards have not
+ * been moved by anybody, so no rule runs for them and nobody hears that their
+ * work was sent back. Without one it still works, card by card, and the dialog
+ * says what is different. See `state-removal.ts`.
  */
 import { useState, type ReactNode } from 'react';
 import { mayEnter, successorState, type State } from '@kolibri/shared';
 import { byId, list } from '../../kernel/sync/store';
 import { byOrder } from '../../kernel/sync/mutations';
 import { useMe, useRunsWorkspace, useSession } from '../../kernel/identity/session';
-import { replaceUses, resumeUses, usesOf, type Use } from '../../kernel/design-system/uses';
+import { resumeUses, usesOf, type Use } from '../../kernel/design-system/uses';
+import { isOffline } from '../../kernel/sync/api';
 import { UsedBy, type UseChoice } from '../../kernel/design-system/ui/used-by';
 import { useT } from '../../kernel/i18n/i18n';
 import { Sheet, useConfirm } from '../../kernel/design-system/ui/sheet';
@@ -39,7 +45,7 @@ import { Button } from '../../kernel/design-system/ui/button';
 import { Select, formField } from '../../kernel/design-system/ui/field';
 import { failure, useAction, useToast } from '../../kernel/design-system/ui/toast';
 import { gate } from './needs';
-import { removeState } from './state-removal';
+import { removeState, removeStateAtOnce } from './state-removal';
 
 interface Asking {
   state: State;
@@ -65,17 +71,39 @@ export function useDeleteState(): { ask: (state: State) => Promise<boolean>; dia
   const plain = useConfirm();
   const [asking, setAsking] = useState<Asking | null>(null);
 
-  const finish = (state: State, target: State | undefined, putBack?: () => Promise<void>, paused: Use[] = []) => {
-    const undo = removeState(state, target);
-    toast(t('state.deleted', { name: state.name }), {
+  /** Said and done, with the way back. `apart` where the cards had to go one by one. */
+  const done = (state: State, undo: () => void | Promise<void>, apart = false) => {
+    toast([t('state.deleted', { name: state.name }), apart ? t('state.deleteApart') : ''].filter(Boolean).join('. '), {
       label: t('action.undo'),
-      run: () => {
-        undo();
-        // Not before the column is back: a rule may not name one that is gone.
-        resumeUses(paused.filter((use) => use.mine).map((use) => use.id));
-        void putBack?.().catch((error) => toast(failure(error, t)));
-      },
+      run: () => void Promise.resolve().then(undo).catch((error) => toast(failure(error, t))),
     });
+  };
+
+  const here = (state: State, target: State | undefined, paused: Use[], apart: boolean) => {
+    const undo = removeState(state, target);
+    done(state, () => {
+      undo();
+      // Not before the column is back: a rule may not name one that is gone.
+      resumeUses(paused.filter((use) => use.mine).map((use) => use.id));
+    }, apart);
+  };
+
+  const finish = async ({ state, target, count, uses, others, choice }: Asking) => {
+    const to = count ? byId('state', target) : successorState(state, [...others, state]);
+    if (!navigator.onLine && !choice) return here(state, to, uses, !!count);
+    try {
+      const undo = await removeStateAtOnce(state, to, choice);
+      done(state, async () => {
+        if (await undo()) return;
+        // The column is back from here. What the rules say is written by the server alone.
+        if (choice) throw new Error(t('state.rulesStay'));
+        resumeUses(uses.filter((use) => use.mine).map((use) => use.id));
+      });
+    } catch (error) {
+      // The rules would need the server, so nothing is deleted. Without any, it is a deletion like one in a tunnel.
+      if (choice || !isOffline(error)) throw error;
+      here(state, to, uses, !!count);
+    }
   };
 
   const ask = async (state: State): Promise<boolean> => {
@@ -88,7 +116,7 @@ export function useDeleteState(): { ask: (state: State) => Promise<boolean>; dia
     if (!count && !uses.length) {
       if (!(await plain.confirm(t('project.deleteStateConfirm', { name: state.name })))) return false;
       // Nothing to move, but the default may still need somewhere to point.
-      finish(state, successorState(state, all));
+      here(state, successorState(state, all), [], false);
       return true;
     }
     // Nor one that would send some of them back for what they lack: this moves
@@ -121,10 +149,8 @@ export function useDeleteState(): { ask: (state: State) => Promise<boolean>; dia
                 variant="danger"
                 disabled={busy || (!!asking.count && !asking.target)}
                 onClick={() => void run(async () => {
-                  const { state, choice, uses, count } = asking;
-                  // First, so that nothing is deleted when this fails.
-                  const putBack = choice ? await replaceUses('state', state.id, choice) : undefined;
-                  finish(state, count ? byId('state', asking.target) : successorState(state, [...asking.others, state]), putBack, choice ? [] : uses);
+                  // Closed when it is done, so that nothing is deleted when it fails.
+                  await finish(asking);
                   close(true);
                 })}
               >
@@ -148,6 +174,7 @@ export function useDeleteState(): { ask: (state: State) => Promise<boolean>; dia
               >
                 {asking.targets.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
               </Select>
+              <p className="m-0 text-label text-muted">{t(navigator.onLine ? 'state.deleteQuiet' : 'state.deleteApart')}</p>
             </div>
           ) : (
             <p>{t('state.deleteNoTarget', { count: asking.count })}</p>

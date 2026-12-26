@@ -442,8 +442,14 @@ describe('a clock', () => {
     assert.equal(notice.title, `${fresh.identifier} 3`, 'the lead, because nobody is on it');
     assert.equal(more.length, 0);
 
-    // Away and back again is a new stay.
+    // Out by a slip and put back at once, it has been there all along.
     await patch(fresh.id, { state_id: p.states['In Progress'] });
+    await patch(fresh.id, { state_id: p.states['In Review'] });
+    sweep(Date.now() + 4 * DAY);
+    assert.equal(told(lin).filter((row) => row.task_id === fresh.id).length, 1);
+    // Away for an hour and back again is a new stay.
+    await patch(fresh.id, { state_id: p.states['In Progress'] });
+    run(`UPDATE activities SET created_at = created_at - 3600000 WHERE task_id = ?`, fresh.id);
     await patch(fresh.id, { state_id: p.states['In Review'] });
     sweep(Date.now() + 4 * DAY);
     assert.equal(told(lin).filter((row) => row.task_id === fresh.id).length, 2);

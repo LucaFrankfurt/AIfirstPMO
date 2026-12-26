@@ -855,6 +855,18 @@ CREATE TABLE IF NOT EXISTS label_merges (
 );
 CREATE INDEX IF NOT EXISTS label_merges_recent ON label_merges (workspace_id, created_at);
 
+-- What deleting a column moved, pointed elsewhere and switched off, so that all
+-- of it can be taken back. Server-side bookkeeping, like the one above.
+CREATE TABLE IF NOT EXISTS column_removals (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  actor_id     TEXT NOT NULL,
+  snapshot     TEXT NOT NULL,
+  created_at   INTEGER NOT NULL,
+  undone_at    INTEGER
+);
+CREATE INDEX IF NOT EXISTS column_removals_recent ON column_removals (workspace_id, created_at);
+
 CREATE TABLE IF NOT EXISTS cycles (
   id           TEXT PRIMARY KEY,
   workspace_id TEXT NOT NULL,

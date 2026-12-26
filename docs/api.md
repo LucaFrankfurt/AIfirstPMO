@@ -850,6 +850,25 @@ column the same person took it out of in the last ten minutes, and neither is `a
 a column is kept to: an undo is an ordinary write, and the server knows one by its own trail. Only the
 project's lead and the workspace's owners and admins may change the two fields.
 
+### Deleting a column
+
+```
+POST /api/states/:id/remove                 { tasks_to?, rules_to? }   → { id, tasks, rules, left }
+POST /api/states/:id/remove/:removal/undo                              → { tasks }
+```
+
+`DELETE /api/states/:id` deletes the row and leaves what is in the column where it is, on no board.
+`remove` is what the app does: the tasks go to `tasks_to`, the rules, buttons and views that name the column use
+`rules_to` from then on, the project's columns for new and for arriving work follow the tasks, and the column
+goes, all of it or nothing. Without `rules_to` the rules that need the column are switched off. A column
+with tasks in it and no `tasks_to` is a **400**. A `tasks_to` that asks for something one of them lacks is a **409**
+with the code `column_needs`, and one this person may not move work into a **403**.
+
+Nobody moved those tasks. No rule runs for them, nobody is told, no webhook is called, and `updated_at` and
+`touched_at` stay as they are; each task's trail says where it went. `left` names the rules that are somebody else's
+to change. `undo` works for a day, once, for whoever deleted the column and for administrators, and puts back what
+is still as the deletion left it.
+
 ```
 GET  /api/workspaces/:ws/trash          what is waiting to go; ?days=N asks of an age
 POST /api/workspaces/:ws/trash/empty    remove it for good — admins only
