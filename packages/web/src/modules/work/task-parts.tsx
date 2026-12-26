@@ -2,6 +2,7 @@ import { Fragment, type ReactNode } from 'react';
 import { useBlockedBy } from './blocked';
 import { useCardFacts } from './card-facts';
 import { useOpenReview } from './review';
+import { columnsOf, headings } from './choices';
 import { movedSentence } from './refile';
 import {
   relocate,
@@ -10,7 +11,7 @@ import {
   type Cycle, type Filters, type Label, type Layout, type Module, type State, type Task,
 } from '@kolibri/shared';
 import { byId, list, listBy, useQuery } from '../../kernel/sync/store';
-import { byOrder, moveTasksToProject, remove, restore, toggleAssignee, toggleLabel, update, vocabularyOf } from '../../kernel/sync/mutations';
+import { byOrder, followsParent, moveTasksToProject, remove, restore, toggleAssignee, toggleLabel, update, vocabularyOf } from '../../kernel/sync/mutations';
 import { gate, gateSentence } from '../planning/needs';
 import { useChangeTasks } from './use-gate';
 import { dueClass, dueWord, shiftDay, shortDate, today } from '../../kernel/design-system/format';
@@ -60,7 +61,7 @@ export function useRefile(): (taskIds: string[], projectId: string) => string[] 
     // were picked and not of their sub-tasks, which go where they go.
     const picked = taskIds.map((id) => byId('task', id)).filter((task): task is Task => !!task && task.project_id !== projectId);
     const asked = gate(picked, (task) => ({
-      project_id: projectId, state_id: relocate(task, vocabularyOf(task.project_id), vocabularyOf(projectId)).state_id,
+      project_id: projectId, state_id: relocate(task, vocabularyOf(task.project_id), vocabularyOf(projectId), followsParent(task, projectId)).state_id,
     }));
     const moved = moveTasksToProject(asked.go.map((task) => task.id), projectId);
     const gated = gateSentence(asked, t, locale);
@@ -482,11 +483,15 @@ export function LabelChips({ ids, projectId }: { ids: string[]; projectId?: stri
  * larger target for a pointer.
  */
 export function TaskRow({
-  task, onOpen, showProject, selection, order, review,
+  task, onOpen, showProject, showPeople = !showProject, note, selection, order, review,
 }: {
   task: Task;
   onOpen: (task: Task) => void;
   showProject?: boolean;
+  /** Not on a list of one's own work, where it is the reader's face forty times. */
+  showPeople?: boolean;
+  /** What this list is sorted or picked by, said on the row: who has it, how long it has lain there. */
+  note?: string;
   selection?: Selection;
   /** The visible order, so a shift-click knows what "in between" means. */
   order?: string[];
@@ -533,6 +538,7 @@ export function TaskRow({
             wide between a title and its date is a table with a hole in it. */}
         {blockedBy && <span className="blocked">{t('task.blockedBy', { tasks: blockedBy })}</span>}
         {looking && <span className="looking">{looking}</span>}
+        {note && <span className="note">{note}</span>}
       </span>
       <span className="meta">
         <span className="labels"><LabelChips ids={task.labels ?? []} projectId={task.project_id} /></span>
@@ -543,8 +549,8 @@ export function TaskRow({
         )}
         {task.due_date ? <DueDate due={task.due_date} group={state?.group_key} /> : <span className="due" />}
         <PriorityBars priority={task.priority} />
-        {/* Not on a list of one's own work, where it is the reader's face forty times. */}
-        {!showProject && <AvatarStack users={people} size={22} />}
+        {/* A gap where nobody is, or every fact on that row stands one face further along than on the next. */}
+        {showPeople && (people.length ? <AvatarStack users={people} size={22} /> : <span className="w-5.5" />)}
       </span>
     </div>
   );
@@ -734,7 +740,7 @@ export type GroupBy = BaseGroupBy | `field:${string}`;
 export interface ViewConfig {
   layout: Layout;
   groupBy: GroupBy;
-  orderBy: 'manual' | 'priority' | 'due_date' | 'created_at' | 'updated_at' | 'title';
+  orderBy: 'manual' | 'priority' | 'due_date' | 'created_at' | 'updated_at' | 'quiet' | 'title';
   filters: Filters;
   showDone: boolean;
 }
@@ -757,6 +763,8 @@ export interface Group {
   title: string;
   color?: string;
   group?: string;
+  /** The rows this heading stands for, where one word names one in each of several projects. */
+  ids?: string[];
   tasks: Task[];
 }
 
@@ -858,13 +866,19 @@ export function groupTasks(
   if (fieldId) return groupByField(tasks, fieldId, context);
 
   if (groupBy === 'state') {
-    return context.states.map((state) => ({
-      id: state.id,
-      title: state.name,
-      color: state.color,
-      group: state.group_key,
-      tasks: tasks.filter((task) => task.state_id === state.id),
+    const groups: Group[] = headings(tasks, columnsOf(context.states)).map(({ id, name, first, ids }) => ({
+      id,
+      title: name,
+      color: first.color,
+      group: first.group_key,
+      ids,
+      tasks: tasks.filter((task) => ids.includes(task.state_id)),
     }));
+    // A task whose column is gone was under no heading, and the list was one
+    // shorter than the number above it.
+    const known = new Set(groups.flatMap((group) => group.ids!));
+    const lost = tasks.filter((task) => !known.has(task.state_id));
+    return lost.length ? [...groups, { id: 'none', title: t('task.noState'), tasks: lost }] : groups;
   }
 
   if (groupBy === 'due') return groupByDue(tasks, t);
@@ -888,11 +902,12 @@ export function groupTasks(
   }
 
   if (groupBy === 'label') {
-    const groups: Group[] = context.labels.map((label) => ({
-      id: label.id,
-      title: label.name,
-      color: label.color,
-      tasks: tasks.filter((task) => (task.labels ?? []).includes(label.id)),
+    const groups: Group[] = headings(tasks, context.labels).map(({ id, name, first, ids }) => ({
+      id,
+      title: name,
+      color: first.color,
+      ids,
+      tasks: tasks.filter((task) => (task.labels ?? []).some((one) => ids.includes(one))),
     }));
     groups.push({ id: 'none', title: t('view.noLabel'), tasks: tasks.filter((task) => !(task.labels ?? []).length) });
     return groups;
@@ -900,10 +915,11 @@ export function groupTasks(
 
   if (groupBy === 'cycle') {
     const cycles = list('cycle');
-    const groups: Group[] = cycles.map((cycle) => ({
-      id: cycle.id,
-      title: cycle.name,
-      tasks: tasks.filter((task) => task.cycle_id === cycle.id),
+    const groups: Group[] = headings(tasks, cycles).map(({ id, name, ids }) => ({
+      id,
+      title: name,
+      ids,
+      tasks: tasks.filter((task) => !!task.cycle_id && ids.includes(task.cycle_id)),
     }));
     groups.push({ id: 'none', title: t('task.noCycle'), tasks: tasks.filter((task) => !task.cycle_id) });
     return groups;

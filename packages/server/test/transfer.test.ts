@@ -140,6 +140,9 @@ describe('conversations in a project document', () => {
 
 describe('importing it back', () => {
   it('makes a second, independent project with every reference rewritten', async () => {
+    const columns = await ok(`/api/workspaces/${workspaceId}/states?project_id=${projectId}`);
+    const arrivals = columns.find((state: any) => state.name === 'Todo').id;
+    await ok(`/api/projects/${projectId}`, { arrival_state_id: arrivals }, 'PATCH');
     const doc = await exportDoc();
     const result = await ok(`/api/workspaces/${workspaceId}/import/json`, { document: doc, name: 'Portable (copy)' });
     const id = result.project.id;
@@ -155,6 +158,9 @@ describe('importing it back', () => {
 
     const states = await ok(`/api/workspaces/${workspaceId}/states?project_id=${id}`);
     assert.ok(states.some((state: any) => state.id === parent.state_id), 'its state is one of this project’s');
+    const copied = await ok(`/api/projects/${id}`);
+    assert.equal(states.find((state: any) => state.id === copied.arrival_state_id)?.name, 'Todo', 'and the column for arrivals is, too');
+    assert.notEqual(copied.arrival_state_id, arrivals);
 
     const labels = await ok(`/api/workspaces/${workspaceId}/labels?project_id=${id}`);
     assert.ok(labels.some((label: any) => label.id === parent.labels[0]), 'and so is its label');

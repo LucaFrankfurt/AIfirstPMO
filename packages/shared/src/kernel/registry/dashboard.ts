@@ -41,6 +41,12 @@ const inProject = (options: TileOptions): Record<string, unknown> => (options.pr
 export const DASHBOARD_TILES: readonly DashboardTileSpec[] = [
   { id: 'tasks.mine', standard: true, byProject: true, answeredBy: 'my_work', ask: (options) => ({ ...inProject(options), flat: true }) },
   { id: 'tasks.overdue', standard: true, byProject: true, answeredBy: 'my_work', ask: (options) => ({ ...inProject(options), only: 'overdue' }) },
+  // Everybody's work rather than one's own, so they are there to be chosen and not on a dashboard nobody arranged.
+  { id: 'work.unassigned', standard: false, byProject: true, answeredBy: 'list_tasks', ask: (options) => ({ ...inProject(options), list: 'unassigned' }) },
+  { id: 'work.stuck', standard: false, byProject: true, answeredBy: 'list_tasks', ask: (options) => ({ ...inProject(options), list: 'stuck' }) },
+  { id: 'work.blocked', standard: false, byProject: true, answeredBy: 'list_tasks', ask: (options) => ({ ...inProject(options), list: 'blocked' }) },
+  { id: 'work.review', standard: false, byProject: true, answeredBy: 'list_tasks', ask: (options) => ({ ...inProject(options), list: 'review' }) },
+  { id: 'work.overdue', standard: false, byProject: true, answeredBy: 'list_tasks', ask: (options) => ({ ...inProject(options), list: 'overdue' }) },
   { id: 'roadmap.sellable', feature: 'products', standard: true, answeredBy: 'product_roadmap', ask: () => ({ overview: 'sellable' }) },
   { id: 'roadmap.attention', feature: 'products', standard: true, answeredBy: 'product_roadmap', ask: () => ({ overview: 'attention' }) },
   { id: 'budgets.health', feature: 'budget', standard: true, answeredBy: 'list_budgets', ask: () => ({ worst_first: true }) },

@@ -12,7 +12,7 @@ the range. A bar appears at the foot of the screen with what you can do to the l
 
 | | |
 |---|---|
-| State | Moves them all to one workflow state |
+| State | Moves them all to one column. With tasks from several projects, to the column of that name in each |
 | Priority | |
 | Assignee | Adds, replaces or clears |
 | Reviewer | *Ask for a review*, behind the three dots. Offers the people who can open every project in the selection |
@@ -25,6 +25,10 @@ the range. A bar appears at the foot of the screen with what you can do to the l
 
 Each of these can be taken back from the line that confirms it: **Undo** puts back what every task
 had before.
+
+On [All work](/planning/portfolio/#all-work) the tasks can come from several projects. Columns,
+labels and cycles are then matched by name. One that only some of the projects have says how many
+of the tasks it is for, *2 of 5*, and the others stay as they are.
 
 Selection survives scrolling and re-grouping, so you can select four things on a board, regroup
 by assignee and still have them.

@@ -150,6 +150,8 @@ before(() => tx(() => {
       due_date: pick([null, '', ...[-30, -1, 0, 1, HORIZON_DAYS, HORIZON_DAYS + 1, 40].map((days) => addDays(day, days))]),
       created_by: pick([null, 'u-ada', 'u-lin']),
       reviewer_id: pick([null, null, 'u-ada', 'u-lin']),
+      touched_at: pick([null, now - 20 * 86_400_000, now - 5 * 86_400_000, now]),
+      state_since: pick([null, now - 9 * 86_400_000, now]),
       archived: chance(0.05) ? 1 : 0,
       deleted_at: chance(0.05) ? now : null,
     });
@@ -212,6 +214,8 @@ function somebodysFilter({ chance, pick, some }: ReturnType<typeof seeded>): Fil
     if (chance(0.09)) not[key] = some(from, 2);
   }
   if (chance(0.15)) filters.created_by = some(['u-ada', 'u-lin', 'u-far', ''], 2);
+  if (chance(0.1)) filters.quiet = pick([3, 14]);
+  if (chance(0.1)) filters.waiting = pick([3, 14]);
   if (Object.keys(not).length) filters.not = not;
   if (chance(0.2)) filters.due = pick(['overdue', 'today', 'week', 'none']);
   if (chance(0.15)) filters.text = pick(['prufen', '-entwurf', '"design review"', 'des rev', 'late', 'T-1', 'late -invoice']);
@@ -250,7 +254,7 @@ describe('a view on the server and on the screen', () => {
       { state: ['s-started-p-site'] }, { group: ['started'] }, { priority: ['urgent'] }, { assignee: ['u-ada'] },
       { label: ['l-bug'] }, { cycle: ['c-1'] }, { cycle: [''] }, { module: ['m-1'] }, { project: ['p-shop'] },
       { created_by: ['u-ada'] }, { created_by: [''] }, { reviewer: ['u-ada'] }, { reviewer: [''] }, { not: { reviewer: [''] } },
-      { due: 'overdue' }, { due: 'today' }, { due: 'week' }, { due: 'none' }, { text: 'late' }, { text: '-late' },
+      { quiet: 14 }, { waiting: 3 }, { due: 'overdue' }, { due: 'today' }, { due: 'week' }, { due: 'none' }, { text: 'late' }, { text: '-late' },
       ...Object.keys(KINDS).filter((field) => field !== 'f-gone').map((field) => ({ field: { [field]: ['*'] } })),
       { not: { group: ['started'] } }, { not: { cycle: [''] } }, { not: { assignee: ['u-ada'] } },
     ];
@@ -271,6 +275,11 @@ describe('a view on the server and on the screen', () => {
     const one = readFilters('{"assignee":"u-ada","not":{"label":"l-bug"}}');
     assert.deepEqual(one.assignee, ['u-ada'], 'one answer written without its brackets is still that answer');
     assert.deepEqual(one.not?.label, ['l-bug']);
+    // Dropped, each of these made a shared link show more than the view does.
+    const asked = { blocked: false, quiet: 14, waiting: 3, subtasks: 'open' };
+    const { not: _not, field: _field, ...kept } = readFilters(JSON.stringify(asked));
+    assert.deepEqual(kept, asked);
+    assert.deepEqual(readFilters('{"blocked":"yes","quiet":"soon","waiting":-1,"subtasks":7}'), { not: {}, field: {} });
   });
 });
 
@@ -286,6 +295,29 @@ describe('who is reading', () => {
     assert.deepEqual(read('u-ada', { filters: { project: ['p-closed'] } }), [], 'nor is a filter that does');
     assert.ok(projects(read('u-lin', { assignedTo: 'u-far' })).includes('p-closed'), 'there is a task there with their name on it');
     assert.ok(!projects(read('u-far', { assignedTo: 'u-far' })).includes('p-closed'), 'nor is being on a task there');
+  });
+
+  it('looks into an archived project only when it is named', () => {
+    const id = task({ project_id: 'p-days', title: 'Put away with its project' });
+    run(`UPDATE projects SET archived = 1 WHERE id = 'p-days'`);
+    try {
+      assert.ok(!ids(read('u-ada')).includes(id));
+      assert.ok(ids(read('u-ada', { projectId: 'p-days' })).includes(id));
+    } finally {
+      run(`UPDATE projects SET archived = 0 WHERE id = 'p-days'`);
+    }
+  });
+
+  it('calls nothing blocked by a task the reader cannot open', () => {
+    const [waits, open, hidden] = [task({ title: 'waits' }), task({ title: 'open' }), task({ project_id: 'p-closed', title: 'hidden' })];
+    const link = (from: string, to: string) =>
+      insert('task_relations', { id: `${from}-${to}`, workspace_id: 'w', task_id: from, related_task_id: to, kind: 'blocks' });
+    link(hidden, waits);
+    const blocked = (reader: string) => ids(read(reader, { filters: { blocked: true } }));
+    assert.deepEqual(blocked('u-ada'), []);
+    assert.deepEqual(blocked('u-lin'), [waits], 'who can, and is told');
+    link(open, waits);
+    assert.deepEqual(blocked('u-ada'), [waits]);
   });
 
   it('finds nothing for somebody who is not in the workspace', () => {

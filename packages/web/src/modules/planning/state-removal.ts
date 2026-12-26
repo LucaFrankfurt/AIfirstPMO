@@ -10,8 +10,9 @@ import { byId, list } from '../../kernel/sync/store';
 import { remove, restore, update } from '../../kernel/sync/mutations';
 
 /**
- * Move every task in `state` to `target`, keep the project's default alive,
- * then delete the state. Returns the undo.
+ * Move every task in `state` to `target`, keep the columns the project names —
+ * for new work and for arrivals — alive, then delete the state. Returns the
+ * undo.
  *
  * Every task, not the ones a filter left on the board: a card hidden by
  * "assignee: me" is still in the column, and it would be the one to vanish.
@@ -20,8 +21,11 @@ export function removeState(state: State, target: State | undefined): () => void
   const moved = target ? list('task', (task) => task.state_id === state.id).map((task) => task.id) : [];
   for (const id of moved) update('task', id, { state_id: target!.id });
   const project = byId('project', state.project_id);
-  const wasDefault = !!project && project.default_state_id === state.id;
-  if (wasDefault) update('project', project.id, { default_state_id: target?.id ?? null });
+  const named = (['default_state_id', 'arrival_state_id'] as const).filter((field) => project?.[field] === state.id);
+  const pointAt = (id: string | null) => {
+    if (project && named.length) update('project', project.id, Object.fromEntries(named.map((field) => [field, id])));
+  };
+  pointAt(target?.id ?? null);
   remove('state', state.id);
 
   return () => {
@@ -31,6 +35,6 @@ export function removeState(state: State, target: State | undefined): () => void
     for (const id of moved) {
       if (byId('task', id)?.state_id === target!.id) update('task', id, { state_id: state.id });
     }
-    if (wasDefault) update('project', project.id, { default_state_id: state.id });
+    pointAt(state.id);
   };
 }

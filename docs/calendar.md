@@ -14,7 +14,7 @@ is a separate feature and is not built.
 | URL | What it holds |
 |---|---|
 | `/calendar/<token>.ics` | Everything with a due date that is **on you**, across every workspace you are a member of — and the meetings you are expected at or called, in workspaces where you are a member and meetings are on |
-| `/calendar/<token>/<view-id>.ics` | One saved view: every task with a due date that its filters let through. A view of a project looks in that project, any other in every project you may open. Sub-tasks are in it, though the project's own list keeps them under their parent |
+| `/calendar/<token>/<view-id>.ics` | One saved view: every task with a due date that its filters let through. A view of a project looks in that project, any other in every project you may open that is not archived. Sub-tasks are in it, though the project's own list keeps them under their parent |
 
 | Query | Effect |
 |---|---|

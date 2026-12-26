@@ -626,8 +626,9 @@ export function importProject(workspaceId: string, actorId: string, doc: Project
     for (const row of doc.modules ?? []) writeNamed('module', modules, row, { lead_id: who(row.lead_id), projects: [] });
 
     // Only on a fresh project. A merge that repointed the target's default
-    // state would change where every *future* task lands, which is not
-    // something importing a file should quietly decide.
+    // state, or the column its arrivals go to, would change where every
+    // *future* task lands, which is not something importing a file should
+    // quietly decide.
     if (!merging && (doc.project.default_state_id || doc.project.arrival_state_id || doc.project.rule_channels)) {
       writeEntity('project', projectId, {
         default_state_id: to(doc.project.default_state_id), arrival_state_id: to(doc.project.arrival_state_id),

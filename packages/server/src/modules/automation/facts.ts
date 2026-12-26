@@ -14,7 +14,7 @@ import { all, get, type Row } from '../../kernel/platform/db/index.ts';
 import { todayFor } from '../../kernel/i18n/i18n.ts';
 import { canSeeProject, parseIds, serialize } from '../../kernel/write-path/repo.ts';
 import { hasOpenSubtasks, isBlocked } from '../work/open.ts';
-import { keptOut, vocabularyOf } from '../work/rules/work.ts';
+import { followsParent, keptOut, vocabularyOf } from '../work/rules/work.ts';
 import { resolveRecipients } from './recipients.ts';
 
 export { hasOpenSubtasks, isBlocked };
@@ -140,7 +140,7 @@ export function planContextFor(row: Row, facts: PlanFacts): PlanContext {
     const task = taskOf(row);
     return relocate(
       { state_id: task.state_id, labels: task.labels, cycle_id: task.cycle_id, module_id: task.module_id },
-      vocabularyOf(task.project_id), vocabularyOf(project),
+      vocabularyOf(task.project_id), vocabularyOf(project), followsParent(task.parent_id, project),
     );
   };
   return context;

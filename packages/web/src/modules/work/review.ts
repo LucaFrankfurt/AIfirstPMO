@@ -88,9 +88,6 @@ export function answersFor(task: Task, role: string | undefined): Answers | null
   return answers.approve || answers.back ? answers : null;
 }
 
-/** Approved: into the finished column. Returns the way back. */
-export const approve = (task: Task, column: State): (() => void) => updateTasks([task], { state_id: column.id }).undo;
-
 /**
  * Not there yet: the sentence as a comment, and the card back to where it is
  * worked on. Returns the way back, which takes both away again.

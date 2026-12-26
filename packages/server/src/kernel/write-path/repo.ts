@@ -324,6 +324,7 @@ const SCOPED_REFERENCES: Record<string, string> = {
   target_project_id: 'projects',
   trigger_state_id: 'states',
   default_state_id: 'states',
+  arrival_state_id: 'states',
   default_view_id: 'views',
   automation_id: 'automations',
   share_id: 'shares',

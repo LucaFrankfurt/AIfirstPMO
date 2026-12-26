@@ -161,8 +161,8 @@ export function copyProject(
       if (listed.length) writeEntity('field', String(row.id), { projects: [...listed, projectId] }, opts());
     }
 
-    // The default state travelled as an id into the old project's list, and so
-    // did the column where work from other projects lands.
+    // Both travelled as an id into the old project's list: the column new work
+    // starts in, and the one work moved in from elsewhere does.
     if (source.default_state_id || source.arrival_state_id) {
       writeEntity('project', projectId, {
         default_state_id: mapped(source.default_state_id), arrival_state_id: mapped(source.arrival_state_id),

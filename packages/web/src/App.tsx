@@ -16,6 +16,7 @@ import { needsServer } from './kernel/sync/server';
 import { Portfolio } from './modules/planning/portfolio';
 import { Planner } from './modules/planning/planner';
 import { Inbox, MyWork } from './modules/work/routes/personal';
+import { AllWork } from './modules/work/routes/all-work';
 import { Search } from './kernel/search/routes/search';
 import { ProjectList, ProjectNew, ProjectPage } from './modules/planning/routes/projects';
 import { CyclePage } from './modules/planning/routes/cycle';
@@ -325,6 +326,7 @@ export default function App() {
         <Suspense fallback={<Boot />}>
         <Routes location={background ?? location}>
           <Route path="/" element={<MyWork />} />
+          <Route path="/work" element={<AllWork />} />
           <Route path="/inbox" element={<Inbox />} />
           <Route path="/search" element={<Search />} />
           <Route path="/more" element={<More />} />

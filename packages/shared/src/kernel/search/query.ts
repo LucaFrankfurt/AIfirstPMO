@@ -18,7 +18,10 @@
  * The other rule is that an unresolvable name is an error, not an empty set.
  * `state = Dnoe` filtering everything away is a query somebody stares at for
  * five minutes; `no state here is called "Dnoe"` is one they fix in five
- * seconds.
+ * seconds. That goes for the *word* as well as for the value: `priorty = high`
+ * used to become a search for three words nobody wrote anywhere, and
+ * `updated < 14d` answered "nothing here" to somebody looking for exactly the
+ * work that was lying there. See `unknownFilter`.
  *
  * **The free text is not a field of its own dialect.** Whatever is not a clause
  * lands in `filters.text` and is read by `parseTerms` in `kernel/search` — the
@@ -44,8 +47,37 @@ export interface QueryVocabulary {
   meId?: string;
 }
 
+/**
+ * What can be wrong with a line, each sentence once.
+ *
+ * In English, because the readers without a screen — an assistant, a log — get
+ * these as they are. A screen has the `code` and says the same thing in its
+ * reader's language: `query.error.*` in the client's locales.
+ */
+const SAYS = {
+  or: 'OR between clauses is not something a saved view can hold — put the alternatives in one field instead, like `priority in (urgent, high)`',
+  bracket: 'This list is missing its closing bracket',
+  empty: '`{word}` needs something after `{op}`',
+  unknown: 'Unknown filter: {word}. There are {list} — or put the words in quotes to search for them',
+  unknownNear: 'Unknown filter: {word}; did you mean {near}?',
+  due: '`due` can be overdue, today, week or none — not "{value}". A date comparison is not something a saved view holds',
+  priority: '`{value}` is not a priority — try {list}',
+  group: '`{value}` is not a state group — try {list}, or done / open',
+  yesNo: '`{word}` is yes or no, not "{value}"',
+  subtasks: '`subtasks` is open or none, not "{value}"',
+  days: '`{word}` counts whole days, at least that many — write it like `{word} > {days}`',
+  exclude: 'A saved view cannot leave out what `{word}` names — only ask for it, like `{word} = me`',
+  me: '`me` needs a signed-in person, and there is not one here',
+  name: 'No {word} here is called "{value}"',
+} as const;
+
+export type QueryErrorCode = keyof typeof SAYS;
+
 export interface QueryError {
   message: string;
+  /** The same sentence by name, with what it speaks of, for a screen with a language of its own. */
+  code: QueryErrorCode;
+  vars: Record<string, string>;
   /** Where in the text, so an editor can point at it. */
   at: number;
   length: number;
@@ -69,7 +101,12 @@ const FIELDS = {
   cycle: 'cycle', sprint: 'cycle',
   module: 'module', milestone: 'module',
   project: 'project',
+  created_by: 'created_by', creator: 'created_by', author: 'created_by',
   due: 'due',
+  blocked: 'blocked',
+  quiet: 'quiet', untouched: 'quiet',
+  waiting: 'waiting',
+  subtasks: 'subtasks',
   text: 'text', title: 'text', summary: 'text',
 } as const;
 
@@ -77,9 +114,51 @@ type FilterKey = (typeof FIELDS)[keyof typeof FIELDS];
 
 /** Which vocabulary list resolves a name for each field. */
 const LOOKUP: Partial<Record<FilterKey, keyof QueryVocabulary>> = {
-  state: 'states', assignee: 'people', reviewer: 'people',
+  state: 'states', assignee: 'people', reviewer: 'people', created_by: 'people',
   label: 'labels', cycle: 'cycles', module: 'modules', project: 'projects',
 };
+
+/**
+ * Filter words that are ordinary words of a title as well.
+ *
+ * "blocked in review" and "waiting not needed" are things somebody searches
+ * for, so after one of these `in` and `not` only join when a bracket follows.
+ * The older words read them more loosely, and people have saved that.
+ */
+const PROSE = new Set<FilterKey>(['created_by', 'blocked', 'quiet', 'waiting', 'subtasks']);
+
+/** What people type for a filter that is called something else. */
+const MEANT: Record<string, keyof typeof FIELDS> = {
+  updated: 'quiet', touched: 'quiet', stale: 'quiet', idle: 'quiet', silent: 'quiet', age: 'waiting', since: 'waiting',
+  owner: 'assignee', person: 'assignee', reporter: 'created_by', requester: 'created_by', created: 'created_by',
+  column: 'state', blocker: 'blocked', children: 'subtasks', deadline: 'due',
+};
+
+/** How many letters apart two words are; a swapped pair is one mistake. */
+function apart(a: string, b: string): number {
+  const rows = Array.from({ length: a.length + 1 }, (_, i) => Array.from({ length: b.length + 1 }, (_v, j) => (i ? (j ? 0 : i) : j)));
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      rows[i][j] = Math.min(rows[i - 1][j] + 1, rows[i][j - 1] + 1, rows[i - 1][j - 1] + Number(a[i - 1] !== b[j - 1]));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) rows[i][j] = Math.min(rows[i][j], rows[i - 2][j - 2] + 1);
+    }
+  }
+  return rows[a.length][b.length];
+}
+
+/** The filter word somebody probably meant, `within` a number of slips. */
+function nearest(word: string, within: number): string | undefined {
+  const [best] = Object.keys(FIELDS)
+    .map((name) => ({ name, off: apart(word, name) }))
+    .filter(({ name, off }) => off <= Math.min(within, Math.floor(name.length / 3)))
+    .sort((a, b) => a.off - b.off);
+  return best?.name;
+}
+
+/** Operators nobody writes by accident between two words of a title. A colon is the other kind. */
+const COMPARES = new Set(['=', '!=', '<', '>', '<=', '>=', '~']);
+
+const DAYS = /^(\d{1,4})(d|w)?$/;
 
 const DUE_WORDS = new Set(['overdue', 'today', 'week', 'none']);
 
@@ -166,8 +245,11 @@ export function parseQuery(input: string, vocabulary: QueryVocabulary = {}): Que
   const errors: QueryError[] = [];
   const tokens = scan(input);
 
-  const fail = (message: string, token?: Token, text = token?.text ?? '') =>
-    errors.push({ message, at: token?.at ?? 0, length: text.length || 1 });
+  const fail = (code: QueryErrorCode, token: Token, vars: Record<string, string> = {}) =>
+    errors.push({
+      message: SAYS[code].replace(/\{(\w+)\}/g, (_, name: string) => vars[name] ?? ''),
+      code, vars, at: token.at, length: token.text.length || 1,
+    });
 
   const add = (key: FilterKey, values: string[], negated: boolean) => {
     if (negated) {
@@ -183,6 +265,24 @@ export function parseQuery(input: string, vocabulary: QueryVocabulary = {}): Que
   let i = 0;
   const peek = () => tokens[i];
   const next = () => tokens[i++];
+  const plain = (at: number, word: string) => tokens[at] && !tokens[at].quoted && fold(tokens[at].text) === word;
+  /** `in (` or `not in (`: a list, whatever the word before it is. */
+  const listAhead = () => (plain(i, 'in') ? plain(i + 1, '(') : plain(i, 'not') && plain(i + 1, 'in') && plain(i + 2, '('));
+
+  /**
+   * Whether this is a clause about something there is no filter for.
+   *
+   * It has to look like one: a word, then a comparison or a list. "login in
+   * Safari" does not, and neither does "Fix: login" — a title with a colon in
+   * it is a title. Only where the word before the colon is a filter with one
+   * slip in it was a filter clearly meant.
+   */
+  const unknownFilter = (token: Token, word: string): boolean => {
+    if (token.quoted || !/^[a-z][\w-]*$/.test(word)) return false;
+    const operator = peek();
+    if (!operator || operator.quoted) return false;
+    return COMPARES.has(operator.text) || listAhead() || (operator.text === ':' && !!nearest(word, 1));
+  };
 
   while (i < tokens.length) {
     const start = next()!;
@@ -193,18 +293,18 @@ export function parseQuery(input: string, vocabulary: QueryVocabulary = {}): Que
     // connector check that could not tell the two apart ate it silently.
     if (!start.quoted && (word === 'and' || word === '&&')) continue;
     if (!start.quoted && (word === 'or' || word === '||')) {
-      fail('OR between clauses is not something a saved view can hold — put the alternatives in one field instead, like `priority in (urgent, high)`', start);
+      fail('or', start);
       continue;
     }
 
     // A bare word with no operator after it is a text search, which is what
     // somebody typing into a filter box means nine times in ten.
-    const key = FIELDS[word as keyof typeof FIELDS];
+    const key: FilterKey | undefined = Object.hasOwn(FIELDS, word) ? FIELDS[word as keyof typeof FIELDS] : undefined;
     const operator = peek();
     const isOperator = operator && !operator.quoted && ['=', '!=', ':', '<', '>', '<=', '>=', '~'].includes(operator.text);
-    const isIn = operator && !operator.quoted && ['in', 'not'].includes(fold(operator.text));
+    const isIn = operator && !operator.quoted && (key && PROSE.has(key) ? listAhead() : ['in', 'not'].includes(fold(operator.text)));
 
-    if (!key || (!isOperator && !isIn)) {
+    if (!(key ? isOperator || isIn : unknownFilter(start, word))) {
       filters.text = `${filters.text ? `${filters.text} ` : ''}${asSearch(start)}`;
       continue;
     }
@@ -229,13 +329,22 @@ export function parseQuery(input: string, vocabulary: QueryVocabulary = {}): Que
         values.push(value);
       }
       if (peek()?.text === ')') next();
-      else fail('This list is missing its closing bracket', start);
+      else fail('bracket', start);
     } else if (peek()) {
       values.push(next()!);
     }
 
+    // The whole clause goes, and the sentence says so. What it asked is not
+    // known, so there is nothing to keep — and its words were never a search.
+    if (!key) {
+      const near = MEANT[word] ?? nearest(word, 2);
+      if (near) fail('unknownNear', start, { word: start.text, near });
+      else fail('unknown', start, { word: start.text, list: [...new Set(Object.values(FIELDS))].join(', ') });
+      continue;
+    }
+
     if (!values.length) {
-      fail(`\`${start.text}\` needs something after \`${op}\``, start);
+      fail('empty', start, { word: start.text, op });
       continue;
     }
 
@@ -255,7 +364,7 @@ export function parseQuery(input: string, vocabulary: QueryVocabulary = {}): Que
         : /^(7d|1w|week)$/.test(raw) && (op === '<' || op === '<=' || op === '=' || op === ':') ? 'week'
           : DUE_WORDS.has(raw) ? raw : null;
       if (!word_) {
-        fail(`\`due\` can be overdue, today, week or none — not "${values[0].text}". A date comparison is not something a saved view holds`, values[0]);
+        fail('due', values[0], { value: values[0].text });
         continue;
       }
       filters.due = word_ as Filters['due'];
@@ -267,9 +376,43 @@ export function parseQuery(input: string, vocabulary: QueryVocabulary = {}): Que
       for (const value of values) {
         const priority = PRIORITIES.find((entry) => entry === fold(value.text));
         if (priority) resolved.push(priority);
-        else fail(`\`${value.text}\` is not a priority — try ${PRIORITIES.join(', ')}`, value);
+        else fail('priority', value, { value: value.text, list: PRIORITIES.join(', ') });
       }
       if (resolved.length) add('priority', resolved as Priority[], negated);
+      continue;
+    }
+
+    // "Blocked" is what somebody calls a task, not a group its state is in, and
+    // `is: blocked` is how they ask for it.
+    if (key === 'blocked' || (key === 'group' && values.length === 1 && fold(values[0].text) === 'blocked')) {
+      const raw = key === 'group' ? 'yes' : fold(values[0].text);
+      const yes = /^(yes|true|1)$/.test(raw);
+      if (values.length === 1 && (yes || /^(no|false|0)$/.test(raw))) filters.blocked = yes !== negated;
+      else fail('yesNo', values[0], { word: start.text, value: values[0].text });
+      continue;
+    }
+
+    if (key === 'subtasks') {
+      const raw = fold(values[0].text);
+      if (values.length === 1 && /^(open|none|done)$/.test(raw)) filters.subtasks = (raw === 'open') !== negated ? 'open' : 'none';
+      else fail('subtasks', values[0], { value: values[0].text });
+      continue;
+    }
+
+    if (key === 'quiet' || key === 'waiting') {
+      // Time goes on, so "more than 14 days" and "at least 14 days" part ways
+      // for one instant and are the same question for the rest of it: both are
+      // the fourteen whole days `Filters` holds. Fewer than so many days is a
+      // question it cannot hold.
+      const [, count, unit] = DAYS.exec(fold(values[0].text)) ?? [];
+      const days = Number(count ?? 0) * (unit === 'w' ? 7 : 1);
+      if (values.length === 1 && days > 0 && ['>', '>=', '=', ':'].includes(op)) filters[key] = days;
+      else fail('days', start, { word: start.text, days: String(days || 14) });
+      continue;
+    }
+
+    if (key === 'created_by' && negated) {
+      fail('exclude', start, { word: start.text });
       continue;
     }
 
@@ -281,7 +424,7 @@ export function parseQuery(input: string, vocabulary: QueryVocabulary = {}): Que
         const group = raw === 'done' ? 'completed' : raw === 'open' ? 'unstarted'
           : STATE_GROUPS.find((entry) => entry === raw);
         if (group) resolved.push(group);
-        else fail(`\`${value.text}\` is not a state group — try ${STATE_GROUPS.join(', ')}, or done / open`, value);
+        else fail('group', value, { value: value.text, list: STATE_GROUPS.join(', ') });
       }
       if (resolved.length) add('group', resolved as StateGroup[], negated);
       continue;
@@ -296,7 +439,7 @@ export function parseQuery(input: string, vocabulary: QueryVocabulary = {}): Que
 
       if (LOOKUP[key] === 'people' && want === 'me') {
         if (vocabulary.meId) resolved.push(vocabulary.meId);
-        else fail('`me` needs a signed-in person, and there is not one here', value);
+        else fail('me', value);
         continue;
       }
       // "Nobody is on it" and "nothing is set" — the empty answer, which every
@@ -324,7 +467,7 @@ export function parseQuery(input: string, vocabulary: QueryVocabulary = {}): Que
         // `label = Bug` meant different things in the same box.
         resolved.push(...matches.map((entry) => entry.id));
       } else {
-        fail(`No ${key} here is called "${value.text}"`, value);
+        fail('name', value, { word: key, value: value.text });
         // Reported *and* kept. Dropping the clause would quietly widen the
         // filter — "everything except Done" becoming "everything" is a worse
         // answer than one that matches nothing and says why. It also makes the
@@ -357,6 +500,8 @@ export function parseQuery(input: string, vocabulary: QueryVocabulary = {}): Que
  */
 export function countFilters(filters: Filters): number {
   return Object.entries(filters).reduce((count, [key, value]) => {
+    // `blocked: false` asks something. It is the one `false` in here.
+    if (value === false) return count + 1;
     if (!value) return count;
     if (key === 'field') return count + Object.values(value as Record<string, string[]>).filter((one) => one?.length).length;
     // `not` counts as one however many negations it holds, as it always has.
@@ -461,11 +606,15 @@ export function printQuery(filters: Filters, vocabulary: QueryVocabulary = {}): 
     clauses.push(`${key} ${operator} ${value}`);
   };
 
-  const ORDER: FilterKey[] = ['project', 'state', 'group', 'priority', 'assignee', 'reviewer', 'label', 'cycle', 'module'];
+  const ORDER: FilterKey[] = ['project', 'state', 'group', 'priority', 'assignee', 'reviewer', 'created_by', 'label', 'cycle', 'module'];
   for (const key of ORDER) emit(key, (filters as Record<string, unknown>)[key] as string[], false);
   for (const key of ORDER) emit(key, (filters.not as Record<string, string[]> | undefined)?.[key], true);
 
   if (filters.due) clauses.push(`due = ${filters.due}`);
+  if (filters.blocked !== undefined) clauses.push(`blocked = ${filters.blocked ? 'yes' : 'no'}`);
+  if (filters.quiet) clauses.push(`quiet > ${filters.quiet}`);
+  if (filters.waiting) clauses.push(`waiting > ${filters.waiting}`);
+  if (filters.subtasks) clauses.push(`subtasks = ${filters.subtasks}`);
 
   // Custom fields have no syntax of their own yet: a field is named by an id
   // and printing `field.7f3a… = x` would be text nobody could read or retype.

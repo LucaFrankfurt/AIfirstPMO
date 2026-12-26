@@ -395,6 +395,53 @@ describe('update_task over MCP', () => {
  * makes one move both ways, over what a device is really sent, and compares
  * the rows.
  */
+describe('a project that says where arrivals go', () => {
+  const column = (id: string) => statesOf(to).find((state) => state.id === task(id).state_id)?.name;
+  before(async () => { await patch(`/api/projects/${to}`, { arrival_state_id: named(statesOf(to), 'Backlog') }); });
+  after(async () => { await patch(`/api/projects/${to}`, { arrival_state_id: null }); });
+
+  it('puts what is moved there, and leaves its sub-tasks where theirs match', async () => {
+    const at = (name: string) => ({ state_id: named(statesOf(from), name) });
+    const idea = await makeTask('An idea that was accepted', at('Done'));
+    const drawn = await makeTask('Draw it', { ...at('Done'), parent_id: idea.id });
+    const priced = await makeTask('Price it', { ...at('In Review'), parent_id: idea.id });
+
+    await patch(`/api/tasks/${idea.id}`, { project_id: to });
+    assert.deepEqual([idea, drawn, priced].map((row) => column(row.id)), ['Backlog', 'Done', 'In Review']);
+    assert.equal(task(idea.id).completed_at, null, 'it is open again, and says so');
+    assert.ok(task(drawn.id).completed_at, 'what was finished on the way here still is');
+  });
+
+  it('does so for a move over MCP, and tells which column it is', async () => {
+    const row = await makeTask('By an assistant', { state_id: named(statesOf(from), 'In Progress') });
+    await tool('update_task', { task: row.identifier, project: 'API' });
+    assert.equal(column(row.id), 'Backlog');
+    const states = (await tool('list_states', { project: 'API' })).result;
+    assert.deepEqual(states.filter((state: any) => state.takes_arrivals).map((state: any) => state.name), ['Backlog']);
+  });
+
+  it('does not overrule a column somebody named', async () => {
+    const row = await makeTask('Straight into work', { state_id: named(statesOf(from), 'Todo') });
+    await patch(`/api/tasks/${row.id}`, { project_id: to, state_id: named(statesOf(to), 'In Progress') });
+    assert.equal(column(row.id), 'In Progress');
+  });
+
+  it('is set over MCP by the column’s name, and taken away again', async () => {
+    const arrivals = () => get<any>(`SELECT arrival_state_id FROM projects WHERE id = ?`, to)!.arrival_state_id;
+    await tool('update_project', { project: 'API', arrival_state: 'Todo' });
+    assert.equal(arrivals(), named(statesOf(to), 'Todo'));
+    await assert.rejects(tool('update_project', { project: 'API', arrival_state: 'Nirvana' }), /no column "Nirvana"/);
+    await tool('update_project', { project: 'API', arrival_state: null });
+    assert.equal(arrivals(), null);
+  });
+
+  it('takes no column of another workspace', async () => {
+    const elsewhere = (await ok('/api/workspaces', { name: 'Elsewhere' })).workspace;
+    const theirs = await ok(`/api/workspaces/${elsewhere.id}/projects`, { name: 'Theirs', key: 'THE' });
+    await assert.rejects(patch(`/api/projects/${to}`, { arrival_state_id: statesOf(theirs.id)[0].id }), /4\d\d/);
+  });
+});
+
 describe('one move through both doors', () => {
   const clock = new Clock('screen');
   const push = async (mutations: { id: string; patch: Record<string, unknown> }[]): Promise<any> => ok('/api/sync/push', {
@@ -414,6 +461,7 @@ describe('one move through both doors', () => {
       cycles: live(changes.cycle),
       modules: live(changes.module),
       defaultStateId: changes.project.find((row: any) => row.id === projectId)?.default_state_id,
+      arrivalStateId: changes.project.find((row: any) => row.id === projectId)?.arrival_state_id,
     });
   };
   const filed = (id: string) => {

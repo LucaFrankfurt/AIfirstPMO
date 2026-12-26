@@ -6,8 +6,10 @@
  * between what the data model does and what you can click.
  *
  * Two scopes, decided by where the control is rendered: a view saved on a
- * project belongs to that project, one saved on **My work** belongs to the
- * workspace and follows you across projects.
+ * project belongs to that project, one saved on **All work** or on **My work**
+ * belongs to the workspace and goes across projects. It holds no person but the
+ * ones its filters name, so it opens on *All work*, where it shows what a link
+ * to it or its calendar shows; on *My work* it narrows the reader's own tasks.
  *
  * Shared is the default. A view is a way of looking, and a team that looks at
  * the same things agrees faster; the private option is there for the half-built
@@ -133,7 +135,7 @@ export function SavedViewLinks({ projectId }: { projectId?: string }) {
     <>
       <div className="nav-section">{t('view.saved')}</div>
       {views.map((row) => (
-        <Link key={row.id} className={navItem()} to={`${projectId ? `/projects/${projectId}` : '/'}?${VIEW_PARAM}=${row.id}`}>
+        <Link key={row.id} className={navItem()} to={`${projectId ? `/projects/${projectId}` : '/work'}?${VIEW_PARAM}=${row.id}`}>
           <Icon name={viewIcon(row.icon)} size={16} />
           <span className="flex-1 min-w-0 truncate">{row.name}</span>
         </Link>
@@ -143,16 +145,22 @@ export function SavedViewLinks({ projectId }: { projectId?: string }) {
 }
 
 export function SavedViews({
-  view, onChange, projectId,
-}: { view: ViewConfig; onChange: (next: ViewConfig) => void; projectId?: string }) {
+  view, onChange, projectId, place = projectId ?? 'workspace', home = DEFAULT_VIEW,
+}: {
+  view: ViewConfig;
+  onChange: (next: ViewConfig) => void;
+  projectId?: string;
+  /** Which screen remembers what is open: two of them offer the workspace's views. */
+  place?: string;
+  /** What this screen shows with no view open. */
+  home?: ViewConfig;
+}) {
   const t = useT();
   const me = useMe();
   const { workspaceId } = useSession();
   const toast = useToast();
   const { confirm, dialog } = useConfirm();
-  const scope = projectId ?? 'workspace';
-
-  const [activeId, setActiveId] = useState<string>(() => localStorage.getItem(ACTIVE_KEY(scope)) ?? '');
+  const [activeId, setActiveId] = useState<string>(() => localStorage.getItem(ACTIVE_KEY(place)) ?? '');
   const [editing, setEditing] = useState<{ id?: string; name: string; shared: boolean; icon: string | null } | null>(null);
   const [sharing, setSharing] = useState<ShareTarget | null>(null);
   const canWrite = useCanWrite();
@@ -170,8 +178,8 @@ export function SavedViews({
 
   const select = (id: string) => {
     setActiveId(id);
-    if (id) localStorage.setItem(ACTIVE_KEY(scope), id);
-    else localStorage.removeItem(ACTIVE_KEY(scope));
+    if (id) localStorage.setItem(ACTIVE_KEY(place), id);
+    else localStorage.removeItem(ACTIVE_KEY(place));
   };
 
   const apply = (row: View) => {
@@ -294,7 +302,7 @@ export function SavedViews({
         id: 'clear-active',
         section: t('view.savedActions'),
         label: t('view.leaveSaved'),
-        onSelect: () => { select(''); onChange(pinned ? configOf(pinned) : DEFAULT_VIEW); },
+        onSelect: () => { select(''); onChange(pinned ? configOf(pinned) : home); },
       }]
       : []),
   ];

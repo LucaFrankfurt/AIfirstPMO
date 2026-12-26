@@ -123,6 +123,25 @@ describe('what changes when a task is filed elsewhere', () => {
     assert.equal(relocate(carrying({ state_id: 'w-review' }), from, to).state_id, 'a-wip');
   });
 
+  it('goes where the project says arrivals go, whatever it was before', () => {
+    const takesIdeas: ProjectVocabulary = { ...API, arrivalStateId: API.states[0].id };
+    for (const from of WEB.states) {
+      assert.equal(relocate(carrying({ state_id: from.id }), WEB, takesIdeas).state_id, API.states[0].id, from.name);
+    }
+    const last = API.states.at(-1)!.id;
+    assert.equal(relocate(carrying({ state_id: last }), WEB, takesIdeas).state_id, last, 'a column of its own is still a choice');
+    const stale: ProjectVocabulary = { ...API, arrivalStateId: 'deleted' };
+    assert.equal(relocate(carrying({ state_id: 'w-doing' }), WEB, stale).state_id, relocate(carrying({ state_id: 'w-doing' }), WEB, API).state_id);
+  });
+
+  it('does not send a sub-task there that only follows', () => {
+    const takesIdeas: ProjectVocabulary = { ...API, arrivalStateId: API.states[0].id };
+    for (const from of WEB.states) {
+      const task = carrying({ state_id: from.id });
+      assert.equal(relocate(task, WEB, takesIdeas, true).state_id, relocate(task, WEB, API).state_id, from.name);
+    }
+  });
+
   it('keeps a column that is already one of the destination’s', () => {
     assert.equal(relocate(carrying({ state_id: 'a-shipped' }), WEB, API).state_id, 'a-shipped');
   });
@@ -247,6 +266,33 @@ describe('what the client moves when a task is refiled', () => {
     const child = byId('task', 'child')!;
     assert.equal(child.state_id, 'a-wip', 'the column that means the same thing in the new project');
     assert.deepEqual(child.labels, ['a-reg'], 'and the destination’s row for the same word');
+  });
+
+  it('sends the task to the column for arrivals, and its sub-tasks where theirs match', () => {
+    applyChanges({
+      project: [project('api', { arrival_state_id: 'a-backlog' })],
+      state: [{ id: 'w-done', project_id: 'web', group_key: 'completed', sort_order: 'C' }, { id: 'a-done', project_id: 'api', group_key: 'completed', sort_order: 'C' }],
+      task: [
+        task('idea', { state_id: 'w-done' }),
+        task('drawn', { parent_id: 'idea', state_id: 'w-done' }),
+        task('drawing', { parent_id: 'idea', state_id: 'w-doing' }),
+        task('alone', { state_id: 'w-doing' }),
+      ],
+    } as any);
+    const at = () => Object.fromEntries(['idea', 'drawn', 'drawing', 'alone'].map((id) => [id, byId('task', id)!.state_id]));
+    const before = at();
+
+    // The sub-task ticked as well is still a part of the one above it.
+    const moved = moveTasksToProject(['drawing', 'idea', 'alone'], 'api');
+    assert.deepEqual(at(), { idea: 'a-backlog', drawn: 'a-done', drawing: 'a-wip', alone: 'a-backlog' });
+    moved.undo();
+    assert.deepEqual(at(), before);
+
+    // On its own it follows the task above it, which is already there.
+    moveTasksToProject(['idea'], 'api');
+    update('task', 'drawing', { project_id: 'web', state_id: 'w-doing' });
+    moveTasksToProject(['drawing'], 'api');
+    assert.equal(byId('task', 'drawing')!.state_id, 'a-wip');
   });
 
   it('reaches past a row that was already filed there', () => {

@@ -154,8 +154,13 @@ export function vocabularyOf(projectId: string): ProjectVocabulary {
     cycles: list('cycle'),
     modules: list('module'),
     defaultStateId: byId('project', projectId)?.default_state_id ?? null,
+    arrivalStateId: byId('project', projectId)?.arrival_state_id ?? null,
   };
 }
+
+/** Whether a task goes to a project because the task above it is there: no arrival of its own. See `landingState`. */
+export const followsParent = (task: Task, projectId: string): boolean =>
+  byId('task', task.parent_id)?.project_id === projectId;
 
 /**
  * Everything about a task that a move decides, as one patch.
@@ -266,7 +271,8 @@ export function moveTasksToProject(taskIds: string[], projectId: string, also?: 
     carried.set(row.id, carryFields(row, projectId));
     left.push(leftBehind(row, from(row.project_id), to));
     update('task', row.id, {
-      ...relocate(row, from(row.project_id), to),
+      // Its parent is before it in this list and has been written by now.
+      ...relocate(row, from(row.project_id), to, followsParent(row, projectId)),
       ...more.get(row.id),
       project_id: projectId,
       sort_order: previous,

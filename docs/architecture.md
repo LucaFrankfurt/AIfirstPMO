@@ -208,7 +208,7 @@ framework: the whole stylesheet is ~35 kB and there is no build-time class gener
 ### The dashboard
 
 `/dashboard` is a screen of tiles each person chooses and orders — their open
-and overdue tasks, what can be sold today, what on the roadmap needs a look,
+and overdue tasks, the lists *All work* has a tab for, what can be sold today, what on the roadmap needs a look,
 budgets and KPIs worst first, the incidents still going, the decisions still
 open with whether they have voted, and their next meetings. It is the kernel's
 (`kernel/dashboard`), and it knows none of the areas it draws from: each area

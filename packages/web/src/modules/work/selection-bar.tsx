@@ -6,7 +6,7 @@
  */
 import { useMemo } from 'react';
 import type { Task } from '@kolibri/shared';
-import { PRIORITIES, coversProject, labelApplies } from '@kolibri/shared';
+import { PRIORITIES, coversProject, labelApplies, mayEnter } from '@kolibri/shared';
 import { priorityKey, useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { remove, restore } from '../../kernel/sync/mutations';
 import { useChangeTasks } from './use-gate';
@@ -14,7 +14,8 @@ import { byId, list, useQuery } from '../../kernel/sync/store';
 import { useMembers, useSession } from '../../kernel/identity/session';
 import type { Selection } from '../../kernel/design-system/selection';
 import { askable } from './review';
-import { useLabels, useRefile, useStates } from './task-parts';
+import { choicesFor, columnsOf, namesakes, type Choice } from './choices';
+import { useCycles, useLabels, useRefile, useStates } from './task-parts';
 import { TaskExtras } from './task-extras';
 import { Button } from '../../kernel/design-system/ui/button';
 import { Avatar } from '../../kernel/design-system/ui/avatar';
@@ -33,32 +34,35 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
   const toast = useToast();
   const { confirm, dialog } = useConfirm();
   const members = useMembers();
-  const { workspaceId } = useSession();
+  const { workspaceId, role } = useSession();
   const refile = useRefile();
   const change = useChangeTasks();
 
   const selected = useMemo(() => tasks.filter((task) => selection.has(task.id)), [tasks, selection]);
-  // One project, or several? Everything project-scoped hangs off this answer.
   const projectIds = new Set(selected.map((task) => task.project_id));
   const soleProject = projectIds.size === 1 ? [...projectIds][0] : undefined;
 
-  const states = useStates(soleProject);
+  /*
+   * What the selection can be given out of its projects' own words.
+   *
+   * Columns, labels and cycles belong to a project, and over a selection from
+   * several this bar used to offer none of them: forty tasks from five projects
+   * could not be moved to "Done" together, which is what somebody cleaning up
+   * across projects is there to do. They are matched by name (`choicesFor`),
+   * and one that only some of the projects have says how many of the tasks it
+   * is for — before it is pressed, and after.
+   */
+  const states = columnsOf(useStates(soleProject)).filter((state) => mayEnter(state.allowed_roles, role));
   // What a task may be given: not a label kept for the wiki (`labelApplies`).
   // What can be taken off is whatever the selection carries, whatever its
   // scope — a label switched to pages-only is still on the tasks it was on.
   const everyLabel = useLabels(soleProject);
   const labels = everyLabel.filter((label) => labelApplies(label, 'task'));
   const carried = everyLabel.filter((label) => selected.some((task) => (task.labels ?? []).includes(label.id)));
-  const cycles = useQuery(
-    () => (soleProject ? list('cycle', (cycle) => coversProject(cycle, soleProject)) : []),
-    [soleProject],
-  );
+  const cycles = useCycles(soleProject);
   /*
-   * Where the selection could go — and the one menu here that does *not* need
-   * the rows to share a project. State, labels and a cycle are a project's own
-   * vocabulary and mean nothing across two; "file all of this over there" is
-   * the same instruction whatever the rows start out as, and a mixed selection
-   * is exactly when somebody is tidying up.
+   * Where the selection could go. "File all of this over there" is the same
+   * instruction whatever the rows start out as.
    *
    * The project they are all already in is left out, the way the picker on one
    * task leaves out its own. Across two there is no such project to leave out,
@@ -99,6 +103,24 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
 
   const count = selected.length;
 
+  /**
+   * One word to all of them, as each project has it.
+   *
+   * The ones whose project has none by that name stay as they are, and the line
+   * says how many: "Changed 3 tasks" over a selection of five is a number that
+   * makes somebody go and look for the other two.
+   */
+  const choose = <T extends { id: string; name: string }>(choice: Choice<T>, patch: (task: Task, row: T) => Record<string, unknown>) => {
+    change(selected, (task) => {
+      const row = choice.of(task);
+      return row ? patch(task, row) : {};
+    }, (changed) => t('select.applied', { count: changed }), choice.fits < count ? t('select.leftOut', { count: count - choice.fits, name: choice.name }) : undefined);
+    selection.clear();
+  };
+  /** "3 of 5" on a row that is not for all of them. */
+  const fitting = (choice: Choice<unknown>): string | undefined =>
+    (choice.fits < count ? t('select.someOf', { count: choice.fits, total: count }) : undefined);
+
   /*
    * What the whole selection already holds, marked the way a single task's
    * picker marks it — and only when *every* row holds it, the same rule the
@@ -107,12 +129,14 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
    */
   const all = (holds: (task: Task) => boolean): boolean => selected.every(holds);
 
-  const stateItems: MenuItem[] = states.map((state) => ({
-    id: state.id,
-    label: state.name,
-    icon: <StateDot group={state.group_key} color={state.color} />,
-    selected: all((task) => task.state_id === state.id),
-    onSelect: () => applyToAll({ state_id: state.id }),
+  const inProject = (row: { project_id?: string | null }, projectId: string) => !row.project_id || row.project_id === projectId;
+  const stateItems: MenuItem[] = choicesFor(selected, states, inProject).map((choice) => ({
+    id: choice.id,
+    label: choice.name,
+    hint: fitting(choice),
+    icon: <StateDot group={choice.first.group_key} color={choice.first.color} />,
+    selected: all((task) => task.state_id === choice.of(task)?.id),
+    onSelect: () => choose(choice, (_task, state) => ({ state_id: state.id })),
   }));
 
   const priorityItems: MenuItem[] = PRIORITIES.map((priority) => ({
@@ -183,10 +207,11 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
       label: t('select.addLabelSection'),
       icon: <Icon name="plus" size={14} />,
       search: labels.length > 8,
-      items: labels.map((label) => ({
-        id: label.id,
-        label: label.name,
-        onSelect: () => applyToAll((task) => ({ labels: [...new Set([...(task.labels ?? []), label.id])] })),
+      items: choicesFor(selected, labels, inProject).map((choice) => ({
+        id: choice.id,
+        label: choice.name,
+        hint: fitting(choice),
+        onSelect: () => choose(choice, (task, label) => ({ labels: [...new Set([...(task.labels ?? []), label.id])] })),
       })),
     },
     {
@@ -194,20 +219,22 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
       label: t('select.removeLabelSection'),
       icon: <Icon name="close" size={14} />,
       search: carried.length > 8,
-      items: carried.map((label) => ({
-        id: `remove-${label.id}`,
-        label: label.name,
-        onSelect: () => applyToAll((task) => ({ labels: (task.labels ?? []).filter((id) => id !== label.id) })),
+      // Every label by that name: a task may wear its project's or the workspace's.
+      items: namesakes(carried).map(({ id: first, name, ids }) => ({
+        id: `remove-${first}`,
+        label: name,
+        onSelect: () => applyToAll((task) => ({ labels: (task.labels ?? []).filter((id) => !ids.includes(id)) })),
       })),
     },
   ];
 
   const cycleItems: MenuItem[] = [
-    ...cycles.map((cycle) => ({
-      id: cycle.id,
-      label: cycle.name,
-      selected: all((task) => task.cycle_id === cycle.id),
-      onSelect: () => applyToAll({ cycle_id: cycle.id }),
+    ...choicesFor(selected, cycles, coversProject).map((choice) => ({
+      id: choice.id,
+      label: choice.name,
+      hint: fitting(choice),
+      selected: all((task) => !!task.cycle_id && task.cycle_id === choice.of(task)?.id),
+      onSelect: () => choose(choice, (_task, cycle) => ({ cycle_id: cycle.id })),
     })),
     {
       id: 'none', section: t('select.clearSection'), label: t('select.noCycle'),
@@ -226,25 +253,17 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
         {/* Each is named out loud as well as in words: on a phone the words are
             hidden and a row of icons is what is left, which a screen reader
             read as "button, button, button". */}
-        {soleProject ? (
-          <>
-            <MenuButton variant="secondary" size="sm" label={t('task.state')} items={stateItems} search={states.length > 8}>
-              <StateDot /> <span className="hide-sm">{t('task.state')}</span>
-            </MenuButton>
-            <MenuButton variant="secondary" size="sm" label={t('task.labels')} items={labelItems} search={labels.length > 8}>
-              <Icon name="tag" size={14} /> <span className="hide-sm">{t('task.labels')}</span>
-            </MenuButton>
-            {cycles.length > 0 && (
-              <MenuButton variant="secondary" size="sm" label={t('task.cycle')} items={cycleItems}>
-                <Icon name="cycle" size={14} /> <span className="hide-sm">{t('task.cycle')}</span>
-              </MenuButton>
-            )}
-          </>
-        ) : (
-          // Saying why is better than an action that silently does nothing.
-          <span className="text-muted hide-sm text-label">{t('select.mixedProjects')}</span>
+        <MenuButton variant="secondary" size="sm" label={t('task.state')} items={stateItems} search={stateItems.length > 8}>
+          <StateDot /> <span className="hide-sm">{t('task.state')}</span>
+        </MenuButton>
+        <MenuButton variant="secondary" size="sm" label={t('task.labels')} items={labelItems} search={labels.length > 8}>
+          <Icon name="tag" size={14} /> <span className="hide-sm">{t('task.labels')}</span>
+        </MenuButton>
+        {cycleItems.length > 1 && (
+          <MenuButton variant="secondary" size="sm" label={t('task.cycle')} items={cycleItems} search={cycleItems.length > 9}>
+            <Icon name="cycle" size={14} /> <span className="hide-sm">{t('task.cycle')}</span>
+          </MenuButton>
         )}
-
         <MenuButton variant="secondary" size="sm" label={t('task.priority')} items={priorityItems}>
           <Icon name="bolt" size={14} /> <span className="hide-sm">{t('task.priority')}</span>
         </MenuButton>

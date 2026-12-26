@@ -55,23 +55,32 @@ export function ReviewerPicker({ task }: { task: Task }) {
 function useAnswer(task: Task): {
   approve?: () => void; back?: () => void; dialog: ReactNode;
 } {
-  const t = useT();
+  const { t, locale } = useI18n();
   const toast = useToast();
   const me = useMe();
   const { role } = useSession();
   const [asking, setAsking] = useState<State | null>(null);
   const answers = useQuery(() => answersFor(task, role), [task, role]);
-  const said = (key: 'review.approved' | 'review.sentBack', column: State, undo: () => void) =>
-    toast(t(key, { task: task.identifier, state: column.name }), { label: t('action.undo'), run: undo });
+  const change = useChangeTasks();
+  /** Whether the column will not have the task, having said why. */
+  const kept = (column: State): boolean => {
+    const asked = gate([task], () => ({ state_id: column.id }));
+    if (asked.kept.length) toast(gateSentence(asked, t, locale));
+    return asked.kept.length > 0;
+  };
   return {
-    approve: answers?.approve && (() => said('review.approved', answers.approve!, approve(task, answers.approve!))),
-    back: answers?.back && (() => setAsking(answers.back!)),
+    approve: answers?.approve && (() => {
+      change([task], { state_id: answers.approve!.id }, () => t('review.approved', { task: task.identifier, state: answers.approve!.name }));
+    }),
+    // Asked before the sentence is written: one that cannot be sent is one written for nothing.
+    back: answers?.back && (() => { if (!kept(answers.back!)) setAsking(answers.back!); }),
     dialog: asking && (
       <WhatIsMissing
         task={task} onClose={() => setAsking(null)}
         onSend={(sentence) => {
           setAsking(null);
-          said('review.sentBack', asking, sendBack(task, asking, sentence, me));
+          const undo = sendBack(task, asking, sentence, me);
+          toast(t('review.sentBack', { task: task.identifier, state: asking.name }), { label: t('action.undo'), run: undo });
         }}
       />
     ),

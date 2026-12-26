@@ -299,7 +299,7 @@ always called it. `billing` still works and is documented as the older spelling.
 |---|---|
 | `list_workspaces` | workspaces this token can reach, with the caller's role |
 | `list_projects` | projects with open/done task counts |
-| `list_tasks` | filter by `project`, `state` (name or group), `assignee` (`"me"` works), `priority`, `label`, `cycle` (`"current"` works), `module`, `due_before`, `query`. With a `project`, `cycle` is looked up among the cycles that cover it; without one, every cycle of that name — or every one running, for `"current"` — counts |
+| `list_tasks` | filter by `project`, `state` (name or group), `assignee` (`"me"` works), `priority`, `label`, `cycle` (`"current"` works), `module`, `due_before`. `query` is a line in the app's filter language ([query.md](./query.md)): plain words search, `created_by = me AND quiet > 14` asks, and a filter word that does not exist is refused with the one that was probably meant. `list` is one of the ready lists of open work (`unassigned`, `stuck`, `blocked`, `review`, `overdue`), the same rows as the tab on *All work* and its dashboard tile. Without a `project`, archived projects are left out. With one, `cycle` is looked up among the cycles that cover it; without one, every cycle of that name — or every one running, for `"current"` — counts |
 | `get_task` | one task with description, reviewer, sub-tasks, relations in both directions (only to tasks the caller can see), comments, attachments and recent activity |
 | `search` | full text across tasks, pages, projects, comments, cycles, modules — and connected mailboxes, which answer for themselves. Words match as prefixes, `"quoted words"` as a phrase, `-word` excludes, and `WEB-12` puts that task first |
 | `list_cycles` | sprints with `total`/`done` counts |
@@ -320,7 +320,7 @@ always called it. `billing` still works and is documented as the older spelling.
 | `list_time` | logged time, narrowed by task, project, date range or `mine`, with the total |
 | `list_members` | people with role and open task count |
 | `list_labels` | labels with the count of open tasks carrying each; `project` narrows to that project's own plus the workspace-wide ones |
-| `list_states` | a project's workflow states in board order, each with its `group`, colour, task count, and which one is the default — and `needs` where a column asks for something before a task comes in |
+| `list_states` | a project's workflow states in board order, each with its `group`, colour, task count, which one is the default, `takes_arrivals` on the one the project has named for work moved in, and `needs` where a column asks for something before a task comes in |
 | `list_page_statuses` | how finished a page may be, in the workspace's own words and order. The names belong to the workspace; `kind` — `draft`, `review`, `final` or `superseded` — is what the product reads, so an assistant told "mark it final" has a word to resolve against |
 | `list_attachments` | files on a task, a page, a decision or anything else with a Files section, with the URL to fetch each |
 | `get_attachment` | the file itself — **an image comes back as an image**, so a screenshot on a task can actually be looked at |
@@ -576,7 +576,7 @@ is inclusive to the end of the day it names.
 | Tool | Notes |
 |---|---|
 | `create_task` | project + title required — unless `quick_add` carries both; **labels that do not exist yet are created**, which is why `list_labels` is worth calling first. A `cycle` (`"current"` works) is looked up among the cycles that cover the task's project, and one that matches none is refused rather than dropped. When nobody is assigned the answer carries a `note` saying so and naming the project's lead, so the assistant can ask who takes it |
-| `update_task` | any field, including `state`, `assignees`, `reviewer`, `cycle`, `module`, `due_date`, `archived` — and `project`, which **files the task under another project**: it lands in the column that means the same there (the one by the same name, where several do), keeps the workspace's labels and any the destination has by the same word, keeps a cycle or module that covers the destination and loses one that does not, its sub-tasks follow it, and its identifier does not change. Anything else in the same call is read against the project it is moving *to*, so `{project: "API", state: "Doing"}` means the destination's column. A container is refused out loud, because it holds projects rather than tasks. A `cycle` is looked up among the cycles that cover the task's project, and a cycle or assignee it cannot find, or `assignees`, `labels` or `archived` of the wrong type, is refused rather than cleared. `reviewer` is the one person asked to look at it, by name, email or id, and `null` for nobody; somebody who cannot open the project is refused |
+| `update_task` | any field, including `state`, `assignees`, `reviewer`, `cycle`, `module`, `due_date`, `archived` — and `project`, which **files the task under another project**: it lands in the column the project has named for arrivals, or else in the one that means the same there (the one by the same name, where several do), keeps the workspace's labels and any the destination has by the same word, keeps a cycle or module that covers the destination and loses one that does not, its sub-tasks follow it, and its identifier does not change. Anything else in the same call is read against the project it is moving *to*, so `{project: "API", state: "Doing"}` means the destination's column. A container is refused out loud, because it holds projects rather than tasks. A `cycle` is looked up among the cycles that cover the task's project, and a cycle or assignee it cannot find, or `assignees`, `labels` or `archived` of the wrong type, is refused rather than cleared |
 | `create_tasks_batch` | up to 100 tasks in one call, as **one transaction** — a rejected entry takes the whole batch with it, so a retry cannot double what already went in. One `note` for the batch when some of them have nobody on them |
 | `create_task_relation` | `blocks`, `blocked_by`, `relates_to`, `duplicates`, `duplicated_by` — written once, in the direction given |
 | `upload_attachment` | base64 bytes onto a task, a page or anything else with a Files section |
@@ -584,7 +584,7 @@ is inclusive to the end of the day it names.
 | `create_state` / `update_state` | add a board column, or change its name, colour, group or WIP limit |
 | `update_cycle` / `delete_cycle` | edit a sprint's dates, name and which projects run it; deleting is soft and keeps the tasks |
 | `create_label` / `update_label` | a label made on purpose, with a colour — refused if one by that name is already usable in scope. `applies_to` keeps it to `tasks` or `pages` (`all` when left out); a label kept for pages is never matched when a task is labelled by name, and naming one by id there is refused |
-| `update_project` | name, icon, description, status, lead, dates, archived — **not** the key. The lead is changed by the current one or by an admin; a project without one is anybody's to take |
+| `update_project` | name, icon, description, status, lead, dates, archived, and `arrival_state`, the column work moved in from another project starts in (null: the one that matches) — **not** the key. The lead is changed by the current one or by an admin; a project without one is anybody's to take |
 | `delete_task` | soft delete, flagged `destructiveHint` for clients that confirm — as is every tool that loses something, which is a flag on the tool now rather than one tool's name |
 | `comment_task` | markdown; notifies assignees and subscribers |
 | `create_project` | includes the default workflow states and labels |
@@ -1042,7 +1042,7 @@ are checked.
 would strip it from the tasks in every *other* project that already carry it, and deleting a label is
 a different act that should not happen by implication.
 
-`update_project` takes name, icon, description, status, lead, dates and archived. It does **not** take
+`update_project` takes name, icon, description, status, lead, dates, archived and the column for arrivals. It does **not** take
 the key, deliberately. A key is the prefix of every identifier the project has ever minted, so
 changing it does not rename `WEB-42` — it leaves that task named after a prefix the project no longer
 has. The settings screen allows it because a person doing it is looking at the project; that is not

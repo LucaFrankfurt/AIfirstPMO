@@ -22,7 +22,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   excerpt, identifiersIn, matchesTerms, pageExcerpt, parseTerms, passesFilters, pathOf, printQuery,
-  termsKey, type StateGroup, type Task,
+  termsKey, type Task,
 } from '@kolibri/shared';
 import { Header } from '../../design-system/chrome';
 import { TaskRow } from '../../../modules/work/task-parts';
@@ -38,10 +38,10 @@ import {
   narrowsByFilter, onlyWorkCanAnswer, readQuery, removeFacet, TRIGGER_OF,
   type Facet,
 } from '../search-query';
-import { FACET_LABEL, SearchBox, useFacetOptions, useVocabulary } from '../search-box';
-// A route composes: the horizon `due = week` means is the one *My work* puts a
-// figure on, and a second count of seven days is a second answer to it.
-import { HORIZON_DAYS, shiftDay, today } from '../../design-system/format';
+import { FACET_LABEL, QueryErrors, SearchBox, useFacetOptions, useVocabulary } from '../search-box';
+// A route composes: what a filter asks beside the task — how far ahead "this
+// week" looks, what is blocked — is answered here as it is on every list.
+import { viewLookup } from '../../../modules/work/lookup';
 import { useSession } from '../../identity/session';
 import { pageBody } from '../../../kernel/design-system/ui/page';
 
@@ -154,10 +154,6 @@ export function Search() {
   // The filter as text, which is a stable key for it and is already the one
   // answer to "do these two mean the same thing".
   const filterKey = useMemo(() => printQuery(filters, vocabulary), [filters, vocabulary]);
-  const at = useMemo(
-    () => ({ groupOf: (id: string) => byId('state', id)?.group_key as StateGroup | undefined, day: today(), horizon: shiftDay(today(), HORIZON_DAYS) }),
-    [filterKey],
-  );
   const wordKey = termsKey(terms);
   /**
    * Whether anything was asked *for*, as opposed to asked against.
@@ -193,6 +189,7 @@ export function Search() {
 
   const tasks = useQuery(() => {
     if (!asked) return [];
+    const at = viewLookup();
     const titled = (task: Task) => matchesTerms(`${task.identifier} ${task.title}`, terms);
     return list('task', (task) => task.workspace_id === workspaceId && !task.archived
       && passesFilters(task, filters, at)
@@ -209,6 +206,7 @@ export function Search() {
   // whether it passed the filters is the actual question.
   const scope = useQuery(() => {
     if (!workOnly) return null;
+    const at = viewLookup();
     return new Set(list('task', (task) => task.workspace_id === workspaceId && !task.archived
       && passesFilters(task, filters, at)).map((task) => task.id));
   }, [workspaceId, filterKey, workOnly]);
@@ -350,6 +348,7 @@ export function Search() {
           value={input}
           onChange={setInput}
           options={options}
+          wrong={errors.length > 0}
           // Enter on `FEE-1` opens FEE-1. Nothing else answers to Enter, because
           // the results are already on screen: there is no "go" to press.
           onSubmit={() => exact[0] && openTask({ id: exact[0].id })}
@@ -359,16 +358,7 @@ export function Search() {
             in the task header — one language means one answer when it is typed
             wrongly, not a sentence that is explained on one screen and silently
             ignored on the other. The rest of the line still searches. */}
-        {errors.length > 0 && (
-          <ul className="mb-0 mt-2 list-none p-0 text-label text-danger">
-            {errors.map((error) => (
-              <li key={`${error.at}-${error.message}`} className="mb-1 flex items-start gap-1.5">
-                <Icon name="bolt" size={13} />
-                <span>{error.message}</span>
-              </li>
-            ))}
-          </ul>
-        )}
+        <QueryErrors errors={errors} className="mb-0 mt-2 p-0" />
 
         {facets.length > 0 && (
           <div className="mt-2.5 flex flex-wrap items-center gap-1.5">

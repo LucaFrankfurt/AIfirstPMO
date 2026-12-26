@@ -37,7 +37,7 @@ export type ColumnGroup = (typeof COLUMN_GROUPS)[number];
 const plain = (text: string): string =>
   text.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
-/** Whole words or phrases; a `*` at the end stands for whatever ending the word takes. */
+/** Whole words or phrases; a `*` stands for whatever ending the word takes. */
 const says = (phrases: readonly string[]): RegExp => {
   const one = (phrase: string) => `${plain(phrase)}${phrase.endsWith('*') ? '\\p{L}*' : ''}`;
   return new RegExp(`(?:^| )(?:${phrases.map(one).join('|')})(?: |$)`, 'u');

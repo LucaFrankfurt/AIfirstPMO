@@ -228,7 +228,7 @@ function applyTaskInvariants(values: Record<string, unknown>, existing: Row | un
  * column in another project" means.
  */
 export function vocabularyOf(projectId: string): ProjectVocabulary {
-  const project = get<Row>(`SELECT workspace_id, default_state_id FROM projects WHERE id = ?`, projectId);
+  const project = get<Row>(`SELECT workspace_id, default_state_id, arrival_state_id FROM projects WHERE id = ?`, projectId);
   const shared = (table: 'cycles' | 'modules') => all<Row>(
     `SELECT id, project_id, projects FROM ${table} WHERE workspace_id = ? AND deleted_at IS NULL`, project?.workspace_id ?? null,
   ).map((row) => ({ id: String(row.id), project_id: asId(row.project_id), projects: parseIds(row.projects) }));
@@ -247,6 +247,7 @@ export function vocabularyOf(projectId: string): ProjectVocabulary {
     cycles: shared('cycles'),
     modules: shared('modules'),
     defaultStateId: asId(project?.default_state_id),
+    arrivalStateId: asId(project?.arrival_state_id),
   };
 }
 /**
@@ -364,6 +365,16 @@ function cascadeTask(task: Row, restoring: boolean, opts: WriteOpts): void {
 }
 
 /**
+ * Whether a task goes to a project because the task above it is there.
+ *
+ * Asked of the parent's row rather than handed down by `followParent`: by the
+ * time that walk reaches a sub-task its parent has been written, and a sub-task
+ * a device files after its parent looks exactly the same from here.
+ */
+export const followsParent = (parentId: unknown, destination: string): boolean => !!asId(parentId)
+  && get<Row>(`SELECT project_id FROM tasks WHERE id = ? AND deleted_at IS NULL`, parentId)?.project_id === destination;
+
+/**
  * A task that changed projects, and everything on it that belonged to the old
  * one.
  *
@@ -414,7 +425,7 @@ function settleProjectMove(
     cycle_id: asId(effective('cycle_id')),
     module_id: asId(effective('module_id')),
   };
-  const landing = relocate(task, from, to);
+  const landing = relocate(task, from, to, followsParent(effective('parent_id'), destination));
   const settle = (field: string, value: unknown) => { values[field] = value; forced[field] = value; };
 
   if (landing.state_id !== asId(effective('state_id'))) settle('state_id', landing.state_id);

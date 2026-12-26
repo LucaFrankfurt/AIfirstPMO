@@ -23,17 +23,21 @@
  * the reader's own tasks; neither is written in the view, so neither is known
  * here, and a view read outside the app has both in it.
  *
+ * A project that has been archived is put away, and work across the workspace
+ * leaves its tasks out, as *All work* does. Naming the project still reads it.
+ *
  * **Every view is read by somebody.** `reader` is required, and it answers two
  * questions the filters cannot: which projects may be looked into, and whose
  * day "overdue" is counted from. It is a field here rather than a filter at
  * each caller because a caller can forget a filter.
  */
 import {
-  addDays, HORIZON_DAYS, viewFilter, type FieldKind, type Filters, type StateGroup, type Task,
+  addDays, HORIZON_DAYS, isDoneGroup, labelApplies, viewFilter, waitOf,
+  type FieldKind, type Filters, type QueryVocabulary, type StateGroup, type Task, type ViewLookup,
 } from '@kolibri/shared';
 import { todayFor } from '../../kernel/i18n/i18n.ts';
 import { all, each, get, type Row } from '../../kernel/platform/db/index.ts';
-import { canSeeProject, serialize } from '../../kernel/write-path/repo.ts';
+import { canSeeProject, parseIds, serialize } from '../../kernel/write-path/repo.ts';
 
 export interface ViewQuery {
   /** Everything is scoped to one workspace, always. */
@@ -106,8 +110,16 @@ export const readFilters = (raw: unknown): Filters => {
     field: clausesOf(field, Object.keys(field)),
     ...(typeof parsed.text === 'string' ? { text: parsed.text } : {}),
     ...(typeof parsed.due === 'string' ? { due: parsed.due as Filters['due'] } : {}),
+    ...(typeof parsed.blocked === 'boolean' ? { blocked: parsed.blocked } : {}),
+    ...(parsed.subtasks === 'open' || parsed.subtasks === 'none' ? { subtasks: parsed.subtasks } : {}),
+    ...daysOf(parsed),
   };
 };
+
+/** The two clauses that count days. Anything that is not a number of them is nothing asked. */
+const daysOf = (parsed: Record<string, unknown>): Pick<Filters, 'quiet' | 'waiting'> => Object.fromEntries(
+  (['quiet', 'waiting'] as const).filter((key) => Number(parsed[key]) > 0).map((key) => [key, Number(parsed[key])]),
+);
 
 /**
  * What a view asks about that a task does not carry: the stored answers to the
@@ -131,6 +143,79 @@ function fieldLookup(workspaceId: string, filters: Filters) {
   };
 }
 
+/** Everything in a workspace this person may open, archived projects with it. */
+const opened = (workspaceId: string, reader: string): Row[] =>
+  all<Row>(`SELECT id, archived FROM projects WHERE workspace_id = ? AND deleted_at IS NULL`, workspaceId)
+    .filter((row) => canSeeProject(reader, String(row.id)));
+
+/**
+ * What a filter asks beside the task, answered for one reader.
+ *
+ * The same answers `viewLookup` in the client gives out of its mirror, and out
+ * of the same rows: only what this person may open. A task held up by one in a
+ * project they are not in has no blocker on any of their devices, and a count
+ * that knew better would be a number nobody can find the tasks to.
+ *
+ * The rule engine has its own reading of these in `automation/facts.ts`, which
+ * has nobody to leave out: a rule runs for the workspace.
+ */
+export function viewLookup(workspaceId: string, reader: string, filters: Filters): ViewLookup {
+  const day = todayFor(reader);
+  const once = <T>(make: () => T) => { let made: T | undefined; return () => (made ??= make()); };
+  // A column that was deleted has no group on any device, so it has none here.
+  const groups = once(() => new Map(
+    all<Row>(`SELECT id, group_key FROM states WHERE workspace_id = ? AND deleted_at IS NULL`, workspaceId)
+      .map((row) => [String(row.id), row.group_key as StateGroup]),
+  ));
+  const unfinished = once(() => {
+    const mine = new Set(opened(workspaceId, reader).map((row) => String(row.id)));
+    return new Map(all<Row>(
+      `SELECT id, project_id, parent_id, state_id FROM tasks WHERE workspace_id = ? AND deleted_at IS NULL AND archived = 0`, workspaceId,
+    ).filter((row) => mine.has(String(row.project_id)) && !isDoneGroup(groups().get(String(row.state_id))))
+      .map((row) => [String(row.id), row]));
+  });
+  const blocked = once(() => new Set(
+    all<Row>(`SELECT kind, task_id, related_task_id FROM task_relations WHERE workspace_id = ? AND deleted_at IS NULL`, workspaceId)
+      .map((row) => waitOf(row as unknown as Parameters<typeof waitOf>[0]))
+      .filter((wait) => wait && unfinished().has(wait.blocker)).map((wait) => wait!.waiting),
+  ));
+  const parents = once(() => new Set([...unfinished().values()].map((row) => String(row.parent_id ?? ''))));
+  return {
+    groupOf: (stateId) => groups().get(stateId),
+    day,
+    horizon: addDays(day, HORIZON_DAYS),
+    blocked: (taskId) => blocked().has(taskId),
+    openSubtasks: (taskId) => parents().has(taskId),
+    ...fieldLookup(workspaceId, filters),
+  };
+}
+
+/** What names mean to this person: the words a filter written as text may use. The client's own is `useVocabulary`. */
+export function queryVocabulary(workspaceId: string, reader: string): QueryVocabulary {
+  const mine = new Set(opened(workspaceId, reader).map((row) => String(row.id)));
+  const named = (table: 'states' | 'labels' | 'cycles' | 'modules') => all<Row>(
+    `SELECT * FROM ${table} WHERE workspace_id = ? AND deleted_at IS NULL`, workspaceId,
+  ).filter((row) => {
+    // One shared by several projects is known to whoever is in one of them.
+    const where = [row.project_id, ...parseIds(row.projects)].filter(Boolean);
+    return !where.length || where.some((id) => mine.has(String(id)));
+  })
+    .map((row) => ({ ...row, id: String(row.id), name: String(row.name ?? '') }));
+  return {
+    meId: reader,
+    states: named('states') as QueryVocabulary['states'],
+    labels: named('labels').filter((row) => labelApplies(row as unknown as Parameters<typeof labelApplies>[0], 'task')),
+    cycles: named('cycles'),
+    modules: named('modules'),
+    projects: all<Row>(`SELECT id, key, name FROM projects WHERE workspace_id = ? AND deleted_at IS NULL`, workspaceId)
+      .filter((row) => mine.has(String(row.id))) as unknown as QueryVocabulary['projects'],
+    people: all<Row>(
+      `SELECT u.id, u.name, u.email FROM workspace_members m JOIN users u ON u.id = m.user_id
+        WHERE m.workspace_id = ? AND m.deleted_at IS NULL AND u.deleted_at IS NULL`, workspaceId,
+    ) as unknown as QueryVocabulary['people'],
+  };
+}
+
 /**
  * The tasks a view resolves to, with their state's name and group alongside.
  *
@@ -143,10 +228,9 @@ export function tasksMatching(query: ViewQuery): Row[] {
 
   // Settled before any task is read, so that a task in a project the reader may
   // not open neither reaches the result nor uses up a place in the limit.
-  const projects = (query.projectId
-    ? [query.projectId]
-    : all<Row>(`SELECT id FROM projects WHERE workspace_id = ?`, workspaceId).map((row) => String(row.id))
-  ).filter((id) => canSeeProject(reader, id));
+  const projects = query.projectId
+    ? [query.projectId].filter((id) => canSeeProject(reader, id))
+    : opened(workspaceId, reader).filter((row) => !row.archived).map((row) => String(row.id));
   if (!projects.length) return [];
 
   // Lists go in as one JSON parameter: the statement stays the same however
@@ -177,14 +261,7 @@ export function tasksMatching(query: ViewQuery): Row[] {
     params.push(JSON.stringify(filters.group));
   }
 
-  const day = todayFor(reader);
-  const groups = new Map<string, StateGroup | undefined>();
-  const inView = viewFilter(filters, {
-    groupOf: (stateId) => groups.get(stateId),
-    day,
-    horizon: addDays(day, HORIZON_DAYS),
-    ...fieldLookup(workspaceId, filters),
-  });
+  const inView = viewFilter(filters, viewLookup(workspaceId, reader, filters));
 
   const limit = Math.min(Math.max(1, query.limit ?? 500), 2000);
   const out: Row[] = [];
@@ -201,7 +278,6 @@ export function tasksMatching(query: ViewQuery): Row[] {
       ORDER BY ${query.orderBy === 'due_date' ? 't.due_date, t.sort_order' : 't.sort_order'}`,
     ...params,
   )) {
-    groups.set(String(row.state_id), (row.group_key as StateGroup | null) ?? undefined);
     if (!inView(serialize('task', row) as unknown as Task)) continue;
     out.push(row);
     if (out.length === limit) break;

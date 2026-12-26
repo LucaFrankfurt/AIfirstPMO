@@ -358,6 +358,16 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
         ))}
         <p className="text-label text-muted mt-1">{t('state.wipLimitHint')}</p>
         <p className="text-label text-muted mb-2">{t('state.allowedHint')}</p>
+        <div className={cn(formField, 'mt-3 max-w-sm')}>
+          <label htmlFor="s-arrivals">{t('project.arrivals')}</label>
+          {/* A column that has since been deleted is not in the list, and nothing goes there. */}
+          <Select id="s-arrivals" value={states.some((state) => state.id === project.arrival_state_id) ? project.arrival_state_id! : ''}
+            onChange={(event) => update('project', projectId, { arrival_state_id: event.target.value || null })}>
+            <option value="">{t('project.arrivalsSame')}</option>
+            {states.map((state) => <option key={state.id} value={state.id}>{state.name}</option>)}
+          </Select>
+          <span className="text-label text-muted">{t('project.arrivalsHint')}</span>
+        </div>
         {addingState ? (
           <div className="stack-card max-w-sm">
             <NewColumn projectId={projectId} states={states} onClose={() => setAddingState(false)} />

@@ -21,16 +21,20 @@ is: open AND cycle = none
 | Field | Also spelled | Values |
 |---|---|---|
 | `state` | `status` | A state's name |
-| `type` | `kind` | A work-item type |
 | `is` | `group` | `backlog` `unstarted` `started` `completed` `cancelled`, or `done` / `open` |
 | `priority` | `p` | `urgent` `high` `medium` `low` `none` |
 | `assignee` | `assigned` | A name, an email address, or `me` |
 | `reviewer` | | Whoever is asked to look at it: a name, an email address, or `me` |
+| `created_by` | `creator`, `author` | The same, and it can only be asked for: *not created by* is not something a view holds |
 | `label` | `tag` | A label's name |
 | `cycle` | `sprint` | A cycle's name |
 | `module` | `milestone` | A module's name |
 | `project` | | A key or a name |
 | `due` | | `overdue` `today` `week` `none` |
+| `blocked` | | `yes` or `no`: whether something unfinished stands in front of it |
+| `quiet` | `untouched` | Whole days since somebody last touched it: `quiet > 14` |
+| `waiting` | | Whole days in the column it is in: `waiting > 3` |
+| `subtasks` | | `open` or `none`: whether a part of it is still open |
 | `text` | `title`, `summary` | Anything |
 
 ## Operators
@@ -42,6 +46,7 @@ is: open AND cycle = none
 | `in (a, b)` | is one of |
 | `not in (a, b)` | is none of |
 | `~` | contains — text only |
+| `>` | at least so many whole days — `quiet` and `waiting` only |
 
 ## Joining clauses
 
@@ -80,6 +85,10 @@ and **the clauses that did parse are still applied**.
 
 The unresolved clause is kept rather than dropped, because a filter that quietly widens is worse
 than one that matches nothing and says which word is wrong.
+
+**A filter word that does not exist is an error too**, not a search: `priorty = high` answers
+*Unknown filter: priorty. Did you mean priority?* To search for something that looks like a
+filter, put it in quotes.
 
 ## It prints back
 

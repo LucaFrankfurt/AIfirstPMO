@@ -227,7 +227,7 @@ for (const [label, options] of MODES) {
   });
   if (!boardPageId) throw new Error('no board page to open — the seed built none');
 
-  const SCREENS = ['/', `/projects/${project}`, '/inbox', '/search?q=design', '/chat', '/pages', '/pages/tidy', '/pages/knowledge', '/pages/files', `/pages/${canvasId}`, `/pages/${boardPageId}`, '/teams', '/planner',
+  const SCREENS = ['/', '/work', `/projects/${project}`, '/inbox', '/search?q=design', '/chat', '/pages', '/pages/tidy', '/pages/knowledge', '/pages/files', `/pages/${canvasId}`, `/pages/${boardPageId}`, '/teams', '/planner',
     '/portfolio', '/settings', '/settings?tab=members', '/settings?tab=data', '/settings?tab=instance',
     '/mail', ['/settings?tab=mailboxes', openMailboxEditor],
     '/support', `/support/${conversationId}`, '/settings?tab=widgets', `/w/${widgetId}`, '/decisions', '/meetings', `/meetings/${meetingId}`, '/incidents', `/incidents/${incidentId}`, '/secrets',

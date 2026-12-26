@@ -155,6 +155,7 @@ export async function walkable(page, base) {
     ['project: board', `/projects/${project}`, showLayout('board')],
     // The last tab of the widest strip: where the active one goes off the end.
     ['project: settings', `/projects/${project}?tab=settings`],
+    ['all work', '/work'],
     ['inbox', '/inbox'],
     ['search', '/search?q=design'],
     ['chat', '/chat'],

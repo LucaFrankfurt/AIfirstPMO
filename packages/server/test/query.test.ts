@@ -96,6 +96,27 @@ describe('what a query can ask', () => {
     assert.equal(parse('due = none').filters.due, 'none');
   });
 
+  it('asks what stands in the way, and how long work has lain there', () => {
+    assert.equal(parse('blocked = yes').filters.blocked, true);
+    assert.equal(parse('blocked: no').filters.blocked, false);
+    assert.equal(parse('is: blocked').filters.blocked, true, 'which is how people ask for it');
+    assert.equal(parse('is != blocked').filters.blocked, false);
+    // Elapsed time: past fourteen days and at least fourteen days part ways for
+    // an instant, and both are the fourteen whole days the filter counts.
+    for (const said of ['quiet > 14', 'quiet >= 14', 'quiet: 14', 'untouched > 14d', 'quiet > 2w']) {
+      assert.deepEqual(parse(said), { filters: { quiet: 14 }, errors: [] }, said);
+    }
+    assert.equal(parse('waiting > 3').filters.waiting, 3);
+    assert.equal(parse('subtasks = open').filters.subtasks, 'open');
+    assert.equal(parse('subtasks != open').filters.subtasks, 'none');
+  });
+
+  it('asks who wrote it down, which is not who is on it', () => {
+    assert.deepEqual(parse('created_by = me').filters, { created_by: ['u-me'] });
+    assert.deepEqual(parse('creator in (me, "Ada Lovelace")').filters.created_by, ['u-me', 'u-ada']);
+    assert.deepEqual(parse('author = none').filters.created_by, ['']);
+  });
+
   it('treats bare words as a text search, which is what a filter box is for', () => {
     const { filters, errors } = parse('login loop');
     assert.deepEqual(errors, []);
@@ -164,6 +185,53 @@ describe('what it refuses, and how', () => {
     assert.match(errors[0].message, /overdue, today, week or none/);
   });
 
+  it('names a filter word nobody knows, and the one that was probably meant', () => {
+    // All of these used to become a search for their own words, find nothing,
+    // and look like an answer.
+    for (const [said, meant] of [
+      ['priorty = high', 'priority'], ['asignee in (me, none)', 'assignee'], ['priorty: high', 'priority'],
+      ['lable != bug', 'label'], ['updated < 14d', 'quiet'], ['reporter = me', 'created_by'], ['owner not in (me)', 'assignee'],
+    ]) {
+      const { filters, errors } = parse(`login ${said} AND due = today`);
+      assert.deepEqual(errors.map((error) => [error.code, error.vars.near]), [['unknownNear', meant]], said);
+      assert.match(errors[0].message, /^Unknown filter: \w+; did you mean \w+\?$/);
+      assert.equal(errors[0].at, 6, 'and points at the word');
+      assert.deepEqual(filters, { text: 'login', due: 'today' }, `${said}: its words are not a search, and the rest still counts`);
+    }
+  });
+
+  it('says what there is when nothing is near', () => {
+    const { filters, errors } = parse('zebra = 5');
+    assert.deepEqual(filters, {});
+    assert.equal(errors[0].code, 'unknown');
+    assert.match(errors[0].message, /Unknown filter: zebra\. There are state, .*quiet.* quotes to search/);
+  });
+
+  it('leaves a title alone, colon and all', () => {
+    for (const said of [
+      'login in safari', 'blocked in review', 'waiting in the queue', 'Fix: login', 'https://example.com/a', '"priorty = high"',
+      'author in residence', 'quiet not working',
+    ]) {
+      const { filters, errors } = parse(said);
+      assert.deepEqual(errors, [], said);
+      assert.deepEqual(Object.keys(filters), ['text'], said);
+    }
+  });
+
+  it('refuses what a view cannot hold, for the questions with one answer', () => {
+    const wrong = (text: string) => {
+      const { filters, errors } = parse(text);
+      assert.deepEqual(filters, {}, `${text} asked something all the same`);
+      return errors.map((error) => error.code);
+    };
+    assert.deepEqual(wrong('quiet < 3'), ['days'], 'touched lately is not something it can ask');
+    assert.deepEqual(wrong('quiet > soon'), ['days']);
+    assert.deepEqual(wrong('waiting > 0'), ['days']);
+    assert.deepEqual(wrong('blocked = maybe'), ['yesNo']);
+    assert.deepEqual(wrong('subtasks = 3'), ['subtasks']);
+    assert.deepEqual(wrong('created_by != me'), ['exclude']);
+  });
+
   it('notices a clause with nothing after the operator', () => {
     const { errors } = parse('state =');
     assert.match(errors[0].message, /needs something after/);
@@ -206,6 +274,11 @@ describe('printing one back', () => {
     round('due = overdue');
     round('cycle = none');
     round('reviewer in (me, none) AND reviewer != ada@example.com');
+    assert.equal(
+      round('subtasks = none AND waiting > 3 AND quiet >= 2w AND is: blocked AND creator in (me, none)'),
+      'created_by in (me, none) AND blocked = yes AND quiet > 14 AND waiting > 3 AND subtasks = none',
+    );
+    round('blocked = no AND created_by = "Ada Lovelace"');
   });
 
   it('survives it with a search in it, quotes and minus and all', () => {
@@ -311,6 +384,11 @@ describe('counting what a filter asks', () => {
     assert.equal(countFilters({ state: [] }), 0, 'an empty list asks nothing');
     assert.equal(countFilters({ field: undefined }), 0);
     assert.equal(countFilters({ state: ['s-done'], field: undefined }), 1);
+  });
+
+  it('counts a “no” as the answer it is', () => {
+    assert.equal(countFilters({ blocked: false }), 1);
+    assert.equal(countFilters({ blocked: true, quiet: 14, subtasks: 'open' }), 3);
   });
 
   it('counts each custom field rather than the object holding them', () => {

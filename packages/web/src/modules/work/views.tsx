@@ -1,27 +1,31 @@
-import { Fragment, useMemo, useState } from 'react';
-import type { Field, Filters, Layout, StateGroup, Task } from '@kolibri/shared';
+import { Fragment, useMemo, useState, type ReactNode } from 'react';
+import type { Field, Filters, Layout, Task } from '@kolibri/shared';
 import {
   FIELD_ANSWERED, FIELD_EMPTY, coversProject, emptyValue, fieldChoices, fieldValueId, labelApplies,
-  countFilters, formatFieldValue, isDoneGroup, isGroupable, orderKey,
-  PRIORITIES, readFieldValue, viewFilter,
+  countFilters, daysSince, formatFieldValue, isDoneGroup, isGroupable, orderKey,
+  PRIORITIES, readFieldValue,
 } from '@kolibri/shared';
+import { now } from '../../kernel/sync/clock';
 import { byId, list, useQuery } from '../../kernel/sync/store';
-import { byOrder, update } from '../../kernel/sync/mutations';
+import { update } from '../../kernel/sync/mutations';
 import { useChangeTasks } from './use-gate';
 import { currentLocale, priorityKey, useT, type TranslationKey } from '../../kernel/i18n/i18n';
-import { HORIZON_DAYS, shiftDay, shortDate, today } from '../../kernel/design-system/format';
+import { shiftDay, shortDate, today } from '../../kernel/design-system/format';
+import { useMinute } from '../../kernel/design-system/minute';
 import { idFrom, isDrag, startDrag, STATE_DRAG, TASK_DRAG } from '../../kernel/design-system/drag';
-import { useCanWrite, useMemberMap, useMembers } from '../../kernel/identity/session';
+import { useCanWrite, useMe, useMemberMap, useMembers } from '../../kernel/identity/session';
 import {
   DueDate, fieldGroupId, groupedField, groupTasks, LabelChips, listOrder, TaskCard, TaskRow,
-  useCycles, useDeleteTask, useLabels, useModules, useStates,
-  type BaseGroupBy, type Implied, type ViewConfig,
+  useCycles, useDeleteTask, useLabels, useModules, useRefile, useStates,
+  type BaseGroupBy, type Group, type Implied, type ViewConfig,
 } from './task-parts';
+import { columnsOf, namesakes, rowFor } from './choices';
 import { setFieldValue, useFields } from './fields';
+import { hiddenBehind, visibleTasks } from './visible';
 import { Avatar, AvatarStack } from '../../kernel/design-system/ui/avatar';
 import { Empty } from '../../kernel/design-system/ui/empty';
 import { Icon } from '../../kernel/design-system/ui/icon';
-import { MenuButton, isMenuGroup, type MenuEntry, type MenuGroup } from '../../kernel/design-system/ui/menu-button';
+import { MenuButton, isMenuGroup, type MenuEntry, type MenuGroup, type MenuItem } from '../../kernel/design-system/ui/menu-button';
 import { PriorityBars, StateDot } from '../../kernel/design-system/ui/marks';
 import { QueryBox } from './query-box';
 import { SavedViews } from './saved-views';
@@ -36,13 +40,12 @@ import { useDeleteState } from '../planning/delete-state';
 import { columnExtras } from '../../kernel/design-system/extras';
 import { NewColumn } from '../planning/new-column';
 import { CARD_FACTS, toggleCardFact, useCardFacts, type CardFact } from './card-facts';
+import { useToast } from '../../kernel/design-system/ui/toast';
 import { Segmented, SegmentedItem } from '../../kernel/design-system/ui/segmented';
 import { DataTable, Td, Th, Tr, rowOpen, tableCell } from '../../kernel/design-system/ui/data-table';
 
 /** The layouts with a button of their own. */
 const LAID_OUT: Layout[] = ['list', 'board'];
-
-const PRIORITY_RANK = Object.fromEntries(PRIORITIES.map((p, i) => [p, i]));
 
 const LAYOUT_KEY: Record<string, TranslationKey> = {
   list: 'view.list', board: 'view.board', calendar: 'view.calendar', table: 'view.table', gantt: 'view.gantt',
@@ -59,71 +62,46 @@ const GROUP_BY_KEY: Record<BaseGroupBy, TranslationKey> = {
 
 const ORDER_BY_KEY: Record<ViewConfig['orderBy'], TranslationKey> = {
   manual: 'view.orderManual', priority: 'view.orderPriority', due_date: 'view.orderDueDate',
-  created_at: 'view.orderUpdatedAt', updated_at: 'view.orderUpdatedAt', title: 'view.orderTitle',
+  created_at: 'view.orderUpdatedAt', updated_at: 'view.orderUpdatedAt', quiet: 'view.orderQuiet', title: 'view.orderTitle',
+};
+
+const DUE = ['overdue', 'today', 'week', 'none'] as const satisfies readonly Filters['due'][];
+const DUE_KEY: Record<(typeof DUE)[number], TranslationKey> = {
+  overdue: 'work.overdue', today: 'due.today', week: 'view.dueWeek', none: 'due.groupNone',
 };
 
 const CARD_FACT_KEY: Record<CardFact, TranslationKey> = { cycle: 'task.cycle', module: 'task.module', estimate: 'task.estimate' };
 
-const ORDERS: ViewConfig['orderBy'][] = ['manual', 'priority', 'due_date', 'updated_at', 'title'];
+const ORDERS: ViewConfig['orderBy'][] = ['manual', 'priority', 'due_date', 'updated_at', 'quiet', 'title'];
+
+/** The spans offered for the two filters that count days. Any other is typed: `quiet > 45`. */
+const SPANS = [3, 7, 14, 30, 90];
 
 const WEEKDAY_KEYS: TranslationKey[] = [
   'view.weekdayMon', 'view.weekdayTue', 'view.weekdayWed',
   'view.weekdayThu', 'view.weekdayFri', 'view.weekdaySat', 'view.weekdaySun',
 ];
 
-/** How many live tasks the filters dropped from a list `useVisibleTasks` returned — read by the empty state. */
-const HIDDEN = new WeakMap<Task[], number>();
-
-/** Apply filters + sorting. Runs against the local cache, so it is instant. */
+/**
+ * Apply filters + sorting. Runs against the local cache, so it is instant.
+ *
+ * Through the cache rather than a memo over the tasks: a filter asks about more
+ * than the rows it is given. "Blocked" changes when a link does or when a task
+ * in another project is finished, "overdue" when a column starts to count as
+ * done, and a list that waits for one of its own rows to change is a list that
+ * is wrong until then. The day is in the question too, which is why a screen
+ * left open over midnight asks again — and the minute, where the filter counts
+ * how long something has lain there: fourteen days are over at any time of day.
+ */
 export function useVisibleTasks(tasks: Task[], view: ViewConfig): Task[] {
-  return useMemo(() => {
-    const { filters } = view;
-    const day = today();
-    // The same seven days *My work* puts a figure on, borrowed rather than
-    // repeated: the tile is a way into this list, and a count that disagreed
-    // with the rows it opened would be worse than no tile at all.
-    const horizon = shiftDay(day, HORIZON_DAYS);
-    // Answers are read once for the whole pass rather than per task: a project
-    // with a few hundred tasks and half a dozen fields is a few thousand rows,
-    // and this runs on every keystroke in the search box.
-    const answers = Object.values(filters.field ?? {}).some((wanted) => wanted?.length)
-      ? new Map(list('fieldValue').map((row) => [`${row.task_id}.${row.field_id}`, row.value]))
-      : new Map<string, string | null>();
-    // Every clause — the structured ones, the text and the custom fields — read
-    // by the one function that knows what a view means, because the server asks
-    // it too: a shared link and a calendar feed have to hold these rows and no
-    // others. The clock and the lookups are handed in; the arithmetic is there.
-    const inView = viewFilter(filters, {
-      groupOf: (id) => byId('state', id)?.group_key as StateGroup | undefined,
-      day,
-      horizon,
-      kindOf: (id) => byId('field', id)?.kind,
-      answerTo: (taskId, fieldId) => answers.get(`${taskId}.${fieldId}`),
-    });
-    const filtered = tasks.filter((task) => {
-      if (task.archived) return false;
-      if (!view.showDone && isDoneGroup(byId('state', task.state_id)?.group_key)) return false;
-      return inView(task);
-    });
-
-    const sorters: Record<string, (a: Task, b: Task) => number> = {
-      manual: byOrder,
-      priority: (a, b) => PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority],
-      due_date: (a, b) => (a.due_date ?? '9999').localeCompare(b.due_date ?? '9999'),
-      created_at: (a, b) => b.created_at - a.created_at,
-      updated_at: (a, b) => b.updated_at - a.updated_at,
-      title: (a, b) => a.title.localeCompare(b.title),
-    };
-    const sorted = [...filtered].sort(sorters[view.orderBy] ?? byOrder);
-    HIDDEN.set(sorted, tasks.filter((task) => !task.archived).length - filtered.length);
-    return sorted;
-  }, [tasks, view]);
+  const minute = useMinute();
+  return useQuery(() => visibleTasks(tasks, view), [tasks, view, today(), view.filters.quiet || view.filters.waiting ? minute : 0]);
 }
 
 /** Nothing to show: either there is nothing, or the filters hid it — never the one dressed as the other (UX-12). */
 function NoTasks({ tasks, view, onChange }: { tasks: Task[]; view: ViewConfig; onChange?: (next: ViewConfig) => void }) {
   const t = useT();
-  const hidden = HIDDEN.get(tasks) ?? 0;
+  const hidden = hiddenBehind(tasks);
   if (!hidden) return <Empty icon="list" title={t('view.emptyTitle')} hint={t('view.emptyHint')} guide="views" />;
   return (
     <Empty
@@ -200,11 +178,14 @@ function fieldFilterGroup(
  * tab strip.
  */
 export function ViewControls({
-  view, onChange, projectId, saveable, className,
+  view, onChange, projectId, saveable, place, home, className,
 }: {
   view: ViewConfig;
   onChange: (next: ViewConfig) => void;
   projectId?: string;
+  /** For the saved views of a screen across projects — see `SavedViews`. */
+  place?: string;
+  home?: ViewConfig;
   /** Where the row sits on its screen: padding, mostly. */
   className?: string;
   /**
@@ -235,12 +216,47 @@ export function ViewControls({
   const modules = useModules(projectId);
   const members = useMembers();
   const fields = useFields(projectId);
+  // On a project's own screen the question has been answered.
+  const projects = useQuery(
+    () => (projectId ? [] : list('project', (project) => !project.archived && !project.is_container)
+      .sort((a, b) => a.name.localeCompare(b.name))),
+    [projectId],
+  );
 
-  const toggle = <K extends keyof Filters>(key: K, value: string) => {
+  const me = useMe();
+
+  /** Ticks an answer, or takes the tick off. Several ids are one answer: the column by that name in each project. */
+  const toggle = <K extends keyof Filters>(key: K, ...values: string[]) => {
     const current = (view.filters[key] as string[] | undefined) ?? [];
-    const next = current.includes(value) ? current.filter((v) => v !== value) : [...current, value];
+    const on = values.every((value) => current.includes(value));
+    const rest = current.filter((value) => !values.includes(value));
+    const next = on ? rest : [...rest, ...values];
     onChange({ ...view, filters: { ...view.filters, [key]: next.length ? next : undefined } });
   };
+
+  /** For a question with one answer at a time: pressing the one that is on asks nothing again. */
+  const choose = <K extends keyof Filters>(key: K, value: Filters[K]) =>
+    onChange({ ...view, filters: { ...view.filters, [key]: view.filters[key] === value ? undefined : value } });
+
+  /** What several projects call the same, once — and ticked while all of it is. */
+  const named = <T extends { id: string; name: string }>(key: 'state' | 'label' | 'cycle' | 'module', rows: T[], icon?: (row: T) => ReactNode) =>
+    namesakes(rows).map(({ id, name, first, ids }) => ({
+      id: `${key}-${id}`,
+      label: name,
+      icon: icon?.(first),
+      selected: ids.every((one) => view.filters[key]?.includes(one)),
+      onSelect: () => toggle(key, ...ids),
+      keepOpen: true,
+    }));
+
+  const spans = (key: 'quiet' | 'waiting') =>
+    [...new Set([...SPANS, ...(view.filters[key] ? [view.filters[key]] : [])])].sort((a, b) => a - b).map((days) => ({
+      id: `${key}-${days}`,
+      label: t('view.spanDays', { count: days }),
+      selected: view.filters[key] === days,
+      onSelect: () => choose(key, days),
+      keepOpen: true,
+    }));
 
   const toggleField = (fieldId: string, value: string) => {
     const current = view.filters.field?.[fieldId] ?? [];
@@ -270,22 +286,22 @@ export function ViewControls({
     const on = (view.filters[key] as string[] | undefined)?.length ?? 0;
     return on ? String(on) : undefined;
   };
+  /** The same for rows that may stand for several: how many of them are ticked, not how many ids that is. */
+  const drawer = (id: string, label: string, items: MenuItem[], search = items.length > 8): MenuGroup => {
+    const on = items.filter((item) => item.selected);
+    return { id, label, hint: on.length ? (on.length === 1 && !search ? String(on[0].label) : String(on.length)) : undefined, search, items };
+  };
 
   const filterItems: MenuEntry[] = [
-    {
-      id: 'f-state',
-      label: t('view.groupState'),
-      hint: chosen('state'),
-      search: states.length > 8,
-      items: states.map((state) => ({
-        id: `state-${state.id}`,
-        label: state.name,
-        selected: view.filters.state?.includes(state.id),
-        icon: <StateDot group={state.group_key} color={state.color} />,
-        onSelect: () => toggle('state', state.id),
-        keepOpen: true,
-      })),
-    },
+    ...(projects.length > 1 ? [drawer('f-project', t('view.groupProject'), projects.map((project) => ({
+      id: `project-${project.id}`,
+      label: project.name,
+      selected: view.filters.project?.includes(project.id),
+      onSelect: () => toggle('project', project.id),
+      keepOpen: true,
+    })))] : []),
+    drawer('f-state', t('view.groupState'),
+      named('state', columnsOf(states), (state) => <StateDot group={state.group_key} color={state.color} />), true),
     {
       id: 'f-priority',
       label: t('view.groupPriority'),
@@ -323,67 +339,38 @@ export function ViewControls({
         },
       ],
     },
-    {
-      id: 'f-reviewer',
-      label: t('task.reviewer'),
-      hint: chosen('reviewer'),
-      search: members.length > 8,
-      items: [
-        ...members.map((member) => ({
-          id: `reviewer-${member.id}`,
-          label: member.name,
-          selected: view.filters.reviewer?.includes(member.id),
-          onSelect: () => toggle('reviewer', member.id),
-          keepOpen: true,
-        })),
-        {
-          id: 'reviewer-none',
-          label: t('common.nobody'),
-          selected: view.filters.reviewer?.includes(''),
-          onSelect: () => toggle('reviewer', ''),
-          keepOpen: true,
-        },
-      ],
-    },
-    {
-      id: 'f-label',
-      label: t('view.groupLabel'),
-      hint: chosen('label'),
-      search: labels.length > 8,
-      items: labels.map((label) => ({
-        id: `label-${label.id}`,
-        label: label.name,
-        selected: view.filters.label?.includes(label.id),
-        onSelect: () => toggle('label', label.id),
-        keepOpen: true,
-      })),
-    },
-    {
-      id: 'f-cycle',
-      label: t('task.cycle'),
-      hint: chosen('cycle'),
-      search: cycles.length > 8,
-      items: cycles.map((cycle) => ({
-        id: `cycle-${cycle.id}`,
-        label: cycle.name,
-        selected: view.filters.cycle?.includes(cycle.id),
-        onSelect: () => toggle('cycle', cycle.id),
-        keepOpen: true,
-      })),
-    },
-    {
-      id: 'f-module',
-      label: t('task.module'),
-      hint: chosen('module'),
-      search: modules.length > 8,
-      items: modules.map((module) => ({
-        id: `module-${module.id}`,
-        label: module.name,
-        selected: view.filters.module?.includes(module.id),
-        onSelect: () => toggle('module', module.id),
-        keepOpen: true,
-      })),
-    },
+    drawer('f-reviewer', t('task.reviewer'), [...members, { id: '', name: t('common.nobody') }].map((member) => ({
+      id: `reviewer-${member.id || 'none'}`,
+      label: member.name,
+      selected: view.filters.reviewer?.includes(member.id),
+      onSelect: () => toggle('reviewer', member.id),
+      keepOpen: true,
+    })), members.length > 8),
+    drawer('f-creator', t('view.createdBy'), [...members].sort((a, b) => Number(b.id === me) - Number(a.id === me)).map((member) => ({
+      id: `creator-${member.id}`,
+      label: member.name,
+      selected: view.filters.created_by?.includes(member.id),
+      onSelect: () => toggle('created_by', member.id),
+      keepOpen: true,
+    })), members.length > 8),
+    drawer('f-label', t('view.groupLabel'), named('label', labels)),
+    drawer('f-cycle', t('task.cycle'), named('cycle', cycles)),
+    drawer('f-module', t('task.module'), named('module', modules)),
+    // The questions with one answer each. What is chosen stands on the row:
+    // "Untouched for · 14 days" is the filter, and a "1" would only be a count.
+    drawer('f-due', t('view.groupDue'), DUE.map((due) => ({
+      id: `due-${due}`, label: t(DUE_KEY[due]), selected: view.filters.due === due, onSelect: () => choose('due', due), keepOpen: true,
+    }))),
+    drawer('f-blocked', t('view.blocked'), [true, false].map((blocked) => ({
+      id: `blocked-${blocked}`, label: t(blocked ? 'view.blockedYes' : 'view.blockedNo'),
+      selected: view.filters.blocked === blocked, onSelect: () => choose('blocked', blocked), keepOpen: true,
+    }))),
+    drawer('f-quiet', t('view.quiet'), spans('quiet')),
+    drawer('f-waiting', t('view.waiting'), spans('waiting')),
+    drawer('f-subtasks', t('task.subtasks'), (['open', 'none'] as const).map((which) => ({
+      id: `subtasks-${which}`, label: t(which === 'open' ? 'view.subtasksOpen' : 'view.subtasksNone'),
+      selected: view.filters.subtasks === which, onSelect: () => choose('subtasks', which), keepOpen: true,
+    }))),
     // One drawer per custom field, for the same reason: a project with six
     // fields used to add six more lists to the bottom of this one.
     ...fields.map((field) => fieldFilterGroup(field, view, t, members, toggleField)),
@@ -492,17 +479,24 @@ export function ViewControls({
         <Icon name="sliders" size={14} />
         <span className="hide-sm">{t('view.display')}</span>
       </MenuButton>
-      {saveable && <SavedViews view={view} onChange={onChange} projectId={projectId} />}
+      {saveable && <SavedViews view={view} onChange={onChange} projectId={projectId} place={place} home={home} />}
     </div>
   );
 }
 
 /* ------------------------------------------------------------------- list */
 
+/** "Untouched for 12 days", for a list that is about exactly that. */
+export function untouched(t: ReturnType<typeof useT>, task: Task): string {
+  // Counted the way the filter counts them, or a list of fourteen days shows a thirteen.
+  const days = daysSince(task.touched_at ?? task.updated_at, now());
+  return days > 0 ? t('task.untouched', { count: days }) : t('task.touchedToday');
+}
+
 export function ListView({
-  tasks, view, onOpen, showProject, selection, onChange,
+  tasks, view, onOpen, showProject, showPeople, selection, onChange,
 }: {
-  tasks: Task[]; view: ViewConfig; onOpen: (task: Task) => void; showProject?: boolean; selection?: Selection;
+  tasks: Task[]; view: ViewConfig; onOpen: (task: Task) => void; showProject?: boolean; showPeople?: boolean; selection?: Selection;
   onChange?: (next: ViewConfig) => void;
 }) {
   const t = useT();
@@ -553,7 +547,13 @@ export function ListView({
               </button>
             </div>
             {!collapsed[group.id] && group.tasks.map((task) => (
-              <TaskRow key={task.id} task={task} onOpen={onOpen} showProject={showProject} selection={selection} order={order} />
+              <TaskRow
+                key={task.id} task={task} onOpen={onOpen} selection={selection} order={order}
+                // A row does not repeat the heading it stands under.
+                showProject={showProject && view.groupBy !== 'project'} showPeople={showPeople ?? !showProject}
+                // Sorted by something no row shows is a list in no order at all.
+                note={view.orderBy === 'quiet' ? untouched(t, task) : undefined}
+              />
             ))}
           </section>
         );
@@ -565,9 +565,10 @@ export function ListView({
 /* ------------------------------------------------------------------ board */
 
 export function BoardView({
-  tasks, view, onOpen, projectId, implied,
+  tasks, view, onOpen, projectId, implied, onChange,
 }: {
   tasks: Task[]; view: ViewConfig; onOpen: (task: Task) => void; projectId?: string; implied?: Implied;
+  onChange?: (next: ViewConfig) => void;
 }) {
   const t = useT();
   const states = useStates(projectId);
@@ -591,6 +592,8 @@ export function BoardView({
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const deleteState = useDeleteState();
   const change = useChangeTasks();
+  const toast = useToast();
+  const refile = useRefile();
 
   const groups = useMemo(
     () => groupTasks(tasks, view.groupBy === 'none' ? 'state' : view.groupBy, { states, members, labels, t }),
@@ -603,6 +606,17 @@ export function BoardView({
   // why the same test gates reordering.
   const grouping = view.groupBy === 'none' ? 'state' : view.groupBy;
   const ownColumns = canWrite && !!projectId && grouping === 'state';
+
+  /**
+   * What a column comes to for this card. Across projects one column stands for
+   * several — each project's own by that name — and a card whose project has
+   * none cannot go there: nothing is made by dropping a card on it.
+   */
+  const settles = (group: Group, task: Task): string | undefined => {
+    if (grouping !== 'state' && grouping !== 'label' && grouping !== 'cycle') return group.id;
+    if (group.id === 'none') return grouping === 'state' ? undefined : group.id;
+    return rowFor(grouping, group.ids ?? [group.id], task);
+  };
 
   /** Dropping on a column both reorders and rewrites the grouped-by field. */
   /**
@@ -618,27 +632,40 @@ export function BoardView({
     setOverColumn(null);
     setOverIndex(null);
     if (!task) return;
+    // A move, with everything that settles, and with the sentence and the way
+    // back every other move has. Where in the column it lands is not asked:
+    // the order in there is another project's own.
+    if (grouping === 'project' && groupId !== task.project_id) {
+      refile([task.id], groupId);
+      return;
+    }
     const column = groups.find((group) => group.id === groupId);
+    const own = column && settles(column, task);
+    if (!own) {
+      // Not a refusal to argue with: the column is another project's.
+      toast(t('board.notThere', { project: byId('project', task.project_id)?.name ?? '', name: column?.title ?? '' }));
+      return;
+    }
     const others = (column?.tasks ?? []).filter((other) => other.id !== task.id);
     const index = at === undefined ? others.length : Math.max(0, Math.min(at, others.length));
     const patch: Record<string, unknown> = {
       sort_order: orderKey(others[index - 1]?.sort_order ?? null, others[index]?.sort_order ?? null),
     };
-    if (view.groupBy === 'state' || view.groupBy === 'none') patch.state_id = groupId;
+    if (view.groupBy === 'state' || view.groupBy === 'none') patch.state_id = own;
     if (view.groupBy === 'priority') patch.priority = groupId;
     // The three columns that name a day set it. "Late", "After that" and
     // "Finished" are where a date or a state puts a card, not answers to give.
     if (view.groupBy === 'due' && ['today', 'tomorrow', 'none'].includes(groupId)) {
       patch.due_date = groupId === 'none' ? null : shiftDay(today(), groupId === 'today' ? 0 : 1);
     }
-    if (view.groupBy === 'cycle') patch.cycle_id = groupId === 'none' ? null : groupId;
+    if (view.groupBy === 'cycle') patch.cycle_id = groupId === 'none' ? null : own;
     if (view.groupBy === 'assignee') patch.assignees = groupId === 'none' ? [] : [groupId];
     if (view.groupBy === 'label') {
       // Adding rather than replacing, for the reason a rule adds one: a task can
       // carry several labels, and a drag that quietly stripped the rest would be
       // a destructive gesture that looks like a tidy-up. The "no label" column
       // is the one place that clears them, because that is what it says.
-      patch.labels = groupId === 'none' ? [] : [...new Set([...(task.labels ?? []), groupId])];
+      patch.labels = groupId === 'none' ? [] : [...new Set([...(task.labels ?? []), own])];
     }
     // Not dropped where the column will not have it, and told why.
     if (!change([task], patch) && patch.state_id !== undefined && patch.state_id !== task.state_id) return;
@@ -683,6 +710,10 @@ export function BoardView({
       sort_order: orderKey(rest[at - 1]?.sort_order ?? null, rest[at]?.sort_order ?? null),
     });
   };
+
+  // A project's board has its columns whether or not anything is in them. One
+  // across projects takes them from the work, and with none there is no board.
+  if (!groups.length) return <NoTasks tasks={tasks} view={view} onChange={onChange} />;
 
   return (
     <div className="board">
@@ -764,7 +795,8 @@ export function BoardView({
               // A limit is a number the team agreed, so it is shown as a
               // fraction and marked when it is broken — never enforced by
               // refusing a drop, which only teaches people to work elsewhere.
-              const limit = view.groupBy === 'state' ? byId('state', group.id)?.wip_limit ?? 0 : 0;
+              // One project's: across several it is no team's number.
+              const limit = view.groupBy === 'state' && projectId ? byId('state', group.id)?.wip_limit ?? 0 : 0;
               if (!limit) return <span className="text-muted">{group.tasks.length}</span>;
               const over = group.tasks.length > limit;
               return (
@@ -830,7 +862,7 @@ export function BoardView({
                 onOpen={onOpen}
                 implied={implied}
                 dragging={dragId === task.id}
-                moveTargets={groups.map((target) => ({
+                moveTargets={groups.filter((target) => settles(target, task)).map((target) => ({
                   id: target.id,
                   title: target.title,
                   onSelect: () => drop(target.id, task),
@@ -1176,6 +1208,8 @@ export function TaskViews(props: {
   /** What this screen has already said — see `Implied` in `task-parts`. */
   implied?: Implied;
   showProject?: boolean;
+  /** Who is on it, on a list that shows projects and is not the reader's own. */
+  showPeople?: boolean;
   onChange?: (next: ViewConfig) => void;
   selection?: Selection;
 }) {

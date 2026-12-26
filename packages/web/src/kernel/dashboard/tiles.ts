@@ -29,8 +29,12 @@ export interface DashboardTile {
   title: TranslationKey;
   /** The area it comes from. */
   area: TranslationKey;
-  /** Where "open" goes: the screen the tile is a corner of. */
-  href: string;
+  /**
+   * Where "open" goes: the screen the tile is a corner of. From what is set on
+   * the tile, where the screen can be told — a tile narrowed to one project
+   * that opened every project's list would open onto another number.
+   */
+  href: string | ((options: TileOptions) => string);
   /** The body. Lazy, so an installer does not pull an area into the first load. */
   Body: LazyExoticComponent<ComponentType<TileProps>>;
 }

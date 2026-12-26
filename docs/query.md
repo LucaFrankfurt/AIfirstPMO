@@ -85,16 +85,20 @@ is: open AND cycle = none
 | Field | Also spelled | Values |
 |---|---|---|
 | `state` | `status` | a state's name |
-| `type` | `kind` | a work-item type |
 | `is` | `group` | `backlog` `unstarted` `started` `completed` `cancelled`, or `done` / `open` |
 | `priority` | `p` | `urgent` `high` `medium` `low` `none` |
 | `assignee` | `assigned` | a name, an email address, or `me` |
 | `reviewer` | | whoever is asked to look at it: a name, an email address, or `me` |
+| `created_by` | `creator`, `author` | the same; only asked for, never left out |
 | `label` | `tag` | a label's name |
 | `cycle` | `sprint` | a cycle's name |
 | `module` | `milestone` | a module's name |
 | `project` | | a key or a name |
 | `due` | | `overdue` `today` `week` `none` |
+| `blocked` | | `yes` or `no`: whether something unfinished stands in front of it. `is: blocked` works too |
+| `quiet` | `untouched` | whole days since a person last touched it: `quiet > 14` |
+| `waiting` | | whole days in the column it is in: `waiting > 3` |
+| `subtasks` | | `open` or `none`: whether a part of it is unfinished |
 | `text` | `title`, `summary` | anything |
 
 | Operator | Meaning |
@@ -104,6 +108,13 @@ is: open AND cycle = none
 | `in (a, b)` | is one of |
 | `not in (a, b)` | is none of |
 | `~` | contains (text only) |
+| `>` | at least so many whole days (`quiet` and `waiting` only) |
+
+`quiet` and `waiting` count time that has gone by, so *more than 14 days* and
+*at least 14 days* part ways for one instant and are the same question for the
+rest of it. `>`, `>=`, `=` and `:` all mean the fourteen whole days a view
+holds, `14d` and `2w` are read as well, and it prints back as `quiet > 14`.
+"Fewer than" is refused: a view has no way to hold it.
 
 Clauses join with `AND` — writing it is optional, `state = Todo priority =
 urgent` works. A **bare word** with no operator is a text search, which is what
@@ -141,6 +152,19 @@ for five minutes. So an unresolvable name is an **error with the word in it** �
 applied. The unresolved one is kept rather than dropped, because a filter that
 quietly widens is worse than one that matches nothing and says which word is
 wrong.
+
+The same goes for the **word in front**. `priorty = high` is not a search for
+three words: it answers `Unknown filter: priorty; did you mean priority?`, and
+where nothing is near it lists what there is. That clause is left out of the
+filter, and the field stays marked until it is corrected. It takes something
+that looks like a clause — a word, then a comparison or `in (…)` — so *login in
+Safari* and *Fix: login* are still searches, and quotes make one out of
+anything.
+
+A screen says these in its reader's language, by the error's `code`
+(`query.error.*` in the locales). An assistant gets the English `message`:
+`list_tasks` over MCP takes the same language in `query` and answers with the
+same sentences.
 
 ### It prints back
 

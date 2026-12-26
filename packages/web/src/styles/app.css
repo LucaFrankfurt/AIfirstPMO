@@ -2027,8 +2027,8 @@ mark.anchor.active { background: color-mix(in srgb, var(--accent) 18%, transpare
 .task-row .where .project { flex: 0 1 auto; max-width: 160px; font-size: var(--text-label); color: var(--fg-muted); }
 .task-row .where .project { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Whole, where the project may be cut: "Blocked by …" has lost the half that says by what. */
-.task-row .where :is(.blocked, .looking) { flex: none; max-width: 100%; font-size: var(--text-label); color: var(--fg-muted); }
-.task-row .where :is(.blocked, .looking) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-row .where :is(.blocked, .looking, .note) { flex: none; max-width: 100%; font-size: var(--text-label); color: var(--fg-muted); }
+.task-row .where :is(.blocked, .looking, .note) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-row .id { font-size: var(--text-label); color: var(--fg-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .task-row .meta { display: flex; align-items: center; gap: 12px; flex: none; }
 .task-row .labels { display: flex; gap: 10px; min-width: 0; }
@@ -3532,7 +3532,9 @@ mark.anchor.active { background: color-mix(in srgb, var(--accent) 18%, transpare
    of it — or the composer sits a header's height below the bottom edge. */
 .content:has(> .header) > .chat { height: calc(100% - var(--header-height)); }
 .content:has(> .header:not(.with-tabs)) { --sticky-top: var(--header-height); }
-@container screen (min-width: 900px) { .content:has(> .header) { --sticky-top: var(--header-height); } }
+/* Named as narrowly as the line that adds the strip's 40px, or that one wins on
+   a wide screen too, and rows show through between the header and a heading. */
+@container screen (min-width: 900px) { .content:has(> .header.with-tabs) { --sticky-top: var(--header-height); } }
 
 .chat { display: grid; grid-template-columns: 1fr; min-height: 0; height: 100%; }
 /* The chat's own bottom padding, the back-to-the-list button and the send

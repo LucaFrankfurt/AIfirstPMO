@@ -13,7 +13,7 @@ import {
   type RuleDefinition, type Scoped, type State, type Task,
 } from '@kolibri/shared';
 import { byId, list, tables } from '../../kernel/sync/store';
-import { byOrder } from '../../kernel/sync/mutations';
+import { byOrder, followsParent } from '../../kernel/sync/mutations';
 import { today } from '../../kernel/design-system/format';
 import { needLookup } from '../planning/needs';
 import { viewLookup } from '../work/lookup';
@@ -161,7 +161,7 @@ export function planContext(definition: RuleDefinition, task: Task, me: string, 
     landing: (project): Scoped | null => {
       const target = byId('project', project);
       if (!target || target.is_container || target.archived) return null;
-      return relocate(task, vocabulary(task.project_id), vocabulary(project));
+      return relocate(task, vocabulary(task.project_id), vocabulary(project), followsParent(task, project));
     },
   };
 }

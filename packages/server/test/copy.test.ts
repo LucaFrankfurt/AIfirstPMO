@@ -79,6 +79,8 @@ const copy = (body: unknown) => ok(`/api/workspaces/${workspaceId}/projects/${so
 
 describe('copying a project', () => {
   it('brings the structure across and nothing else by default', async () => {
+    const [theirs] = (await ok(`/api/workspaces/${workspaceId}/states?project_id=${sourceId}`)).filter((state: any) => state.name === 'Todo');
+    await ok(`/api/projects/${sourceId}`, { arrival_state_id: theirs.id }, 'PATCH');
     const result = await copy({ name: 'Acme onboarding' });
     const id = result.project.id;
 
@@ -97,6 +99,7 @@ describe('copying a project', () => {
     // task created in it lands in another project's column.
     const project = await ok(`/api/projects/${id}`);
     assert.ok(states.some((state: any) => state.id === project.default_state_id), 'the default state follows the copy');
+    assert.equal(states.find((state: any) => state.id === project.arrival_state_id)?.name, 'Todo', 'and so does the column for arrivals');
   });
 
   it('copies the rules so they fire on the copy’s own states', async () => {

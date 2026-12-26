@@ -13,14 +13,14 @@ import { gate, gateSentence } from '../planning/needs';
 
 type Patch = Record<string, unknown> | ((task: Task) => Record<string, unknown>);
 
-/** `said` is the sentence for what changed, where the caller has one; answers how many did. */
-export function useChangeTasks(): (tasks: Task[], patch: Patch, said?: (count: number) => string) => number {
+/** `said` is the sentence for what changed, where the caller has one, and `aside` one that is true either way; answers how many did. */
+export function useChangeTasks(): (tasks: Task[], patch: Patch, said?: (count: number) => string, aside?: string) => number {
   const { t, locale } = useI18n();
   const toast = useToast();
-  return (tasks, patch, said) => {
+  return (tasks, patch, said, aside) => {
     const asked = gate(tasks, typeof patch === 'function' ? patch : () => patch);
     const { count, undo } = updateTasks(asked.go, patch);
-    const message = [said && count ? said(count) : '', gateSentence(asked, t, locale)].filter(Boolean).join('. ');
+    const message = [said && count ? said(count) : '', aside, gateSentence(asked, t, locale)].filter(Boolean).join('. ');
     if (message) toast(message, count ? { label: t('action.undo'), run: undo } : undefined);
     return count;
   };

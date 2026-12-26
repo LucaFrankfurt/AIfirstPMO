@@ -71,6 +71,8 @@ export interface ProjectVocabulary {
   modules: Shareable[];
   /** The column the project says new work lands in, when it names one. */
   defaultStateId?: ID | null;
+  /** The column the project says work moved in from another one lands in, when it names one. */
+  arrivalStateId?: ID | null;
 }
 
 /**
@@ -104,10 +106,25 @@ const fold = (value: string): string => value.toLowerCase().normalize('NFD').rep
  *
  * A column that is already the destination's is a choice, not a leftover, and
  * stays: it is what a caller sends that worked the move out for itself.
+ *
+ * **A project may say where arrivals go**, and then that wins over both. Two
+ * teams handing work back and forth want the column that means the same. A
+ * project that takes accepted ideas does not: an idea that was "In review" as
+ * an idea has not been started here, let alone reviewed. It holds whatever the
+ * task was before, finished included, because an accepted idea is often the end
+ * of the road on the board it comes from — and a rule with an exception nobody
+ * is told about is one people stop trusting. The move says which column it was.
+ *
+ * It holds for the task that arrives and **not for the sub-tasks behind it**
+ * (`follows`). They are parts of that work and not arrivals of their own: the
+ * checklist's three finished lines are still finished, and sending them to
+ * "Backlog" with their parent would have somebody do them again.
  */
-function landingState(state: ID | null, from: ProjectVocabulary, to: ProjectVocabulary): ID | null {
+function landingState(state: ID | null, from: ProjectVocabulary, to: ProjectVocabulary, follows: boolean): ID | null {
   const ordered = [...to.states].sort(byOrder);
   if (ordered.some((row) => row.id === state)) return state;
+  // One that has been deleted since is not there to be found, and says nothing.
+  if (!follows && ordered.some((row) => row.id === to.arrivalStateId)) return to.arrivalStateId!;
   const was = from.states.find((row) => row.id === state);
   const group = was ? ordered.filter((row) => row.group_key === was.group_key) : [];
   const landing = group.find((row) => fold(row.name) === fold(was!.name)) ?? group[0];
@@ -279,13 +296,17 @@ export function successorState<S extends { id: ID; group_key: StateGroup; sort_o
  * cleared rather than guessed at: a task quietly appearing in a sprint nobody
  * put it in is worse than one that arrives unplanned. `leftBehind` is how that
  * gets said out loud.
+ *
+ * `follows` says that this one goes where the task above it already is, and is
+ * no arrival of its own — see `landingState`. Both callers answer it the same
+ * way, by looking: its parent is in the destination by now.
  */
-export function relocate(task: Scoped, from: ProjectVocabulary, to: ProjectVocabulary): Scoped {
+export function relocate(task: Scoped, from: ProjectVocabulary, to: ProjectVocabulary, follows = false): Scoped {
   const labels = (task.labels ?? []).map((id) => landingLabel(id, from, to)).filter((id): id is ID => !!id);
   const covering = (id: ID | null, rows: Shareable[]): ID | null =>
     (rows.some((row) => row.id === id && coversProject(row, to.id)) ? id : null);
   return {
-    state_id: landingState(task.state_id, from, to),
+    state_id: landingState(task.state_id, from, to, follows),
     labels: [...new Set(labels)],
     cycle_id: covering(task.cycle_id, to.cycles),
     module_id: covering(task.module_id, to.modules),

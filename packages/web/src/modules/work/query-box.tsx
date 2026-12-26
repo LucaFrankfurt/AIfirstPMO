@@ -31,7 +31,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { printQuery, hasUnprintable, type Filters } from '@kolibri/shared';
 import { useT } from '../../kernel/i18n/i18n';
 import { readQuery } from '../../kernel/search/search-query';
-import { SearchBox, useFacetOptions, useVocabulary } from '../../kernel/search/search-box';
+import { QueryErrors, SearchBox, useFacetOptions, useVocabulary } from '../../kernel/search/search-box';
 import { Button } from '../../kernel/design-system/ui/button';
 import { Icon } from '../../kernel/design-system/ui/icon';
 import { Sheet } from '../../kernel/design-system/ui/sheet';
@@ -106,14 +106,7 @@ export function QueryBox({
 
   /** What the field says about itself: what is wrong, or what may be typed. */
   const hint = parsed.errors.length > 0 ? (
-    <ul className="m-0 list-none p-1 text-label text-danger">
-      {parsed.errors.map((error) => (
-        <li key={`${error.at}-${error.message}`} className="mb-1 flex items-start gap-1.5">
-          <Icon name="bolt" size={13} />
-          <span>{error.message}</span>
-        </li>
-      ))}
-    </ul>
+    <QueryErrors errors={parsed.errors} className="m-0 p-1" />
   ) : hasUnprintable(filters) ? (
     <p className="m-0 p-1.5 text-label text-muted">{t('query.fieldsKept')}</p>
   ) : !text.trim() ? (
@@ -137,6 +130,7 @@ export function QueryBox({
       label={t('query.title')}
       placeholder={t('query.placeholder')}
       below={loose ? hint : undefined}
+      wrong={parsed.errors.length > 0}
       autoFocus={!loose}
     />
   );
@@ -190,6 +184,7 @@ export function QueryBox({
 {`@Anna #Design is: open
 assignee = me AND state != Done
 priority in (urgent, high) AND due = overdue
+created_by = me AND quiet > 14
 project = WEB AND "design review" -entwurf`}
           </pre>
         </Sheet>

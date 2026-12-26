@@ -263,7 +263,9 @@ export function readQuery(input: string, options: FacetOption[], vocabulary: Que
  * hit are not thin answers to it but wrong ones.
  */
 export const onlyWorkCanAnswer = (filters: Filters): boolean =>
-  WORK_KEYS.some((key) => filters[key]?.length || filters.not?.[key]?.length) || !!filters.due;
+  WORK_KEYS.some((key) => filters[key]?.length || filters.not?.[key]?.length)
+  || !!filters.created_by?.length || !!filters.due || filters.blocked !== undefined
+  || !!filters.quiet || !!filters.waiting || !!filters.subtasks;
 
 const WORK_KEYS = ['state', 'group', 'priority', 'cycle', 'module', 'assignee', 'reviewer', 'label'] as const;
 

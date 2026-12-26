@@ -1169,6 +1169,7 @@ export interface Project extends Base {
    * Where work moved in from another project lands. Null: the column that
    * means the same as the one it left, which is right for a hand-over between
    * two teams and wrong for an accepted idea that was "in review" as an idea.
+   * For the task that is moved, not for its sub-tasks: see `landingState`.
    */
   arrival_state_id?: ID | null;
   /** Where the messages of this project's rules go. Null until somebody decides; see `RULE_CHANNELS`. */

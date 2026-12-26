@@ -2,13 +2,15 @@
  * The backlog: reading it, filing into it, and moving things through it.
  */
 import {
-  byDueDate, PRIORITIES, readFieldValue, RELATION_KINDS, waitsForReview, type RelationKind, type ReviewColumn,
+  byDueDate, isWorkList, parseQuery, PRIORITIES, readFieldValue, RELATION_KINDS, viewFilter, waitsForReview,
+  WORK_LISTS, workList, workListOrder,
+  type Filters, type RelationKind, type ReviewColumn, type Task,
 } from '@kolibri/shared';
-import { all, get, limitOf, type Row, tx } from '../../../kernel/platform/db/index.ts';
+import { all, each, get, limitOf, type Row, tx } from '../../../kernel/platform/db/index.ts';
 import {
-  coversProjectSql, deleteEntity, parseIds, visibleProjectIds, visibleProjectsSql, writeEntity,
+  coversProjectSql, deleteEntity, parseIds, serialize, visibleProjectIds, visibleProjectsSql, writeEntity,
 } from '../../../kernel/write-path/repo.ts';
-import { searchWorkspace } from '../../../kernel/search/search.ts';
+import { queryVocabulary, viewLookup } from '../../../modules/work/viewquery.ts';
 import { uid } from '../../../kernel/platform/ids.ts';
 import { todayFor } from '../../../kernel/i18n/i18n.ts';
 import { blockingLoop, fileTask, findMember, findModule, findProject, findTask, INVERSE_RELATION, isoDay, McpError, requireWrite, resolveCycle, resolveLabels, resolveState, resolveUsers, str, taskView, type ToolDef, workspaceOf, writeCustomFields, writeOpts } from '../kit.ts';
@@ -81,7 +83,9 @@ export const taskTools: ToolDef[] = [
   {
     name: 'list_tasks',
     title: 'List tasks',
-    description: 'Query tasks by project, state, state group, assignee, priority, cycle, module, label or free text.',
+    description:
+      'Query tasks by project, state, state group, assignee, priority, cycle, module, label, or by a line in the filter language of the app. '
+      + 'Without a project it answers for every project that is not archived. Most recently changed first; a `list` starts with what nobody has touched longest, or with the oldest date.',
     readOnly: true,
     schema: {
       type: 'object',
@@ -97,7 +101,21 @@ export const taskTools: ToolDef[] = [
           type: 'string',
           description: 'Label id or name — use list_labels to see what exists. Matched across the workspace, so a per-project label of the same name is found too.',
         },
-        query: { type: 'string', description: 'Full-text filter' },
+        list: {
+          type: 'string', enum: [...WORK_LISTS],
+          description:
+            'One of the ready lists of open work, as on the "All work" screen and its dashboard tiles: unassigned (nobody is on it), '
+            + 'stuck (begun, and untouched for 14 days), blocked (waits for something unfinished), review (in a column whose name says '
+            + 'somebody has to look at it), overdue.',
+        },
+        query: {
+          type: 'string',
+          description:
+            'A line in the app\'s filter language. Plain words search title and description; clauses join with AND: '
+            + '`created_by = me AND assignee != me`, `state in ("In Review", Done)`, `is != done`, `blocked = yes`, `quiet > 14` '
+            + '(untouched for 14 days), `waiting > 3` (in its column for 3 days), `subtasks = open`, `due = overdue`, `priority = high`. '
+            + 'A filter word that does not exist is an error, not a search.',
+        },
         due_before: { type: 'string', description: 'ISO date' },
         limit: { type: 'number', default: 50 },
       },
@@ -173,21 +191,44 @@ export const taskTools: ToolDef[] = [
         where.push('t.module_id = ?');
         params.push(findModule(String(args.module), workspaceId, ctx).id);
       }
+
+      /*
+       * What the app's own box and lists ask, through the function they ask it
+       * with. `query` used to be a full-text search: `priorty = high` looked for
+       * three words, found nothing, and an assistant reported that nothing was
+       * urgent. Every sentence that is wrong with the line goes back at once.
+       */
+      const asked: Filters[] = [];
+      const words = args.query || args.list !== undefined ? queryVocabulary(workspaceId, ctx.auth.userId) : {};
       if (args.query) {
-        const hits = searchWorkspace(workspaceId, ctx.auth.userId, String(args.query), 200, ['task']);
-        if (!hits.length) return [];
-        where.push(`t.id IN (${hits.map(() => '?').join(',')})`);
-        params.push(...hits.map((h) => h.id));
+        const { filters, errors } = parseQuery(String(args.query), words);
+        if (errors.length) throw new McpError(errors.map((error) => error.message).join('. '));
+        asked.push(filters);
       }
+      if (args.list !== undefined) {
+        if (!isWorkList(args.list)) throw new McpError(`There is no list called "${args.list}" — one of: ${WORK_LISTS.join(', ')}`);
+        asked.push(workList(args.list, (words.states ?? []) as Parameters<typeof workList>[1]));
+        where.push(`NOT EXISTS (SELECT 1 FROM states s WHERE s.id = t.state_id AND s.deleted_at IS NULL AND s.group_key IN ('completed', 'cancelled'))`);
+      }
+      // An archived project is put away; its tasks are there for whoever names it.
+      if (!project) where.push(`NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = t.project_id AND p.archived = 1)`);
+      const holds = asked.map((filters) => viewFilter(filters, viewLookup(workspaceId, ctx.auth.userId, filters)));
 
       // In the query, not after it: a LIMIT spent on hidden rows returns a short or empty list.
       where.push(`t.project_id IN (${visibleProjectsSql()})`);
       params.push(workspaceId, ctx.auth.userId);
       const limit = limitOf(args.limit, 50, 200);
-      return all<Row>(
-        `SELECT t.* FROM tasks t WHERE ${where.join(' AND ')} ORDER BY t.updated_at DESC LIMIT ?`,
-        ...params, limit,
-      ).map(taskView);
+      // Counted here rather than by a LIMIT, which would count rows the filters have yet to turn down.
+      const found: Row[] = [];
+      for (const row of each<Row>(`SELECT t.* FROM tasks t WHERE ${where.join(' AND ')} ORDER BY t.updated_at DESC`, ...params)) {
+        const task = holds.length ? serialize('task', row) as unknown as Task : null;
+        if (task && !holds.every((inView) => inView(task))) continue;
+        found.push(row);
+        // A ready list has an order of its own, which is known when all of it is.
+        if (found.length === limit && args.list === undefined) break;
+      }
+      if (isWorkList(args.list)) found.sort(workListOrder(args.list) as unknown as (a: Row, b: Row) => number);
+      return found.slice(0, limit).map(taskView);
     },
   },
   {

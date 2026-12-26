@@ -86,6 +86,15 @@ describe('what deleting a column writes', () => {
     assert.equal(byId('project', 'web')!.default_state_id, 'doing');
   });
 
+  it('takes the column for arrivals along as well, and back', () => {
+    update('project', 'web', { default_state_id: 'doing', arrival_state_id: 'review' });
+    const undo = removeState(byId('state', 'review')!, byId('state', 'done')!);
+    assert.equal(byId('project', 'web')!.arrival_state_id, 'done');
+    assert.equal(byId('project', 'web')!.default_state_id, 'doing');
+    undo();
+    assert.equal(byId('project', 'web')!.arrival_state_id, 'review');
+  });
+
   it('leaves a default that pointed somewhere else alone', () => {
     removeState(byId('state', 'done')!, byId('state', 'review')!);
     assert.equal(byId('project', 'web')!.default_state_id, 'review');

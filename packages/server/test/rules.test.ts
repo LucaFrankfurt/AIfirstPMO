@@ -130,6 +130,23 @@ describe('a rule that cannot do its job', () => {
   });
 });
 
+describe('a rule that files work somewhere else', () => {
+  it('puts it in the column that project has for arrivals, unless the step names one', async () => {
+    const [ideas, site] = [await project(), await project()];
+    await api(ada, `/api/projects/${site.id}`, { arrival_state_id: site.states.Todo }, 'PATCH');
+    const made = await rule(ideas, { when: { on: 'entered', states: [ideas.states.Done] }, then: [{ do: 'move', project: site.id }] });
+    const idea = await task(ideas);
+    await patch(idea.id, { state_id: ideas.states.Done });
+    assert.deepEqual([read(idea.id).project_id, read(idea.id).state_id], [site.id, site.states.Todo]);
+
+    await api(ada, `/api/automations/${made.id}`, { enabled: 0 }, 'PATCH');
+    await rule(ideas, { when: { on: 'entered', states: [ideas.states.Done] }, then: [{ do: 'move', project: site.id, state: site.states.Backlog }] });
+    const other = await task(ideas);
+    await patch(other.id, { state_id: ideas.states.Done });
+    assert.equal(read(other.id).state_id, site.states.Backlog);
+  });
+});
+
 describe('a chain of rules', () => {
   it('files one checklist for one new task, not twenty-one', async () => {
     const p = await project();

@@ -9,7 +9,7 @@
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { COLUMN_GROUPS, STATE_GROUPS, guessColumnGroup, type ColumnGroup } from '@kolibri/shared';
+import { COLUMN_GROUPS, STATE_GROUPS, guessColumnGroup, isReviewColumn, type ColumnGroup } from '@kolibri/shared';
 
 const each = (names: string[], group: ColumnGroup) => {
   for (const name of names) assert.equal(guessColumnGroup(name), group, `"${name}"`);
@@ -78,5 +78,27 @@ describe('reading the name', () => {
 
   it('offers every group but the backlog, in the workflow’s order', () => {
     assert.deepEqual([...COLUMN_GROUPS], STATE_GROUPS.filter((group) => group !== 'backlog'));
+  });
+});
+
+describe('a column that waits for somebody to look', () => {
+  const is = (name: string, group: 'started' | 'completed' = 'started') => isReviewColumn({ name, group_key: group });
+
+  it('is known by its name, in three languages', () => {
+    for (const name of [
+      'In Review', 'Review', 'Ready for review', 'Code Review', 'Peer review', 'Codereview', 'Sign-off', 'Approval',
+      'In Prüfung', 'Zur Prüfung', 'Rechnungsprüfung', 'Abnahme', 'Endabnahme', 'Freigabe',
+      'En relecture', 'À relire', 'Revue', 'À valider',
+    ]) assert.ok(is(name), name);
+  });
+
+  it('is not one where they have looked, or where nobody has to', () => {
+    for (const name of ['Reviewed', 'Geprüft', 'Freigegeben', 'Doing', 'In Arbeit', 'Testing', 'Preview', 'En cours']) {
+      assert.ok(!is(name), name);
+    }
+  });
+
+  it('is not one that counts as finished, whatever it is called', () => {
+    assert.ok(!is('Review', 'completed'));
   });
 });

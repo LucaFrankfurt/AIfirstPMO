@@ -17,7 +17,8 @@ appears in the project's header beside the others.
 |---|---|
 | *My open work here* | `assignee = me AND is: open` |
 | *Ready to pick up* | `state = Todo AND assignee = none` |
-| *Stuck* | Blocked tasks, which is a relation filter rather than a state |
+| *Stuck* | `is: started AND quiet > 14` |
+| *Held up* | `blocked = yes` |
 | *This week* | `due = week AND is: open` |
 | *Needs an estimate* | Everything in the cycle with no estimate — the pre-planning check |
 
@@ -29,6 +30,10 @@ current cycle's board.
 
 Everyone's personal views stay in the same list; pinning only decides what is showing before
 anybody clicks.
+
+A view saved on [All work](/planning/portfolio/#all-work) or on *My work* belongs to the workspace
+rather than to a project. It stands under *Saved views* in the *Today* panel and opens on *All
+work*.
 
 ## Sharing one
 

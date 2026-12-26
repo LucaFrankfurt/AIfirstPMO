@@ -6,7 +6,7 @@ import { all, get, limitOf, type Row } from '../../../kernel/platform/db/index.t
 import { createProject } from '../../../kernel/write-path/bootstrap.ts';
 import { serialize, visibleProjectIds, writeEntity } from '../../../kernel/write-path/repo.ts';
 import { searchWorkspace } from '../../../kernel/search/search.ts';
-import { countTasks, findProject, isoDay, McpError, requireWrite, resolveUsers, str, type ToolDef, workspaceOf, writeOpts } from '../kit.ts';
+import { countTasks, findProject, isoDay, McpError, requireWrite, resolveState, resolveUsers, str, type ToolDef, workspaceOf, writeOpts } from '../kit.ts';
 
 export const workspaceTools: ToolDef[] = [
   {
@@ -109,6 +109,10 @@ export const workspaceTools: ToolDef[] = [
         lead: { type: 'string', description: 'User id, email or name. Only the current lead or a workspace admin can hand a project over; one without a lead is anybody\'s to take.' },
         start_date: { type: 'string', description: 'YYYY-MM-DD' },
         target_date: { type: 'string', description: 'YYYY-MM-DD' },
+        arrival_state: {
+          type: 'string',
+          description: 'The column work moved in from another project starts in, by name or id. Pass null for the column that matches the one it left. Sub-tasks always keep the matching one.',
+        },
         archived: { type: 'boolean' },
         workspace_id: { type: 'string' },
       },
@@ -119,6 +123,12 @@ export const workspaceTools: ToolDef[] = [
       const project = findProject(String(args.project), workspaceId, ctx);
 
       const patch: Record<string, unknown> = {};
+      if (args.arrival_state !== undefined) {
+        const name = str(args.arrival_state);
+        const state = name ? resolveState(project.id, name) : undefined;
+        if (name && !state) throw new McpError(`${project.key} has no column "${name}" — list_states shows what it has`);
+        patch.arrival_state_id = state?.id ?? null;
+      }
       if (str(args.name)) patch.name = str(args.name);
       if (args.icon !== undefined) patch.icon = str(args.icon) ?? null;
       if (args.description !== undefined) patch.description = str(args.description) ?? null;
