@@ -16,6 +16,8 @@ const { applyChanges, reset } = await import('../src/kernel/sync/store');
 const { loadLocale, translate } = await import('../src/kernel/i18n/i18n');
 const { builtIn } = await import('../src/modules/automation/built');
 const { onRuleRequest } = await import('../src/modules/automation/host-events');
+const { installRuleExtras } = await import('../src/modules/automation/install-extras');
+const { extrasAbout } = await import('../src/kernel/design-system/extras');
 const { mayEdit } = await import('../src/modules/automation/may-edit');
 const { pausedText } = await import('../src/modules/automation/paused');
 
@@ -87,5 +89,14 @@ describe('why a rule is off', () => {
     assert.deepEqual([said('failed').waits, said('gone:state:To: Review').waits], [false, false]);
     assert.match(said('gone:state:To: Review').text, /“To: Review” is missing/, 'a name with a colon in it is a whole name');
     for (const locale of ['de', 'fr'] as const) for (const reason of ['drafted', 'redrafted', 'failed']) assert.notEqual(said(reason, locale).text, said(reason).text);
+  });
+});
+
+describe('what rules did to a task', () => {
+  it('is offered to members, and not to a guest, whom the server would refuse', () => {
+    installRuleExtras();
+    const task = { id: 't', project_id: 'web' } as never;
+    assert.deepEqual(extrasAbout(task, true).map((extra) => extra.id), ['rule-runs']);
+    assert.deepEqual(extrasAbout(task, false), []);
   });
 });

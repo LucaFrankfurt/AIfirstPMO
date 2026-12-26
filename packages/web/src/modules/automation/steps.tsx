@@ -131,7 +131,7 @@ function StepDetails({ id, step, when, conditions, projectId, onChange }: {
           {step.in_days !== null && (
             <label className="inline-flex items-center gap-2">
               <DaysInput value={step.in_days} min={0} onChange={(days) => onChange({ do: 'due', in_days: days })} />
-              {t('rule.days')}
+              {t('rule.daysIn', { count: step.in_days })}
             </label>
           )}
         </div>
@@ -162,10 +162,13 @@ function StepDetails({ id, step, when, conditions, projectId, onChange }: {
     case 'task': return <NewTask id={id} step={step} when={when} clock={clock} projectId={projectId} onChange={onChange} />;
     case 'send': return <Send id={id} step={step} when={when} onChange={onChange} />;
     case 'label_prefix': return <p className="mb-0 mt-1 text-label text-muted">{t('rule.prefixHint')}</p>;
-    case 'set': return <p className="mb-0 mt-1 text-label text-muted">{t('rule.setHint', { fields: Object.keys(step.patch).join(', ') })}</p>;
+    case 'set': return <p className="mb-0 mt-1 text-label text-muted">{t('rule.setHint', { fields: Object.keys(step.patch).map((field) => (SET.includes(field) ? t(`rule.field.${field}` as TranslationKey) : field)).join(', ') })}</p>;
     default: return null;
   }
 }
+
+/** What a rule from before the steps may say it changes: `rest` in the shared `legacy.ts`. */
+const SET = ['assignees', 'labels', 'due_date', 'estimate', 'archived'];
 
 /** Projects work can be filed in: not the folders, not the closed ones. */
 const useTargets = () => useQuery(() => list('project', (row) => !row.archived && !row.is_container).sort((a, b) => a.name.localeCompare(b.name)), []);

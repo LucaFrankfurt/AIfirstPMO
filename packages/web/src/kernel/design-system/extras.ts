@@ -26,8 +26,8 @@ export interface Extras {
   /** For these tasks together: what every one of them offers. */
   forTasks: (tasks: Task[]) => Extra[];
   forColumn: (state: State) => Extra[];
-  /** For one task's own menu: not something to do with it, something to find out. */
-  about: (task: Task) => Extra[];
+  /** For one task's own menu: not something to do with it, something to find out. A guest is told less. */
+  about: (task: Task, canWrite: boolean) => Extra[];
 }
 
 let extras: Extras | null = null;
@@ -44,7 +44,7 @@ export function useTaskExtras(tasks: Task[]): Extra[] {
 }
 
 /** Not a hook either, for the same reason: it is asked while a menu is being put together. */
-export const extrasAbout = (task: Task): Extra[] => extras?.about(task) ?? [];
+export const extrasAbout = (task: Task, canWrite: boolean): Extra[] => extras?.about(task, canWrite) ?? [];
 
 /** Not a hook: a board asks it for each of its columns, in a loop, and nothing in the answer is read from the mirror. */
 export const columnExtras = (state: State | undefined): Extra[] => (state ? extras?.forColumn(state) ?? [] : []);

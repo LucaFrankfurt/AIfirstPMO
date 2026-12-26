@@ -61,7 +61,7 @@ export function MergeLabels() {
     const { left } = await api.post<{ left: string[] }>(`/api/workspaces/${workspaceId}/labels/merge/${id}/undo`);
     await pull();
     setFound(await api.post<Found>(`/api/workspaces/${workspaceId}/labels/merge`, {}));
-    toast(left.length ? t('labels.merge.left', { names: named(left, locale) }) : t('labels.merge.undone'));
+    toast(left.length ? t('labels.merge.left', { count: left.length, names: named(left, locale) }) : t('labels.merge.undone'));
   });
   const merge = (names: string[]) => run(async () => {
     // What this device has not sent yet names the old labels.

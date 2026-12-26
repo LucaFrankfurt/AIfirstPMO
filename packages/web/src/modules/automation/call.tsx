@@ -104,7 +104,7 @@ function Values({ path, values, onChange }: { path: string; values: string[]; on
     setDraft('');
   };
   return (
-    <span className="inline-flex flex-wrap items-center gap-1.5">
+    <span className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
       {values.map((value) => <Chosen key={value} label={value.length > 60 ? `${value.slice(0, 60)}…` : value} onRemove={() => onChange(values.filter((one) => one !== value))} />)}
       <Input
         className="h-8 w-28 text-label" aria-label={t('rule.call.anotherValue', { name: path })} placeholder={t(values.length ? 'rule.call.orValue' : 'rule.call.anyValue')}

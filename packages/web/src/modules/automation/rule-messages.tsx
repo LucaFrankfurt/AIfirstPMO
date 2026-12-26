@@ -25,7 +25,8 @@ export function RuleMessages() {
     <>
       <SectionHeading>{t('rule.own.title')}</SectionHeading>
       <p className="mb-2 text-label text-muted">{t('rule.own.hint')}</p>
-      <Segmented>
+      {/* Wraps: a language that needs more room than a phone has pushed the last choice off the screen. */}
+      <Segmented className="flex-wrap">
         {CHOICES.map((option) => (
           <SegmentedItem
             key={option} pressed={choice === option}

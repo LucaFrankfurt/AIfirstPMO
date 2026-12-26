@@ -100,6 +100,25 @@ describe('one act, one notice', () => {
   });
 });
 
+describe('why a rule could not work', () => {
+  it('is told in the language of whoever is told', async () => {
+    const p = await project();
+    await api(lin, '/api/me', { locale: 'de' }, 'PATCH');
+    try {
+      await rule(p, { when: { on: 'commented' }, then: [{ do: 'move', state: p.states.Done }] }, { name: 'Weiter' }, lin);
+      await api(ada, `/api/states/${p.states.Done}`, { allowed_roles: ['admin'] }, 'PATCH');
+      const t = await task(p);
+      run(`DELETE FROM notifications`);
+      await comment(t.id, 'go');
+      assert.deepEqual(news(lin), ['„Weiter“ konnte nicht arbeiten | In „Done“ dürfen nur diese Rollen Arbeit schieben: Admin']);
+      const [{ detail }] = await api(ada, `/api/tasks/${t.id}/rule-runs`);
+      assert.deepEqual(detail, { error: 'Only admin may move work into “Done”', closed: { column: 'Done', roles: ['admin'] } }, 'and the log keeps what each reader’s own words are made of');
+    } finally {
+      await api(lin, '/api/me', { locale: 'en' }, 'PATCH');
+    }
+  });
+});
+
 describe('where a notice leads, and which one a phone shows', () => {
   it('a rule that stopped is opened where rules are, from the phone and from the mail', async () => {
     const p = await project();

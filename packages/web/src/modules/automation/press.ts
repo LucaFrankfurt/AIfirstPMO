@@ -10,7 +10,7 @@
  * in the queue behind it, to be carried out once when the server is back.
  */
 import {
-  actionSpec, definitionOf, fellShort, fillText, isDoneGroup, mayEnter, planSteps, quoting, worksOffline,
+  actionSpec, definitionOf, fellShort, fillText, isDoneGroup, mayEnter, planSteps, quoting, sayClosed, sayDay, worksOffline,
   type Automation, type Plan, type RuleDefinition, type RuleStep, type StepShort, type Task,
 } from '@kolibri/shared';
 import { currentLocale, translate } from '../../kernel/i18n/i18n';
@@ -20,7 +20,7 @@ import { byId, list } from '../../kernel/sync/store';
 import { asButton, connected, enqueuePress, flush, pull, withdraw } from '../../kernel/sync/sync';
 import { publicOrigin } from '../../kernel/sync/server';
 import { holds, namesOf, planContext, reaches } from './mirror';
-import { pressRule } from './requests';
+import { pressRule, type RunDetail } from './requests';
 
 /** The buttons every one of these tasks offers, in the order somebody gave them. */
 export function buttonsFor(tasks: Task[]): { rule: Automation; definition: RuleDefinition }[] {
@@ -204,7 +204,8 @@ function saying(step: RuleStep, definition: RuleDefinition, task: Task, me: stri
   const asked = definition.when.on === 'button' ? definition.when.ask ?? [] : [];
   // A question nobody had to answer is said to be open, so the sentence around it stays one.
   const open = translate(currentLocale(), 'rule.press.unanswered');
-  const told = (kind: string, answer: string): string => (kind === 'person' ? names('user', answer) ?? '' : answer.trim());
+  const told = (kind: string, answer: string): string => (kind === 'person' ? names('user', answer) ?? ''
+    : kind === 'date' ? sayDay(answer.trim(), currentLocale()) : answer.trim());
   const own = {
     actor: names('user', me) ?? '',
     ...Object.fromEntries(asked.map((question) => [question.id, told(question.kind, answers[question.id] ?? '') || open])),
@@ -233,6 +234,10 @@ function partsFirst(tasks: Task[]): Task[] {
   return [...tasks].sort((a, b) => depth(b) - depth(a));
 }
 
+/** What stopped it, in the reader's words where they are known. Not "nothing was changed": of several tasks some may have gone. */
+const whyFailed = (skipped: string, { closed, error }: RunDetail): string | undefined =>
+  (closed ? sayClosed(closed, currentLocale()) : skipped === 'limit' ? translate(currentLocale(), 'rule.why.limit') : error);
+
 async function pressThere(rule: Automation, tasks: Task[], answers: Record<string, string>, id: string): Promise<Pressed> {
   const before = new Map(tasks.map((task) => [task.id, { ...task }]));
   const results: Awaited<ReturnType<typeof pressRule>>['results'] = [];
@@ -245,7 +250,7 @@ async function pressThere(rule: Automation, tasks: Task[], answers: Record<strin
     count: results.filter((result) => result.outcome.skipped === '').length,
     left: tasks.filter((task) => finishedWith(before.get(task.id)!, byId('task', task.id))).map((task) => task.id),
     ...shortfall(results.map((result) => result.outcome.detail.skipped ?? [])),
-    ...(failed ? { error: failed.outcome.detail.error } : {}),
+    ...(failed ? { error: whyFailed(failed.outcome.skipped, failed.outcome.detail) } : {}),
   };
 }
 

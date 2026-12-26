@@ -134,7 +134,7 @@ export function People({ who, onChange, when, label, clock }: {
     },
   ];
   return (
-    <span className="inline-flex flex-wrap items-center gap-1.5">
+    <span className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
       {who.map((entry, index) => (
         <Chosen key={`${entry.kind}-${entry.ref ?? ''}`} label={say(entry)} onRemove={() => onChange(who.filter((_, i) => i !== index))} />
       ))}
@@ -177,7 +177,7 @@ export function Columns({ projectId, states, groups, onChange, kinds = true }: {
   ];
   const chosen = !!states?.length || !!groups?.length;
   return (
-    <span className="inline-flex flex-wrap items-center gap-1.5">
+    <span className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
       {states?.map((id) => (
         <Chosen key={id} label={names('state', id) ?? t('rule.kind.state')} onRemove={() => onChange({ states: states.filter((one) => one !== id) })} />
       ))}
@@ -217,7 +217,7 @@ export function Things({ ids, options, onChange, label, missing }: {
   missing: string | ((id: string) => string);
 }) {
   return (
-    <span className="inline-flex flex-wrap items-center gap-1.5">
+    <span className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
       {ids.map((id) => (
         <Chosen key={id} label={options.find((option) => option.id === id)?.label ?? (typeof missing === 'string' ? missing : missing(id))} onRemove={() => onChange(ids.filter((one) => one !== id))} />
       ))}

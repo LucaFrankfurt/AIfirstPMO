@@ -61,4 +61,15 @@ describe('a question nobody answered', () => {
     const [comment] = await api(ada, `/api/workspaces/${place.ws}/comments?task_id=${t.id}`);
     assert.equal(comment.body, 'Deferred. Until: not said. Why: No budget');
   });
+
+  it('and a day is written as whoever pressed writes one', async () => {
+    const p = await project();
+    const button = await rule(p, {
+      when: { on: 'button', ask: [{ id: 'until', kind: 'date', label: 'Until?' }] }, then: [{ do: 'comment', text: 'Until {until}' }, { do: 'tell', who: [{ kind: 'lead' }], text: 'x' }],
+    });
+    const t = await task(p);
+    await api(ada, `/api/rules/${button.id}/press`, { task_ids: [t.id], answers: { until: '2027-03-14' } });
+    const [comment] = await api(ada, `/api/workspaces/${place.ws}/comments?task_id=${t.id}`);
+    assert.equal(comment.body, 'Until March 14, 2027');
+  });
 });

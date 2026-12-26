@@ -50,6 +50,39 @@ describe('why a rule left a task alone', () => {
   });
 });
 
+describe('why a rule could not work', () => {
+  it('is said in the reader’s language where the reason is a known one', () => {
+    const why = (locale: (typeof LOCALES)[number], skipped: string, detail: object) => reasons(skipped, detail as never, () => undefined, locale, speaking(locale));
+    const closed = { error: 'Only admin may move work into “Done”', closed: { column: 'Done', roles: ['admin'] } };
+    assert.deepEqual(why('de', 'failed', closed), ['gescheitert', 'In „Done“ dürfen nur diese Rollen Arbeit schieben: Admin']);
+    assert.deepEqual(why('fr', 'failed', closed), ['échec', 'Seuls ces rôles peuvent déplacer du travail dans « Done » : admin']);
+    // The limit has a reason of its own, and one nobody knows stays as the server wrote it.
+    assert.equal(why('de', 'limit', { error: 'More than 500 changes in one go' }).length, 1);
+    assert.deepEqual(why('de', 'failed', { error: 'disk full' }), ['gescheitert', 'disk full']);
+  });
+});
+
+describe('every text with a number, a name or a list in it', () => {
+  it('has the same gaps in the three languages, and says vous in French', async () => {
+    const [{ en }, { de }, { fr }] = await Promise.all([import('../src/kernel/i18n/locales/en'), import('../src/kernel/i18n/locales/de'), import('../src/kernel/i18n/locales/fr')]);
+    const holes = (text: string) => [...new Set([...text.matchAll(/\{\w+\}/g)].map(([hole]) => hole))].sort().join();
+    for (const [key, text] of Object.entries(en)) {
+      for (const [locale, other] of [['de', de], ['fr', fr]] as const) assert.equal(holes((other as Record<string, string>)[key]), holes(text), `${locale} ${key}`);
+    }
+    // Two people talking to each other in the guide's pictures may.
+    const familiar = Object.entries(fr).filter(([key, text]) => !['guide.chat.said2', 'guide.collab.commentBody'].includes(key) && /(?<!\p{L})(tu|toi|ton|tes|te|Mets|Écris)(?!\p{L})/u.test(text)).map(([key]) => key);
+    assert.deepEqual(familiar, [], 'the app says vous');
+  });
+
+  it('counts days in the case the words around them ask for', () => {
+    const days = (key: string, count: number) => LOCALES.map((locale) => translate(locale, key as never, { count } as never));
+    assert.deepEqual(days('rule.daysIn', 1), ['day', 'Tag', 'jour']);
+    assert.deepEqual(days('rule.daysIn', 3), ['days', 'Tagen', 'jours']);
+    assert.deepEqual(days('rule.daysOrMoreSince', 3), ['days or more', 'Tagen oder länger', 'jours ou plus']);
+    assert.equal(translate('fr', 'rule.daysIn', { count: 0 }), 'jour', 'French counts none as one');
+  });
+});
+
 describe('a name typed into a button’s question', () => {
   it('is the person it leaves, and a question where it leaves several or none', () => {
     const typed = (text: string, ...ids: string[]) => ({ who: { text, ids } });

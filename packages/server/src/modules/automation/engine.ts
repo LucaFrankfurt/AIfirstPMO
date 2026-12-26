@@ -25,12 +25,13 @@
  *   What it did says so: in the task's history, in the message, in the webhook.
  */
 import {
-  DEFAULT_RULE_CHANNELS, actionSpec, checkFilters, definitionOf, fillText, insteadOf, leaves, meeting, meetsAny, planSteps, subjectOf, unfilled,
+  DEFAULT_RULE_CHANNELS, actionSpec, checkFilters, definitionOf, fillText, insteadOf, leaves, meeting, meetsAny, planSteps, sayClosed, sayDay, subjectOf, unfilled,
   type EntityName, type Filters, type Plan, type RuleCondition, type RuleDefinition, type RuleMaker, type RuleStep, type StateGroup, type Task,
 } from '@kolibri/shared';
 import { all, get, run, savepoint, type Row } from '../../kernel/platform/db/index.ts';
 import { env } from '../../kernel/platform/env.ts';
-import { translatorFor } from '../../kernel/i18n/i18n.ts';
+import { localeOf, translatorFor } from '../../kernel/i18n/i18n.ts';
+import { HttpError } from '../../kernel/platform/http.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 import { serverClock } from '../../kernel/write-path/bootstrap.ts';
 import {
@@ -369,9 +370,9 @@ export function listening<T>(rule: Rule, actorId: string, chain: Chain, ask: () 
   try {
     return ask();
   } catch (error) {
-    const detail = { error: error instanceof Error ? error.message : String(error) };
+    const detail = whatFailed(error);
     record({ rule: rule.row, actorId, chainId: chain.id, projectId: (rule.row.project_id as string | null) ?? null, skipped: 'broken', detail });
-    failed(rule.row, detail.error);
+    failed(rule.row, detail);
     return undefined;
   }
 }
@@ -540,10 +541,10 @@ function runOne(rule: Rule, event: RuleEvent, context: RunContext): Outcome {
     chain.moved = before.moved;
     chain.writes = before.writes;
     chain.waiting?.splice(before.waiting);
-    const detail = { error: error instanceof Error ? error.message : String(error) };
+    const detail = whatFailed(error);
     record({ ...where, skipped: limit ? 'limit' : 'failed', detail });
     // A person who may not do what their button does is not a rule that broke.
-    if (!limit && !context.button) failed(row, detail.error);
+    if (!limit && !context.button) failed(row, detail);
     return { skipped: limit ? 'limit' : 'failed', detail, createdTaskId: null };
   }
 }
@@ -870,7 +871,8 @@ function named(workspaceId: string, definition: RuleDefinition, answers: Record<
   if (definition.when.on !== 'button' || !answers) return {};
   return Object.fromEntries((definition.when.ask ?? []).map((question) => {
     const answer = (answers[question.id] ?? '').trim();
-    const said = question.kind === 'person' && answer ? (isMember(workspaceId, answer) ? displayName(answer) : '') : answer;
+    const said = !answer ? '' : question.kind === 'person' ? (isMember(workspaceId, answer) ? displayName(answer) : '')
+      : question.kind === 'date' ? sayDay(answer, localeOf(actorId)) : answer;
     return [question.id, said || translatorFor(actorId)('rule.unanswered')];
   }));
 }
@@ -918,6 +920,15 @@ export function onRuleSend(send: RuleSender): void {
 
 /* ----------------------------------------------------------------- failing */
 
+/** An error as the log keeps it: its sentence, which is English, and what a reader's own language can be made of. */
+function whatFailed(error: unknown): Pick<RunDetail, 'closed'> & { error: string } {
+  const { column, roles } = (error instanceof HttpError && error.details) || {};
+  return {
+    error: error instanceof Error ? error.message : String(error),
+    ...(typeof column === 'string' && Array.isArray(roles) ? { closed: { column, roles: roles.map(String) } } : {}),
+  };
+}
+
 /** Failures in a row before a rule is switched off rather than left to fail for ever. */
 export const MAX_FAILURES = 5;
 
@@ -928,7 +939,7 @@ export const MAX_FAILURES = 5;
  * left. A rule that fails in a log nobody opens is a rule that stopped working
  * without a word, which is the state this whole file exists to end.
  */
-function failed(row: Row, error: string): void {
+function failed(row: Row, { error, closed }: ReturnType<typeof whatFailed>): void {
   const failures = Number(get<Row>(`SELECT failures FROM automations WHERE id = ?`, row.id)?.failures ?? 0) + 1;
   const stop = failures >= MAX_FAILURES;
   run(`UPDATE automations SET failures = ? WHERE id = ?`, failures, row.id);
@@ -940,7 +951,7 @@ function failed(row: Row, error: string): void {
   const today = new Date().toISOString().slice(0, 10);
   if (!stop && marked(String(row.id), `told:${today}`)) return;
   mark(String(row.id), `told:${today}`);
-  tellOwners(row, stop ? 'notify.ruleStopped' : 'notify.ruleFailed', error);
+  tellOwners(row, stop ? 'notify.ruleStopped' : 'notify.ruleFailed', (userId) => (closed ? sayClosed(closed, localeOf(userId)) : error));
 }
 
 /**
@@ -962,7 +973,7 @@ function heldBack(row: Row, about: string, note: () => void): void {
 
 export type OwnerNews = 'notify.ruleStopped' | 'notify.ruleFailed' | 'notify.ruleGone' | 'notify.ruleHeld';
 
-export function tellOwners(row: Row, what: OwnerNews, body: string): void {
+export function tellOwners(row: Row, what: OwnerNews, body: string | ((userId: string) => string)): void {
   const workspaceId = String(row.workspace_id);
   // Only somebody who may still open the project it is about: its author, once
   // they are out of it, and an administrator who never was in it, would learn
@@ -979,7 +990,8 @@ export function tellOwners(row: Row, what: OwnerNews, body: string): void {
   }
   for (const userId of owners) {
     createNotification({
-      workspaceId, userId, kind: 'rule_problem', title: translatorFor(userId)(what, { name: String(row.name) }), body, projectId: row.project_id ?? null,
+      workspaceId, userId, kind: 'rule_problem', title: translatorFor(userId)(what, { name: String(row.name) }),
+      body: typeof body === 'string' ? body : body(userId), projectId: row.project_id ?? null,
       // Said here, because the phone, Telegram and the mail go by this, and a
       // project alone leads them to its reports.
       link: '/settings?tab=automation',

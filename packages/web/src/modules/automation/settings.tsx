@@ -154,9 +154,9 @@ function Unowned() {
       <span className="min-w-0 flex-1">{t('rule.unowned', { count: rows.length })}</span>
       <Button size="sm" disabled={busy} onClick={() => void run(async () => {
         await adoptRules(workspaceId);
-        toast(t('rule.unownedDone'));
+        toast(t('rule.unownedDone', { count: rows.length }));
         again();
-      })}>{t('rule.unownedKeep')}</Button>
+      })}>{t('rule.unownedKeep', { count: rows.length })}</Button>
     </div>
   );
 }

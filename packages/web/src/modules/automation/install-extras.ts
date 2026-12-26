@@ -17,7 +17,8 @@ export function installRuleExtras(): void {
       // Said beside the button and before it is pressed: part of what it does needs the server.
       ...(!connected() && !worksOffline(definition) ? { later: t('rule.press.offline') } : {}),
     })),
-    about: (task) => [{ id: 'rule-runs', label: t('rule.log.onTask'), run: () => showRuns(task) }],
+    // The log is the members': the server would refuse a guest what is offered here.
+    about: (task, canWrite) => (canWrite ? [{ id: 'rule-runs', label: t('rule.log.onTask'), run: () => showRuns(task) }] : []),
     forColumn: (state) => [
       {
         id: 'rule-entered', label: t('rule.column.entered'),

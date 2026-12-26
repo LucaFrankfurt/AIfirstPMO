@@ -279,7 +279,7 @@ export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
                     subscribers: current.includes(me) ? current.filter((id) => id !== me) : [...current, me],
                   });
                 } },
-              ...extrasAbout(task).map((extra) => ({ id: extra.id, label: extra.label, icon: <Icon name="bolt" size={14} />, onSelect: extra.run })),
+              ...extrasAbout(task, canWrite).map((extra) => ({ id: extra.id, label: extra.label, icon: <Icon name="bolt" size={14} />, onSelect: extra.run })),
               { id: 'archive', label: task.archived ? t('action.unarchive') : t('action.archive'), icon: <Icon name="archive" size={14} />,
                   onSelect: () => update('task', task.id, { archived: task.archived ? 0 : 1 }) },
                 { id: 'delete', label: t('task.delete'), icon: <Icon name="trash" size={14} />, danger: true, onSelect: async () => {

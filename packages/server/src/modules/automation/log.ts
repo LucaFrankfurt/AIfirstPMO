@@ -44,6 +44,8 @@ export interface RunDetail {
   /** Which alert or order a call was about, by its key. */
   about?: string;
   error?: string;
+  /** For a column kept for some roles: which, and for whom. The error says the same in English. */
+  closed?: { column: string; roles: string[] };
 }
 
 export interface RunRecord {

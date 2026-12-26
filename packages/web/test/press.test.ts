@@ -168,7 +168,7 @@ describe('the rules to start from', () => {
       said.push(...list('comment').map((entry) => String(entry.body)));
       applyChanges({ comment: list('comment').map((entry) => ({ ...entry, deleted_at: 9 })) } as never);
     }
-    assert.deepEqual(said, ['Deferred. Until: not said. Why: No budget', 'Deferred. Until: 2027-03-01. Why: not said', 'Deferred. Until: not said. Why: not said']);
+    assert.deepEqual(said, ['Deferred. Until: not said. Why: No budget', 'Deferred. Until: March 1, 2027. Why: not said', 'Deferred. Until: not said. Why: not said']);
   });
 
   it('name the kind of column for every project, because the next one calls its own something else', async () => {

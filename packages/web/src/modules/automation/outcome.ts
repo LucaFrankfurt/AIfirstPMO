@@ -1,5 +1,5 @@
 /** What a run came to, in one line: for the log, for "Try it", and for the toast after a button. */
-import { fellShort, MAX_ENTRIES, PRIORITIES, sayFilters, sayValues, type Filters, type NameOf, type RuleDefinition } from '@kolibri/shared';
+import { fellShort, MAX_ENTRIES, PRIORITIES, sayClosed, sayFilters, sayValues, type Filters, type NameOf, type RuleDefinition } from '@kolibri/shared';
 import { priorityKey, type Locale, type Translate, type TranslationKey } from '../../kernel/i18n/i18n';
 import { sayNeeds } from '../planning/needs';
 import { shortDate } from '../../kernel/design-system/format';
@@ -64,7 +64,9 @@ export function reasons(skipped: string, detail: RunDetail | null | undefined, n
   } else if (skipped && skipped !== 'nothing' && skipped !== 'no-recipients' && skipped !== 'no-template') {
     out.push(t(`rule.why.${skipped}` as TranslationKey));
   }
-  if (detail?.error) out.push(detail.error);
+  // Known ones in the reader's words. At the limit the reason above has said it already.
+  if (detail?.closed) out.push(sayClosed(detail.closed, locale));
+  else if (detail?.error && skipped !== 'limit') out.push(detail.error);
   for (const step of detail?.skipped ?? []) {
     const why = stepWhy(step, locale, t);
     // A call that repeats itself is about the rule's task as a whole, not about one step.

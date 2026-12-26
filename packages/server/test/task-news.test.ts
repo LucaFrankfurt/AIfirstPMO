@@ -226,7 +226,7 @@ describe('the last blocker out of the way', () => {
     await move(ada, two.id, 'Cancelled');
     const [told] = heard(grace);
     assert.equal(told.kind, 'unblocked');
-    assert.equal(told.title, `${waiting.identifier} can start: ${two.identifier} was cancelled`);
+    assert.equal(told.title, `${waiting.identifier} can start: ${two.identifier} was dropped`);
     assert.equal(told.body, 'Launch');
     assert.equal(told.task_id, waiting.id, 'it leads to what can start, not to what ended');
     await move(ada, two.id, 'Done');

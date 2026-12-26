@@ -60,6 +60,8 @@ export function TryIt({ draft, disabled }: { draft: RuleDraft; disabled: boolean
         <div className="basis-full pb-2" role="status" ref={answer}>
           <p className="m-0 mt-1 truncate font-medium">{result.task}</p>
           {result.error && <p className="m-0 text-danger">{result.error}</p>}
+          {/* What stands before the clauses in the sentence, too: on their own they are half of one, in German most of all. */}
+          {!!result.tried?.checks.length && <p className="m-0 mt-1 text-label text-soft">{t('rule.onlyIf')}</p>}
           {result.tried?.checks.map((group, index) => (
             <ul className="m-0 list-none p-0" key={index}>
               {index > 0 && <li className="text-label text-soft">{t('rule.or')}</li>}

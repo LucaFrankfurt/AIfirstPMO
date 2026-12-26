@@ -170,7 +170,7 @@ describe('a support chat', () => {
     for (const chat of [answered, untouched]) await api(ada, `/api/tasks/${row(String(chat.id)).task_id}`, { state_id: p.states.Cancelled }, 'PATCH');
     assert.deepEqual(told(lin, 'support_task').map((notice) => notice.conversation_id), [answered.id]);
     assert.deepEqual(told(max, 'support_task').map((notice) => notice.conversation_id), [untouched.id]);
-    assert.match(told(max, 'support_task')[0].title, /was cancelled\. Tell them\?$/);
+    assert.match(told(max, 'support_task')[0].title, /was dropped\. Tell them\?$/);
   });
 });
 
@@ -221,7 +221,7 @@ describe('an incident', () => {
   it('sends it to the people put on a small one, and to nobody else', async () => {
     const small = await open({ priority: 'p4', responders: [max.id] });
     await api(ada, `/api/incidents/${small.id}`, { status: 'cancelled' }, 'PATCH');
-    assert.equal(told(max, 'incident_over')[0]?.title, `${small.identifier} was called off: Down`);
+    assert.equal(told(max, 'incident_over')[0]?.title, `${small.identifier} was cancelled: Down`);
     assert.equal(told(lin, 'incident_over').length, 0);
   });
 });

@@ -73,14 +73,14 @@ function Details({ when, projectId, onChange }: { when: RuleWhen; projectId: str
           <div className={row}>
             <Columns projectId={projectId} states={when.states} groups={when.groups} onChange={(next) => onChange({ on: 'waiting', days: when.days, ...next })} />
           </div>
-          <div className={row}><Days value={when.days} min={1} onChange={(days) => onChange({ ...when, days })} label={t('rule.daysOrMore')} /></div>
+          <div className={row}><Days value={when.days} min={1} onChange={(days) => onChange({ ...when, days })} label={t('rule.daysOrMore', { count: when.days })} /></div>
           <Once about="waiting" />
         </>
       );
     case 'quiet':
       return (
         <>
-          <div className={row}><Days value={when.days} min={1} onChange={(days) => onChange({ ...when, days })} label={t('rule.daysOrMore')} /></div>
+          <div className={row}><Days value={when.days} min={1} onChange={(days) => onChange({ ...when, days })} label={t('rule.daysOrMore', { count: when.days })} /></div>
           <Once about="quiet" />
         </>
       );
@@ -89,7 +89,7 @@ function Details({ when, projectId, onChange }: { when: RuleWhen; projectId: str
       return (
         <>
           <div className={row}>
-            <Days value={Math.abs(when.days)} min={before ? 1 : 0} onChange={(days) => onChange({ ...when, days: before ? -days : days })} label={t('rule.days')} />
+            <Days value={Math.abs(when.days)} min={before ? 1 : 0} onChange={(days) => onChange({ ...when, days: before ? -days : days })} label={t('rule.days', { count: Math.abs(when.days) })} />
             <Select
               className="w-auto" aria-label={t('rule.beforeOrAfter')} value={before ? 'before' : 'after'}
               onChange={(event) => onChange({ ...when, days: event.target.value === 'before' ? -Math.abs(when.days || 1) : Math.abs(when.days) })}

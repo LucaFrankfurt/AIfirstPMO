@@ -252,7 +252,7 @@ function SingleLine({ name, filters, onChange }: { name: SingleKey; filters: Fil
         <label className="inline-flex flex-wrap items-center gap-2">
           <span>{label}</span>
           <DaysInput value={filters[name] ?? 1} min={1} onChange={(days) => onChange({ ...filters, [name]: days })} />
-          <span>{t('rule.daysOrMore')}</span>
+          <span>{t('rule.daysOrMoreSince', { count: filters[name] ?? 1 })}</span>
         </label>
       );
     default:

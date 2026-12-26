@@ -64,7 +64,8 @@ export function mayMoveInto(stateId: string, role: string | null | undefined): v
   const bar = Math.min(...allowed.map((name) => ROLE_RANK[name] ?? 99));
   if (role && (allowed.includes(role) || (ROLE_RANK[role] ?? -1) >= bar)) return;
 
-  throw forbidden(`Only ${allowed.join(' or ')} may move work into “${state.name}”`);
+  // The parts beside the sentence: a rule that ran into this is read about in three languages.
+  throw Object.assign(forbidden(`Only ${allowed.join(' or ')} may move work into “${state.name}”`), { details: { column: String(state.name), roles: allowed } });
 }
 
 /** The needs of a column in the words of an error, which are English like every other. */

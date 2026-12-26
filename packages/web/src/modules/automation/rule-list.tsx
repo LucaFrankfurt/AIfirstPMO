@@ -90,23 +90,26 @@ export function RuleRows({ rules, scoped }: { rules: Automation[]; /** Say which
                 {scoped && <span className="block text-caption text-muted">{rule.project_id ? byId('project', rule.project_id)?.name : t('rule.everyProject')}</span>}
                 {!rule.enabled && reason && <Paused reason={reason} />}
               </button>
-              <MenuButton
-                size="iconSm" align="end" label={t('rule.more', { name: rule.name })}
-                items={[
-                  ...(editable && definition ? [{ id: 'edit', label: t('action.edit'), onSelect: () => openRule({ ruleId: rule.id }) }] : []),
-                  { id: 'log', label: t('rule.log.title'), onSelect: () => setLog(rule) },
-                  ...(editable ? [{ id: 'history', label: t('rule.history.menu'), onSelect: () => setHistory(rule) }] : []),
-                  ...(definition ? [{
-                    id: 'copy', label: t('rule.copy'),
-                    onSelect: () => openRule({ seed: { name: t('rule.copyName', { name: rule.name }), project_id: rule.project_id, definition } }),
-                  }] : []),
-                  ...(editable && index > 0 ? [{ id: 'up', label: t('rule.moveUp'), onSelect: () => shift(index, -1) }] : []),
-                  ...(editable && index < rules.length - 1 ? [{ id: 'down', label: t('rule.moveDown'), onSelect: () => shift(index, 1) }] : []),
-                  ...(editable ? [{ id: 'delete', label: t('action.delete'), danger: true, onSelect: () => void drop(rule) }] : []),
-                ]}
-              >
-                <Icon name="more" size={16} />
-              </MenuButton>
+              {/* A guest reads what a rule says: its log, and a copy of it, the server would refuse. */}
+              {canWrite && (
+                <MenuButton
+                  size="iconSm" align="end" label={t('rule.more', { name: rule.name })}
+                  items={[
+                    ...(editable && definition ? [{ id: 'edit', label: t('action.edit'), onSelect: () => openRule({ ruleId: rule.id }) }] : []),
+                    { id: 'log', label: t('rule.log.title'), onSelect: () => setLog(rule) },
+                    ...(editable ? [{ id: 'history', label: t('rule.history.menu'), onSelect: () => setHistory(rule) }] : []),
+                    ...(definition ? [{
+                      id: 'copy', label: t('rule.copy'),
+                      onSelect: () => openRule({ seed: { name: t('rule.copyName', { name: rule.name }), project_id: rule.project_id, definition } }),
+                    }] : []),
+                    ...(editable && index > 0 ? [{ id: 'up', label: t('rule.moveUp'), onSelect: () => shift(index, -1) }] : []),
+                    ...(editable && index < rules.length - 1 ? [{ id: 'down', label: t('rule.moveDown'), onSelect: () => shift(index, 1) }] : []),
+                    ...(editable ? [{ id: 'delete', label: t('action.delete'), danger: true, onSelect: () => void drop(rule) }] : []),
+                  ]}
+                >
+                  <Icon name="more" size={16} />
+                </MenuButton>
+              )}
             </li>
           );
         })}
