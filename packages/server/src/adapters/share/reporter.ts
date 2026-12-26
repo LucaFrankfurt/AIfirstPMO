@@ -81,7 +81,7 @@ const TEXT_MAX = 8000;
 export function sendAnswer(intake: Row, userId: string, given: unknown, seen?: unknown): Intake {
   const { to, subject, about, answers } = prepareAnswer(intake, userId);
   if (typeof seen === 'number' && seen < answers.length) {
-    throw new HttpError(409, 'Somebody has written to this person in the meantime. Look at what was sent first', 'answered_meanwhile');
+    throw new HttpError(409, 'Somebody has written to this person in the meantime, so nothing was sent', 'answered_meanwhile');
   }
   if (!about) throw badRequest('Nothing has been decided about this report yet');
   const text = String(given ?? '').trim();
