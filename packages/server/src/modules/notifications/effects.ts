@@ -348,9 +348,14 @@ export function tellUnheard(commentId: string): void {
     userId, said.task_id, said.created_at,
   ));
   if (!unheard.length) return;
-  notify('comment', said, undefined, { body: said.body }, {
-    workspaceId: String(said.workspace_id), actorId: String(said.author_id ?? ''), hlc: '',
-  }, new Set(unheard));
+  // Never fatal, for the reason a ballot's announcement above is not: the push it follows is done.
+  try {
+    notify('comment', said, undefined, { body: said.body }, {
+      workspaceId: String(said.workspace_id), actorId: String(said.author_id ?? ''), hlc: '',
+    }, new Set(unheard));
+  } catch (error) {
+    console.error('[notify] could not pass on what a reviewer wrote', error);
+  }
 }
 
 /**
