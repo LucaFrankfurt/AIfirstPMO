@@ -221,7 +221,8 @@ and answers whoever is waiting for it in between.
   in it, and *touched by nobody* once until somebody touches it. The editor says so under the days.
 - **From now on.** Switching on "two days overdue" does not set it off for everything that has been
   overdue since spring. The editor counts the tasks that fit already and asks whether to take them as
-  well; the switch in the list never does. The same goes for old work that comes to a rule: a copied
+  well; the switch in the list never does. A rule that is on and is saved with another message goes on where
+  it was. The same goes for old work that comes to a rule: a copied
   project, a file or a table read in, a private project that lets the rule in or is opened to everybody.
 - **Nobody did it.** *Leave out whoever set it off* has nobody to leave out, and `{actor}` is empty.
 - **`{days}` is the real number.** A rule that says "2 days overdue" finds a task that is forty days late as
@@ -275,6 +276,10 @@ the workspace, and then what was filed there is read by more people than on the 
 
 What a private project calls its rules is said to nobody outside it. A task that one of them has sent on, a
 message it writes and a comment it leaves say that it was a rule, and not which one.
+
+A private project starts with a review rule of its own, because the one for every project does not come in.
+Once the project is opened to everybody it does, and then a rule of the project that does exactly the same
+is switched off and says which one stands in for it.
 
 ## From outside
 

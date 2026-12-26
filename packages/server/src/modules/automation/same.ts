@@ -22,7 +22,8 @@ import { all, get, run, savepoint, tx, type Row } from '../../kernel/platform/db
 import { conflict, HttpError, notFound } from '../../kernel/platform/http.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 import { serverClock } from '../../kernel/write-path/bootstrap.ts';
-import { canSeeProject, deleteEntity, parseIds, writeEntity, type WriteOpts } from '../../kernel/write-path/repo.ts';
+import { canSeeProject, deleteEntity, onWrite, parseIds, writeEntity, type WriteOpts } from '../../kernel/write-path/repo.ts';
+import { reaches, rulesOf } from './engine.ts';
 import { columnIn, labelIn, TABLES } from './facts.ts';
 import { mayEditRule, versionsOf } from './rules/automation.ts';
 import { namesRef, replaceRefs, restoreVersion, saveRule } from './save.ts';
@@ -37,19 +38,24 @@ export interface SameRules {
   except: { id: string; name: string }[];
 }
 
-/** One text for one meaning: keys in order, and an answer that was left out the same as its default. */
+/** One text for one meaning: keys in order, and an answer that was left out the same as its default. A "no" is an answer. */
 function flat(value: unknown): string {
   const tidy = (part: unknown): unknown => {
     if (Array.isArray(part)) return part.map(tidy);
     if (!part || typeof part !== 'object') return part;
     return Object.fromEntries(Object.entries(part)
-      .filter(([, one]) => one !== undefined && one !== null && one !== false && one !== '' && !(Array.isArray(one) && !one.length))
+      .filter(([, one]) => one !== undefined && one !== null && one !== '' && !(Array.isArray(one) && !one.length))
       .sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, one]) => [key, tidy(one)]));
   };
   return JSON.stringify(tidy(value));
 }
 
-const says = (definition: RuleDefinition): string => flat(bare(definition));
+/** Whether a rule from before says "not to its own work" matters to one that files nothing, and goes without saying for one that does. */
+function says(definition: RuleDefinition): string {
+  const { options, ...said } = bare(definition);
+  const files = said.then.some((step) => step.do === 'file' || step.do === 'task');
+  return flat({ ...said, options: Object.fromEntries(Object.entries(options ?? {}).filter(([, on]) => on || !files)) });
+}
 
 const TEXT = ['kind', 'icon', 'title', 'description', 'priority', 'estimate', 'due_in_days'] as const;
 
@@ -101,6 +107,33 @@ const couldRun = (definition: RuleDefinition, projectId: string): boolean => {
   return (when.on === 'entered' || when.on === 'waiting') && when.states?.length ? when.states.some((id) => columnIn(projectId, id)) : true;
 };
 
+/** Whether a rule there and one of this project come to exactly the same in it. */
+const alikeIn = (projectId: string, one: RuleDefinition, own: RuleDefinition): boolean =>
+  says(remapRule(one, spelt(projectId)).value) === says(remapRule(own, itself(projectId)).value);
+
+/**
+ * A private project that is opened to everybody is reached by the rules for all
+ * projects from then on, and it has brought its own: a private one is given a
+ * review of its own because the one for everybody does not come in. Every task
+ * that went into review was then asked about twice.
+ *
+ * So its own rule rests where one for every project does exactly the same
+ * there, and says which one that is. Whoever wants both switches it on again.
+ */
+export const installSame = (): void => onWrite((entity, row, before, _changed, opts) => {
+  if (entity !== 'project' || !before || before.visibility === 'public' || row.visibility !== 'public' || row.deleted_at) return;
+  const [projectId, workspaceId] = [String(row.id), String(row.workspace_id)];
+  const rules = rulesOf(workspaceId);
+  const wide = rules.filter((rule) => !rule.row.project_id && reaches(rule.row, projectId));
+  for (const own of rules.filter((rule) => rule.row.project_id === projectId)) {
+    const same = wide.find((one) => alikeIn(projectId, one.definition, own.definition));
+    if (!same) continue;
+    writeEntity('automation', String(own.row.id), { enabled: 0, paused_reason: `same:${same.row.name}` }, {
+      workspaceId, actorId: opts.actorId, hlc: serverClock.now(), system: true,
+    });
+  }
+});
+
 export function sameRules(workspaceId: string, userId: string): SameRules[] {
   // Open to the whole workspace, because that is where a rule for it runs. A
   // private project keeps its own: the one rule would stop at its door.
@@ -121,10 +154,7 @@ export function sameRules(workspaceId: string, userId: string): SameRules[] {
 
   return [...groups.values()].flatMap((alike) => {
     const base = alike[0];
-    const members = alike.filter(({ row, definition }) => {
-      const projectId = String(row.project_id);
-      return says(remapRule(base.definition, spelt(projectId)).value) === says(remapRule(definition, itself(projectId)).value);
-    });
+    const members = alike.filter(({ row, definition }) => alikeIn(String(row.project_id), base.definition, definition));
     // Two in one project are not one rule in two places.
     const where = new Set(members.map(({ row }) => String(row.project_id)));
     if (where.size < 2 || where.size !== members.length) return [];

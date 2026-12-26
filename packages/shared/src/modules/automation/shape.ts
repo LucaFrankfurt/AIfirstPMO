@@ -245,6 +245,12 @@ export function wording(definition: RuleDefinition): string {
   return JSON.stringify(sorted(bare(readShape(definition, false).definition ?? definition)));
 }
 
+/** Whether two rules wait for the same thing under the same conditions, whatever each does about it. */
+export const asksTheSame = (a: RuleDefinition, b: RuleDefinition): boolean => {
+  const [one, other] = [a, b].map(({ v, when, if: only }) => wording({ v, when, if: only, then: [], options: {} }));
+  return one === other;
+};
+
 /**
  * The definition in this JSON, made of nothing but what is understood.
  *

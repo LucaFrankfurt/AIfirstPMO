@@ -4,13 +4,45 @@
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { ada, api, DAY, lin, patch, place, project, read, rule, run, runs, task, told } from './rules-kit.ts';
+import { ada, api, DAY, input, lin, patch, place, project, read, row, rule, run, runs, task, told } from './rules-kit.ts';
 
 const { clockTurns, runClock } = await import('../src/modules/automation/clock.ts');
 const day = (days: number) => new Date(Date.now() + days * DAY).toISOString().slice(0, 10);
 const tells = (text: string) => [{ do: 'tell', who: [{ kind: 'assignees' }], text }];
 const low = [{ do: 'priority', to: 'low' }];
 const saidAbout = (identifier: string) => told(lin).map((notice) => notice.title).filter((title) => title.startsWith(`${identifier} `));
+
+describe('a rule that is saved again', () => {
+  const at = (path: string) => `/api/workspaces/${place.ws}${path}`;
+  const overdue = (days: number, text: string) => ({ when: { on: 'due', days }, then: tells(text) });
+
+  it('still finds what has come up since the last look, unless it now asks for something else', async () => {
+    const p = await project();
+    const made = await rule(p, overdue(2, '{identifier} is late'));
+    const save = (definition: any) => api(ada, `/api/rules/${made.id}`, { ...input(p, definition), base: row(made.id).saved_at }, 'PUT');
+    const [first, second] = [await task(p, { assignees: [lin.id] }), await task(p, { assignees: [lin.id] })];
+    await patch(first.id, { due_date: day(-3) });
+    await save(overdue(2, '{identifier} is overdue'));
+    runClock();
+    assert.deepEqual(saidAbout(first.identifier), [`${first.identifier} is overdue`]);
+    await patch(second.id, { due_date: day(-3) });
+    await save(overdue(1, '{identifier} is overdue'));
+    runClock();
+    assert.deepEqual(saidAbout(second.identifier), [], 'another question starts from now on');
+  });
+
+  it('has nothing to say about the time it was away', async () => {
+    const p = await project();
+    const made = await rule(p, overdue(2, '{identifier} is late'));
+    await api(ada, `/api/automations/${made.id}`, undefined, 'DELETE');
+    const missed = await task(p, { assignees: [lin.id], due_date: day(-3) });
+    const { version } = (await api(ada, at('/rules/deleted'))).find((one: any) => one.id === made.id);
+    await api(ada, `/api/rules/${made.id}/versions/${version}/restore`, {});
+    assert.equal(row(made.id).enabled, 1);
+    runClock();
+    assert.deepEqual(saidAbout(missed.identifier), []);
+  });
+});
 
 describe('a message about a date', () => {
   it('says how many days it really is, not the number in the rule', async () => {

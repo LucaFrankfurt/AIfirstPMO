@@ -2695,7 +2695,8 @@ export interface Automation extends Base {
   saved_at?: number | null;
   /**
    * Why it is off, when nobody switched it off: `failed`, `gone:…` for
-   * something it needs, or an assistant wrote it (`drafted`) or changed it
+   * something it needs, `same:…` for the rule for every project that does the
+   * same in a project that was opened, or an assistant wrote it (`drafted`) or changed it
    * (`redrafted`) and nobody has switched it on since.
    */
   paused_reason?: string | null;

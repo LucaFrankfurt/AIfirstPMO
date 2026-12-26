@@ -12,7 +12,7 @@
  * finding that something it needs has gone.
  */
 import {
-  bare, definitionOf, isMissing, orderKey, readShape, refsOf, remapFilters, remapRule, checkFilters, respell, wording, worksOffline,
+  asksTheSame, bare, definitionOf, isMissing, orderKey, readShape, refsOf, remapFilters, remapRule, checkFilters, respell, wording, worksOffline,
   type EntityName, type Filters, type QueuedPress, type RefKind, type Remap, type RuleCondition, type RuleDefinition, type RuleMaker, type RuleProblem,
 } from '@kolibri/shared';
 import { all, get, run, tx, type Row } from '../../kernel/platform/db/index.ts';
@@ -61,6 +61,8 @@ interface Kept {
   place?: string;
   /** Why it may not run: it is kept as it is, switched off, and says so. */
   off?: string | null;
+  /** It had been deleted: what has come up while it was away is old work to it. */
+  back?: boolean;
 }
 
 export function saveRule(workspaceId: string, userId: string, id: string | null, input: RuleInput, cause?: Cause, kept: Kept = {}): Row {
@@ -105,7 +107,11 @@ export function saveRule(workspaceId: string, userId: string, id: string | null,
     }, { workspaceId, actorId: userId, hlc: serverClock.now(), system: true, ...(cause ? { cause } : {}) });
     onWordOf(String(row.id), workspaceId, userId);
     if (existing && !projectId) keepLetIn(existing, Number(row.saved_at), definition, false);
-    if (Number(row.enabled) && !input.include_present) settle(row, definition.when);
+    // One that is on and goes on asking what it asked is still looking for what
+    // has come up since the last round: another word in its message is no reason
+    // to pass over that.
+    const before = existing && Number(existing.enabled) && !kept.back && ((existing.project_id as string | null) ?? null) === projectId ? definitionFor(existing) : null;
+    if (Number(row.enabled) && !input.include_present && !(before && asksTheSame(before, definition))) settle(row, definition.when);
     return row;
   });
 }
@@ -660,6 +666,7 @@ export function restoreVersion(rule: Row, version: Row, userId: string): Row {
     }, undefined, {
       place: snapshot.sort_order ? String(snapshot.sort_order) : undefined,
       off: missing ? reasonOf({ kind: missing.what as RefKind, name: calledFor(missing) }) : null,
+      back: !!rule.deleted_at,
     });
   });
 

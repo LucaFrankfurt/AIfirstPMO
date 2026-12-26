@@ -94,6 +94,28 @@ describe('what a new project brings', () => {
     assert.equal(rules().length, 1, 'whoever deleted it has said so for the ones to come');
   });
 
+  it('rests once a private project is opened and the one for everybody comes in', async () => {
+    const at = await workspace('Opened');
+    const secret = await at.project('Secret', { visibility: 'private' });
+    const [own] = await api(ada, at.at(`/automations?project_id=${secret.id}`));
+    const kept = await at.rule(secret, { when: { on: 'entered', states: [secret.states['In Review']] }, then: [{ do: 'comment', text: 'Look at it' }] });
+    await api(ada, `/api/projects/${secret.id}`, { lead_id: lin.id }, 'PATCH');
+    await api(ada, at.at('/project-members'), { project_id: secret.id, user_id: lin.id, role: 'member' });
+    const asked = async () => {
+      const mine = await at.task(secret);
+      await move(mine.id, secret.states['In Review']);
+      return all(`SELECT 1 FROM task_relations WHERE related_task_id = ?`, mine.id).length;
+    };
+    assert.equal(await asked(), 1);
+    await api(ada, `/api/projects/${secret.id}`, { visibility: 'public' }, 'PATCH');
+    const wide = all<any>(`SELECT * FROM automations WHERE workspace_id = ? AND project_id IS NULL`, at.ws)[0];
+    assert.deepEqual([row('automations', own.id).enabled, row('automations', own.id).paused_reason], [0, `same:${wide.name}`]);
+    assert.equal(row('automations', kept.id).enabled, 1, 'only what says the same');
+    assert.equal(await asked(), 1);
+    await api(ada, `/api/automations/${own.id}`, { enabled: 1 }, 'PATCH');
+    assert.equal(await asked(), 2, 'unless somebody wants both');
+  });
+
   it('is one of its own where the others have theirs', async () => {
     const at = await workspace('From before');
     const [starter] = await api(ada, at.at('/projects'));
@@ -281,6 +303,15 @@ describe('one rule in place of several', () => {
     await at.own(one);
     await at.own(two, { recipients: [{ kind: 'assignees' }] });
     assert.deepEqual(await api(ada, at.at('/rules/same')), []);
+  });
+
+  it('takes one that asks for a “no” for a different rule, and one that says what goes without saying for the same', async () => {
+    const at = await older('A no');
+    const [one, two, three] = at.projects;
+    const lower = (p: Project, only: RuleDefinition['if'][number]) => at.rule(p, { when: { on: 'commented' }, if: [{ priority: ['high'], ...only }], then: [{ do: 'priority', to: 'low' }] });
+    const [plain, , same] = [await lower(one, {}), await lower(two, { in_review: false }), await lower(three, {})];
+    const groups = await api(ada, at.at('/rules/same'));
+    assert.deepEqual(groups.map((group: any) => group.rules.map((entry: any) => entry.id)), [[plain.id, same.id]]);
   });
 });
 

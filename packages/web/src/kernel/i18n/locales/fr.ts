@@ -4474,6 +4474,7 @@ export const fr: Catalogue = {
   'rule.deletedBy': 'Supprimée par {name}, {when}',
   'rule.paused.gone': 'Désactivée : il manque {kind} « {name} ».',
   'rule.paused.failed': 'Désactivée : cinq échecs de suite. Le journal dit pourquoi.',
+  'rule.paused.same': 'Désactivée : « {name} », valable pour tous les projets, fait la même chose ici.',
   'rule.paused.drafted': 'Rédigée par un assistant, pas encore activée',
   'rule.paused.redrafted': 'Modifiée par un assistant. Elle reste désactivée jusqu’à ce que quelqu’un l’active.',
   'rule.paused.hidden': 'Désactivée : elle a besoin d’un élément que vous ne pouvez pas ouvrir.',

@@ -4477,6 +4477,7 @@ export const de: Catalogue = {
   'rule.deletedBy': 'Gelöscht von {name}, {when}',
   'rule.paused.gone': 'Ausgeschaltet: Es fehlt {kind} „{name}“.',
   'rule.paused.failed': 'Ausgeschaltet: fünfmal hintereinander gescheitert. Das Protokoll sagt, warum.',
+  'rule.paused.same': 'Ausgeschaltet: „{name}“ gilt für alle Projekte und macht hier dasselbe.',
   'rule.paused.drafted': 'Von einem Assistenten entworfen, noch nicht eingeschaltet',
   'rule.paused.redrafted': 'Von einem Assistenten geändert. Sie bleibt aus, bis jemand sie einschaltet.',
   'rule.paused.hidden': 'Ausgeschaltet: Sie braucht etwas, das du nicht öffnen darfst.',

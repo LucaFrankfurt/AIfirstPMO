@@ -9,7 +9,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  isMissing, problemsOf, pushesBack, RULE_VERSION, subjectOf, triggerSpec,
+  asksTheSame, isMissing, problemsOf, pushesBack, RULE_VERSION, subjectOf, triggerSpec,
   type RuleDefinition, type RuleProblem, type RuleTrigger, type RuleWhen,
 } from '@kolibri/shared';
 import { byId, list, useQuery } from '../../kernel/sync/store';
@@ -94,6 +94,9 @@ export function RuleEditor({ ruleId, seed, switchOn, onClose, onDelete }: {
 
   const toSave: RuleDraft = { name: draft.name.trim(), project_id: draft.project_id, definition, base };
   const present = usePresent(workspaceId, toSave, found.length > 0);
+  // One that is on and still asks what it asked has dealt with them, or is about to. Only a new question starts anywhere.
+  const was = existing?.enabled && (existing.project_id ?? null) === draft.project_id ? readRule(existing) : null;
+  const goesOn = !!was && asksTheSame(was, definition);
   const opposite = useQuery(() => rulesIn({ workspace: workspaceId }).find((row) => {
     const other = row.id !== ruleId && row.enabled ? readRule(row) : null;
     return other && pushesBack(definition, other);
@@ -215,7 +218,7 @@ export function RuleEditor({ ruleId, seed, switchOn, onClose, onDelete }: {
             <When when={when} projectId={draft.project_id} onChange={setWhen} />
             <Problems problems={problems.filter((problem) => problem.at === 'when' && problem.code !== 'no_steps')} />
           </div>
-          {present && present.count > 0 && (
+          {present && present.count > 0 && !goesOn && (
             <fieldset className="rule-present">
               <legend className="p-0">{t('rule.present', { count: present.count })}</legend>
               <label className={checkRow}><span className="select-box"><input type="radio" name="rule-present" checked={!include} onChange={() => setInclude(false)} /></span><span>{t('rule.presentLater')}</span></label>

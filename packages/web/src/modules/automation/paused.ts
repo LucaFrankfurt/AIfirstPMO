@@ -16,5 +16,6 @@ export function pausedText(reason: string, t: Translate): { text: string; waits:
   const [what, kind, ...name] = reason.split(':');
   if (what === 'drafted') return { text: t('rule.paused.drafted'), waits: true };
   if (what === 'redrafted') return { text: t('rule.paused.redrafted'), waits: true };
+  if (what === 'same') return { text: t('rule.paused.same', { name: [kind, ...name].join(':') }), waits: false };
   return { text: what === 'gone' ? whyOff(kind, name.join(':'), t) : whyOff(what, '', t), waits: false };
 }

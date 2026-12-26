@@ -462,7 +462,8 @@ then, options }`, with ids and never names. A press with an `id` of your own is 
 however often it is sent. One that cannot work is a 400 whose `problems` name each part
 and what is wrong with it, by code. A `base` that is no longer the rule's `saved_at` is a 409
 `rule_changed` with the `rule` as it is now. For a rule about time, `include_present` takes the tasks that
-fit already as well; without it, it starts from now on. A trial answers with what would happen and, in
+fit already as well; without it, it starts from now on, and one that is on and asks what it asked before goes
+on where it was. A trial answers with what would happen and, in
 `outcome.texts`, with the texts that would be written; `id` names the rule it is a draft of, whose tasks taken
 once are then remembered.
 

@@ -49,6 +49,15 @@ describe('what is left of a press', () => {
     assert.ok(runs(button.id).every((entry) => entry.skipped === ''));
   });
 
+  it('is each step once, whatever list of them arrives', async () => {
+    const p = await project();
+    const button = await rule(p, NOT_NOW(p.states.Cancelled));
+    const t = await task(p, {}, lin);
+    const before = told(lin).length;
+    assert.deepEqual((await push(ada, rest(button, { task_id: t.id, steps: [1, 1, 1, 7] }))).rejected, []);
+    assert.equal(told(lin).length, before + 1);
+  });
+
   it('is the same press as the one that was handed over, when only the answer got lost', async () => {
     const p = await project();
     const button = await rule(p, NOT_NOW(p.states.Cancelled));

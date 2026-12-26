@@ -4485,6 +4485,7 @@ export const en = {
   'rule.deletedBy': 'Deleted by {name}, {when}',
   'rule.paused.gone': 'Switched off: {kind} “{name}” is missing.',
   'rule.paused.failed': 'Switched off: it failed five times in a row. The log says why.',
+  'rule.paused.same': 'Switched off: “{name}”, which is for every project, does the same here.',
   'rule.paused.drafted': 'Drafted by an assistant, not on yet',
   'rule.paused.redrafted': 'Changed by an assistant. It stays off until somebody switches it on.',
   'rule.paused.hidden': 'Switched off: it needs something you may not open.',

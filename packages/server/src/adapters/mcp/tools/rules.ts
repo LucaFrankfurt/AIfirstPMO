@@ -74,6 +74,7 @@ function pausedView(reason: unknown): string | null {
     case '': return null;
     case 'failed': return 'It failed five times in a row; last_problem says why';
     case 'gone': return `The ${kind} “${name.join(':')}” it needs was deleted`;
+    case 'same': return `The project was opened, and “${[kind, ...name].join(':')}”, which is for every project, does the same there`;
     case 'drafted': return 'An assistant drafted it, and nobody has switched it on yet';
     case 'redrafted': return 'An assistant changed what it says, and nobody has switched it on since';
     default: return what;
