@@ -1468,6 +1468,12 @@ export function canSeeSubject(userId: string, kind: AttachmentSubject, id: strin
     case 'product':
     case 'component':
       return canSeeWorkspaceRow(userId, WORKSPACE_SUBJECTS[kind], id);
+    // The members' and no guest's, as the pull has it: `case 'incident'` there.
+    case 'incident':
+      return !!get(
+        `SELECT 1 FROM incidents i JOIN workspace_members m ON m.workspace_id = i.workspace_id AND m.user_id = ? AND m.role <> 'guest' AND m.deleted_at IS NULL
+          WHERE i.id = ?`, userId, id,
+      );
     default:
       return false;
   }
