@@ -1,7 +1,7 @@
 /**
  * What this workspace calls, and what may call it.
  *
- * Under *Settings → Data*, composed there. It stands out here rather than
+ * Under *Settings → Automation*, below the rules, composed there. It stands out here rather than
  * beside that screen because a card also says what each rule made of a call,
  * and settings are the floor the rules stand on.
  */

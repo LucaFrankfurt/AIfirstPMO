@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Header, THEME_KEY, useTheme } from '../../../kernel/design-system/chrome';
 import { Avatar } from '../../../kernel/design-system/ui/avatar';
 import { Empty } from '../../../kernel/design-system/ui/empty';
@@ -112,11 +112,28 @@ export function Settings() {
         {tab === 'rates' && seesMoney && time && <RateSettings />}
         {tab === 'mailboxes' && mail && <MailboxSettings />}
         {tab === 'widgets' && support && runs && <WidgetSettings />}
-        {tab === 'automation' && <AutomationSettings />}
+        {tab === 'automation' && <Automation />}
         {tab === 'api' && <ApiSettings />}
-        {tab === 'data' && <DataSettings />}
+        {tab === 'data' && <DataSettings onRules={() => setTab('automation')} />}
         {tab === 'instance' && instanceAdmin && <InstanceSettings />}
       </div>
+    </>
+  );
+}
+
+/**
+ * Rules, buttons and templates, and below them the connections a rule is set
+ * off by or sends out on. Composed here because the rules lean on no adapter.
+ */
+function Automation() {
+  const webhooks = useRef<HTMLElement>(null);
+  // `#webhooks`: the builder links here from a list of connections with nothing in it.
+  useEffect(() => { if (window.location.hash === '#webhooks') webhooks.current?.scrollIntoView(); }, []);
+  return (
+    <>
+      <AutomationSettings />
+      <div className="my-2 h-px bg-line" style={{ margin: '22px 0' }} />
+      <section id="webhooks" ref={webhooks}><Webhooks /></section>
     </>
   );
 }
@@ -1136,7 +1153,7 @@ function ApiSettings() {
 
 /* ------------------------------------------------------------------ data */
 
-function DataSettings() {
+function DataSettings({ onRules }: { onRules: () => void }) {
   const t = useT();
   const runs = useRunsWorkspace();
   const { signOut } = useSession();
@@ -1162,7 +1179,13 @@ function DataSettings() {
       {runs && <AuditLog />}
       {runs && <div className="my-2 h-px bg-line" style={{ margin: '22px 0' }} />}
 
-      <Webhooks />
+      {/* Where they stood until the rules that use them had a screen: somebody
+          following an old link or an old habit is told where they are now. */}
+      <p id="webhooks" className="m-0 text-body text-muted">
+        <Link className="text-accent underline underline-offset-2" to="/settings?tab=automation#webhooks" onClick={onRules}>
+          {t('hooks.moved', { place: t('settings.tabAutomation') })}
+        </Link>
+      </p>
 
       <div className="my-2 h-px bg-line" style={{ margin: '22px 0' }} />
 

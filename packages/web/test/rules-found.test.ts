@@ -48,7 +48,7 @@ describe('what a workspace built, by name', () => {
     assert.deepEqual(
       builtIn(WS, () => true).map((entry) => [entry.name, entry.what, entry.icon, entry.project]),
       [
-        ['Review waiting', 'rule', null, 'web'], ['Accept', 'rule', '✅', null], ['Off', 'rule', null, null],
+        ['Review waiting', 'rule', null, 'web'], ['Accept', 'button', '✅', null], ['Off', 'rule', null, null],
         ['From tomorrow', 'rule', null, 'web'], ['Feedback request', 'template', '🔍', 'web'],
       ],
     );

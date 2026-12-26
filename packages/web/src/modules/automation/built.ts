@@ -2,13 +2,17 @@
  * What this workspace built itself, by name: rules, buttons and templates, for
  * the search palette.
  *
+ * A button is there twice while a task is open: to be pressed on that task,
+ * which is what somebody means who types its name there, and to be changed.
+ *
  * Somebody who may not change one still finds it. Looking for a rule by name
  * is usually asking what it does, and the list in the settings says that.
  */
-import { definitionOf } from '@kolibri/shared';
+import { definitionOf, type Task } from '@kolibri/shared';
 import { list } from '../../kernel/sync/store';
-import { openRule, openTemplate } from './host-events';
+import { askToPress, openRule, openTemplate } from './host-events';
 import type { Owned } from './may-edit';
+import { buttonsFor } from './press';
 
 export interface Built {
   id: string;
@@ -17,7 +21,7 @@ export interface Built {
   project: string | null;
   /** The emoji somebody gave it. */
   icon: string | null;
-  what: 'rule' | 'template';
+  what: 'rule' | 'button' | 'template';
   /** Opens it to be changed; null for whoever may not, or whose app cannot read it. */
   open: (() => void) | null;
 }
@@ -27,7 +31,7 @@ export function builtIn(workspaceId: string, mayEdit: (row: Owned) => boolean): 
     ...list('automation', (row) => row.workspace_id === workspaceId).map((rule): Built => {
       const definition = definitionOf(rule);
       return {
-        id: rule.id, name: rule.name, project: rule.project_id ?? null, what: 'rule',
+        id: rule.id, name: rule.name, project: rule.project_id ?? null, what: definition?.when.on === 'button' ? 'button' : 'rule',
         icon: (definition?.when.on === 'button' && definition.when.icon) || null,
         open: definition && mayEdit(rule) ? () => openRule({ ruleId: rule.id }) : null,
       };
@@ -38,3 +42,9 @@ export function builtIn(workspaceId: string, mayEdit: (row: Owned) => boolean): 
     })),
   ];
 }
+
+/** The buttons the open task offers, each ready to be pressed on it. */
+export const pressable = (task: Task | undefined): { id: string; name: string; icon: string | null; press: () => void }[] =>
+  (task ? buttonsFor([task]) : []).map(({ rule, definition }) => ({
+    id: rule.id, name: rule.name, icon: (definition.when.on === 'button' && definition.when.icon) || null, press: () => askToPress(rule, [task!]),
+  }));

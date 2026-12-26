@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { byId, list, useQuery } from './kernel/sync/store';
 import { createPage } from './kernel/sync/mutations';
 import { useActiveProject } from './kernel/design-system/active-project';
-import { useOpenTask } from './kernel/design-system/navigation';
+import { useOpenedTask, useOpenTask } from './kernel/design-system/navigation';
 import { DESTINATIONS, enabled } from './kernel/design-system/nav';
 import { useCanWrite, useFeatures, useMe, useSession } from './kernel/identity/session';
 import { useT, type TranslationKey } from './kernel/i18n/i18n';
@@ -13,7 +13,7 @@ import { useRecents } from './kernel/search/recents';
 import { Icon } from './kernel/design-system/ui/icon';
 import { StateDot } from './kernel/design-system/ui/marks';
 import { ProjectMark } from './kernel/design-system/ui/project-mark';
-import { builtIn } from './modules/automation/built';
+import { builtIn, pressable } from './modules/automation/built';
 import { openRule } from './modules/automation/host-events';
 import { useMayEdit } from './modules/automation/use-may-edit';
 import { stateOf } from './modules/work/task-parts';
@@ -24,6 +24,8 @@ interface Command {
   mark: ReactNode;
   title: string;
   hint?: string;
+  /** Other words somebody may look for it by. Never shown. */
+  words?: string;
   /** The heading it stands under. Commands of one section are always neighbours. */
   section: TranslationKey;
   run: () => void;
@@ -69,6 +71,11 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   const mayEdit = useMayEdit();
   const built = useQuery(() => builtIn(workspaceId, mayEdit), [workspaceId, mayEdit]);
   const activeProject = useActiveProject();
+  const opened = useOpenedTask();
+  const onTask = useQuery(() => {
+    const task = opened ? byId('task', opened) : undefined;
+    return { task, buttons: canWrite ? pressable(task) : [] };
+  }, [opened, canWrite]);
 
   const recents = useRecents(workspaceId, RECENT);
 
@@ -113,6 +120,13 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       { id: 'nav-search', section: 'palette.places', mark: icon('search'), title: t('nav.search'), run: go('/search') },
       { id: 'nav-settings', section: 'palette.places', mark: icon('settings'), title: t('nav.settings'), run: go('/settings') },
     ];
+
+    // Where rules, templates and webhooks are looked after. Settings pages are
+    // not places somebody goes to, but this one is looked for by what is on it.
+    const rulesScreen: Command = {
+      id: 'nav-rules', section: 'palette.places', mark: icon('bolt'), title: t('settings.tabAutomation'), hint: t('nav.settings'),
+      words: t('palette.rulesWords'), run: go('/settings?tab=automation'),
+    };
 
     const terms = parseTerms(query);
     const match = (text: string) => matchesTerms(text, terms);
@@ -169,11 +183,21 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
         run: go(`/pages/${page.id}`),
       }));
 
+    const pressCommands: Command[] = onTask.buttons.filter((button) => match(button.name)).map((button) => ({
+      id: `press-${button.id}`,
+      section: 'palette.buttons',
+      mark: button.icon || icon('bolt'),
+      title: button.name,
+      hint: onTask.task?.identifier,
+      run: () => { onClose(); button.press(); },
+    }));
+
     const builtCommands = built.filter((entry) => match(entry.name)).slice(0, 8).map((entry) => ({
       id: entry.id,
       section: 'palette.rules' as const,
-      mark: entry.icon || icon(entry.what === 'rule' ? 'bolt' : 'agenda'),
-      title: entry.name,
+      mark: entry.icon || icon(entry.what === 'template' ? 'agenda' : 'bolt'),
+      // A button's name reads as pressing it. This entry does not.
+      title: entry.what === 'button' && entry.open ? t('palette.editButton', { name: entry.name }) : entry.name,
       hint: entry.project ? projects.find((project) => project.id === entry.project)?.key : undefined,
       run: entry.open ? () => { onClose(); entry.open!(); } : go('/settings?tab=automation'),
     }));
@@ -208,21 +232,23 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
             onClose();
           },
         })),
+        ...pressCommands,
         ...actions,
         ...navigation,
       ];
     }
 
     return [
+      ...pressCommands,
       ...taskCommands,
       ...projectCommands,
       ...pageCommands,
       ...builtCommands,
       ...actions.filter((command) => match(command.title)),
-      ...navigation.filter((command) => match(command.title)),
+      ...[...navigation, rulesScreen].filter((command) => match(`${command.title} ${command.words ?? ''}`)),
       ...fullText,
     ];
-  }, [query, tasks, projects, pages, built, recents, navigate, openTask, onClose, t, has, canWrite, activeProject, me]);
+  }, [query, tasks, projects, pages, built, onTask, recents, navigate, openTask, onClose, t, has, canWrite, activeProject, me]);
 
   useEffect(() => setActive(0), [query]);
 
