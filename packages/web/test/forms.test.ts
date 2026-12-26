@@ -265,7 +265,7 @@ describe('the command palette', () => {
   it('is a modal dialog that hands focus back', () => {
     assert.match(palette, /<DialogPrimitive\.Content\b/, 'not a Radix dialog: no focus trap, the page behind stays reachable');
     assert.doesNotMatch(palette, /createPortal|addEventListener\('keydown'/, 'a hand-rolled overlay is back');
-    assert.match(palette, /onCloseAutoFocus=\{[^]*?opener\.focus\(\)/, 'nothing returns focus to what opened it');
+    assert.match(palette, /onCloseAutoFocus=\{[^]*?goBackTo\(opener\)/, 'nothing returns focus to what opened it');
   });
 
   it('is a labelled combobox over a listbox', () => {
@@ -471,6 +471,13 @@ describe('deleting a label, a cycle or a module', () => {
   });
 });
 
+/** A row that is drawn from a list of its cells holds what that list says, which stands further up in the same file. */
+function withCells(file: string, body: string): string {
+  const list = /\{(\w+)\.map\(/.exec(body)?.[1];
+  const from = list ? file.search(new RegExp(`\\bconst ${list}\\b`)) : -1;
+  return from < 0 ? body : body + file.slice(from, file.indexOf('\n  ];', from));
+}
+
 // A clickable row/card must also open from the keyboard (UX-02).
 describe('every row or card that opens on a click', () => {
   // `Tr` as well as `tr`: a data table's rows are the component now, and a scan
@@ -483,7 +490,7 @@ describe('every row or card that opens on a click', () => {
       return [{
         where: `${path.slice(SRC.length + 1)}:${text.slice(0, match.index).split('\n').length}`,
         tag,
-        body: close < 0 ? '' : text.slice(match.index! + tag.length, close),
+        body: close < 0 ? '' : withCells(text, text.slice(match.index! + tag.length, close)),
       }];
     }));
 

@@ -369,6 +369,8 @@ describe('a task filed with nobody on it', () => {
 describe('a notice nobody’s edit stands beside', () => {
   it('reaches the device that is open, and nobody else’s', async () => {
     const pinged: string[] = [];
+    // What is published within a few hundredths of a second rings as one, so the last test's may still be on its way.
+    await new Promise((done) => setTimeout(done, 100));
     const stops = [ada, lin].map((who) => subscribeUser(who.id, () => pinged.push(who.id)));
     try {
       // What the hourly look at the calendar does: a notice, and no write that would have been published with it.

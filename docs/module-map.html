@@ -354,9 +354,9 @@ footer {
 
   <div class="tally">
 <!-- generated: tally -->
-    <div><span class="v num">674</span><span class="k">source files</span></div>
+    <div><span class="v num">678</span><span class="k">source files</span></div>
     <div><span class="v num">54</span><span class="k">modules</span></div>
-    <div><span class="v num">180 919</span><span class="k">lines</span></div>
+    <div><span class="v num">182 263</span><span class="k">lines</span></div>
 <!-- end -->
     <div><span class="v num">71</span><span class="k">entities</span></div>
     <div><span class="v num">211</span><span class="k">endpoints</span></div>
@@ -428,7 +428,7 @@ footer {
 <!-- ══════════════════════════════════════════════ 02 inventory ══ -->
 <section id="inventory">
 <!-- generated: files -->
-  <span class="eyebrow">02 — All 674 files, sorted</span>
+  <span class="eyebrow">02 — All 678 files, sorted</span>
 <!-- end -->
   <h2>The inventory</h2>
   <div class="stack">
@@ -441,10 +441,10 @@ footer {
 
     <div class="legend" role="list">
 <!-- generated: legend -->
-      <span role="listitem"><i style="background: var(--kernel)"></i> Kernel — 48 238 lines, 27%</span>
-      <span role="listitem"><i style="background: var(--capability)"></i> Capability — 92 904 lines, 51%</span>
-      <span role="listitem"><i style="background: var(--adapter)"></i> Adapter — 36 695 lines, 20%</span>
-      <span role="listitem"><i style="background: var(--shell)"></i> Shell — 3 082 lines, 2%</span>
+      <span role="listitem"><i style="background: var(--kernel)"></i> Kernel — 48 738 lines, 27%</span>
+      <span role="listitem"><i style="background: var(--capability)"></i> Capability — 93 544 lines, 51%</span>
+      <span role="listitem"><i style="background: var(--adapter)"></i> Adapter — 36 888 lines, 20%</span>
+      <span role="listitem"><i style="background: var(--shell)"></i> Shell — 3 093 lines, 2%</span>
 <!-- end -->
     </div>
 
@@ -454,10 +454,10 @@ footer {
       Two rows were the whole diagnosis a second time. <code>notifications</code> was
       <strong>58 lines</strong> — writing a notification is one small function, because everything it
       <em>meant</em> had been distributed into <code>repo.ts</code> and everything it <em>did</em>
-      into five adapters. It is <strong>1275 lines</strong> now, and the growth is the fix: the
+      into five adapters. It is <strong>1313 lines</strong> now, and the growth is the fix: the
       meaning came home when <code>repo</code> started offering <code>onCommitted</code>, and the
       delivery stayed in the adapters but through a port they register with. And
-      <code>adapter/mcp</code> is <strong>14 964</strong>: the assistant's view of the product is
+      <code>adapter/mcp</code> is <strong>14 969</strong>: the assistant's view of the product is
       larger than the largest thing the product actually does. Fifteen files rather than three, now,
       which makes it readable — not smaller. Finding 7 is why.
     </p>
@@ -626,7 +626,7 @@ footer {
           <code>task-parts.tsx</code>, which both files already imported <code>GroupBy</code> from.
         </p>
         <p class="fix"><strong>Closed by step 10.</strong> The folder of 53 components is
-          <code>kernel/design-system</code> now — 65 files, the primitives under <code>ui/</code> —
+          <code>kernel/design-system</code> now — 67 files, the primitives under <code>ui/</code> —
           and the cross-capability imports it worried about are no longer invisible: a project page
           hosting the KPI and budget panels is a row in the table further down, kept acyclic by
           rule 6.</p>
@@ -1015,7 +1015,7 @@ footer {
   <h2>What this won't fix</h2>
   <ul class="plain">
     <li>
-      <strong><code>repo.ts</code> got smaller than this said it would.</strong> It is 1537 lines,
+      <strong><code>repo.ts</code> got smaller than this said it would.</strong> It is 1654 lines,
       from 2 370. This entry used to promise a floor around 1 300 — the merge, the transaction, the
       tombstones, the search index and the generic effects, said to belong together. Two of them did
       not: the notification copy and the webhook payloads were a capability and an adapter sitting in
@@ -1028,8 +1028,8 @@ footer {
       <code>architecture.md</code> accepts is still accepted.
     </li>
     <li>
-      <strong><code>i18n</code> stays the largest kernel module.</strong> 16 969 lines is three
-      catalogues of 5 081 keys. Step 2 stops shipping the two nobody asked for; it does not make the
+      <strong><code>i18n</code> stays the largest kernel module.</strong> 17 014 lines is three
+      catalogues of 5 093 keys. Step 2 stops shipping the two nobody asked for; it does not make the
       catalogues smaller, and it should not — a compile error on a missing key is worth more than the
       file size.
     </li>
@@ -1158,8 +1158,8 @@ footer {
       capability, and it does so 60 times now precisely because the outward edges were turned
       round.
       The way out was the same every time — the inner ring says what it needs, the outer one
-      registers. There are <strong>22 ports</strong> across <strong>13 modules</strong> now, and
-      all 22 are filled. Four of the fixes were not inversions at all but things filed in the wrong
+      registers. There are <strong>23 ports</strong> across <strong>13 modules</strong> now, and
+      all 23 are filled. Four of the fixes were not inversions at all but things filed in the wrong
       place, and those four are the interesting ones.
     </p>
     <div class="scroller">
@@ -1178,6 +1178,7 @@ footer {
           <tr><td><code>kernel/sync</code></td><td>a handler for one kind of frame on the live connection <span class="dim"><code>onStream</code></span></td><td><code>capability/chat</code></td></tr>
           <tr><td><code>kernel/write-path</code></td><td>a listener run once the write has committed <span class="dim"><code>onCommitted</code></span></td><td><code>adapter/webhooks</code>, <code>adapter/widget</code>, <code>capability/notifications</code>, <code>capability/products</code></td></tr>
           <tr><td><code>kernel/write-path</code></td><td>somebody who acts on what happens in the other areas <span class="dim"><code>onMoment</code></span></td><td><code>shell/shell</code></td></tr>
+          <tr><td><code>kernel/write-path</code></td><td>an area that can say again what happened in it <span class="dim"><code>onRecall</code></span></td><td><code>adapter/share</code>, <code>capability/mail</code>, <code>capability/support</code></td></tr>
           <tr><td><code>kernel/write-path</code></td><td>a listener run inside the write's own transaction <span class="dim"><code>onWrite</code></span></td><td><code>capability/automation</code>, <code>capability/notifications</code></td></tr>
           <tr><td><code>capability/ai-review</code></td><td>a model that can answer, under a configuration name <span class="dim"><code>provideModel</code></span></td><td><code>adapter/ai</code></td></tr>
           <tr><td><code>capability/automation</code></td><td>a connection a rule can send something out on <span class="dim"><code>onRuleSend</code></span></td><td><code>adapter/webhooks</code></td></tr>
@@ -1426,27 +1427,27 @@ footer {
 <script>
 /* generated: inventory */
 const MODULES = [
-{"ring":"kernel","name":"i18n","flag":"","files":5,"lines":16969,"biggest":"kernel/i18n/locales/en.ts","biggestLines":5275},
-{"ring":"kernel","name":"design-system","flag":"","files":65,"lines":6602,"biggest":"kernel/design-system/ui/menu-button.tsx","biggestLines":673},
-{"ring":"kernel","name":"registry","flag":"","files":12,"lines":5579,"biggest":"kernel/registry/types.ts","biggestLines":3441},
-{"ring":"kernel","name":"sync","flag":"","files":9,"lines":3677,"biggest":"kernel/sync/routes/sync.ts","biggestLines":880},
-{"ring":"kernel","name":"write-path","flag":"","files":5,"lines":3309,"biggest":"kernel/write-path/repo.ts","biggestLines":1537},
-{"ring":"kernel","name":"identity","flag":"","files":16,"lines":3106,"biggest":"kernel/identity/routes/auth.ts","biggestLines":623},
+{"ring":"kernel","name":"i18n","flag":"","files":5,"lines":17014,"biggest":"kernel/i18n/locales/en.ts","biggestLines":5287},
+{"ring":"kernel","name":"design-system","flag":"","files":67,"lines":6727,"biggest":"kernel/design-system/ui/menu-button.tsx","biggestLines":673},
+{"ring":"kernel","name":"registry","flag":"","files":12,"lines":5596,"biggest":"kernel/registry/types.ts","biggestLines":3448},
+{"ring":"kernel","name":"sync","flag":"","files":10,"lines":3842,"biggest":"kernel/sync/routes/sync.ts","biggestLines":926},
+{"ring":"kernel","name":"write-path","flag":"","files":5,"lines":3445,"biggest":"kernel/write-path/repo.ts","biggestLines":1654},
+{"ring":"kernel","name":"identity","flag":"","files":16,"lines":3118,"biggest":"kernel/identity/routes/auth.ts","biggestLines":623},
 {"ring":"kernel","name":"platform","flag":"","files":11,"lines":2925,"biggest":"kernel/platform/db/index.ts","biggestLines":844},
 {"ring":"kernel","name":"search","flag":"","files":9,"lines":2770,"biggest":"kernel/search/query.ts","biggestLines":745},
 {"ring":"kernel","name":"files","flag":"","files":10,"lines":1303,"biggest":"kernel/files/zip.ts","biggestLines":327},
 {"ring":"kernel","name":"feedback","flag":"","files":8,"lines":1171,"biggest":"feedback/src/kernel/feedback/input.ts","biggestLines":251},
 {"ring":"kernel","name":"dashboard","flag":"","files":3,"lines":503,"biggest":"kernel/dashboard/routes/dashboard.tsx","biggestLines":329},
 {"ring":"kernel","name":"mail","flag":"","files":3,"lines":324,"biggest":"kernel/mail/mailbox.ts","biggestLines":154},
-{"ring":"capability","name":"pages","flag":"","files":59,"lines":19285,"biggest":"modules/pages/routes/pages.tsx","biggestLines":1495},
-{"ring":"capability","name":"automation","flag":"","files":63,"lines":11199,"biggest":"modules/automation/engine.ts","biggestLines":989},
-{"ring":"capability","name":"work","flag":"","files":61,"lines":10978,"biggest":"modules/work/views.tsx","biggestLines":1278},
+{"ring":"capability","name":"pages","flag":"","files":59,"lines":19289,"biggest":"modules/pages/routes/pages.tsx","biggestLines":1495},
+{"ring":"capability","name":"automation","flag":"","files":63,"lines":11629,"biggest":"modules/automation/engine.ts","biggestLines":1044},
+{"ring":"capability","name":"work","flag":"","files":61,"lines":11084,"biggest":"modules/work/views.tsx","biggestLines":1352},
 {"ring":"capability","name":"products","flag":"products","files":32,"lines":10449,"biggest":"modules/products/product.ts","biggestLines":1812},
-{"ring":"capability","name":"planning","flag":"","files":28,"lines":6321,"biggest":"modules/planning/routes/projects.tsx","biggestLines":649},
-{"ring":"capability","name":"support","flag":"support","files":11,"lines":4126,"biggest":"modules/support/assistant.ts","biggestLines":1106},
+{"ring":"capability","name":"planning","flag":"","files":28,"lines":6337,"biggest":"modules/planning/routes/projects.tsx","biggestLines":649},
+{"ring":"capability","name":"support","flag":"support","files":11,"lines":4135,"biggest":"modules/support/assistant.ts","biggestLines":1106},
 {"ring":"capability","name":"operations","flag":"","files":11,"lines":3970,"biggest":"modules/operations/routes/settings.tsx","biggestLines":1240},
 {"ring":"capability","name":"budgets","flag":"budget","files":12,"lines":3605,"biggest":"modules/budgets/budget.ts","biggestLines":872},
-{"ring":"capability","name":"mail","flag":"mail","files":16,"lines":3568,"biggest":"modules/mail/settings.tsx","biggestLines":558},
+{"ring":"capability","name":"mail","flag":"mail","files":16,"lines":3582,"biggest":"modules/mail/settings.tsx","biggestLines":558},
 {"ring":"capability","name":"chat","flag":"","files":8,"lines":2544,"biggest":"modules/chat/routes/chat.tsx","biggestLines":943},
 {"ring":"capability","name":"incidents","flag":"incidents","files":9,"lines":2086,"biggest":"modules/incidents/incident-parts.tsx","biggestLines":475},
 {"ring":"capability","name":"kpis","flag":"kpi","files":7,"lines":2055,"biggest":"modules/kpis/routes/kpis.tsx","biggestLines":981},
@@ -1454,21 +1455,21 @@ const MODULES = [
 {"ring":"capability","name":"guide","flag":"","files":6,"lines":1695,"biggest":"modules/guide/diagrams.tsx","biggestLines":631},
 {"ring":"capability","name":"infrastructure","flag":"infrastructure","files":4,"lines":1655,"biggest":"modules/infrastructure/landscape.tsx","biggestLines":584},
 {"ring":"capability","name":"time","flag":"time","files":6,"lines":1523,"biggest":"modules/time/rates.tsx","biggestLines":594},
-{"ring":"capability","name":"secrets","flag":"secrets","files":6,"lines":1419,"biggest":"modules/secrets/routes/secrets.tsx","biggestLines":501},
-{"ring":"capability","name":"notifications","flag":"","files":5,"lines":1275,"biggest":"modules/notifications/effects.ts","biggestLines":673},
+{"ring":"capability","name":"secrets","flag":"secrets","files":6,"lines":1425,"biggest":"modules/secrets/routes/secrets.tsx","biggestLines":501},
+{"ring":"capability","name":"notifications","flag":"","files":5,"lines":1313,"biggest":"modules/notifications/effects.ts","biggestLines":671},
 {"ring":"capability","name":"decisions","flag":"decisions","files":8,"lines":1274,"biggest":"modules/decisions/decision-parts.tsx","biggestLines":283},
 {"ring":"capability","name":"ai-review","flag":"ai","files":9,"lines":1170,"biggest":"modules/ai-review/review.ts","biggestLines":204},
-{"ring":"capability","name":"trash","flag":"","files":2,"lines":520,"biggest":"modules/trash/trash.ts","biggestLines":281},
+{"ring":"capability","name":"trash","flag":"","files":2,"lines":537,"biggest":"modules/trash/trash.ts","biggestLines":298},
 {"ring":"capability","name":"intake","flag":"","files":1,"lines":233,"biggest":"modules/intake/intake.tsx","biggestLines":233},
 {"ring":"capability","name":"share","flag":"","files":1,"lines":162,"biggest":"modules/share/share.tsx","biggestLines":162},
-{"ring":"adapter","name":"mcp","flag":"","files":26,"lines":14964,"biggest":"adapters/mcp/tools/products.ts","biggestLines":2212},
-{"ring":"adapter","name":"transfer","flag":"","files":9,"lines":4275,"biggest":"adapters/transfer/transfer.ts","biggestLines":1037},
-{"ring":"adapter","name":"webhooks","flag":"","files":18,"lines":3761,"biggest":"adapters/webhooks/foreign.ts","biggestLines":747},
+{"ring":"adapter","name":"mcp","flag":"","files":26,"lines":14969,"biggest":"adapters/mcp/tools/products.ts","biggestLines":2212},
+{"ring":"adapter","name":"transfer","flag":"","files":9,"lines":4405,"biggest":"adapters/transfer/transfer.ts","biggestLines":1167},
+{"ring":"adapter","name":"webhooks","flag":"","files":18,"lines":3788,"biggest":"adapters/webhooks/foreign.ts","biggestLines":747},
 {"ring":"adapter","name":"widget","flag":"","files":13,"lines":3065,"biggest":"adapters/widget/visitor.tsx","biggestLines":1035},
 {"ring":"adapter","name":"mail","flag":"","files":8,"lines":1626,"biggest":"adapters/mail/mail.ts","biggestLines":478},
 {"ring":"adapter","name":"imap","flag":"","files":4,"lines":1216,"biggest":"adapters/imap/imap.ts","biggestLines":371},
 {"ring":"adapter","name":"oauth","flag":"","files":4,"lines":1082,"biggest":"adapters/oauth/routes/oauth.ts","biggestLines":585},
-{"ring":"adapter","name":"share","flag":"","files":5,"lines":997,"biggest":"adapters/share/routes/share.ts","biggestLines":680},
+{"ring":"adapter","name":"share","flag":"","files":6,"lines":1028,"biggest":"adapters/share/routes/share.ts","biggestLines":670},
 {"ring":"adapter","name":"kolibri","flag":"","files":3,"lines":905,"biggest":"feedback/src/adapters/kolibri/preflight.ts","biggestLines":598},
 {"ring":"adapter","name":"push","flag":"","files":6,"lines":867,"biggest":"adapters/push/app.tsx","biggestLines":271},
 {"ring":"adapter","name":"telegram","flag":"","files":5,"lines":770,"biggest":"adapters/telegram/telegram.ts","biggestLines":471},
@@ -1479,7 +1480,7 @@ const MODULES = [
 {"ring":"adapter","name":"calendar","flag":"","files":2,"lines":432,"biggest":"adapters/calendar/routes/calendar.ts","biggestLines":274},
 {"ring":"adapter","name":"native","flag":"","files":1,"lines":169,"biggest":"adapters/native/files.ts","biggestLines":169},
 {"ring":"adapter","name":"react","flag":"","files":1,"lines":82,"biggest":"feedback/src/adapters/react/reporter.tsx","biggestLines":82},
-{"ring":"shell","name":"shell","flag":"","files":23,"lines":3082,"biggest":"index.ts","biggestLines":460}
+{"ring":"shell","name":"shell","flag":"","files":23,"lines":3093,"biggest":"index.ts","biggestLines":460}
 ];
 /* end */
 

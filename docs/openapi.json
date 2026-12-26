@@ -1618,7 +1618,7 @@
               "string",
               "null"
             ],
-            "description": "Why it is off, when nobody switched it off: `failed`, `gone:…` for something it needs, or an assistant wrote it (`drafted`) or changed it (`redrafted`) and nobody has switched it on since.",
+            "description": "Why it is off, when nobody switched it off: `failed`, `gone:…` for something it needs, `same:…` for the rule for every project that does the same in a project that was opened, or an assistant wrote it (`drafted`) or changed it (`redrafted`) and nobody has switched it on since.",
             "readOnly": true
           },
           "project_id": {
@@ -2595,7 +2595,7 @@
               "string",
               "null"
             ],
-            "description": "The rule that wrote it, by name; `author_id` is whoever set the rule off. Missing on older rows.",
+            "description": "The rule that wrote it, by name; `author_id` is whoever set the rule off. Empty where the rule is a private project's and the task is not in it. Missing on older rows.",
             "readOnly": true
           },
           "seq": {
@@ -6265,6 +6265,12 @@
                     "string",
                     "null"
                   ]
+                },
+                "says": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               }
             },
@@ -6586,10 +6592,11 @@
           "reason": {
             "type": "string",
             "enum": [
+              "role",
               "manual",
               "retention"
             ],
-            "description": "`manual` if somebody pressed the button, `retention` if the clock did."
+            "description": "`manual` if somebody pressed the button, `retention` if the clock did, `role` if it is only gone for whoever is told."
           },
           "row_id": {
             "type": "string"
