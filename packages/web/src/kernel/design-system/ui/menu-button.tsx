@@ -455,7 +455,7 @@ const MenuItemRow = ({ item, standing }: { item: MenuItem; standing?: Standing }
         ? (
           <span className="min-w-0 flex-1 py-1">
             <span className="block truncate">{item.label}</span>
-            <span className="block max-w-72 whitespace-normal text-caption font-normal text-muted">{item.about}</span>
+            <span className="block max-w-96 whitespace-normal text-caption font-normal text-muted">{item.about}</span>
           </span>
         )
         : <span className="flex-1 min-w-0 truncate">{item.label}</span>}
