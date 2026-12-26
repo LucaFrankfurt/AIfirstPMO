@@ -33,7 +33,7 @@ globalThis.fetch = (async (input: any, init: RequestInit = {}) => {
 }) as typeof fetch;
 
 const { applyChanges, byId, list, reset } = await import('../src/kernel/sync/store');
-const { flush, getStatus, start, stop } = await import('../src/kernel/sync/sync');
+const { connected, flush, getStatus, pull, start, stop, subscribeSync } = await import('../src/kernel/sync/sync');
 const { updateTasks } = await import('../src/kernel/sync/mutations');
 const { press } = await import('../src/modules/automation/press');
 
@@ -153,6 +153,22 @@ describe('a button that tells somebody, without a connection', () => {
     out();
     await flight;
     assert.ok((await heard()).every((entry) => !entry.press));
+  });
+
+  it('is said to have none until something is answered, and not only between two attempts', async () => {
+    const seen: boolean[] = [];
+    line = 'down';
+    await pull();
+    const leave = subscribeSync(() => seen.push(connected()));
+    updateTasks([one()], { priority: 'high' });
+    await flush();
+    await pull();
+    assert.ok(seen.length > 3, 'it has tried');
+    assert.ok(!seen.includes(true));
+    line = 'up';
+    await flush();
+    leave();
+    assert.equal(connected(), true);
   });
 
   it('counts among what is waiting', async () => {

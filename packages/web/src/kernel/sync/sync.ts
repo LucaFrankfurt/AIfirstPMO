@@ -41,15 +41,26 @@ export function subscribeSync(listener: (status: SyncStatus) => void): () => voi
   return () => listeners.delete(listener);
 }
 
+/** Whether the last request that has come to an end had no answer. */
+let unanswered = false;
+
 function setStatus(patch: Partial<SyncStatus>): void {
+  if (patch.state === 'offline') unanswered = true;
+  else if (patch.lastSyncedAt || (patch.state && patch.state !== 'syncing')) unanswered = false;
   status = { ...status, ...patch };
   for (const listener of listeners) listener(status);
 }
 
 export const getStatus = (): SyncStatus => status;
 
-/** Whether there is a server to ask something of right now, as far as this device knows. */
-export const connected = (): boolean => navigator.onLine && status.state !== 'offline';
+/**
+ * Whether there is a server to ask something of right now, as far as this device knows.
+ *
+ * It knows by the last answer, and an attempt is none. While a server is away
+ * every retry is 'syncing' for as long as it runs, and what stands on the
+ * screen for the time without a connection went and came back with each.
+ */
+export const connected = (): boolean => navigator.onLine && !unanswered;
 
 /**
  * Whether this row is still waiting for the network.
