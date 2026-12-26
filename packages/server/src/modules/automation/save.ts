@@ -21,7 +21,7 @@ import { uid } from '../../kernel/platform/ids.ts';
 import { serverClock } from '../../kernel/write-path/bootstrap.ts';
 import { canSeeProject, canSeeTask, onWrite, serialize, writeEntity, type Cause, type WriteOpts } from '../../kernel/write-path/repo.ts';
 import { tryCall } from './calls.ts';
-import { present, settle } from './clock.ts';
+import { present, settle, settleWork } from './clock.ts';
 import { definitionFor, letIn, newChain, reaches, runRule, tellOwners, type LetIn, type Outcome } from './engine.ts';
 import { carried, isOpen, lookFor, lookup, remember, spellFor, taskOf } from './facts.ts';
 import { guardDefinition, mayEditRule, roleOf } from './rules/automation.ts';
@@ -410,11 +410,13 @@ function keepLetIn(rule: Row, savedAt: number): void {
 export function setLetIn(project: Row, rule: Row, allow: boolean, userId: string, read: number | null | undefined): LetIn[] {
   if (allow && read === undefined) throw badRequest('Say which version of the rule this is about: saved_at');
   if (allow && read !== ((rule.saved_at as number | null) ?? null)) throw new HttpError(409, 'Somebody has changed this rule. Read it again before you let it in.', 'rule_changed');
+  const news = allow && !reaches(rule, String(project.id));
   const others = letIn(project).filter((entry) => entry.rule !== rule.id);
   const next = allow ? [...others, { rule: String(rule.id), saved_at: (rule.saved_at as number | null) ?? null, by: userId }] : others;
   writeEntity('project', String(project.id), { rules_let_in: next }, {
     workspaceId: String(project.workspace_id), actorId: userId, hlc: serverClock.now(), system: true,
   });
+  if (news) settleWork(String(project.id), { rules: (one) => one.id === rule.id });
   return next;
 }
 

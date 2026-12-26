@@ -17,6 +17,7 @@ import {
 } from '@kolibri/shared';
 import { uid } from '../../kernel/platform/ids.ts';
 import { writeEntity, type WriteOpts } from '../../kernel/write-path/repo.ts';
+import { settleWork } from '../../modules/automation/clock.ts';
 
 /** A person, by email, full name or first name — the same handles a mention accepts. */
 function resolvePerson(workspaceId: string, value: string): string | null {
@@ -232,6 +233,8 @@ export function importCsv(text: string, options: ImportOptions): ImportResult {
   }
 
   linkUp(made, result, options);
+  // What was overdue in the spreadsheet is not news here.
+  if (!options.dryRun) settleWork(options.projectId, { tasks: made.map((row) => row.id) });
   return result;
 }
 

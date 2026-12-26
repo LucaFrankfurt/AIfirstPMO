@@ -179,7 +179,8 @@ import does not bring back the second "Bug" somebody has just merged.
 rewritten, and as whoever pressed import: they may do what that person may have
 a rule do. A rule that names something with no counterpart here — a connection,
 another project — arrives switched off and is listed with what it misses.
-Merging leaves out a rule that is there already, word for word.
+Merging leaves out a rule that is there already, word for word or by its name:
+one somebody has changed since the file was written stays as it is.
 
 A merge reports how many landed on a task that was already there, so the number
 can be checked rather than assumed.

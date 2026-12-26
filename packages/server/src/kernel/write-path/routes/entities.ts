@@ -11,6 +11,7 @@ import { uid } from '../../platform/ids.ts';
 import { importCsv } from '../../../adapters/transfer/import.ts';
 import { copyProject, type CopyOptions } from '../../../modules/planning/copy.ts';
 import { carryRules } from '../../../modules/automation/carry.ts';
+import { settleWork } from '../../../modules/automation/clock.ts';
 import { canSeeSecret } from '../../../modules/secrets/rules/secrets.ts';
 import { openEnvironmentSql } from '../../../modules/secrets/rules/environments.ts';
 import { exportProject, importProject, type ProjectDoc } from '../../../adapters/transfer/transfer.ts';
@@ -458,6 +459,7 @@ export function registerEntityRoutes(router: Router): void {
       teamId: body.teamId,
       include: body.include,
     }, carryRules);
+    settleWork(String(report.project.id));
     return { project: serialize('project', report.project), counts: report.counts, off: report.off };
   });
 

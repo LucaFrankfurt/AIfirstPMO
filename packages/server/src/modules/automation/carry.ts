@@ -12,7 +12,7 @@
  * that did not come along, arrives switched off and says why.
  */
 import {
-  bare, definitionOf, refsOf, remapRule, type RefKind, type Remap, type RuleDefinition, type RuleProblem,
+  bare, definitionOf, nameKey, refsOf, remapRule, type RefKind, type Remap, type RuleDefinition, type RuleProblem,
 } from '@kolibri/shared';
 import { all, get, type Row } from '../../kernel/platform/db/index.ts';
 import { HttpError } from '../../kernel/platform/http.ts';
@@ -41,7 +41,7 @@ export interface Carrying {
   remap: Remap;
   /** What something is called that did not come along. Left out, it is looked up here. */
   nameOf?: (kind: RefKind, id: string) => string | undefined;
-  /** Leave out a rule that says what one there already says: the same file, read into the same project again. */
+  /** Leave out a rule that is there already, by what it says or by its name: the same file, read into the same project again. */
   skipSame?: boolean;
 }
 
@@ -54,11 +54,7 @@ export function carryRules(rows: readonly Record<string, unknown>[], into: Carry
   const ids = new Map<string, string>();
   const off: LeftOff[] = [];
   let count = 0;
-  const said = (definition: RuleDefinition): string => JSON.stringify(bare(definition));
-  const there = into.skipSame
-    ? new Map(all<Row>(`SELECT * FROM automations WHERE workspace_id = ? AND project_id IS ? AND deleted_at IS NULL`, workspaceId, projectId)
-      .flatMap((row) => { const known = definitionOf(row); return known ? [[said(known), String(row.id)] as const] : []; }))
-    : null;
+  const there = into.skipSame ? thereAlready(rows, into) : null;
 
   for (const row of rows) {
     const name = String(row.name ?? '').slice(0, 120) || 'Rule';
@@ -68,7 +64,7 @@ export function carryRules(rows: readonly Record<string, unknown>[], into: Carry
       continue;
     }
     const { value, lost } = remapRule(from, into.remap);
-    const known = there?.get(said(value));
+    const known = there?.get(row);
     if (known) {
       if (row.id) ids.set(String(row.id), known);
       continue;
@@ -92,6 +88,34 @@ export function carryRules(rows: readonly Record<string, unknown>[], into: Carry
     count++;
   }
   return { ids, count, off };
+}
+
+/**
+ * Which rule of the file each rule there is.
+ *
+ * By what it says, and what is left over by its name. Somebody who reads last
+ * week's file to get a few tasks back has changed a word of a rule since, and
+ * would have both, each telling everybody. The one that is there stays, as a
+ * column or a view of that name does. One for one, so that two rules called
+ * the same are two.
+ */
+function thereAlready(rows: readonly Record<string, unknown>[], { workspaceId, projectId, remap }: Carrying): Map<Record<string, unknown>, string> {
+  const said = (definition: RuleDefinition | null): string => (definition ? JSON.stringify(bare(definition)) : '');
+  const named = (row: Record<string, unknown>): string => nameKey(String(row.name ?? ''));
+  const left = all<Row>(`SELECT * FROM automations WHERE workspace_id = ? AND project_id IS ? AND deleted_at IS NULL ORDER BY sort_order, created_at`, workspaceId, projectId)
+    .map((row) => ({ id: String(row.id), says: said(definitionOf(row)), name: named(row) }));
+  const found = new Map<Record<string, unknown>, string>();
+  const read = rows.flatMap((row) => {
+    const from = definitionOf(row);
+    return from ? [{ row, says: said(remapRule(from, remap).value), name: named(row) }] : [];
+  });
+  for (const by of ['says', 'name'] as const) {
+    for (const one of read) {
+      const at = found.has(one.row) || !one[by] ? -1 : left.findIndex((known) => known[by] === one[by]);
+      if (at >= 0) found.set(one.row, left.splice(at, 1)[0].id);
+    }
+  }
+  return found;
 }
 
 /** As the row keeps it, and as the rules screen reads it. */

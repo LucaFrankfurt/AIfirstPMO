@@ -23,6 +23,7 @@ import { createProject, serverClock } from '../../kernel/write-path/bootstrap.ts
 import { canSeeProject, coversProjectSql, isWorkspaceAdmin, pageIsVisible, writeEntity } from '../../kernel/write-path/repo.ts';
 import { activeKind as activeStorageKind } from '../../kernel/files/storage.ts';
 import { carryRules, type LeftOff } from '../../modules/automation/carry.ts';
+import { settleWork } from '../../modules/automation/clock.ts';
 
 export const FORMAT = 'kolibri.project/1';
 
@@ -851,6 +852,9 @@ export function importProject(workspaceId: string, actorId: string, doc: Project
       if (carried.count) bump('automations', carried.count);
       ({ off } = carried);
     }
+    // Old work arriving. The rules that were here before it are asked now, so
+    // that none of them announces it an hour later as work that is late.
+    settleWork(projectId, { tasks: (doc.tasks ?? []).flatMap((row) => to(row.id) ?? []) });
 
     /* ---------------------------------------------------------- the files */
 

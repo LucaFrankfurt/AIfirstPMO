@@ -20,8 +20,9 @@
  */
 import { backfillEnvironments, backfillPageStatuses, backfillPageTypes } from './kernel/write-path/bootstrap.ts';
 import { untiePageOrder } from './modules/pages/order.ts';
+import { installSettling } from './modules/automation/clock.ts';
 import { installRules } from './modules/automation/engine.ts';
-import { installClock } from './modules/automation/clock.ts';
+import { installSettling } from './modules/automation/clock.ts';
 import { hearMoment } from './modules/automation/moments.ts';
 import { onMoment } from './kernel/write-path/moments.ts';
 import { installGone } from './modules/automation/save.ts';
@@ -94,7 +95,7 @@ export function installEffects(): void {
   installed = true;
   installRules();
   installGone();
-  installClock();
+  installSettling();
   // What the other areas say happened, to the rules that wait for it.
   onMoment(hearMoment);
   installNotifications();

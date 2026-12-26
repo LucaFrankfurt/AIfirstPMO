@@ -177,7 +177,8 @@ Nothing happens to a task when a date arrives, so once an hour the server looks.
   about it twice, however often the server restarts.
 - **From now on.** Switching on "two days overdue" does not set it off for everything that has been
   overdue since spring. The editor counts the tasks that fit already and asks whether to take them as
-  well; the switch in the list never does.
+  well; the switch in the list never does. The same goes for old work that comes to a rule: a copied
+  project, a file or a table read in, a private project that lets the rule in or is opened to everybody.
 - **Nobody did it.** *Leave out whoever set it off* has nobody to leave out, and `{actor}` is empty.
 
 "Touched by nobody" counts people. A rule's own change does not make a task look looked after.
@@ -359,6 +360,9 @@ templates and saved views along, with every column, label, person and project th
 the other side. A copied rule belongs to whoever copied it and is asked what one they had written would
 be asked. What names something that did not come along, or something they may not use, arrives switched
 off and says which of the two it is, and the copy ends with a list of them.
+
+A file read into the project it came from brings no rule a second time. One that says the same is left out,
+and so is one of the same name that somebody has changed since: the one in the project stays as it is.
 
 ## Assistants
 

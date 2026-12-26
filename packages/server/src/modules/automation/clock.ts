@@ -39,7 +39,7 @@ const OPEN = `t.deleted_at IS NULL AND t.archived = 0 AND t.completed_at IS NULL
   AND EXISTS (SELECT 1 FROM states s WHERE s.id = t.state_id AND s.group_key NOT IN ('completed', 'cancelled'))`;
 
 /** The tasks a clock's trigger is about right now, whether or not it has handled them. Or whether one of them still is. */
-export function matching(rule: Row, when: RuleWhen, now = Date.now(), only: string | null = null): Due[] {
+export function matching(rule: Row, when: RuleWhen, now = Date.now(), only: string | null = null, home = (rule.project_id as string | null) ?? null): Due[] {
   const scope = `t.workspace_id = ?1 AND (?2 IS NULL OR t.project_id = ?2) AND (?4 IS NULL OR t.id = ?4)`;
   const names = definitionFor(rule)?.names;
   const found = ((): Due[] => {
@@ -49,7 +49,7 @@ export function matching(rule: Row, when: RuleWhen, now = Date.now(), only: stri
         const latest = addDays(new Date(now).toISOString().slice(0, 10), 1 - when.days);
         return all<Row>(
           `SELECT t.* FROM tasks t WHERE ${scope} AND ${OPEN} AND t.due_date IS NOT NULL AND t.due_date <> '' AND t.due_date <= ?3 ORDER BY t.due_date`,
-          rule.workspace_id, rule.project_id, latest, only,
+          rule.workspace_id, home, latest, only,
         ).flatMap((task) => {
           const due = String(task.due_date);
           const today = dayOfTask(task, now);
@@ -62,7 +62,7 @@ export function matching(rule: Row, when: RuleWhen, now = Date.now(), only: stri
       case 'waiting': return all<Row>(
         `SELECT t.*, s.group_key FROM tasks t JOIN states s ON s.id = t.state_id
           WHERE ${scope} AND t.deleted_at IS NULL AND t.archived = 0 AND t.state_since IS NOT NULL AND t.state_since <= ?3 ORDER BY t.state_since`,
-        rule.workspace_id, rule.project_id, now - when.days * DAY, only,
+        rule.workspace_id, home, now - when.days * DAY, only,
       ).flatMap((task) => {
         const states = when.states?.length
           ? rule.project_id ? when.states : spellFor(String(task.project_id), { state: when.states }, names).state ?? []
@@ -72,7 +72,7 @@ export function matching(rule: Row, when: RuleWhen, now = Date.now(), only: stri
       });
       case 'quiet': return all<Row>(
         `SELECT t.* FROM tasks t WHERE ${scope} AND ${OPEN} AND COALESCE(t.touched_at, t.created_at) <= ?3 ORDER BY t.touched_at`,
-        rule.workspace_id, rule.project_id, now - when.days * DAY, only,
+        rule.workspace_id, home, now - when.days * DAY, only,
       ).map((task) => {
         const since = Number(task.touched_at ?? task.created_at);
         return { task, mark: `quiet:${task.id}:${since}`, days: Math.floor((now - since) / DAY) };
@@ -93,10 +93,10 @@ export function matching(rule: Row, when: RuleWhen, now = Date.now(), only: stri
 export const pending = (rule: Row, when: RuleWhen, now = Date.now()): Due[] =>
   present(rule, when, now).filter((due) => !marked(String(rule.id), due.mark));
 
-/** The ones the rule would take today: matching, and its conditions hold as well. */
-export function present(rule: Row, when: RuleWhen, now = Date.now()): Due[] {
+/** The ones the rule would take today: matching, and its conditions hold as well. In one project, where only that is asked about. */
+export function present(rule: Row, when: RuleWhen, now = Date.now(), home?: string): Due[] {
   const definition = definitionFor(rule);
-  const found = matching(rule, when, now);
+  const found = matching(rule, when, now, null, home);
   return definition ? found.filter(({ task }) => !missedBy({ row: rule, definition }, task, '', now)) : found;
 }
 
@@ -115,24 +115,32 @@ export function settle(rule: Row, when: RuleWhen, now = Date.now()): number {
 }
 
 /**
- * A private project is opened to the workspace, and with that to its rules.
+ * The same for work that has come into the rules' reach and not into being
+ * late: a copied project, a file read in, a private project that has let a rule
+ * in or been opened. It was overdue long before, and nobody is to hear of it an
+ * hour later as if it had just happened.
  *
- * What is late in there was late before any of them came, so it is taken as
- * read — by those that were not let in before: one that was has been looking
- * after the project all along, and what it has yet to do stays to be done.
+ * `tasks` are the ones that came, where the project was there already: what is
+ * still to be said about the others is not taken from them. `rules` are the
+ * ones it is new to.
  */
-function settleOpened(project: Row, before: Row): void {
-  const known = new Map(letIn(before).map((entry) => [entry.rule, entry.saved_at]));
-  for (const { row, definition } of rulesOf(String(project.workspace_id))) {
-    if (row.project_id || known.get(String(row.id)) === (row.saved_at ?? null)) continue;
-    for (const due of present(row, definition.when)) if (due.task.project_id === project.id) mark(String(row.id), due.mark);
+export function settleWork(projectId: string, { tasks, rules }: { tasks?: Iterable<string>; rules?: (rule: Row) => boolean } = {}): void {
+  const project = get<Row>(`SELECT workspace_id FROM projects WHERE id = ?`, projectId);
+  const came = tasks && new Set(tasks);
+  if (!project || came?.size === 0) return;
+  for (const { row, definition: { when } } of rulesOf(String(project.workspace_id))) {
+    if (!isClock(when) || (rules && !rules(row)) || !reaches(row, projectId)) continue;
+    for (const due of present(row, when, Date.now(), projectId)) if (!came || came.has(String(due.task.id))) mark(String(row.id), due.mark);
   }
 }
 
-/** Beside the rules themselves on the write path; see `installRules`. */
-export const installClock = (): void => onWrite((entity, row, before) => {
-  if (entity === 'project' && before && before.visibility !== 'public' && row.visibility === 'public' && !row.deleted_at) settleOpened(row, before);
+/** A private project opened to everybody is one every rule for all projects reaches from then on. */
+export const installSettling = (): void => onWrite((entity, row, before) => {
+  if (entity !== 'project' || !before || before.visibility === 'public' || row.visibility !== 'public') return;
+  settleWork(String(row.id), { rules: (rule) => !rule.project_id && !letIn(before).some((entry) => entry.rule === rule.id && entry.saved_at === (rule.saved_at ?? null)) });
 });
+
+const isClock = (when: RuleWhen): boolean => when.on === 'due' || when.on === 'waiting' || when.on === 'quiet';
 
 export function runClock(now = Date.now()): number {
   let ran = 0;
@@ -140,7 +148,7 @@ export function runClock(now = Date.now()): number {
   for (const { workspace_id: workspaceId } of workspaces) {
     for (const rule of rulesOf(String(workspaceId))) {
       const { when } = rule.definition;
-      if (when.on !== 'due' && when.on !== 'waiting' && when.on !== 'quiet') continue;
+      if (!isClock(when)) continue;
       const chain = newChain();
       for (const found of listening(rule, '', chain, () => pending(rule.row, when, now).slice(0, PER_SWEEP)) ?? []) {
         // Looked at once more: the one before it may have finished this one.
