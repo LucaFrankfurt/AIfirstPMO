@@ -148,7 +148,7 @@ the checkboxes in *Settings → Automation* are built from:
 | `budget.exceeded` | what is spent or promised goes over what was approved, or planned where nothing was | once a day at most |
 | `kpi.missed` | a KPI falls behind its target | once a day at most |
 | `support.opened` · `support.assigned` · `support.resolved` | a visitor writes their first line, a chat is given to somebody, a chat is resolved | |
-| `incident.opened` · `incident.resolved` | an incident is opened, and over | not for one that is called off |
+| `incident.opened` · `incident.resolved` | an incident is opened, and over | not for one that is cancelled |
 | `decision.closed` | a vote is closed by somebody, or its deadline has passed | `details` is what came first, "SQLite (5/8)". A deadline is noticed within the hour |
 | `mail.arrived` | a mail begins a conversation in a mailbox every member may read | what does not count is in [`automation.md`](automation.md#when) |
 | `page.status_changed` | a page is given another status | `details` is the new status; not for a private page |
@@ -250,8 +250,8 @@ touch tasks outside it, and one push leaves one comment per task however often a
 - **A pull request** is opened, merged or closed without a merge: `pull_request` from GitHub, Gitea or
   Forgejo, `merge_request` from GitLab. The rule runs for every task named in its title, its branch or
   its description, and `{pull_request}` in a text is the link. A merge counts once per task, however
-  often it is delivered. Because anybody may be able to open one, *opened* can only comment, tell
-  somebody or send.
+  often it is delivered. Because anybody may be able to open one, *opened* can only file a task, comment,
+  tell somebody or send.
 - **Another system calls**, with JSON of any shape. The rule names fields by their path,
   `alerts.0.labels.severity`: which must have which value (`match`), which name tasks (`tasks_in`),
   which says what the call is about (`key`), and which says that it is over (`done`).
@@ -468,7 +468,7 @@ GET  /api/rules/:id/versions                 what it said before, and who change
 POST /api/rules/:id/versions/:version/restore  put it back; `enabled: 0` and a `paused_reason` where something it needs has gone
 GET  /api/workspaces/:ws/rules/deleted       the ones deleted lately
 GET  /api/projects/:id/let-in                a private project: which rules for every project run in it
-POST /api/projects/:id/let-in                { rule_id, allow }
+POST /api/projects/:id/let-in                { rule_id, allow, saved_at }  `saved_at` is the version that was read; needed to allow
 GET  /api/workspaces/:ws/rules/unowned       rules from before their author was recorded, for an admin
 POST /api/workspaces/:ws/rules/unowned       looked over and kept
 POST /api/templates/:id/apply                { project_id?, assignees? }  file a template by hand

@@ -26,8 +26,9 @@ page in that project then failed. A pair that cannot work is offered to nobody n
 every door, by the one table in `modules/automation/vocabulary.ts`.
 
 The sentence in the list is written from the definition by `sayRule`, in the reader's language. It is
-what to read before switching a rule on, and it is the same sentence in the editor, in the log and in
-what an assistant is told.
+what to read before switching a rule on, and it is the same sentence in the list, in the editor, in the
+rule's history and in what an assistant is told. `rule-sentences.test.ts` says every one there can be, in
+the three languages, and holds the mistakes out that come of putting clauses together.
 
 ### When
 
@@ -40,7 +41,7 @@ what an assistant is told.
 | **Time** | *n* days before or after the due date · *n* days in one column · *n* days touched by nobody |
 | **Pages** | a page was edited, ten minutes after the last change to it |
 | **By hand** | somebody presses the button |
-| **Other areas** | a report comes in · a support chat opens, is given to somebody or resolved · an incident opens or is over · a KPI falls below its target · a budget is overspent · a mail arrives · a page changes its status · a vote on a decision is closed |
+| **Other areas** | a report comes in · a support chat opens, is given to somebody or resolved · an incident opens or is over · a KPI falls behind its target · a budget goes over its limit · a mail arrives · a page changes its status · a vote on a decision is closed |
 | **Other systems** | a pull request that names a task · a call on an incoming connection |
 
 *Enters a column* can name columns or a kind of column, "anything that counts as in progress". Named by
@@ -155,7 +156,7 @@ nobody: whoever wrote it was not talking to anybody here.
 A button appears on every task its conditions fit, and over a selection when it fits all of it. It can
 ask up to three things first, a person, a day or a line of text, and its steps
 use the answers. A question somebody may leave open and does is written as "not said", so the sentence
-around it stays one.
+around it stays one, and a day is written out in the language of whoever pressed: "14 March 2027".
 
 Pressing one is **somebody deciding**. It acts as that person, with their rights and every check in
 force, where a rule acts on its own authority. And what it does to the task itself is ordinary local
@@ -344,9 +345,10 @@ for all of them; `GET /api/tasks/:id/rule-runs` answers for one task.
 | a rule created this task | and this rule creates tasks too |
 | it had already run on this task in the same moment | a chain asked twice |
 | another rule had already moved it | as a step that came to nothing |
-| stopped: one change had set off too many others | the limit above, or the one for calls |
-| the call came back from something this rule had sent itself | two systems answering each other |
-| it failed | with the error, and everything it had done put back |
+| stopped: one change had set off too many others | the limit above |
+| held back: 10 times in ten minutes | the limit for what comes from outside |
+| stopped: it had already done its part in this round between two systems | the call came back from something this rule had sent itself |
+| it failed | with the reason, and everything it had done put back |
 
 A line about work the reader cannot open says that the rule ran and nothing about what it ran on. The
 log is kept for ninety days, and the last twenty lines of a quiet rule for longer. "Only once for each

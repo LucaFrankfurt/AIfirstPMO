@@ -73,7 +73,7 @@ See [Chat widgets](/people/support-widgets/#replies-by-email).
 
 Once. After that the button opens the task. Delete the task, and the button makes a new one.
 
-When the task is finished or cancelled, whoever looks after the chat hears of it, and the
+When the task is finished or dropped, whoever looks after the chat hears of it, and the
 conversation says so until somebody has written: press *Tell them* and a sentence is there to
 change and send. The visitor hears nothing until you do.
 

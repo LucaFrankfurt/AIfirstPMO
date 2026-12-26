@@ -13,11 +13,11 @@ every channel off never means missing something — it just means you have to lo
 | `comment` | A comment on a task you are assigned to, subscribed to, or created | no |
 | `comment` | A comment on a page you wrote, or on one you have already commented on | no |
 | `finished` | A task you are on, filed, or asked to hear about was finished | no |
-| `dropped` | …or was cancelled | no |
+| `dropped` | …or was dropped | no |
 | `sent_back` | A task you are on went back a step: from *In Review* to *In Progress*, or out of *Done* again | yes |
 | `review_requested` | Somebody asks you to look at a task, or one you were already asked about reaches the review column | yes |
-| `unblocked` | The last open task yours was waiting for is finished or cancelled — told to the project's lead when nobody is on it | yes |
-| `support_task` | The task made from a support chat you look after is finished or cancelled: *"WEB-12 from the chat with X is finished. Tell them?"* — it opens the chat, and nothing is sent to the visitor by itself | yes |
+| `unblocked` | The last open task yours was waiting for is finished or dropped — told to the project's lead when nobody is on it | yes |
+| `support_task` | The task made from a support chat you look after is finished or dropped: *"WEB-12 from the chat with X is finished. Tell them?"* — it opens the chat, and nothing is sent to the visitor by itself | yes |
 | `kpi_missed` | A KPI you own falls behind its target — once, and again only after it was back on its line | yes |
 | `budget_over` | What is spent or promised on a budget you own goes over what was approved, or planned where nothing was approved — once, and again only after it was within it | yes |
 | `date_moved` | The schedule moved the date of a task you are on, because a task it waits for got later | no |
@@ -30,7 +30,7 @@ every channel off never means missing something — it just means you have to lo
 | `agenda` | Somebody made you responsible for a point on a meeting's agenda — not again when the point is carried to the next meeting | yes |
 | `incident` | Somebody made you the manager of an incident, or put you on it as a responder — not for one that is already over | yes |
 | `incident_major` | A P1 or a major incident was opened, or an active one was escalated to one — once per incident, to every member who was not put on it in the same moment | instant channels only |
-| `incident_over` | An incident is resolved or called off — to everybody who was sent one of the two above, and to whoever opened it | instant channels only |
+| `incident_over` | An incident is resolved or cancelled — to everybody who was sent one of the two above, and to whoever opened it | instant channels only |
 
 "Important" is what a channel falls back to when somebody chooses "only what needs me". The in-app
 inbox always gets everything — it is the source of truth, not a channel.

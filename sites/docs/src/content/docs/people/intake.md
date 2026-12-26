@@ -39,7 +39,7 @@ form and nothing checked it.
 
 ## Answering whoever reported it
 
-The task a report became shows who it came from. Once it has been accepted, finished or cancelled,
+The task a report became shows who it came from. Once it has been accepted, finished or dropped,
 press **Answer the reporter**: a short text is already there, in the language they saw the form in.
 Read it, change it, send it. It goes by email to the address they left, and the task says that you
 wrote and when.

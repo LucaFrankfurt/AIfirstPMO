@@ -19,18 +19,18 @@ never means missing something — it means you have to look.
 | **Mention** | Your handle appears in a comment, a task description or a page | yes |
 | **Comment** | On a task you are assigned to, following, or created | no |
 | **Comment** | On a page you wrote, or one you have already commented on | no |
-| **Finished**, **Cancelled** | A task you are on, following, or created | no |
+| **Finished**, **Dropped** | A task you are on, following, or created | no |
 | **Sent back** | A task you are on went back a step, or was opened again | yes |
 | **Review** | Somebody asks you to look at a task, or one you were asked about is ready for you | yes |
 | **Can start** | The last thing a task of yours was waiting for is out of the way — the project's lead hears it when nobody is on the task | yes |
-| **From a chat** | The task made from a support chat you look after is finished or cancelled | yes |
+| **From a chat** | The task made from a support chat you look after is finished or dropped | yes |
 | **Behind target** | A KPI you own falls behind — once, until it has been back on target | yes |
 | **Over budget** | A budget you own goes over its limit — once, until it has been within it | yes |
 | **Date moved** | The schedule moved a task you are on, because what it waits for got later | no |
 | **Due soon** | A task you are on is due within two days, or is already past due | yes |
 | **From a rule** | A [rule or button](/automation/rules/) names you in a message | the project decides where it goes, and you may say inbox only or nothing |
 | **Invite** | You were invited to a workspace | yes |
-| **Incident over** | One you were told about, or opened, is resolved or called off | instant channels only |
+| **Incident over** | One you were told about, or opened, is resolved or cancelled | instant channels only |
 | **Message** | Somebody wrote to you directly, or named you in a channel | instant channels only |
 
 *Important* is what a channel falls back to when you choose **only what needs me**. The in-app

@@ -157,7 +157,7 @@ The answer is in `result.structuredContent`. `cycle_review`, `project_status`, `
 list-and-join work in a workflow. The full set is in [`mcp.md`](mcp.md).
 
 If you *are* building an AI Agent node, point n8n's **MCP Client Tool** node at the same URL with
-the same header and it gets all 50 tools at once.
+the same header and it gets all the tools at once.
 
 ## When it does not work
 
