@@ -183,7 +183,8 @@ own:
 - **A task changes its column once in it.** When two rules would move the same task, the first one in the
   list does and the second one writes down that it had been moved already. That is why the list has an
   order. Every rule waiting for the change is asked, from the top of the list down, and only then the
-  ones they set off, so a rule further down cannot get ahead because an earlier one set it off. A button
+  ones they set off, so a rule further down cannot get ahead because an earlier one set it off. (A call from
+  another system is taken rule by rule, each with what it sets off: it may be about fifty things.) A button
   is somebody moving the task: the rules may still answer that once, as they do any other move.
 - **A rule that creates tasks does not run on tasks a rule created**, sub-tasks included, unless you ask
   for exactly that. The task carries which rule filed it from the moment it exists.
