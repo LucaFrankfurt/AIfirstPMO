@@ -181,6 +181,9 @@ export function shiftDay(day: string, count: number): string {
   return at.toISOString().slice(0, 10);
 }
 
+/** The day a month opens on: the one that was picked, or today. A form says "none" with an empty text as often as with null. */
+export const opensOn = (picked: string | null | undefined): string => picked || today();
+
 /** The Monday on or before a day. Weeks here start on one, in all three languages. */
 export const mondayOf = (day: string): string => shiftDay(day, -((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7));
 

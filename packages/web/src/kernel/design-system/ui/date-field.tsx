@@ -15,7 +15,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { monthOf } from '@kolibri/shared';
 import { cn } from '../cn';
-import { dayLabel, longDate, mondayOf, monthName, shortDate, shiftDay, today, weeksOf } from '../format';
+import { dayLabel, longDate, mondayOf, monthName, opensOn, shortDate, shiftDay, today, weeksOf } from '../format';
 import { currentLocale, useT, type TranslationKey } from '../../i18n/i18n';
 import { Button } from './button';
 import { control, Input } from './field';
@@ -50,7 +50,7 @@ const STEPS: Record<string, (day: string) => string> = {
 function Month({ value, onPick }: { value: string | null; onPick: (day: string) => void }) {
   const t = useT();
   const now = today();
-  const [at, setAt] = useState(value ?? now);
+  const [at, setAt] = useState(() => opensOn(value));
   const grid = useRef<HTMLTableElement>(null);
   const walking = useRef(false);
   useEffect(() => { if (value) setAt(value); }, [value]);
