@@ -34,6 +34,8 @@ import { Button } from '../../kernel/design-system/ui/button';
 import { Input } from '../../kernel/design-system/ui/field';
 import { cn } from '../../kernel/design-system/cn';
 import { navCount } from '../../kernel/design-system/ui/nav';
+import { Further, LongRows, useRowSize } from '../../kernel/design-system/ui/long-rows';
+import { useOpenedTask } from '../../kernel/design-system/navigation';
 import { Popover, PopoverContent, PopoverTrigger } from '../../kernel/design-system/ui/popover';
 import { GanttView } from '../planning/gantt';
 import { useDeleteState } from '../planning/delete-state';
@@ -522,12 +524,17 @@ export function ListView({
 
   // Shift-click needs the order the eye sees, not the order the array is in.
   const order = useMemo(() => groups.flatMap((group) => group.tasks.map((task) => task.id)), [groups]);
+  const opened = useOpenedTask();
+  const size = useRowSize(41);
 
   if (!tasks.length) return <NoTasks tasks={tasks} view={view} onChange={onChange} />;
 
+  let above = 0;
   return (
     <div>
       {groups.map((group) => {
+        const before = above;
+        if (!collapsed[group.id]) above += group.tasks.length;
         const ids = group.tasks.map((task) => task.id);
         const allSelected = !!selection && ids.every((id) => selection.has(id));
         return (
@@ -556,15 +563,19 @@ export function ListView({
                 <Icon name={collapsed[group.id] ? 'chevronRight' : 'chevronDown'} size={13} className={`twist${collapsed[group.id] ? ' folded' : ''}`} />
               </button>
             </div>
-            {!collapsed[group.id] && group.tasks.map((task) => (
-              <TaskRow
-                key={task.id} task={task} onOpen={onOpen} selection={selection} order={order}
-                // A row does not repeat the heading it stands under.
-                showProject={showProject && view.groupBy !== 'project'} showPeople={showPeople ?? !showProject}
-                // Sorted by something no row shows is a list in no order at all.
-                note={view.orderBy === 'quiet' ? untouched(t, task) : undefined}
-              />
-            ))}
+            {!collapsed[group.id] && (
+              <LongRows rows={group.tasks} total={order.length} before={before} keep={opened} size={size}>
+                {(task) => (
+                  <TaskRow
+                    key={task.id} task={task} onOpen={onOpen} selection={selection} order={order}
+                    // A row does not repeat the heading it stands under.
+                    showProject={showProject && view.groupBy !== 'project'} showPeople={showPeople ?? !showProject}
+                    // Sorted by something no row shows is a list in no order at all.
+                    note={view.orderBy === 'quiet' ? untouched(t, task) : undefined}
+                  />
+                )}
+              </LongRows>
+            )}
           </section>
         );
       })}
@@ -573,6 +584,9 @@ export function ListView({
 }
 
 /* ------------------------------------------------------------------ board */
+
+/** How many cards a column is drawn with, and how many more each time somebody gets to the end of them. */
+const CARDS = 60;
 
 export function BoardView({
   tasks, view, onOpen, projectId, implied, onChange,
@@ -591,6 +605,8 @@ export function BoardView({
   const [overColumn, setOverColumn] = useState<string | null>(null);
   /** Where in the column the card would land — the gap the line is drawn in. */
   const [overIndex, setOverIndex] = useState<number | null>(null);
+  /** How many cards of a column are drawn, for one that goes on further than anybody has looked. */
+  const [drawn, setDrawn] = useState<Record<string, number>>({});
   /** A column drag in flight: the column under the pointer, and which edge. */
   const [columnDrop, setColumnDrop] = useState<{ id: string; before: boolean } | null>(null);
 
@@ -872,7 +888,7 @@ export function BoardView({
             )}
           </header>
           <div className="items">
-            {group.tasks.map((task, position) => (
+            {group.tasks.slice(0, drawn[group.id] ?? CARDS).map((task, position) => (
               <Fragment key={task.id}>
                 {overColumn === group.id && overIndex === position && dragId !== task.id && <div className="drop-line" />}
               <TaskCard
@@ -902,7 +918,11 @@ export function BoardView({
               />
               </Fragment>
             ))}
-            {overColumn === group.id && overIndex !== null && overIndex >= group.tasks.length && <div className="drop-line" />}
+            {overColumn === group.id && overIndex !== null && overIndex >= Math.min(group.tasks.length, drawn[group.id] ?? CARDS) && <div className="drop-line" />}
+            {group.tasks.length > (drawn[group.id] ?? CARDS) && (
+              // Another one each time, so that it looks again: a screen may be higher than what came.
+              <Further key={drawn[group.id] ?? 0} onNear={() => setDrawn((now) => ({ ...now, [group.id]: (now[group.id] ?? CARDS) + CARDS }))} />
+            )}
             {!group.tasks.length && <span className="text-muted text-label" style={{ padding: '6px 2px' }}>{t('common.empty')}</span>}
           </div>
         </div>
@@ -1112,9 +1132,13 @@ export function TableView({
   );
   const order = useMemo(() => groups.flatMap((group) => group.tasks.map((task) => task.id)), [groups]);
   const allSelected = !!selection && order.length > 0 && order.every((id) => selection.has(id));
+  const opened = useOpenedTask();
+  const size = useRowSize(38);
 
   if (!tasks.length) return <NoTasks tasks={tasks} view={view} onChange={onChange} />;
 
+  const columns = COLUMNS.length + extra.length + (selection ? 1 : 0);
+  let above = 0;
   return (
     <div className="table-wrap">
       <DataTable>
@@ -1150,22 +1174,27 @@ export function TableView({
             ))}
           </tr>
         </thead>
-        {groups.map((group) => (
-          <tbody key={group.id}>
-            {/* A group's heading, inside the body it heads: the table's rhythm
-                without a column heading's stickiness, and not a row you can
-                open, so not a `Tr`. */}
-            {view.groupBy !== 'none' && (
-              <tr className="border-b border-line">
-                <th colSpan={COLUMNS.length + extra.length + (selection ? 1 : 0)} className={cn(tableCell(), 'pt-3.5 text-label')}>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span>{group.title}</span>
-                    <span className={navCount}>{group.tasks.length}</span>
-                  </span>
-                </th>
-              </tr>
-            )}
-            {group.tasks.map((task) => {
+        {groups.map((group) => {
+          const before = above;
+          above += group.tasks.length;
+          return (
+            <LongRows
+              key={group.id} rows={group.tasks} total={order.length} before={before} keep={opened} size={size} table={columns}
+              // A group's heading, inside the body it heads: the table's rhythm
+              // without a column heading's stickiness, and not a row you can
+              // open, so not a `Tr`.
+              head={view.groupBy !== 'none' && (
+                <tr className="border-b border-line">
+                  <th colSpan={columns} className={cn(tableCell(), 'pt-3.5 text-label')}>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span>{group.title}</span>
+                      <span className={navCount}>{group.tasks.length}</span>
+                    </span>
+                  </th>
+                </tr>
+              )}
+            >
+              {(task) => {
               const state = byId('state', task.state_id);
               const done = isDoneGroup(state?.group_key);
               const people = (task.assignees ?? []).map((id) => memberMap.get(id)).filter(Boolean) as any[];
@@ -1207,9 +1236,10 @@ export function TableView({
                   ))}
                 </Tr>
               );
-            })}
-          </tbody>
-        ))}
+              }}
+            </LongRows>
+          );
+        })}
       </DataTable>
     </div>
   );

@@ -31,6 +31,7 @@ import {
 import { Empty } from '../../kernel/design-system/ui/empty';
 import { Icon } from '../../kernel/design-system/ui/icon';
 import { MenuButton } from '../../kernel/design-system/ui/menu-button';
+import { drawnOrLeftOut } from '../../kernel/design-system/ui/long-rows';
 import { Pane } from '../../kernel/design-system/ui/pane';
 import { DateField } from '../../kernel/design-system/ui/date-field';
 import { StateDot } from '../../kernel/design-system/ui/marks';
@@ -123,10 +124,10 @@ function Properties({ task }: { task: Task }) {
  * Read off that screen rather than worked out from the store: which tasks are
  * listed, in which groups and in what order is what the view, its filter and
  * its folded groups decided, and the one place all of that has come together
- * is the list somebody is looking at.
+ * is the list somebody is looking at. A long one says which rows it has left
+ * out, see `ui/long-rows.tsx`.
  */
-const listed = (): string[] =>
-  [...new Set([...document.querySelectorAll<HTMLElement>('#content [data-task]')].map((row) => row.dataset.task!))];
+const listed = (): string[] => [...new Set(drawnOrLeftOut('#content', 'task'))];
 
 /** The task before and after this one on that screen. */
 function neighbour(taskId: string, step: 1 | -1): string | undefined {
