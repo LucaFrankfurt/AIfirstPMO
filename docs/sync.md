@@ -125,6 +125,10 @@ version knows how to show. A newer app says it, and starts from cursor `0` once 
 the rules it was not sent are behind the cursor it has. What a client knows is kept beside the cursor for
 that comparison. The next change old apps cannot survive has a word to add there.
 
+The mirror is the browser's and not the tab's. On the day of an update a tab that still runs the old app
+writes into the one the new app reads, and what it writes there for a rule is the deleted row it was sent. So
+a mirror that holds a rule which says it is a definition and has none is read from `0` as well.
+
 ## Cursors: one monotonic counter
 
 Every write bumps a global counter and stamps the row with it. A pull is then a range scan:

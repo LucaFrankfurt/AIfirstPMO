@@ -267,6 +267,44 @@ describe('coming back after a reload', () => {
   });
 });
 
+describe('a mirror an older app writes into as well', () => {
+  it('is read again from the start, so a rule that runs is in the list', async () => {
+    const states = await otherDevice(`/api/workspaces/${workspaceId}/states?project_id=${projectId}`);
+    const rule = await otherDevice(`/api/workspaces/${workspaceId}/rules`, {
+      name: 'Day one', project_id: projectId,
+      definition: { v: 1, when: { on: 'entered', states: [states[0].id] }, if: [], then: [{ do: 'priority', to: 'low' }], options: {} },
+    });
+    await sync.pull();
+    assert.equal(store.byId('automation', rule.id)?.name, 'Day one');
+
+    // A second tab, still the app from before the update: it does not say that
+    // it can read rules, and keeps what it is sent in the mirror both share.
+    const theirs = await otherDevice(`/api/sync/pull?workspace=${workspaceId}&since=${Number(rule.seq) - 1}`);
+    const kept = theirs.changes.automation.find((row: any) => row.id === rule.id);
+    assert.ok(kept.deleted_at, 'an app that cannot read a rule is told it is gone');
+    await idb.putMany([{ store: 'automation', values: [kept] }]);
+
+    const again = async (query: string) => {
+      const pulled: string[] = [];
+      const through = globalThis.fetch;
+      globalThis.fetch = ((url: string, init?: RequestInit) => { if (String(url).includes('/sync/pull')) pulled.push(String(url)); return through(url, init); }) as typeof fetch;
+      store.reset();
+      const fresh = `${'../src/kernel/sync/sync.ts'}?${query}`;
+      const reloaded = (await import(fresh)) as typeof sync;
+      await reloaded.start(workspaceId, userId);
+      await settle(30);
+      reloaded.stop();
+      globalThis.fetch = through;
+      return pulled;
+    };
+    const pulled = await again('beside=1');
+    assert.equal(store.byId('automation', rule.id)?.name, 'Day one', 'the rule the server runs is in the list again');
+    assert.match(pulled[0], /since=0&/);
+    // Once: what came down then is whole, and the next start goes on from there.
+    assert.doesNotMatch((await again('beside=2'))[0], /since=0&/);
+  });
+});
+
 describe('a write the server refuses', () => {
   it('leaves nothing behind when it was a create', async () => {
     /*

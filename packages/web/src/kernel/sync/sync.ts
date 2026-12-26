@@ -141,6 +141,18 @@ let refused = -1;
  */
 const KNOWS = 'rules';
 
+/**
+ * Whether a version that knew less has written into this mirror beside this one.
+ *
+ * The tabs of a browser share it, and on the day of an update one of them is
+ * still the app from before. A rule it cannot read is sent to it as a deleted
+ * one, and it keeps that over the rule; `knows` beside the cursor is this
+ * version's word and says nothing about it. The row does: it says that it is a
+ * definition, and has none.
+ */
+const wroteBeside = (rules: Record<string, unknown>[]): boolean =>
+  rules.some((rule) => rule.trigger_kind === 'definition' && !rule.definition);
+
 interface SyncMeta { workspaceId: string; cursor: number; epoch?: number; knows?: string }
 
 /** The meta key of a mirror's refused changes. */
@@ -175,7 +187,8 @@ export async function start(id: string, userId: string): Promise<void> {
   if (mine !== generation) return;
   epoch = signOuts ?? 0;
   // A 401 since the last pull may mean a restored server: download again, keep the queue.
-  cursor = cached && (cached.epoch ?? 0) >= epoch && cached.knows === KNOWS ? cached.cursor : 0;
+  const whole = cached?.knows === KNOWS && !wroteBeside(rows[ENTITY_NAMES.indexOf('automation')] as Record<string, unknown>[]);
+  cursor = cached && (cached.epoch ?? 0) >= epoch && whole ? cached.cursor : 0;
   ENTITY_NAMES.forEach((entity, i) => hydrate(entity, rows[i]));
   notifyStore();
   // Disk returns the queue by random id; the stamps are its order.
