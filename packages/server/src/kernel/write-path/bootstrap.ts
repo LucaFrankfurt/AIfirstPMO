@@ -443,7 +443,8 @@ export function seedFeedbackAutomation(
   const definition: RuleDefinition = {
     v: RULE_VERSION,
     when: { on: 'entered', states: [reviewStateId] },
-    if: [],
+    // Where a task names its reviewer they are asked already, on the task itself.
+    if: [{ reviewer: [''] }],
     then: [{ do: 'file', template: templateId, who: [{ kind: 'lead' }], each: false, link: 'relates_to' }],
     options: { once: false, skip_actor: true, filed: false },
     // For a whole workspace the id stands for this name, in projects that have

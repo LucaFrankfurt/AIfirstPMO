@@ -35,8 +35,9 @@ told.
 - **Two days overdue.** Tell whoever is on it and the project lead.
 - **[Bug] in the title becomes a label**, so a filter finds it.
 
-Every new project starts with one: when a task enters review, its lead is asked for feedback with a task
-of their own. Switch it off if you do not need it.
+A new workspace starts with one for all its projects: when a task enters review and nobody is named as
+its reviewer, the project lead is asked for feedback with a task of their own. Switch it off if you do
+not need it.
 
 ## Who
 

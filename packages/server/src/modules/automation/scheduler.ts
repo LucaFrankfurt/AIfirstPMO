@@ -127,6 +127,9 @@ function seriesDay(task: Row): number {
  * Driven by *completion*, not by the calendar. A weekly task nobody did four
  * times is one task that is late, not four tasks nobody will do.
  */
+const stillHere = (task: Row, userId: unknown): string | null =>
+  (userId && canSeeProject(String(userId), String(task.project_id)) ? String(userId) : null);
+
 export function rollRecurringTasks(): number {
   const finished = all<Row>(
     `SELECT t.* FROM tasks t
@@ -168,6 +171,8 @@ export function rollRecurringTasks(): number {
       // Where it is filed goes round with it. The cycle does not: the next one
       // is due in another.
       module_id: task.module_id,
+      // Whoever looked at it last month looks at it again, unless they have left since.
+      reviewer_id: stillHere(task, task.reviewer_id),
     }, opts());
     // And so do its parts, open again. A month's end is a checklist, and only
     // its headline used to come back.
@@ -175,7 +180,7 @@ export function rollRecurringTasks(): number {
       writeEntity('task', uid(), {
         workspace_id: task.workspace_id, project_id: child.project_id, title: child.title, description: child.description,
         priority: child.priority, assignees: parse(child.assignees), labels: parse(child.labels), estimate: child.estimate,
-        parent_id: copy.id, created_by: child.created_by,
+        parent_id: copy.id, created_by: child.created_by, reviewer_id: stillHere(child, child.reviewer_id),
       }, opts());
     }
     // Deleting the next occurrence ends the series, also once the trash has purged it.

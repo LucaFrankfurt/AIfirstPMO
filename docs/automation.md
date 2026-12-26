@@ -39,7 +39,7 @@ what an assistant is told.
 | **Time** | *n* days before or after the due date · *n* days in one column · *n* days touched by nobody |
 | **Pages** | a page was edited, ten minutes after the last change to it |
 | **By hand** | somebody presses the button |
-| **Other areas** | a report comes in, a page changes its status, an incident opens, a budget is overspent … |
+| **Other areas** | a report comes in · a support chat opens, is given to somebody or resolved · an incident opens or is over · a KPI falls below its target · a budget is overspent · a mail arrives · a page changes its status |
 | **Other systems** | a pull request that names a task · a call on an incoming connection |
 
 *Enters a column* can name columns or a kind of column, "anything that counts as in progress". Named by
@@ -49,6 +49,12 @@ starting a second time.
 In a rule for every project a column stands for its name. "To Be Reviewed" was picked in one project
 and means the column called the same in the next; a project without one is left alone. The definition
 keeps the names it was saved with, so that still holds after the project it was picked in is gone.
+
+The moments of other areas carry `{title}`, `{url}`, `{actor}` and `{details}`, which is the new status
+for a page. What belongs to one project is heard by its rules and by the workspace's that reach it. An
+incident and a shared mailbox belong to none, so a project's rule may wait for them and files in its own
+project. Of mail only what is new and reaches a mailbox every member may read counts; of pages, none
+that is private.
 
 A page waits ten minutes because the editor saves whenever typing pauses, and a rule that ran on each
 of those filed a ticket per pause.
@@ -70,6 +76,15 @@ rule is for is said in its *when*.
 | **People** | put somebody on it, as well as, instead of, or only if nobody is · ask for a review · tell somebody |
 | **Write** | a comment · a new task from a template · a new task written in the rule |
 | **Other systems** | send it out over a connection |
+
+A move into another project lands in the column the step names; without one, in the column that project
+has set for its arrivals; without that, in the one that matches the column it left. Sub-tasks that go
+with it always go to the matching column.
+
+A column can ask for something before a task comes in, somebody on it, a due date, an estimate, and
+refuse one without. It refuses a rule as well: the step is skipped, names what was missing, and the
+others go on. A rule that brings what is asked for in the same run gets in, in whatever order its steps
+stand.
 
 Steps run in order and each sees what the one before it did. One that comes to nothing, because the
 column does not exist there or somebody is on it already, is skipped and says so in the log; the others
@@ -258,9 +273,11 @@ Two people editing one rule are not merged, which everything else here is. A rul
 half of one joined to half of another is a rule neither of them wrote. A save says which version it
 started from, and one that is out of date is told what the rule says now.
 
-When something a rule needs is deleted, a column, a label, a template, the rule is switched off, says
-why in the list, and whoever saved it is told. It is not pointed at another column on its own account:
-that would be a rule nobody wrote.
+When something a rule needs is deleted, a column, a label, a template, the dialog that deletes it names
+the rules and offers another one to use instead. Without an answer the rule is switched off, says why in
+the list, and whoever saved it is told. It is not pointed at another column on its own account: that
+would be a rule nobody wrote. Merging labels of the same name rewrites the rules that use them and runs
+none of them.
 
 ## Trying one
 
@@ -279,13 +296,28 @@ task from a template*: always the same code, so what you get from the button is 
 A rule files for the people it names, in one task or in one each, linked back to the task it is about.
 The people in the template itself come on top.
 
-## What every new project starts with
+## What a new workspace starts with
 
-One template and one rule, in the language of whoever creates it. **Feedback request** is titled
-`Feedback: {identifier} {title}` and has three questions; the rule files it for the project lead when a
-task enters review, leaving out whoever moved it. It is switched on, because a rule nobody finds is a
+One template and one rule for all its projects, in the language of whoever creates it. **Feedback
+request** is titled `Feedback: {identifier} {title}` and has three questions; the rule files it for the
+project lead when a task enters review, leaving out whoever moved it. Only if nobody is named as the
+task's reviewer: where somebody is, they are asked on the task itself. It is switched on, because a rule nobody finds is a
 rule nobody uses, and it cannot fire until somebody moves a task into review. On a one-person workspace
 it does nothing at all, correctly, and the log explains it.
+
+It goes by the column's name, so a project made later needs none of its own; a private project gets one,
+because a rule for every project stays out of it. Deleted, it is not brought back. A workspace from
+before has one such rule per project, and administrators find a note above the list that offers to
+replace the ones that say the same with a single one. The preview names the projects where nothing like
+it runs today, and those are left out. The replaced rules are in *Deleted lately*.
+
+## Copies and files
+
+Copying a project, exporting it or a whole workspace, and reading either back take the rules, buttons,
+templates and saved views along, with every column, label, person and project they name found again on
+the other side. A copied rule belongs to whoever copied it and is asked what one they had written would
+be asked. What names something that did not come along, or something they may not use, arrives switched
+off and says which of the two it is, and the copy ends with a list of them.
 
 ## Assistants
 

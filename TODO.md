@@ -1025,8 +1025,6 @@ would close them in — is in [`docs/comparison.md`](docs/comparison.md).
       the reviewer's name to say that something waits, and then every open task with a reviewer
       counts as waiting. A switch on the column would settle it. Left until such a team turns up:
       it is one more thing to set for everybody whose column is called what it is.
-- [ ] **A repeating task comes round again without its reviewer.** Whoever is on it is carried over,
-      the person who looks at it is not.
 - [ ] **A switch per kind of notice.** There are three levels per channel and no way to say "not when
       something is finished". Left until somebody asks for a particular one: a page of twenty
       switches is how a setting stops being read.

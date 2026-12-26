@@ -16,6 +16,7 @@ import type { AddressInfo } from 'node:net';
 const { server } = await import('../src/index.ts');
 const { sweep, nextDueDate, remindAboutDueTasks, rollRecurringTasks } = await import('../src/modules/automation/scheduler.ts');
 const { all, get, run } = await import('../src/kernel/platform/db/index.ts');
+const { uid } = await import('../src/kernel/platform/ids.ts');
 
 let base = '';
 let cookie = '';
@@ -119,6 +120,21 @@ describe('repeating tasks', () => {
     assert.notEqual(copies[0].state_id, done.id, 'the new one starts open');
 
     assert.equal(rollRecurringTasks(), 0, 'and finishing the sweep twice makes one copy, not two');
+  });
+
+  it('comes round with whoever looks at it, while they are still here', () => {
+    const series = (reviewer: string): string => {
+      const id = uid();
+      const done = get<any>(`SELECT id FROM states WHERE project_id = ? AND group_key = 'completed'`, projectId).id;
+      run(`INSERT INTO tasks (id, identifier, workspace_id, project_id, title, state_id, due_date, recurrence, reviewer_id, created_by, completed_at, created_at, updated_at, sort_order)
+           VALUES (?, ?, ?, ?, 'Month end', ?, '2026-03-04', 'weekly', ?, ?, ?, ?, ?, 'V')`,
+      id, id, workspaceId, projectId, done, reviewer, userId, Date.now(), Date.now(), Date.now());
+      return id;
+    };
+    const [kept, gone] = [series(userId), series('somebody-who-left')];
+    assert.equal(rollRecurringTasks(), 2);
+    const next = (id: string) => get<any>(`SELECT reviewer_id FROM tasks WHERE recurred_from = ?`, id).reviewer_id;
+    assert.deepEqual([next(kept), next(gone)], [userId, null]);
   });
 
   it('keeps a monthly series on its day instead of sliding to the 28th (DAT-10)', async () => {
