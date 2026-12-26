@@ -147,7 +147,8 @@ People are matched **by email address** — the only identifier that means the
 same thing on two instances. Anybody with no account on the target is named in
 the report and their work arrives unassigned, rather than being handed to
 somebody who is not there. Who reacted to a comment is not carried across for
-the same reason. Comments and messages are the exception to matching: they are
+the same reason. Logged time is booked on whoever logged it, and left out where that
+person is not here. Comments and messages are the exception to matching: they are
 written as whoever pressed import, because a file must not be a way to post in
 a colleague's name.
 
@@ -164,13 +165,23 @@ template or saved view whose *name* is already in the project is the one the inc
 and order left exactly as the team set them: somebody merging a file into a live
 project wants its tasks, not its opinion about what colour "In Progress" is. The
 project's default state is left alone for the same reason — repointing it would
-change where every *future* task lands.
+change where every *future* task lands. A cycle, a module or a field that several
+projects share counts as this project's too.
 
-Tasks are matched on the **identifier the document carries** (`WEB-12`), which is
-what makes re-importing an export of this project an update rather than a second
-copy of it. A file from another tool has no such identifier, so everything in it
-is added: importing it twice adds it twice. That is the honest behaviour rather
-than a guess at which two titles are the same task.
+A task that is here already is brought up to date and stays where it is. It is
+recognised as the one the file was written from, or as the one an earlier reading
+of a file made; failing that, by the **identifier the document carries**
+(`WEB-12`), unless that number stands for a different task here. That is what
+makes re-importing an export an update rather than a second copy. What the file
+names and does not bring — a column that has gone, a person who has no account
+here — leaves the task as it is. A file from another tool has no such identifier,
+so everything in it is added: importing it twice adds it twice. That is the
+honest behaviour rather than a guess at which two titles are the same task.
+
+Everything else — comments, pages, boards, relations, logged time, plans,
+messages, attachments — is added unless it is there already, in the same place
+and in the same words. A page somebody has rewritten since stays as it is, and
+the file's comes beside it.
 
 A label the whole workspace has by that name is used in either case, so an
 import does not bring back the second "Bug" somebody has just merged.

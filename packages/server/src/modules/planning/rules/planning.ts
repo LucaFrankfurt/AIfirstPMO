@@ -217,7 +217,9 @@ export const planningRules = {
   entities: ['task', 'relation', 'timeEntry', 'cycle', 'module', 'state', 'project'],
   defaults(entity, id, values, opts, setForced) {
     if (entity === 'timeEntry') {
-      setForced('user_id', opts.actorId);
+      // Whoever books it, except where the server writes down what others
+      // booked: a file read in, whose hours are not the reader's.
+      if (!opts.system || !values.user_id) setForced('user_id', opts.actorId);
       if (!values.spent_on) setForced('spent_on', todayFor(opts.actorId));
     }
   },
