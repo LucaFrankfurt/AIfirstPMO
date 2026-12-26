@@ -80,7 +80,14 @@ export const STARTERS: Starter[] = [
   },
   {
     id: 'alert', name: 'rule.starter.alert', hint: 'rule.starter.alertHint', admin: true,
-    build: () => rule({ on: 'call', hook: hook(/grafana|alert|prometheus|uptime|monitor/i) }, [{ do: 'task', title: '' }]),
+    // Grafana took over Alertmanager's shape, so one description reads both.
+    build: () => rule(
+      {
+        on: 'call', hook: hook(/grafana|alert|prometheus|monitor/i),
+        key: 'alerts.0.fingerprint', done: { path: 'alerts.0.status', is: ['resolved'] },
+      },
+      [{ do: 'task', title: '{body.alerts.0.labels.alertname}', body: '{body.alerts.0.annotations.summary}\n\n{body.alerts.0.generatorURL}' }],
+    ),
   },
 ];
 

@@ -2782,6 +2782,10 @@ export interface HookResult {
   linked: number;
   closed: number;
   held: number;
+  /** Rules that did something about it. Missing where none did, and on older rows. */
+  rules?: number;
+  /** Rules that looked at it and left it, where none did anything. */
+  asked?: number;
 }
 
 export interface Webhook extends Base {
@@ -2800,6 +2804,8 @@ export interface Webhook extends Base {
   /** When something last arrived at an incoming hook, and what came of it. Missing on older rows. */
   last_received_at?: number | null;
   last_result?: HookResult | null;
+  /** The header its own key is sent in, when it has one. The key itself never leaves the server. Missing on older rows. */
+  auth_header?: string | null;
   /** Incoming hooks only, and only for the person who can already see the row. */
   secret?: string;
 }

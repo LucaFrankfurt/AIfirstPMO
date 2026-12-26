@@ -95,6 +95,10 @@ for (const [table, column, definition] of [
   ['webhooks', 'last_result', 'TEXT'],
   ['webhook_deliveries', 'subject', 'TEXT'],
   ['webhook_deliveries', 'about', 'TEXT'],
+  ['webhook_deliveries', 'chain_id', 'TEXT'],
+  // No key on any hook before it, and a device whose row lacks the header reads that as none.
+  ['webhooks', 'auth_header', 'TEXT'],
+  ['webhooks', 'auth_value', 'TEXT'],
   ['projects', 'default_view_id', 'TEXT'],
   ['notifications', 'project_id', 'TEXT'],
   ['task_relations', 'lag', 'INTEGER NOT NULL DEFAULT 0'],
@@ -401,6 +405,8 @@ db.exec(`CREATE INDEX IF NOT EXISTS activities_product ON activities (product_id
 db.exec(`CREATE INDEX IF NOT EXISTS tasks_agenda_item ON tasks (agenda_item_id)`);
 // And again: the hourly sweep asks every finished repeating task for its next occurrence by this column.
 db.exec(`CREATE INDEX IF NOT EXISTS tasks_recurred_from ON tasks (recurred_from)`);
+// Which rules have already acted in a chain, asked for each call that continues one.
+db.exec(`CREATE INDEX IF NOT EXISTS automation_runs_chain ON automation_runs (chain_id)`);
 // An index written before `search_refs` existed: map its rows once.
 db.exec(`
   INSERT OR IGNORE INTO search_refs (kind, ref_id, doc)

@@ -1864,3 +1864,23 @@ CREATE TABLE webhook_arrivals (
   arrived_at   INTEGER NOT NULL,
   PRIMARY KEY (webhook_id, delivery)
 );
+
+CREATE TABLE label_merges (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  actor_id     TEXT NOT NULL,
+  snapshot     TEXT NOT NULL,
+  created_at   INTEGER NOT NULL,
+  undone_at    INTEGER
+);
+
+CREATE TABLE webhook_calls (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  webhook_id   TEXT NOT NULL,
+  received_at  INTEGER NOT NULL,
+  -- What the sender calls it: 'push', 'pull_request closed', 'firing'.
+  event        TEXT,
+  result       TEXT NOT NULL,
+  body         TEXT
+);

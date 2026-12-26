@@ -10,7 +10,6 @@ import { Avatar } from '../../kernel/design-system/ui/avatar';
 import { Button } from '../../kernel/design-system/ui/button';
 import { Sheet } from '../../kernel/design-system/ui/sheet';
 import { failure, useAction, useToast } from '../../kernel/design-system/ui/toast';
-import { cellLink } from '../../kernel/design-system/ui/data-table';
 import { namesOf, readRule } from './mirror';
 import { deeds, reasons, tone } from './outcome';
 import { restoreRule, ruleVersions, type Run, type Version } from './requests';
@@ -43,14 +42,15 @@ export function Runs({ runs, named }: { runs: Run[]; named?: boolean }) {
         const actor = run.actor_id ? people.get(run.actor_id) : undefined;
         const did = deeds(run.detail, names, t);
         const why = run.hidden ? [] : reasons(run.skipped, run.detail, names, locale, t);
-        const about = run.hidden ? t('rule.log.hidden') : [run.task_identifier, run.task_title ?? run.page_title].filter(Boolean).join(' ') || t('rule.log.nothing');
+        const about = run.hidden ? t('rule.log.hidden') : [run.task_identifier, run.task_title ?? run.page_title].filter(Boolean).join(' ') || run.detail?.about || t('rule.log.nothing');
         return (
           <li className="rule-run" key={run.id}>
             <i className={`rule-dot ${tone(run.skipped)}`} role="img" aria-label={t(`rule.tone.${tone(run.skipped)}`)} />
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-body">
+              {/* Wrapped, not cut: on a phone the rule's name alone used to fill the line. */}
+              <span className="block break-words text-body">
                 {named && <span className="font-medium">{run.rule_name ?? t('rule.log.goneRule')} · </span>}
-                {run.task_id && !run.hidden ? <Link className={cellLink} to={`/t/${run.task_id}`}>{about}</Link> : about}
+                {run.task_id && !run.hidden ? <Link className="underline underline-offset-2" to={`/t/${run.task_id}`}>{about}</Link> : about}
               </span>
               <span className="block text-label text-soft">
                 {[...did, ...why].join(' · ') || (run.created_identifier ? t('rule.did.filedAs', { identifier: run.created_identifier }) : t('rule.did.ran'))}

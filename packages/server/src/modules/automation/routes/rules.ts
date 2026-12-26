@@ -93,14 +93,14 @@ export function registerRuleRoutes(router: Router): void {
     return serialize('automation', saveRule(String(rule.workspace_id), auth.userId, ctx.params.id, body, causeOf(auth)));
   });
 
-  /** What a rule would do to one task, or how many a clock's rule matches today. Changes nothing. */
+  /** What a rule would do to one task, or with one call (`body`), or how many a clock's rule matches today. Changes nothing. */
   router.post('/api/workspaces/:ws/rules/try', async (ctx: Ctx) => {
     const auth = requireAuth(ctx);
     requireWorkspace(ctx, ctx.params.ws, 'member');
-    const body = await readJson<{ name?: string; project_id?: string | null; definition: RuleDefinition; task_id?: string | null; answers?: unknown }>(ctx);
+    const body = await readJson<{ name?: string; project_id?: string | null; definition: RuleDefinition; task_id?: string | null; answers?: unknown; body?: unknown }>(ctx);
     return tryRule(ctx.params.ws, auth.userId, {
       name: String(body.name ?? ''), project_id: body.project_id ?? null, definition: body.definition,
-    }, body.task_id ?? null, strings(body.answers));
+    }, body.task_id ?? null, strings(body.answers), body.body);
   });
 
   /** Press a button on some tasks, as the person who asks. */

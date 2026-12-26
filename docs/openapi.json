@@ -1041,6 +1041,16 @@
                         "type": "string"
                       }
                     },
+                    "reviewer": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Who is asked to look at it. `''` is nobody."
+                    },
                     "field": {
                       "type": [
                         "object",
@@ -1117,7 +1127,8 @@
                         "label": {},
                         "cycle": {},
                         "module": {},
-                        "project": {}
+                        "project": {},
+                        "reviewer": {}
                       },
                       "description": "The same questions, asked the other way round. `Filters` is otherwise a conjunction of \"is one of\", which cannot say *not* — and \"everything except the done column\" is the second thing anybody wants from a filter. A field named here excludes rather than includes; for a field that holds a list (assignees, labels) a task is excluded when **any** of its values is named."
                     }
@@ -1386,6 +1397,12 @@
                             "duplicated_by",
                             null
                           ]
+                        },
+                        "target": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         }
                       }
                     },
@@ -1552,7 +1569,7 @@
               "string",
               "null"
             ],
-            "description": "Why it was switched off, when nobody did it: `failed`, or what it needs is gone.",
+            "description": "Why it is off, when nobody switched it off: `failed`, `gone:…` for something it needs, or an assistant wrote it (`drafted`) or changed it (`redrafted`) and nobody has switched it on since.",
             "readOnly": true
           },
           "project_id": {
@@ -3865,6 +3882,35 @@
         "type": "object",
         "description": "A row of `intakes` (table `intakes`).",
         "properties": {
+          "answers": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "at": {
+                  "type": "number"
+                },
+                "by": {
+                  "type": "string"
+                },
+                "about": {
+                  "type": "string",
+                  "enum": [
+                    "accepted",
+                    "finished",
+                    "dropped"
+                  ]
+                },
+                "text": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "What the reporter has been written back, oldest first. Missing on older rows."
+          },
           "body": {
             "type": [
               "string",
@@ -3903,6 +3949,13 @@
           "id": {
             "type": "string",
             "readOnly": true
+          },
+          "locale": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The language the form was in when it was filled in: an answer is written in it. Missing on older rows."
           },
           "project_id": {
             "type": "string"
@@ -4772,6 +4825,14 @@
           "kind": {
             "type": "string",
             "description": "What happened; the list is in docs/notifications.md. A device meets kinds newer than itself, so it is a string.",
+            "readOnly": true
+          },
+          "link": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A path in the app, for what has no field of its own here: a KPI, a budget, a mail. Missing on older rows.",
             "readOnly": true
           },
           "meeting_id": {
@@ -6046,7 +6107,7 @@
               "string",
               "null"
             ],
-            "description": "Where work moved in from another project lands. Null: the column that means the same as the one it left, which is right for a hand-over between two teams and wrong for an accepted idea that was \"in review\" as an idea."
+            "description": "Where work moved in from another project lands. Null: the column that means the same as the one it left, which is right for a hand-over between two teams and wrong for an accepted idea that was \"in review\" as an idea. For the task that is moved, not for its sub-tasks: see `landingState`."
           },
           "color": {
             "type": [
@@ -6936,6 +6997,36 @@
           "name": {
             "type": "string"
           },
+          "needs": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "enum": [
+                "reviewer",
+                "due_date",
+                "estimate",
+                "unblocked",
+                "assignee",
+                "subtasks"
+              ]
+            },
+            "description": "What a task has to have before it comes in. Missing on rows from before it: nothing is asked."
+          },
+          "needs_mode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "warn",
+              "refuse",
+              null
+            ],
+            "description": "What happens to one that does not: let in with a word, or not let in."
+          },
           "project_id": {
             "type": "string"
           },
@@ -7658,6 +7749,16 @@
                   "type": "string"
                 }
               },
+              "reviewer": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "Who is asked to look at it. `''` is nobody."
+              },
               "field": {
                 "type": [
                   "object",
@@ -7814,6 +7915,15 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "reviewer": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "items": {
+                      "type": "string"
+                    }
                   }
                 },
                 "description": "The same questions, asked the other way round. `Filters` is otherwise a conjunction of \"is one of\", which cannot say *not* — and \"everything except the done column\" is the second thing anybody wants from a filter. A field named here excludes rather than includes; for a field that holds a list (assignees, labels) a task is excluded when **any** of its values is named."
@@ -7893,6 +8003,14 @@
         "type": "object",
         "description": "A row of `webhooks` (table `webhooks`).",
         "properties": {
+          "auth_header": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The header its own key is sent in, when it has one. The key itself never leaves the server. Missing on older rows.",
+            "readOnly": true
+          },
           "created_at": {
             "type": "number",
             "readOnly": true
@@ -7968,6 +8086,20 @@
               },
               "held": {
                 "type": "number"
+              },
+              "rules": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Rules that did something about it. Missing where none did, and on older rows."
+              },
+              "asked": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Rules that looked at it and left it, where none did anything."
               }
             },
             "readOnly": true
@@ -14510,6 +14642,74 @@
           },
           "404": {
             "description": "No such row — or one this caller may not see, which answers the same on purpose.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/intakes/{id}/answer": {
+      "get": {
+        "operationId": "getIntakesAnswer",
+        "summary": "GET /api/intakes/:id/answer",
+        "description": "Defined in `packages/server/src/adapters/share/routes/reporter.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "postIntakesAnswer",
+        "summary": "POST /api/intakes/:id/answer",
+        "description": "Defined in `packages/server/src/adapters/share/routes/reporter.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
             "content": {
               "application/json": {
                 "schema": {
@@ -24226,6 +24426,41 @@
         }
       }
     },
+    "/api/webhooks/{id}/calls": {
+      "get": {
+        "operationId": "getWebhooksCalls",
+        "summary": "GET /api/webhooks/:id/calls",
+        "description": "Defined in `packages/server/src/adapters/webhooks/routes/inbound.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/webhooks/{id}/deliveries": {
       "get": {
         "operationId": "getWebhooksDeliveries",
@@ -24280,6 +24515,144 @@
           },
           {
             "name": "delivery",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/webhooks/{id}/key": {
+      "put": {
+        "operationId": "putWebhooksKey",
+        "summary": "PUT /api/webhooks/:id/key",
+        "description": "Defined in `packages/server/src/adapters/webhooks/routes/inbound.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteWebhooksKey",
+        "summary": "DELETE /api/webhooks/:id/key",
+        "description": "Defined in `packages/server/src/adapters/webhooks/routes/inbound.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/webhooks/{id}/renew": {
+      "post": {
+        "operationId": "postWebhooksRenew",
+        "summary": "POST /api/webhooks/:id/renew",
+        "description": "Defined in `packages/server/src/adapters/webhooks/routes/inbound.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/webhooks/{id}/sample": {
+      "get": {
+        "operationId": "getWebhooksSample",
+        "summary": "GET /api/webhooks/:id/sample",
+        "description": "Defined in `packages/server/src/adapters/webhooks/routes/inbound.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "id",
             "in": "path",
             "required": true,
             "schema": {
@@ -30756,6 +31129,84 @@
         }
       }
     },
+    "/api/workspaces/{ws}/labels/merge": {
+      "post": {
+        "operationId": "postWorkspacesLabelsMerge",
+        "summary": "POST /api/workspaces/:ws/labels/merge",
+        "description": "Defined in `packages/server/src/modules/planning/routes/labels.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "ws",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workspaces/{ws}/labels/merge/{id}/undo": {
+      "post": {
+        "operationId": "postWorkspacesLabelsMergeUndo",
+        "summary": "POST /api/workspaces/:ws/labels/merge/:id/undo",
+        "description": "Defined in `packages/server/src/modules/planning/routes/labels.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "ws",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/workspaces/{ws}/mail": {
       "get": {
         "operationId": "getWorkspacesMail",
@@ -30931,6 +31382,49 @@
           },
           {
             "name": "attachmentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workspaces/{ws}/mail/{id}/task": {
+      "post": {
+        "operationId": "postWorkspacesMailTask",
+        "summary": "POST /api/workspaces/:ws/mail/:id/task",
+        "description": "Defined in `packages/server/src/modules/mail/routes/mail.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "ws",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
             "in": "path",
             "required": true,
             "schema": {
@@ -35509,6 +36003,144 @@
         "operationId": "getWorkspacesRulesDeleted",
         "summary": "GET /api/workspaces/:ws/rules/deleted",
         "description": "Defined in `packages/server/src/modules/automation/routes/rules.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "ws",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workspaces/{ws}/rules/replace": {
+      "post": {
+        "operationId": "postWorkspacesRulesReplace",
+        "summary": "POST /api/workspaces/:ws/rules/replace",
+        "description": "Defined in `packages/server/src/modules/automation/routes/tidy.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "ws",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workspaces/{ws}/rules/same": {
+      "get": {
+        "operationId": "getWorkspacesRulesSame",
+        "summary": "GET /api/workspaces/:ws/rules/same",
+        "description": "Defined in `packages/server/src/modules/automation/routes/tidy.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "ws",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "postWorkspacesRulesSame",
+        "summary": "POST /api/workspaces/:ws/rules/same",
+        "description": "Defined in `packages/server/src/modules/automation/routes/tidy.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "ws",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workspaces/{ws}/rules/same/undo": {
+      "post": {
+        "operationId": "postWorkspacesRulesSameUndo",
+        "summary": "POST /api/workspaces/:ws/rules/same/undo",
+        "description": "Defined in `packages/server/src/modules/automation/routes/tidy.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
         "tags": [
           "hand-written"
         ],

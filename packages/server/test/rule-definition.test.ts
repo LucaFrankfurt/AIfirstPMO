@@ -171,12 +171,21 @@ describe('a rule in words', () => {
     assert.deepEqual(only('fr', { not: { reviewer: [''] } }), ['quelqu’un doit la relire']);
   });
 
+  it('says what a call has to hold, and that the rule finishes what it filed', () => {
+    const hooks = (kind: string, id: string) => (kind === 'webhook' && id === 'h1' ? 'Grafana' : undefined);
+    const alerts = rule({ on: 'call', hook: 'h1', match: [{ path: 'severity', is: ['critical', 'high'] }], key: 'id', done: { path: 'status', is: ['resolved'] } }, [{ do: 'task', title: '{body.name}' }]);
+    assert.equal(oneLine(sayRule(alerts, 'x', hooks), 'en'),
+      'When Grafana sends a call with severity = critical/high, then file the task “{body.name}” and finish it once status = resolved.');
+    assert.equal(oneLine(sayRule(rule({ on: 'call', hook: 'h1', match: [{ path: 'env', is: [] }], tasks_in: ['note'] }, [{ do: 'archive' }]), 'x', hooks, 'de'), 'de'),
+      'Wenn Grafana einen Aufruf mit env (egal was) schickt, der eine Aufgabe nennt: archivieren.');
+  });
+
   it('has words for every trigger, moment and action', () => {
     const whens: RuleWhen[] = [
       ...RULE_TRIGGERS.filter((on) => !['moment', 'pull_request', 'call', 'changed', 'due', 'waiting', 'quiet', 'entered', 'button'].includes(on)).map((on) => ({ on }) as RuleWhen),
       ...RULE_MOMENTS.map((moment) => ({ on: 'moment' as const, moment })),
       ...(['opened', 'merged', 'closed'] as const).map((what) => ({ on: 'pull_request' as const, hook: 'h1', what })),
-      { on: 'call', hook: 'h1', match: [{ path: 'a.b', is: ['c'] }] }, { on: 'due', days: -2 }, { on: 'due', days: 0 }, { on: 'due', days: 1 }, { on: 'quiet', days: 1 },
+      { on: 'call', hook: 'h1' }, { on: 'call', hook: 'h1', tasks_in: ['a'] }, { on: 'call', hook: 'h1', match: [{ path: 'a.b', is: ['c'] }] }, { on: 'due', days: -2 }, { on: 'due', days: 0 }, { on: 'due', days: 1 }, { on: 'quiet', days: 1 },
       { on: 'entered', groups: ['started'] }, { on: 'waiting', groups: ['started'], days: 2 }, { on: 'button' },
       ...(['priority', 'labels', 'due_date', 'cycle_id', 'module_id', 'estimate'] as const).map((field) => ({ on: 'changed' as const, field })),
     ];

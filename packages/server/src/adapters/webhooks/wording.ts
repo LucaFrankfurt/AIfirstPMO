@@ -40,9 +40,25 @@ export function chatMessage(hook: Row, format: string, event: WebhookEvent, payl
     payload.url,
   ].filter(Boolean).join('\n');
 
-  // Nobody's words may ring a whole server: a comment is quoted here now, and a
-  // public form's title always was.
-  return discord ? { content: text, allowed_mentions: { parse: [] } } : { text };
+  return inChat(discord, text);
+}
+
+/** Nobody's words may ring a whole server: a comment is quoted here now, and a public form's title always was. */
+const inChat = (discord: boolean, text: string): Row => (discord ? { content: text, allowed_mentions: { parse: [] } } : { text });
+
+/**
+ * What a rule sends to a chat: the text its author wrote, as it stands.
+ *
+ * Without one it is the task by its key and title, with the link; and for a
+ * rule that is about no task, the rule's own name rather than an empty line.
+ */
+export function ruleMessage(format: string, said: string, vars: Record<string, string>): Row {
+  const discord = format === 'discord';
+  const safe = discord ? (text: string) => text : forSlack;
+  if (said) return inChat(discord, safe(said));
+  const subject = [vars.identifier, vars.title].filter(Boolean).join(' ') || vars.rule;
+  // No public address, no link: a path on its own leads nowhere from there.
+  return inChat(discord, [safe(subject), /^https?:\/\//.test(vars.url ?? '') ? vars.url : ''].filter(Boolean).join('\n'));
 }
 
 /**

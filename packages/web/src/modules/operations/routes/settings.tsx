@@ -13,7 +13,8 @@ import { useFeature, useRunsWorkspace, useSeesMoney, useSession } from '../../..
 import { AutomationSettings } from '../../automation/settings';
 import { RuleMessages } from '../../automation/rule-messages';
 import { Trash } from '../../trash/trash';
-import { AuditLog, Webhooks } from '../admin';
+import { AuditLog } from '../admin';
+import { Webhooks } from '../../../adapters/webhooks/hooks';
 import { tokenScope } from '../tokens';
 import { Backups, PersonalExport, WorkspaceTransfer } from '../../../adapters/transfer/data';
 import { Sessions, TwoFactor } from '../../../kernel/identity/security';

@@ -11,6 +11,7 @@
  */
 import { onSweep } from '../../modules/automation/scheduler.ts';
 import { pruneArrivals } from './arrivals.ts';
+import { pruneCalls } from './inbox.ts';
 import { flushDeliveries, pruneDeliveries } from './webhooks.ts';
 
 /** Hung off the sweep by `wiring.ts`. */
@@ -18,4 +19,5 @@ export function installWebhookChores(): void {
   onSweep({ run: (now) => void flushDeliveries(now) });
   onSweep({ run: (now) => pruneDeliveries(now) });
   onSweep({ run: (now) => pruneArrivals(now) });
+  onSweep({ run: (now) => pruneCalls(now) });
 }

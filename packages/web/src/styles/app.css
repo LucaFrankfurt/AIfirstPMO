@@ -3470,11 +3470,15 @@ mark.anchor.active { background: color-mix(in srgb, var(--accent) 18%, transpare
 .rule-check { display: flex; align-items: flex-start; gap: 7px; padding: 2px 0; font-size: var(--text-body); }
 .rule-check > :first-child { flex: none; margin-top: 4px; }
 .rule-check > .rule-dot { margin-top: 7px; }
+.rule-check.compact { font-size: var(--text-caption); }
+.rule-check.compact > .rule-dot { margin-top: 5px; }
 .rule-dot { display: inline-block; width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--line-strong); }
 .rule-dot.ok { background: var(--ok); }
 .rule-dot.bad { background: var(--danger); }
-.rule-sample { margin-top: 10px; max-height: 280px; overflow: auto; border-top: 1px solid var(--line); padding-top: 8px; }
-.rule-sample-row { display: flex; align-items: center; gap: 8px; padding: 2px 0; font-size: var(--text-label); }
+.rule-sample { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+.rule-sample-list { max-height: 300px; margin: 0 0 6px; padding: 0; overflow: auto; border-bottom: 1px solid var(--line); list-style: none; }
+.rule-sample-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-top: 1px solid var(--line); font-size: var(--text-label); }
+.rule-sample-row:first-child { border-top: 0; }
 
 /* The list, the log and the notes above them. */
 .rule-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }

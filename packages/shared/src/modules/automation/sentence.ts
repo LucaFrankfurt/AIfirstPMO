@@ -10,7 +10,7 @@
  * when nothing has to be bent around the join. `oneLine` is for the places
  * that have room for one line.
  */
-import type { RuleDefinition, RuleStep, RuleWhen } from '../../kernel/registry/rules.ts';
+import type { CallMatch, RuleDefinition, RuleStep, RuleWhen } from '../../kernel/registry/rules.ts';
 import type { Filters, ID, Recipient } from '../../kernel/registry/types.ts';
 import { FIELD_ANSWERED, FIELD_EMPTY } from '../work/fields.ts';
 import type { RefKind } from './refs.ts';
@@ -94,14 +94,23 @@ class Speaker {
       case 'pull_request': return this.say(`when.pull_request.${when.what}`);
       case 'call': {
         const hook = this.one('webhook', when.hook);
-        if (!when.match?.length) return this.say('when.call', { hook });
-        return this.say('when.callWith', {
-          hook, match: this.join(when.match.map((entry) => `${entry.path} = ${entry.is.join('/')}`), 'join.and'),
-        });
+        const match = this.join((when.match ?? []).map((entry) => this.match(entry)), 'join.and');
+        if (when.tasks_in?.length) return this.say(match ? 'when.callTaskWith' : 'when.callTask', { hook, match });
+        return this.say(match ? 'when.callWith' : 'when.call', { hook, match });
       }
       case 'moment': return this.say(`when.moment.${when.moment}`);
       default: return this.say(`when.${when.on}`);
     }
+  }
+
+  /** What a field of a call has to say. An equals sign, because the field's name is the sender's and in no language of ours. */
+  match({ path, is }: CallMatch): string {
+    return is.length ? `${path} = ${is.join('/')}` : this.say('match.any', { path });
+  }
+
+  /** The step nobody adds: a rule told what "it is over" looks like finishes the task then. */
+  ending(when: RuleWhen): string[] {
+    return when.on === 'call' && when.done ? [this.say('then.over', { match: this.match(when.done) })] : [];
   }
 
   groups(groups: readonly string[]): string {
@@ -211,7 +220,7 @@ export function sayRule(definition: RuleDefinition, name: string, names: NameOf,
   return {
     when: speaker.when(definition.when, name),
     only: definition.if.map((filters) => speaker.conditions(filters)).filter((lines) => lines.length),
-    then: definition.then.flatMap((step) => speaker.step(step)),
+    then: [...definition.then.flatMap((step) => speaker.step(step)), ...speaker.ending(definition.when)],
   };
 }
 

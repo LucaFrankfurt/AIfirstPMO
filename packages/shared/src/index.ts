@@ -63,6 +63,7 @@ export * from './modules/work/due.ts';
 export * from './modules/work/waits.ts';
 export * from './modules/work/state-news.ts';
 export * from './modules/automation/vocabulary.ts';
+export * from './modules/automation/call.ts';
 export * from './modules/automation/legacy.ts';
 export * from './modules/automation/shape.ts';
 export * from './modules/automation/refs.ts';

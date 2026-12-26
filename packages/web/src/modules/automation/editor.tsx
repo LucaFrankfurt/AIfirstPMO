@@ -24,11 +24,12 @@ import { cn } from '../../kernel/design-system/cn';
 import { Conditions } from './conditions';
 import { look, readRule, rulesIn } from './mirror';
 import { Problems } from './parts';
+import { LastCallContext, useSample } from './samples';
 import { saveRule, tryRule, type RuleDraft } from './requests';
 import { Sentence } from './sentence';
 import { Steps } from './steps';
 import { tidy } from './tidy';
-import { TryIt } from './try-it';
+import { TryCall, TryIt } from './try-it';
 import { When } from './when';
 
 export interface RuleSeed {
@@ -76,6 +77,7 @@ export function RuleEditor({ ruleId, seed, onClose, onDelete }: {
   const problems = asked ? (found.length ? found : refused) : [];
   const task = subjectOf(when) === 'task';
   const button = when.on === 'button';
+  const lastCall = useSample(when.on === 'call' ? when.hook : '');
 
   const toSave: RuleDraft = { name: draft.name.trim(), project_id: draft.project_id, definition, base };
   const present = usePresent(workspaceId, toSave, found.length > 0);
@@ -112,7 +114,7 @@ export function RuleEditor({ ruleId, seed, onClose, onDelete }: {
     }
   };
 
-  return (
+  const sheet = (
     <Sheet
       wide dirty={dirty}
       title={t(ruleId ? (button ? 'rule.editButton' : 'rule.edit') : (button ? 'rule.newButton' : 'rule.new'))}
@@ -187,9 +189,10 @@ export function RuleEditor({ ruleId, seed, onClose, onDelete }: {
       <div className="rule-said" aria-live="polite">
         <Sentence definition={definition} name={draft.name || t(button ? 'rule.newButton' : 'rule.new')} />
       </div>
-      {task && <TryIt draft={toSave} disabled={found.length > 0} />}
+      {when.on === 'call' ? <TryCall draft={toSave} disabled={found.length > 0} /> : task && <TryIt draft={toSave} disabled={found.length > 0} />}
     </Sheet>
   );
+  return <LastCallContext.Provider value={lastCall}>{sheet}</LastCallContext.Provider>;
 }
 
 function Option({ field, definition, onChange }: { field: 'once' | 'skip_actor' | 'filed'; definition: RuleDefinition; onChange: (patch: Partial<RuleDefinition>) => void }) {

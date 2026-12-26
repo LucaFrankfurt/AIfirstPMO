@@ -11,6 +11,7 @@ import {
   coversProjectSql, deleteEntity, parseIds, serialize, visibleProjectIds, visibleProjectsSql, writeEntity,
 } from '../../../kernel/write-path/repo.ts';
 import { queryVocabulary, viewLookup } from '../../../modules/work/viewquery.ts';
+import { mergeMoves } from '../../../modules/automation/calls.ts';
 import { uid } from '../../../kernel/platform/ids.ts';
 import { todayFor } from '../../../kernel/i18n/i18n.ts';
 import { blockingLoop, fileTask, findMember, findModule, findProject, findTask, INVERSE_RELATION, isoDay, McpError, requireWrite, resolveCycle, resolveLabels, resolveState, resolveUsers, str, taskView, type ToolDef, workspaceOf, writeCustomFields, writeOpts } from '../kit.ts';
@@ -246,6 +247,10 @@ export const taskTools: ToolDef[] = [
       const task = findTask(String(args.task), workspaceId, ctx);
       return {
         ...taskView(task),
+        // Read here because this is what an assistant has just opened when it
+        // starts on the work; the pull request comes hours later, from memory.
+        pull_request: `Write ${task.identifier} into the title or description of the pull request, so that ${
+          mergeMoves(task) ? 'merging it moves this task' : 'whoever reads it finds this task'}.`,
         description: task.description,
         created_at: task.created_at,
         completed_at: task.completed_at,

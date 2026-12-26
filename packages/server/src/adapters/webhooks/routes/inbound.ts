@@ -11,12 +11,16 @@
  * secret in an unguessable URL is the same strength as a shared secret in a
  * header — as long as the URL is only ever given to the service that needs it.
  */
-import { get, type Row } from '../../../kernel/platform/db/index.ts';
-import { requireAuth, requireWorkspace } from '../../../kernel/identity/auth.ts';
+import { get, run, type Row } from '../../../kernel/platform/db/index.ts';
+import { requireAuth, requireWorkspace, requireWrite } from '../../../kernel/identity/auth.ts';
 import { env } from '../../../kernel/platform/env.ts';
-import { badRequest, HttpError, notFound, readBody, type Ctx, type Router } from '../../../kernel/platform/http.ts';
+import { badRequest, HttpError, notFound, readBody, readJson, type Ctx, type Router } from '../../../kernel/platform/http.ts';
 import { byAddress, byValue, enforce, LIMITS } from '../../../kernel/identity/ratelimit.ts';
+import { token } from '../../../kernel/platform/ids.ts';
+import { canSeeProject } from '../../../kernel/write-path/repo.ts';
 import { deliveryKey, receive } from '../arrivals.ts';
+import { callsOf, kindOf, lastSample } from '../inbox.ts';
+import { clearKey, setKey } from '../key.ts';
 import { deliveriesOf, replayDelivery, testHook } from '../webhooks.ts';
 
 const MAX_BODY = 2 * 1024 * 1024;
@@ -62,15 +66,19 @@ export function registerInboundRoutes(router: Router): void {
     enforce(ctx, [byValue(LIMITS.hook, 'hook', String(hook.id))]);
 
     const { raw, body } = await readArrival(ctx);
-    const { outcome, linked, closed, held } = receive(hook, body, deliveryKey(ctx.req.headers, raw));
+    const { outcome, linked, closed, held, rules } = receive(hook, body, deliveryKey(ctx.req.headers, raw), Date.now(), {
+      chain: String(ctx.req.headers['x-kolibri-chain'] ?? '').trim() || null,
+      event: kindOf(ctx.req.headers, body),
+    });
     return {
       ok: true,
       linked,
       closed,
       ...(held ? { held } : {}),
-      // A ping, a branch deletion, an event this does not read: accepted and
+      ...(rules ? { rules } : {}),
+      // A ping, a branch deletion, an event nothing here waits for: accepted and
       // ignored, because answering an error trains people to turn the hook off.
-      ...(outcome === 'no-commits' ? { ignored: true } : {}),
+      ...(outcome === 'no-commits' && !rules ? { ignored: true } : {}),
       ...(outcome === 'repeat' ? { repeat: true } : {}),
     };
   });
@@ -88,11 +96,47 @@ export function registerInboundRoutes(router: Router): void {
     const hook = get<Row>(`SELECT * FROM webhooks WHERE id = ? AND deleted_at IS NULL`, ctx.params.id);
     if (!hook) throw notFound('Hook not found');
     requireWorkspace(ctx, String(hook.workspace_id), 'admin');
-    return {
-      secret: String(hook.secret ?? ''),
-      url: hook.direction === 'in' ? `${env.publicUrl}/api/hooks/${hook.secret}` : null,
-    };
+    return secretOf(hook);
   });
+
+  /**
+   * A new address for an incoming hook, or a new signing secret for an outgoing
+   * one. The old one stops with this request: an address that got out is an
+   * address anybody can post to, and deleting the hook to be rid of it took its
+   * rules and its log along.
+   */
+  router.post('/api/webhooks/:id/renew', (ctx: Ctx) => {
+    requireWrite(ctx);
+    const { hook } = hookForAdmin(ctx);
+    const secret = token();
+    run(`UPDATE webhooks SET secret = ? WHERE id = ?`, secret, hook.id);
+    return secretOf({ ...hook, secret });
+  });
+
+  /** The receiver's own key: written here, sent with every call, and answered by nothing. See `key.ts`. */
+  router.put('/api/webhooks/:id/key', async (ctx: Ctx) => {
+    requireWrite(ctx);
+    const { hook } = hookForAdmin(ctx);
+    if (hook.direction === 'in') throw badRequest('An incoming hook calls nobody, so it needs no key');
+    const { header, value } = await readJson<{ header?: string; value?: string }>(ctx);
+    setKey(hook, header, value);
+    return { ok: true, auth_header: String(header).trim() };
+  });
+
+  router.delete('/api/webhooks/:id/key', (ctx: Ctx) => {
+    requireWrite(ctx);
+    clearKey(hookForAdmin(ctx).hook);
+    return { ok: true, auth_header: null };
+  });
+
+  /** What arrived here lately and what each rule made of it, newest first. */
+  router.get('/api/webhooks/:id/calls', (ctx: Ctx) => {
+    const { hook, readerId } = hookForReader(ctx);
+    return { calls: callsOf(String(hook.id), readerId) };
+  });
+
+  /** The last call as it came, for building a rule by pointing at its fields. */
+  router.get('/api/webhooks/:id/sample', (ctx: Ctx) => ({ sample: lastSample(String(hookForReader(ctx).hook.id)) }));
 
   /**
    * What this hook has called out, and what became of each one.
@@ -140,6 +184,18 @@ export function registerInboundRoutes(router: Router): void {
     if (!result.ok) throw new HttpError(400, result.detail, 'hook_test_failed');
     return { ok: true, detail: result.detail };
   });
+}
+
+const secretOf = (hook: Row): { secret: string; url: string | null } => ({
+  secret: String(hook.secret ?? ''),
+  url: hook.direction === 'in' ? `${env.publicUrl}/api/hooks/${hook.secret}` : null,
+});
+
+/** And what arrived is read by an admin who is also in the project the hook belongs to: it is that project's news. */
+function hookForReader(ctx: Ctx): { hook: Row; readerId: string } {
+  const found = hookForAdmin(ctx);
+  if (found.hook.project_id && !canSeeProject(found.readerId, String(found.hook.project_id))) throw notFound('Hook not found');
+  return found;
 }
 
 /** The routes above answer to an admin of the hook's workspace, or to nobody. */

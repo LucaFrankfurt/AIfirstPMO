@@ -3,9 +3,9 @@ import { PRIORITIES, sayFilters, type Filters, type NameOf } from '@kolibri/shar
 import { priorityKey, type Locale, type Translate, type TranslationKey } from '../../kernel/i18n/i18n';
 import { sayNeeds } from '../planning/needs';
 import { shortDate } from '../../kernel/design-system/format';
-import type { RunDetail } from './requests';
+import type { CallAnswer, RunDetail } from './requests';
 
-const PLAIN = ['title', 'state_id', 'priority', 'assignees', 'labels', 'cycle_id', 'module_id', 'due_date', 'archived', 'reviewer_id', 'project_id', 'estimate'];
+const PLAIN = ['title', 'description', 'state_id', 'priority', 'assignees', 'labels', 'cycle_id', 'module_id', 'due_date', 'archived', 'reviewer_id', 'project_id', 'estimate'];
 const KIND = { state_id: 'state', cycle_id: 'cycle', module_id: 'module', project_id: 'project', reviewer_id: 'user', labels: 'label', assignees: 'user' } as const;
 
 function value(field: string, raw: unknown, names: NameOf, t: Translate): string {
@@ -30,6 +30,7 @@ export function deeds(detail: RunDetail | null | undefined, names: NameOf, t: Tr
   for (const change of detail.changed ?? []) {
     if (!PLAIN.includes(change.field)) continue;
     // A move between projects says so once: the column and the labels only follow it.
+    if (change.field === 'description') { out.push(t('rule.did.description')); continue; }
     if (change.field === 'archived') { out.push(t('rule.did.archived')); continue; }
     out.push(t('rule.did.changed', { field: t(`rule.field.${change.field}` as TranslationKey), to: value(change.field, change.to, names, t) }));
   }
@@ -47,6 +48,8 @@ export function reasons(skipped: string, detail: RunDetail | null | undefined, n
   if (skipped === 'conditions') {
     const missed = (detail?.missed ?? []).map((filters) => sayFilters(filters as Filters, names, locale).join(', ')).filter(Boolean);
     out.push(missed.length ? t('rule.why.conditions', { missed: missed.join('; ') }) : t('rule.why.conditionsPlain'));
+  } else if (skipped === 'limit' && detail?.often) {
+    out.push(t('rule.why.often', { count: detail.often }));
   } else if (skipped && skipped !== 'nothing' && skipped !== 'no-recipients' && skipped !== 'no-template') {
     out.push(t(`rule.why.${skipped}` as TranslationKey));
   }
@@ -54,10 +57,21 @@ export function reasons(skipped: string, detail: RunDetail | null | undefined, n
   for (const step of detail?.skipped ?? []) {
     const why = step.needs?.length
       ? t('rule.skip.needsWhat', { what: sayNeeds(step.needs, t, locale as Locale) }) : t(`rule.skip.${step.why}` as TranslationKey);
-    out.push(t('rule.why.step', { number: step.index + 1, why }));
+    // A call that repeats itself is about the rule's task as a whole, not about one step.
+    out.push(step.why === 'known' ? why : t('rule.why.step', { number: step.index + 1, why }));
   }
   if (!out.length && skipped) out.push(t('rule.why.nothing'));
   return out;
+}
+
+/** What a rule made of a call, in words: what it did, or what of the call did not suit it. */
+export function answered(answer: CallAnswer, names: NameOf, locale: string, t: Translate): string {
+  const { skipped, missed, detail } = answer;
+  if (skipped === 'other') return t(`rule.why.other.${missed?.is[0] ?? 'merged'}` as TranslationKey);
+  if (skipped === 'match' && missed) {
+    return missed.was === null ? t('rule.why.lacks', { path: missed.path }) : t('rule.why.match', { path: missed.path, was: missed.was });
+  }
+  return [...deeds(detail, names, t), ...reasons(skipped, detail, names, locale, t)].join(' · ') || t('rule.did.ran');
 }
 
 /** Red for what broke, grey for what was decided, green for what was done. */

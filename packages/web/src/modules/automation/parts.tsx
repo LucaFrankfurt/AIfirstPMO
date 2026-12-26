@@ -12,6 +12,7 @@ import { MenuButton, type MenuEntry } from '../../kernel/design-system/ui/menu-b
 import { StateDot } from '../../kernel/design-system/ui/marks';
 import { Textarea } from '../../kernel/design-system/ui/field';
 import { columnsFor, labelsFor, namesOf } from './mirror';
+import { fieldsOf, useLastCall } from './samples';
 
 /** Something chosen, with a way to take it out again. */
 export function Chosen({ label, onRemove }: { label: string; onRemove: () => void }) {
@@ -193,14 +194,12 @@ export function Things({ ids, options, onChange, label, missing }: {
  * and typed with the right braces, and one that was not came out in the
  * message as written.
  */
-export function TextWithNames({ id, label, value, onChange, when, extra = [], rows = 2 }: {
+export function TextWithNames({ id, label, value, onChange, when, rows = 2 }: {
   id: string;
   label: string;
   value: string;
   onChange: (value: string) => void;
   when: RuleWhen;
-  /** Names this place knows beside the trigger's own: the fields of a sample that arrived. */
-  extra?: string[];
   rows?: number;
 }) {
   const t = useT();
@@ -208,7 +207,9 @@ export function TextWithNames({ id, label, value, onChange, when, extra = [], ro
   // Known everywhere, offered where they say something: nobody "did it" when a
   // date arrived, and there are no days to count when a task was just created.
   const clock = !!triggerSpec(when.on)?.clock;
-  const names = [...placeholdersFor(when).filter((name) => name !== 'body' && !(clock ? name === 'actor' : name === 'days')), ...extra];
+  const names = [...placeholdersFor(when).filter((name) => name !== 'body' && !(clock ? name === 'actor' : name === 'days'))];
+  const { sample } = useLastCall();
+  const fields = when.on === 'call' && sample ? fieldsOf(sample.body, 1000).shown : [];
   const insert = (name: string) => {
     const at = field.current?.selectionStart ?? value.length;
     const end = field.current?.selectionEnd ?? at;
@@ -220,18 +221,25 @@ export function TextWithNames({ id, label, value, onChange, when, extra = [], ro
     });
   };
   const asked = when.on === 'button' ? when.ask ?? [] : [];
-  const say = (name: string): string => asked.find((question) => question.id === name)?.label
-    || (name.startsWith('body.') ? name.slice(5) : t(`rule.name.${name}` as TranslationKey));
+  const say = (name: string): string => asked.find((question) => question.id === name)?.label || t(`rule.name.${name}` as TranslationKey);
   return (
     <div className="mt-2.5 flex min-w-0 flex-col gap-1">
       <label htmlFor={id} className="text-label font-medium text-soft">{label}</label>
       <Textarea ref={field} id={id} rows={rows} className="min-h-0" value={value} onChange={(event) => onChange(event.target.value)} />
-      {names.length > 0 && (
+      {names.length + fields.length > 0 && (
         <span className="flex flex-wrap items-center gap-1">
           <span className="text-caption text-muted">{t('rule.insert')}</span>
-          {names.slice(0, 12).map((name) => (
+          {names.map((name) => (
             <button key={name} type="button" className="rule-name" onClick={() => insert(name)}>{say(name)}</button>
           ))}
+          {fields.length > 0 && (
+            <MenuButton
+              size="sm" search label={t('rule.call.field')}
+              items={fields.map(({ path, value: held }) => ({ id: path, label: path, hint: held.slice(0, 40), onSelect: () => insert(`body.${path}`) }))}
+            >
+              <span>{t('rule.call.field')}</span> <Icon name="chevronDown" size={12} />
+            </MenuButton>
+          )}
         </span>
       )}
     </div>

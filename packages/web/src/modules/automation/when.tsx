@@ -1,7 +1,7 @@
 /** *When*: what sets a rule off, and only the questions that one thing has. */
 import {
-  momentSpec, RULE_FIELDS, TRIGGERS, MOMENTS, PRIORITIES, pathsOf,
-  type CallMatch, type RuleField, type RuleMoment, type RuleQuestion, type RuleTrigger, type RuleWhen, type TriggerGroup,
+  momentSpec, RULE_FIELDS, TRIGGERS, MOMENTS, PRIORITIES,
+  type RuleField, type RuleMoment, type RuleQuestion, type RuleTrigger, type RuleWhen, type TriggerGroup,
 } from '@kolibri/shared';
 import { list, useQuery } from '../../kernel/sync/store';
 import { useFeatures, useRunsWorkspace } from '../../kernel/identity/session';
@@ -10,8 +10,8 @@ import { Icon } from '../../kernel/design-system/ui/icon';
 import { Button } from '../../kernel/design-system/ui/button';
 import { EmojiPicker } from '../../kernel/design-system/ui/emoji-picker';
 import { Input, Select, checkRow } from '../../kernel/design-system/ui/field';
+import { Call, Hook } from './call';
 import { Columns, Labels, Things } from './parts';
-import { useSample } from './samples';
 
 const GROUPS: TriggerGroup[] = ['status', 'people', 'time', 'arrival', 'neighbours', 'hand', 'pages', 'areas', 'outside'];
 
@@ -209,95 +209,6 @@ function ButtonDetails({ when, onChange }: { when: Extract<RuleWhen, { on: 'butt
       {ask.length < 3 && (
         <Button variant="ghost" size="sm" onClick={add}><Icon name="plus" size={13} /> {t('rule.addQuestion')}</Button>
       )}
-    </>
-  );
-}
-
-/* ------------------------------------------------------------------- calls */
-
-function Hook({ value, onChange }: { value: string; onChange: (hook: string) => void }) {
-  const t = useT();
-  const hooks = useQuery(() => list('webhook', (entry) => entry.direction === 'in'), []);
-  return (
-    <Select className="w-auto" aria-label={t('rule.connection')} value={value} onChange={(event) => onChange(event.target.value)}>
-      <option value="">{t('rule.pickConnection')}</option>
-      {hooks.map((hook) => <option key={hook.id} value={hook.id}>{hook.name}</option>)}
-    </Select>
-  );
-}
-
-/**
- * A call from another system, described by pointing at one that came.
- *
- * Nobody types `alerts.0.labels.severity`. The last call this address received
- * is shown as a list of what it held, and a press on a value makes it a
- * condition, the field that names the task, or the one that says which alert
- * this is about.
- */
-function Call({ when, onChange }: { when: Extract<RuleWhen, { on: 'call' }>; onChange: (when: RuleWhen) => void }) {
-  const t = useT();
-  const sample = useSample(when.hook);
-  const fields = sample ? pathsOf(sample.body, 60) : [];
-  const match = when.match ?? [];
-  const setMatch = (next: CallMatch[]) => onChange({ ...when, match: next.length ? next : undefined });
-  const chosen = (path: string): string | null => {
-    if (match.some((entry) => entry.path === path)) return t('rule.call.mustBe');
-    if (when.key === path) return t('rule.call.isKey');
-    if (when.done?.path === path) return t('rule.call.isDone');
-    if (when.tasks_in?.includes(path)) return t('rule.call.hasTask');
-    return null;
-  };
-  const use = (as: string, path: string, value: string) => {
-    if (as === 'match') setMatch([...match.filter((entry) => entry.path !== path), { path, is: [value] }]);
-    if (as === 'key') onChange({ ...when, key: path });
-    if (as === 'done') onChange({ ...when, done: { path, is: [value] } });
-    if (as === 'task') onChange({ ...when, tasks_in: [...new Set([...(when.tasks_in ?? []), path])] });
-    if (as === 'none') {
-      onChange({
-        ...when, match: match.filter((entry) => entry.path !== path), key: when.key === path ? undefined : when.key,
-        done: when.done?.path === path ? undefined : when.done, tasks_in: when.tasks_in?.filter((one) => one !== path),
-      });
-    }
-  };
-  return (
-    <>
-      <div className={row}><Hook value={when.hook} onChange={(hook) => onChange({ on: 'call', hook })} /></div>
-      {match.map((entry, index) => (
-        <div className={row} key={entry.path}>
-          <code className="truncate text-label">{entry.path}</code>
-          <span className="text-label text-soft">{t('rule.is')}</span>
-          <Input
-            className="w-48" aria-label={entry.path} value={entry.is.join(', ')}
-            onChange={(event) => setMatch(match.map((one, i) => (i === index ? { ...one, is: event.target.value.split(',').map((part) => part.trim()) } : one)))}
-          />
-          <Button variant="ghost" size="iconSm" aria-label={t('rule.remove', { name: entry.path })} onClick={() => use('none', entry.path, '')}><Icon name="close" size={13} /></Button>
-        </div>
-      ))}
-      {when.hook && (fields.length
-        ? (
-          <div className="rule-sample">
-            <p className="m-0 mb-1.5 text-label text-soft">{t('rule.call.lead')}</p>
-            {fields.map((field) => (
-              <div className="rule-sample-row" key={field.path}>
-                <code className="min-w-0 flex-1 truncate" title={field.path}>{field.path}</code>
-                <span className="min-w-0 flex-1 truncate text-muted" title={field.value}>{field.value}</span>
-                <Select
-                  className="h-7 w-auto text-label" aria-label={t('rule.call.useFor', { name: field.path })} value={chosen(field.path) ? 'on' : ''}
-                  onChange={(event) => use(event.target.value, field.path, field.value)}
-                >
-                  <option value="">—</option>
-                  {chosen(field.path) && <option value="on">{chosen(field.path)}</option>}
-                  <option value="match">{t('rule.call.mustBe')}</option>
-                  <option value="task">{t('rule.call.hasTask')}</option>
-                  <option value="key">{t('rule.call.isKey')}</option>
-                  <option value="done">{t('rule.call.isDone')}</option>
-                  {chosen(field.path) && <option value="none">{t('rule.call.nothing')}</option>}
-                </Select>
-              </div>
-            ))}
-          </div>
-        )
-        : <p className="m-0 mt-2 text-label text-muted">{t('rule.call.noSample')}</p>)}
     </>
   );
 }

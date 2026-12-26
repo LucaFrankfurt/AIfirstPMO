@@ -47,6 +47,8 @@ const en = {
   'notify.ruleGone': '“{name}” was switched off: something it needs was deleted',
   // Where the switch of a rule is, as the app names it: said by an assistant, which cannot press it.
   'rules.where': 'Settings, Templates & rules',
+  'notify.ruleHeld': '“{name}” is being held back: it ran too often in ten minutes',
+  'rule.callOver': '“{hook}” reported that this is over.',
   'notify.overdue': '{identifier} {title} was due {date}',
   'notify.intake': 'Somebody reported something from outside',
   // The head of a task made from a mail, over the message itself.
@@ -345,6 +347,8 @@ const de: Catalogue = {
   'notify.ruleStopped': '„{name}“ wurde ausgeschaltet: fünfmal hintereinander gescheitert',
   'notify.ruleGone': '„{name}“ wurde ausgeschaltet: etwas, das die Regel braucht, wurde gelöscht',
   'rules.where': 'Einstellungen, Vorlagen & Regeln',
+  'notify.ruleHeld': '„{name}“ wird gebremst: zu viele Läufe in zehn Minuten',
+  'rule.callOver': '„{hook}“ hat gemeldet, dass es vorbei ist.',
   'notify.overdue': '{identifier} {title} war am {date} fällig',
   'notify.intake': 'Jemand von außerhalb hat etwas gemeldet',
   'mailTask.from': 'Von',
@@ -627,6 +631,8 @@ const fr: Catalogue = {
   'notify.ruleStopped': '« {name} » a été désactivée : cinq échecs de suite',
   'notify.ruleGone': '« {name} » a été désactivée : un élément dont elle a besoin a été supprimé',
   'rules.where': 'Réglages, Modèles et règles',
+  'notify.ruleHeld': '« {name} » est freinée : trop d’exécutions en dix minutes',
+  'rule.callOver': '« {hook} » a signalé que c’est terminé.',
   'notify.overdue': '{identifier} {title} était à rendre le {date}',
   'notify.intake': 'Quelqu’un de l’extérieur a signalé quelque chose',
   'mailTask.from': 'De',

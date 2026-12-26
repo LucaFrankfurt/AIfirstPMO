@@ -10,11 +10,13 @@ import { useQuery } from '../../kernel/sync/store';
 import { useSession } from '../../kernel/identity/session';
 import { useI18n } from '../../kernel/i18n/i18n';
 import { Icon } from '../../kernel/design-system/ui/icon';
+import { Button } from '../../kernel/design-system/ui/button';
 import { MenuButton } from '../../kernel/design-system/ui/menu-button';
 import { failure } from '../../kernel/design-system/ui/toast';
 import { namesOf, recentTasks } from './mirror';
-import { deeds, reasons, tone } from './outcome';
-import { tryRule, type RuleDraft, type Tried } from './requests';
+import { answered, deeds, reasons, tone } from './outcome';
+import { tryOnCall, tryRule, type RuleDraft, type Tried } from './requests';
+import { useLastCall } from './samples';
 
 export function TryIt({ draft, disabled }: { draft: RuleDraft; disabled: boolean }) {
   const { t, locale } = useI18n();
@@ -74,6 +76,48 @@ export function TryIt({ draft, disabled }: { draft: RuleDraft; disabled: boolean
               {outcome.skipped === 'conditions' && <li className="rule-check text-soft"><i className="rule-dot off" />{t('rule.wouldNotRun')}</li>}
             </ul>
           )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The same for a rule another system sets off: on the last call that came, entry by entry. */
+export function TryCall({ draft, disabled }: { draft: RuleDraft; disabled: boolean }) {
+  const { t, locale } = useI18n();
+  const { workspaceId } = useSession();
+  const { sample } = useLastCall();
+  const [result, setResult] = useState<{ calls?: Tried['calls']; error?: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const names = namesOf(draft.definition);
+  const run = async () => {
+    setBusy(true);
+    try {
+      setResult({ calls: (await tryOnCall(workspaceId, draft, sample!.body)).calls ?? [] });
+    } catch (error) {
+      setResult({ error: failure(error, t) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="rule-try">
+      <Button size="sm" disabled={disabled || busy || !sample} onClick={() => void run()}><Icon name="check" size={13} /> {t('rule.tryCall')}</Button>
+      <span className="text-label text-muted">{t(sample ? 'rule.tryHint' : 'rule.tryCallNone')}</span>
+      {result && (
+        <div className="basis-full" role="status">
+          {result.error && <p className="m-0 text-danger">{result.error}</p>}
+          <ul className="m-0 mt-1 list-none p-0">
+            {result.calls?.map((answer, index) => (
+              <li className="rule-check" key={index}>
+                <i className={`rule-dot ${tone(answer.skipped)}`} />
+                <span className="min-w-0">
+                  {answer.title && <span className="block font-medium">{answer.title}</span>}
+                  <span className={answer.skipped ? 'text-soft' : undefined}>{answered(answer, names, locale, t)}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
     </div>

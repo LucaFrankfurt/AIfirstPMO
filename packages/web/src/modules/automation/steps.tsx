@@ -12,7 +12,6 @@ import { MenuButton } from '../../kernel/design-system/ui/menu-button';
 import { Input, Select, checkRow } from '../../kernel/design-system/ui/field';
 import { columnsFor, columnsOf } from './mirror';
 import { Labels, People, Problems, TextWithNames } from './parts';
-import { namesIn, useSample } from './samples';
 
 const GROUPS: ActionGroup[] = ['change', 'people', 'write', 'outside'];
 
@@ -92,9 +91,8 @@ function StepDetails({ id, step, when, projectId, onChange }: {
   id: string; step: RuleStep; when: RuleWhen; projectId: string | null; onChange: (step: RuleStep) => void;
 }) {
   const t = useT();
-  const clock = when.on === 'due' || when.on === 'waiting' || when.on === 'quiet';
-  const sample = useSample(when.on === 'call' ? when.hook : '');
-  const extra = when.on === 'call' ? namesIn(sample) : [];
+  // Nobody set these off: the clock did, or another system.
+  const clock = when.on === 'due' || when.on === 'waiting' || when.on === 'quiet' || when.on === 'call' || when.on === 'pull_request';
   switch (step.do) {
     case 'move': return <Move step={step} projectId={projectId} onChange={onChange} />;
     case 'assign':
@@ -153,17 +151,17 @@ function StepDetails({ id, step, when, projectId, onChange }: {
         </>
       );
     case 'comment':
-      return <TextWithNames id={id} label={t('rule.commentText')} value={step.text} when={when} extra={extra} onChange={(text) => onChange({ do: 'comment', text })} />;
+      return <TextWithNames id={id} label={t('rule.commentText')} value={step.text} when={when} onChange={(text) => onChange({ do: 'comment', text })} />;
     case 'tell':
       return (
         <>
           <div className="rule-line"><People who={step.who} when={when} clock={clock} label={t('rule.pickPeople')} onChange={(who) => onChange({ ...step, who })} /></div>
-          <TextWithNames id={id} label={t('rule.message')} value={step.text} when={when} extra={extra} onChange={(text) => onChange({ ...step, text })} />
+          <TextWithNames id={id} label={t('rule.message')} value={step.text} when={when} onChange={(text) => onChange({ ...step, text })} />
         </>
       );
     case 'file': return <File step={step} when={when} clock={clock} projectId={projectId} onChange={onChange} />;
-    case 'task': return <NewTask id={id} step={step} when={when} clock={clock} projectId={projectId} extra={extra} onChange={onChange} />;
-    case 'send': return <Send id={id} step={step} when={when} extra={extra} onChange={onChange} />;
+    case 'task': return <NewTask id={id} step={step} when={when} clock={clock} projectId={projectId} onChange={onChange} />;
+    case 'send': return <Send id={id} step={step} when={when} onChange={onChange} />;
     case 'label_prefix': return <p className="mb-0 mt-1 text-label text-muted">{t('rule.prefixHint')}</p>;
     case 'set': return <p className="mb-0 mt-1 text-label text-muted">{t('rule.setHint', { fields: Object.keys(step.patch).join(', ') })}</p>;
     default: return null;
@@ -222,8 +220,8 @@ function File({ step, when, clock, projectId, onChange }: {
   );
 }
 
-function NewTask({ id, step, when, clock, projectId, extra, onChange }: {
-  id: string; step: Extract<RuleStep, { do: 'task' }>; when: RuleWhen; clock: boolean; projectId: string | null; extra: string[]; onChange: (step: RuleStep) => void;
+function NewTask({ id, step, when, clock, projectId, onChange }: {
+  id: string; step: Extract<RuleStep, { do: 'task' }>; when: RuleWhen; clock: boolean; projectId: string | null; onChange: (step: RuleStep) => void;
 }) {
   const t = useT();
   const projects = useTargets();
@@ -237,14 +235,14 @@ function NewTask({ id, step, when, clock, projectId, extra, onChange }: {
         <span className="text-label text-soft">{t('rule.forWhom')}</span>
         <People who={step.who ?? []} when={when} clock={clock} label={t('rule.nobodyYet')} onChange={(who) => onChange({ ...step, who: who.length ? who : undefined })} />
       </div>
-      <TextWithNames id={`${id}-title`} label={t('rule.taskTitle')} rows={1} value={step.title} when={when} extra={extra} onChange={(title) => onChange({ ...step, title })} />
-      <TextWithNames id={`${id}-body`} label={t('rule.taskBody')} value={step.body ?? ''} when={when} extra={extra} onChange={(body) => onChange({ ...step, body: body || undefined })} />
+      <TextWithNames id={`${id}-title`} label={t('rule.taskTitle')} rows={1} value={step.title} when={when} onChange={(title) => onChange({ ...step, title })} />
+      <TextWithNames id={`${id}-body`} label={t('rule.taskBody')} value={step.body ?? ''} when={when} onChange={(body) => onChange({ ...step, body: body || undefined })} />
     </>
   );
 }
 
-function Send({ id, step, when, extra, onChange }: {
-  id: string; step: Extract<RuleStep, { do: 'send' }>; when: RuleWhen; extra: string[]; onChange: (step: RuleStep) => void;
+function Send({ id, step, when, onChange }: {
+  id: string; step: Extract<RuleStep, { do: 'send' }>; when: RuleWhen; onChange: (step: RuleStep) => void;
 }) {
   const t = useT();
   const hooks = useQuery(() => list('webhook', (row) => row.direction !== 'in'), []);
@@ -256,7 +254,7 @@ function Send({ id, step, when, extra, onChange }: {
           {hooks.map((hook) => <option key={hook.id} value={hook.id}>{hook.name}</option>)}
         </Select>
       </div>
-      <TextWithNames id={id} label={t('rule.sendText')} value={step.text ?? ''} when={when} extra={extra} onChange={(text) => onChange({ ...step, text: text || undefined })} />
+      <TextWithNames id={id} label={t('rule.sendText')} value={step.text ?? ''} when={when} onChange={(text) => onChange({ ...step, text: text || undefined })} />
     </>
   );
 }

@@ -228,6 +228,38 @@ A trigger says how far it can be trusted, and a step how much trust it needs.
 Connections are an administrator's to use. Where they are set up, and what a call looks like, is in
 [`api.md`](api.md#integrations).
 
+**A pull request** is about the tasks it names, by key, in its title, its text or its branch. A merge
+counts once for each of them, however often the service repeats itself. GitHub, Gitea, Forgejo and GitLab
+are read; a task asked for over MCP says what to write into a pull request so that it is found.
+
+**A call** is about nothing here until the rule says where in it to look. The editor shows the last one
+that arrived, and somebody points at its fields and gives each a job:
+
+| The field | |
+|---|---|
+| has to say this | the rule is only for calls where it does |
+| names the task | the rule is then about that task |
+| says which one it is about | an alert's fingerprint, an order's number |
+| says that it is over | and with which word |
+
+With *which one it is about* a call becomes a conversation. The first files a task, the same value again
+brings that task up to date instead of filing another, and *it is over* finishes it with a comment and
+lets go; the next call opens a new one. Without it every alert that repeats every five minutes is a task
+every five minutes. Where a call carries a list, the rule runs once for each entry, for fifty of them at
+most.
+
+**Sending** goes to one outgoing connection, which needs no events ticked for it. Slack and Discord get
+the text of the step, anything else the task and the text; the shapes are in `api.md`.
+
+**Two systems that answer each other** are stopped twice. Whatever a rule sends carries
+`x-kolibri-chain`, and a call that brings it back continues the same chain, in which a rule that has
+acted does not act again. A system that drops the header is stopped by count: ten runs for one task in
+ten minutes, sixty where there is no task to count by. The log says so and whoever saved the rule is told
+once a day. The numbers are a first guess and not a measurement.
+
+*Calls* on a connection's card lists the last fifty with what every rule made of each. That is the place
+to look when nothing happened.
+
 ## Where messages go
 
 What a rule says goes to the inbox, always, and from there to Telegram, to phones and to mail as the
@@ -252,7 +284,8 @@ for all of them; `GET /api/tasks/:id/rule-runs` answers for one task.
 | a rule created this task | and this rule creates tasks too |
 | it had already run on this task in the same moment | a chain asked twice |
 | another rule had already moved it | as a step that came to nothing |
-| stopped: one change had set off too many others | the limit above |
+| stopped: one change had set off too many others | the limit above, or the one for calls |
+| the call came back from something this rule had sent itself | two systems answering each other |
 | it failed | with the error, and everything it had done put back |
 
 A line about work the reader cannot open says that the rule ran and nothing about what it ran on. The

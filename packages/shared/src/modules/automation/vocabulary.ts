@@ -214,14 +214,18 @@ export function valueAt(body: unknown, path: string): string | undefined {
   return typeof at === 'object' ? JSON.stringify(at) : String(at);
 }
 
-/** Every value of a call with the path that reaches it, for picking from. Bounded: a sample, not the message. */
+/**
+ * Every value of a call with the path that reaches it, for picking from.
+ * Bounded: a sample, not the message. Of a list only the first entry, because
+ * the others hold the same fields and what is picked of one stands for each.
+ */
 export function pathsOf(body: unknown, limit = 200): { path: string; value: string }[] {
   const out: { path: string; value: string }[] = [];
   const walk = (value: unknown, path: string, depth: number): void => {
     if (out.length >= limit) return;
     if (value !== null && typeof value === 'object') {
       if (depth >= 8) return;
-      for (const [key, inner] of Object.entries(value).slice(0, 50)) {
+      for (const [key, inner] of Object.entries(value).slice(0, Array.isArray(value) ? 1 : 50)) {
         if (!key.includes('.')) walk(inner, path ? `${path}.${key}` : key, depth + 1);
       }
       return;

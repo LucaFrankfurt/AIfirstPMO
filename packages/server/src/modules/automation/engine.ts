@@ -50,9 +50,28 @@ export interface Chain {
   /** Tasks whose column a rule has already chosen. */
   moved: Set<string>;
   writes: number;
+  /** Set when another system set it off, which may be answering something said here. */
+  outside?: boolean;
+  /** Rules that did something in this chain before it left and came back. */
+  acted?: ReadonlySet<string>;
 }
 
 export const newChain = (): Chain => ({ id: uid(), ran: new Set(), moved: new Set(), writes: 0 });
+
+/**
+ * The chain a call from outside belongs to.
+ *
+ * Every call out carries its chain in `x-kolibri-chain`. A flow that hands it
+ * back says "this is my answer to that", and then a rule that has done its part
+ * in it stays quiet: that is how two systems that answer each other come to an
+ * end. A sender that says nothing gets a chain of its own, and `tooOften`.
+ */
+export function chainFromOutside(id?: string | null): Chain {
+  const known = id && /^[\w-]{8,64}$/.test(id) ? id : null;
+  if (!known) return { ...newChain(), outside: true };
+  const acted = all<Row>(`SELECT DISTINCT automation_id FROM automation_runs WHERE chain_id = ? AND skipped = ''`, known);
+  return { ...newChain(), id: known, outside: true, acted: new Set(acted.map((row) => String(row.automation_id))) };
+}
 
 /** Rows one chain may write. A starting value rather than a measured one: the log says when it is hit. */
 export const MAX_WRITES = 50;
@@ -64,9 +83,32 @@ function spend(chain: Chain): void {
   if (chain.writes > MAX_WRITES) throw new LimitReached(`More than ${MAX_WRITES} changes in one go`);
 }
 
+/**
+ * How often one rule may run in ten minutes when another system sets it off:
+ * about one task or one alert, about nothing in particular, and in all.
+ *
+ * Starting values rather than measured ones. A flow that answers itself passes
+ * the first in under a minute, and nobody's alert changes its mind ten times in
+ * ten minutes. The last is for a key that is new every time, which the first
+ * would never notice.
+ */
+const OFTEN = { window: 10 * 60_000, same: 10, loose: 60, all: 300 };
+
+/** The limit this rule has reached, or null. Only runs that did something count. */
+function tooOften(ruleId: string, taskId: string, about: string | undefined): number | null {
+  const since = Date.now() - OFTEN.window;
+  const ran = (where: string, ...params: unknown[]): number => Number(get<Row>(
+    `SELECT count(*) AS n FROM automation_runs WHERE automation_id = ? AND created_at > ? AND skipped = '' ${where}`, ruleId, since, ...params,
+  )?.n ?? 0);
+  if (about && ran(`AND json_extract(detail, '$.about') = ?`, about) >= OFTEN.same) return OFTEN.same;
+  if (!about && taskId && ran('AND task_id = ?', taskId) >= OFTEN.same) return OFTEN.same;
+  const most = about || taskId ? OFTEN.all : OFTEN.loose;
+  return ran('') >= most ? most : null;
+}
+
 /* -------------------------------------------------------------- the rulebook */
 
-interface Rule {
+export interface Rule {
   row: Row;
   definition: RuleDefinition;
 }
@@ -294,6 +336,12 @@ export interface RunContext {
   button?: boolean;
   /** What the button asked, by question. */
   answers?: Record<string, string>;
+  /**
+   * The open task an earlier call about the same thing was filed as, and which
+   * of its texts still read the way the rule wrote them. It is brought up to
+   * date then, and nothing else in the rule happens a second time.
+   */
+  known?: { task: Row; mine: readonly string[] };
 }
 
 /** Steps that file something, and so could answer themselves. */
@@ -316,20 +364,24 @@ export function runRule(rule: Rule, event: RuleEvent, context: RunContext): Outc
   const about = subjectOf(definition.when);
   const { chain, actorId } = context;
   const id = String(event.subject.id ?? '');
+  // What it is about: a task, a page, or the thing a call names by its key.
+  const what = id || event.about || '';
   const options = definition.options ?? {};
   const where = {
     rule: row, actorId, chainId: chain.id, projectId: (event.subject.project_id as string | null) ?? row.project_id ?? null,
     ...(about === 'task' ? { taskId: id } : about === 'page' ? { pageId: id } : {}),
+    ...(context.known ? { taskId: String(context.known.task.id), projectId: String(context.known.task.project_id) } : {}),
   };
   const nothing = (skipped: SkipReason, detail?: RunDetail): Outcome => {
     record({ ...where, skipped, detail });
     return { skipped, detail: detail ?? {}, createdTaskId: null };
   };
 
-  const key = `${row.id}:${id}`;
+  const key = `${row.id}:${what}`;
+  if (chain.acted?.has(String(row.id))) return nothing('loop');
   if (chain.ran.has(key)) return nothing('again');
   if (about === 'task' && event.subject.rule_id && !options.filed && files(definition)) return nothing('generated-task');
-  if (options.once && marked(String(row.id), `once:${id}`)) return nothing('already-run');
+  if (options.once && what && !context.known && marked(String(row.id), `once:${what}`)) return nothing('already-run');
 
   // What the rules set off by this one did is taken back with it, and so is the
   // memory of it: a task a failed rule had moved has not been moved.
@@ -346,16 +398,23 @@ export function runRule(rule: Rule, event: RuleEvent, context: RunContext): Outc
           return { skipped: 'conditions', detail: { missed }, createdTaskId: null } satisfies Outcome;
         }
       }
+      const often = chain.outside ? tooOften(String(row.id), about === 'task' ? id : '', event.about) : null;
+      if (often) return { skipped: 'limit', detail: { often }, createdTaskId: null } satisfies Outcome;
       chain.ran.add(key);
       return act(rule, subject, event, context, context.answers);
     });
+    if (event.about) outcome.detail = { ...outcome.detail, about: event.about };
+    if (outcome.detail.often) {
+      heldBack(row, String(context.known?.task.identifier ?? event.subject.identifier ?? event.about ?? ''), () => record({ ...where, skipped: 'limit', detail: outcome.detail }));
+      return outcome;
+    }
     // The clock asks again every hour, and "not yet" is not worth a line each time.
     if (outcome.skipped === 'conditions' && event.days !== undefined) return outcome;
     record({ ...where, skipped: outcome.skipped, detail: outcome.detail, createdTaskId: outcome.createdTaskId });
     if (outcome.skipped === '') {
       // Kept whether or not the rule says "once" today: somebody may say so
       // tomorrow, and means the times before as well.
-      mark(String(row.id), `once:${id}`);
+      if (what) mark(String(row.id), `once:${what}`);
       if (Number(row.failures ?? 0)) run(`UPDATE automations SET failures = 0 WHERE id = ?`, row.id);
     }
     return outcome;
@@ -405,8 +464,12 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
     let task = subject;
     let rest: Plan['rest'] = definition.then.map((step, index) => ({ index, step }));
     const skipped: NonNullable<RunDetail['skipped']> = [];
+    const { known } = context;
 
-    if (about === 'task') {
+    if (known) {
+      rest = rest.filter(({ step }) => step.do === 'task').slice(0, 1);
+      if (!rest.length) skipped.push({ index: 0, why: 'known' });
+    } else if (about === 'task') {
       const plan = planSteps(definition.then, taskOf(subject), planContextFor(subject, {
         actorId: context.actorId,
         excludeActor: !!definition.options?.skip_actor,
@@ -493,6 +556,7 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
         case 'finish_subtasks': return finishSubtasks();
         case 'file': return fileTemplate(step);
         case 'task': {
+          if (known) return refresh(known, { title: text(step.title).slice(0, 500) || String(row.name), description: text(step.body) || null });
           const projectId = step.project ?? home;
           if (!projectId) return 'no_project';
           const made = writeEntity('task', uid(), {
@@ -508,7 +572,7 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
         case 'send': {
           if (!senders.length) return 'no_connection';
           const payload = {
-            rule: { id: String(row.id), name: String(row.name) }, chain: chain.id,
+            workspaceId, rule: { id: String(row.id), name: String(row.name) }, chain: chain.id,
             text: text(step.text), task: about === 'task' ? task : undefined, vars, projectId: home,
           };
           if (!senders.some((send) => send(String(step.hook), payload))) return 'no_connection';
@@ -519,6 +583,14 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
         // refuses the pair; a definition from elsewhere is stepped over.
         default: return actionSpec(step.do) ? 'pair' : 'unknown';
       }
+    }
+
+    function refresh({ task: filed, mine }: NonNullable<RunContext['known']>, says: { title: string; description: string | null }): string | null {
+      const changed = (['title', 'description'] as const).filter((field) => mine.includes(field) && (filed[field] ?? null) !== says[field]);
+      if (!changed.length) return 'known';
+      writeEntity('task', String(filed.id), Object.fromEntries(changed.map((field) => [field, says[field]])), opts());
+      detail.changed = changed.map((field) => ({ field, from: filed[field] ?? null, to: says[field] }));
+      return null;
     }
 
     function relate(made: Row, kind: string): void {
@@ -613,6 +685,7 @@ export function channelsOf(project: Row | undefined): string[] {
 /* ----------------------------------------------------------------- sending */
 
 export interface Sending {
+  workspaceId: string;
   rule: { id: string; name: string };
   chain: string;
   text: string;
@@ -656,7 +729,24 @@ function failed(row: Row, error: string): void {
   tellOwners(row, stop ? 'notify.ruleStopped' : 'notify.ruleFailed', error);
 }
 
-export type OwnerNews = 'notify.ruleStopped' | 'notify.ruleFailed' | 'notify.ruleGone';
+/**
+ * A rule that ran too often, said once: one line in the log for as long as it
+ * is held back, and one message a day to whoever saved it. The calls that keep
+ * coming are listed on the hook's card, each with this as its reason.
+ */
+function heldBack(row: Row, about: string, note: () => void): void {
+  const lately = get(
+    `SELECT 1 FROM automation_runs WHERE automation_id = ? AND skipped = 'limit' AND created_at > ? AND json_extract(detail, '$.often') IS NOT NULL LIMIT 1`,
+    row.id, Date.now() - OFTEN.window,
+  );
+  if (!lately) note();
+  const today = `held:${new Date().toISOString().slice(0, 10)}`;
+  if (marked(String(row.id), today)) return;
+  mark(String(row.id), today);
+  tellOwners(row, 'notify.ruleHeld', about);
+}
+
+export type OwnerNews = 'notify.ruleStopped' | 'notify.ruleFailed' | 'notify.ruleGone' | 'notify.ruleHeld';
 
 export function tellOwners(row: Row, what: OwnerNews, body: string): void {
   const workspaceId = String(row.workspace_id);

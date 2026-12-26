@@ -1,8 +1,8 @@
 /**
  * The way out.
  *
- * Rules act inwards — they file tasks in Kolibri. A webhook is the other
- * direction: something happened, tell a machine somewhere else. It is the
+ * Something happened, tell a machine somewhere else: everything of a kind, for
+ * whoever ticked it, or one thing a rule sends (`rule-send.ts`). It is the
  * generic answer to "integrate with GitHub / Slack / whatever", and it is a
  * couple of hundred lines rather than one integration per service.
  *
@@ -23,8 +23,10 @@ import { afterCommit, all, get, nextSeq, run, tx, type Row } from '../../kernel/
 import { publish } from '../../kernel/platform/bus.ts';
 import { env } from '../../kernel/platform/env.ts';
 import { uid } from '../../kernel/platform/ids.ts';
-import { canSeeBudget, canSeeProject, canSeeSubject, canSeeTask, parseIds } from '../../kernel/write-path/repo.ts';
+import { canSeeBudget, canSeeProject, canSeeSubject, canSeeTask, currentCause, parseIds } from '../../kernel/write-path/repo.ts';
+import { keyHeader, KeyUnreadable, withoutKey } from './key.ts';
 import { BlockedAddress, send } from './outbound.ts';
+import type { Chain } from '../../modules/automation/engine.ts';
 import { chatMessage, subjectOf, type Payload } from './wording.ts';
 
 // The list itself is in `@kolibri/shared`: the screen that offers the
@@ -77,27 +79,41 @@ export function dispatch(workspaceId: string, event: WebhookEvent, payload: Payl
   const about = JSON.stringify(Object.fromEntries(
     ['id', 'project_id', 'task_id', 'budget_id'].filter((key) => payload[key]).map((key) => [key, payload[key]]),
   ));
-  const queued: string[] = [];
   for (const hook of hooks) {
     // A hook scoped to a project only hears about that project.
     if (hook.project_id && !projects.has(hook.project_id)) continue;
     // A hook hears what the administrator who made it may read; one from before `created_by` is left as it was.
     if (hook.created_by && !mayHear(String(hook.created_by), event, payload)) continue;
-    const now = Date.now();
-    const id = uid();
-    run(
-      `INSERT INTO webhook_deliveries (id, workspace_id, webhook_id, event, body, subject, about, send_after, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      id, workspaceId, hook.id, event, bodyFor(hook, event, payload), subjectOf(payload).slice(0, 200) || null, about, now, now,
-    );
-    queued.push(id);
+    enqueue(hook, { event, body: bodyFor(hook, event, payload), subject: subjectOf(payload), about });
   }
-  // Each one goes now and goes on its own: two receivers are two conversations,
-  // and one of them being slow is not a reason the other waits five seconds.
-  for (const id of queued) sendInBackground(id);
 }
 
-/** The row an event's `id` names, by the event's prefix. `budget.spent` names an actual, so it is not here. */
+/** A call that is not something the workspace announces: a rule's step sent it, to the one hook it names. */
+export const RULE_SENT = 'rule.sent';
+
+/**
+ * One call out, written down and on its way.
+ *
+ * Each goes on its own: two receivers are two conversations, and one of them
+ * being slow is not a reason the other waits five seconds. And it goes once the
+ * change that caused it is certain. A rule sends from inside the transaction it
+ * runs in, and "Try it" takes that transaction back.
+ *
+ * The run of rules it is part of goes with it: see `chainFromOutside`.
+ */
+export function enqueue(hook: Row, call: { event: WebhookEvent | typeof RULE_SENT; body: string; subject: string; about: string }): void {
+  const now = Date.now();
+  const id = uid();
+  const chain = currentCause()?.chain as Pick<Chain, 'id'> | undefined;
+  run(
+    `INSERT INTO webhook_deliveries (id, workspace_id, webhook_id, event, body, subject, about, chain_id, send_after, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    id, hook.workspace_id, hook.id, call.event, call.body, call.subject.slice(0, 200) || null, call.about, chain?.id ?? null, now, now,
+  );
+  afterCommit(() => sendInBackground(id));
+}
+
+/** The row an event's `id` names, by the event's prefix. `budget.spent` names an actual, and `rule.sent` nothing, so they are not here. */
 const SUBJECT: Record<string, AttachmentSubject> = {
   task: 'task', page: 'page', comment: 'comment', project: 'project', cycle: 'cycle', module: 'module',
   budget: 'budget',
@@ -210,6 +226,15 @@ export async function flushDeliveries(now = Date.now(), atOnce = 50): Promise<{ 
   return { sent: results.filter(Boolean).length, failed: results.filter((ok) => !ok).length };
 }
 
+/** What every call carries, the test included, so the test proves all of it: who sends, the signature, and the receiver's own key. */
+const headersOf = (hook: Row, event: string, body: string): Record<string, string> => ({
+  'content-type': 'application/json',
+  'user-agent': 'Kolibri-Webhook/1',
+  'x-kolibri-event': event,
+  ...(hook.secret ? { 'x-kolibri-signature': sign(String(hook.secret), body) } : {}),
+  ...keyHeader(hook),
+});
+
 /** True if it arrived. Everything a caller needs to know is on the row after. */
 async function attempt(row: Row, now: number): Promise<boolean> {
   const hook = get<Row>(`SELECT * FROM webhooks WHERE id = ?`, row.webhook_id);
@@ -231,14 +256,14 @@ async function attempt(row: Row, now: number): Promise<boolean> {
     const response = await send(String(hook.url), {
       method: 'POST',
       headers: {
-        'content-type': 'application/json',
-        'user-agent': 'Kolibri-Webhook/1',
-        'x-kolibri-event': String(row.event),
+        ...headersOf(hook, String(row.event), body),
         // The id is the same across retries, so a receiver can tell a second
         // attempt from a second event and act once — the whole of what makes
         // retrying safe on their side.
         'x-kolibri-delivery': String(row.id),
-        ...(hook.secret ? { 'x-kolibri-signature': sign(String(hook.secret), body) } : {}),
+        // Which run of rules this is part of. A flow that calls back with it
+        // is answering, and no rule answers the same thing twice.
+        ...(row.chain_id ? { 'x-kolibri-chain': String(row.chain_id) } : {}),
       },
       body,
       timeoutMs: TIMEOUT_MS,
@@ -269,6 +294,8 @@ async function attempt(row: Row, now: number): Promise<boolean> {
     // somebody hunting a firewall for a rule this instance made up. A name that
     // does not resolve is not that — see `BlockedAddress`.
     const blocked = error instanceof BlockedAddress;
+    // A key that cannot be opened cannot be opened next time either.
+    if (error instanceof KeyUnreadable) return giveUpOrRetry(row, hook, attempts, null, error.message, true);
     const message = blocked
       ? `Refused: ${error.message}`
       : error instanceof Error ? error.message : 'failed';
@@ -361,12 +388,7 @@ export async function testHook(hook: Row): Promise<{ ok: boolean; status: number
   try {
     const response = await send(String(hook.url), {
       method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'user-agent': 'Kolibri-Webhook/1',
-        'x-kolibri-event': 'ping',
-        ...(hook.secret ? { 'x-kolibri-signature': sign(String(hook.secret), body) } : {}),
-      },
+      headers: headersOf(hook, 'ping', body),
       body,
       timeoutMs: TIMEOUT_MS,
     });
@@ -375,7 +397,7 @@ export async function testHook(hook: Row): Promise<{ ok: boolean; status: number
     // The receiver's own words, when it had any: an n8n webhook that is not
     // listening says so in its body, and that sentence is worth more than the
     // status code above it.
-    const said = response.body.trim().slice(0, 200);
+    const said = withoutKey(hook, response.body).trim().slice(0, 200);
     return {
       ok,
       status: response.status,

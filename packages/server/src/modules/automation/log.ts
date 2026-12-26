@@ -20,7 +20,7 @@ import { canSeePage, canSeeProject, canSeeTask } from '../../kernel/write-path/r
  */
 export type SkipReason =
   | '' | 'failed' | 'conditions' | 'nothing' | 'no-recipients' | 'already-run' | 'generated-task' | 'no-template'
-  | 'again' | 'limit' | 'broken'
+  | 'again' | 'loop' | 'limit' | 'broken'
   /** Another rule had already taken the task where this one may not follow. */
   | 'left'
   /** Pressed on something that is not there, or not this button's to touch. */
@@ -37,6 +37,10 @@ export interface RunDetail {
   skipped?: { index: number; why: string; needs?: string[] }[];
   /** The conditions that did not hold, as the filters they were. */
   missed?: unknown[];
+  /** For `limit`: how often it had run in ten minutes when another system went on asking. */
+  often?: number;
+  /** Which alert or order a call was about, by its key. */
+  about?: string;
   error?: string;
 }
 

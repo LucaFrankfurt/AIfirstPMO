@@ -3,6 +3,7 @@
 import { badRequest, forbidden } from '../../../kernel/platform/http.ts';
 import { isShortened } from '../../../kernel/write-path/addresses.ts';
 import { isWorkspaceAdmin, type EntityRule } from '../../../kernel/write-path/repo.ts';
+import { keepKeyAtHome } from '../key.ts';
 import { resendHooks } from '../resend.ts';
 
 const runsWorkspace = (role: unknown): boolean => role === 'owner' || role === 'admin';
@@ -32,6 +33,7 @@ export const webhookRules = {
    * as an admin and let back in as a member still has the device they had.
    */
   effects(entity, row, before) {
+    if (entity === 'webhook' && before) keepKeyAtHome(row, before);
     if (entity !== 'member' || !before || runsWorkspace(before.role) === runsWorkspace(row.role)) return;
     resendHooks(String(row.workspace_id));
   },

@@ -1830,6 +1830,11 @@ CREATE TABLE IF NOT EXISTS webhooks (
   -- push a day sends people looking for a fault at the sender.
   last_received_at INTEGER,
   last_result  TEXT,
+  -- The receiver's own key, sent on every call where it asks for one: the
+  -- header's name, which devices are told, and the value, sealed under a key
+  -- that is not in the database and handed out by nothing.
+  auth_header  TEXT,
+  auth_value   TEXT,
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL,
   deleted_at   INTEGER,
@@ -2322,6 +2327,9 @@ CREATE TABLE IF NOT EXISTS webhook_deliveries (
   -- because the log is read by administrators who may not be in that project.
   subject      TEXT,
   about        TEXT,
+  -- The run of rules it is part of, sent as `x-kolibri-chain`, so a receiver
+  -- that calls back can say what it is answering.
+  chain_id     TEXT,
   status       INTEGER,
   attempts     INTEGER NOT NULL DEFAULT 0,
   last_error   TEXT,
@@ -2342,6 +2350,22 @@ CREATE TABLE IF NOT EXISTS webhook_arrivals (
   arrived_at   INTEGER NOT NULL,
   PRIMARY KEY (webhook_id, delivery)
 );
+
+-- What arrived at an incoming hook and what came of it, the last fifty of each:
+-- also when nothing did, because "it arrived and no rule was waiting" and "it
+-- never arrived" are two different afternoons. `body` is on the newest one
+-- only, for picking fields out of, and not for long.
+CREATE TABLE IF NOT EXISTS webhook_calls (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  webhook_id   TEXT NOT NULL,
+  received_at  INTEGER NOT NULL,
+  -- What the sender calls it: 'push', 'pull_request closed', 'firing'.
+  event        TEXT,
+  result       TEXT NOT NULL,
+  body         TEXT
+);
+CREATE INDEX IF NOT EXISTS webhook_calls_hook ON webhook_calls (webhook_id, received_at);
 
 -- One-time codes that connect a Kolibri account to a Telegram chat.
 --

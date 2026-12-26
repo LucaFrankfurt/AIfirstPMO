@@ -198,8 +198,9 @@ subject or the chat — and people and applications by the words an assistant wa
 
 ## What it is not
 
-- **Not monitoring.** Nothing opens an incident on its own: no alert integration, no pager. An
-  incoming webhook or an assistant can open one; a monitor cannot yet.
+- **Not monitoring.** Nothing opens an incident on its own, and there is no pager. A monitor's alert can
+  open a task, through a rule on an [incoming webhook](api.md#integrations); making an incident of it is
+  a person's decision, or an assistant's.
 - **Not an on-call rota.** Who is on call is not here; who is *on this incident* is.
 - **Not a status page.** Updates are for the workspace. Nothing is published to customers.
 - **Not problem management.** A recurring cause is a follow-up task linked from several incidents,

@@ -116,6 +116,19 @@ GET /api/webhooks/:id/secret   → { "secret": "…", "url": null }
 ```
 
 Verify a delivery with `x-kolibri-signature: sha256=<hex>`, an HMAC-SHA256 of the raw body.
+`POST /api/webhooks/:id/renew` replaces the secret; from then on calls are signed with the new one.
+
+**A receiver that asks for a key of its own**, an API or an n8n webhook behind a header, gets it with
+every call:
+
+```
+PUT    /api/webhooks/:id/key   { "header": "Authorization", "value": "Bearer …" }
+DELETE /api/webhooks/:id/key
+```
+
+One per hook, set by an admin and stored sealed. Nothing answers with it again: the row's
+`auth_header` says that there is one and which header it goes in. It belongs to the server it was
+entered for, so changing the address to another host removes it.
 
 **What you can subscribe to.** The list is `WEBHOOK_EVENTS` in `@kolibri/shared`, which is also what
 the checkboxes in *Settings → Data* are built from:
@@ -149,6 +162,21 @@ its own changes.
 to its task's or its page's project, spending to its budget's. A budget, a cycle or a module may cover
 several projects: then `project_id` is null, `project_ids` names them, and a hook of any of them hears
 it. One that covers the whole workspace is no project's news and goes to hooks without a project.
+
+**A rule can send as well.** Its step *Send it to another system* goes to the one hook it names, whichever
+events that hook has ticked, as `rule.sent`:
+
+```json
+{ "event": "rule.sent", "at": 1767225600000, "instance": "https://kolibri.example.com",
+  "data": { "rule": { "id": "…", "name": "Urgent goes to ops" }, "text": "…",
+            "task": { "identifier": "WEB-42", "…": "…" }, "vars": { "title": "…" } } }
+```
+
+`task` has the shape it has in every event, or is null for a rule that is about none. In Slack and
+Discord it is the rule's text, or the task's key and title with its link when the rule has none.
+
+**`x-kolibri-chain`** is on every call a rule brought about, its own and the events of what it changed.
+It names the run of rules the call is from. A receiver that calls back passes it on; see *Incoming*.
 
 **In Slack and Discord** the message is a sentence rather than the envelope: what happened, to what, by
 whom, then the part that matters — from which column to which, the comment's words, the amount — and a
@@ -187,24 +215,59 @@ back the URL, and the token in it is the whole of the authorisation:
 
 ```
 GET /api/webhooks/:id/secret   → { "secret": "…", "url": "https://…/api/hooks/<token>" }
-POST /api/hooks/<token>        ← a GitHub or GitLab push payload
-                               → { "ok": true, "linked": 1, "closed": 0, "held": 1 }
+POST /api/webhooks/:id/renew   → the same, with a new address; the old one stops at once
+POST /api/hooks/<token>        ← JSON from GitHub, GitLab, a monitor, a flow
+                               → { "ok": true, "linked": 1, "closed": 0, "held": 1, "rules": 2 }
 ```
+
+Two things happen to what arrives: its commits are read, with nothing to set up, and the rules that
+wait for this address are told. `rules` counts the runs that did something. A payload with no commits
+that no rule wanted is answered `200` with `"ignored": true`.
 
 Commit messages are read for task identifiers. A mention adds a comment linking the commit;
 `fixes SRV-12`, `closes`, `resolves` (or `behebt`, `erledigt`) also moves the task to the project's
 first Done column — **when the push is on the repository's default branch**. On any other branch it only
 leaves the comment, and `held` counts the tasks that would have been finished. A sender that does not
 say which branch is the default is taken at its word and closes. A hook scoped to a project cannot
-touch tasks outside it, one push leaves one comment per task however often a commit names it, and a
-payload with no commits in it is answered `200` and ignored.
+touch tasks outside it, and one push leaves one comment per task however often a commit names it.
+
+**Rules on what arrives.** Two triggers wait for a hook, and both are an administrator's to set up:
+
+- **A pull request** is opened, merged or closed without a merge: `pull_request` from GitHub, Gitea or
+  Forgejo, `merge_request` from GitLab. The rule runs for every task named in its title, its branch or
+  its description, and `{pull_request}` in a text is the link. A merge counts once per task, however
+  often it is delivered. Because anybody may be able to open one, *opened* can only comment, tell
+  somebody or send.
+- **Another system calls**, with JSON of any shape. The rule names fields by their path,
+  `alerts.0.labels.severity`: which must have which value (`match`), which name tasks (`tasks_in`),
+  which says what the call is about (`key`), and which says that it is over (`done`).
+
+A rule with a `key` keeps one task for each value of it. The first call files the task; the same value
+again brings the title and the description up to date for as long as nobody has rewritten them; the
+call that says it is over moves the task to the project's first Done column with a comment, and the
+next one opens a new task. So does the next one after somebody finished or deleted it. When the key
+goes through a list, as in `alerts.0.fingerprint`, the rule runs once for every entry, fifty at most.
+
+**When two systems answer each other**, the caller sends the `x-kolibri-chain` it was called with. The
+call then continues that run, and a rule that has done its part in it does not run again. Without the
+header a rule stops after ten runs for one task or one key within ten minutes, or sixty when it has
+neither, and whoever saved it is told.
+
+**What arrived** is listed for administrators, fifty lines for each hook with what every rule made of
+it. The body of the last call alone is kept, up to 64 KB and for thirty days, to build a rule from:
+
+```
+GET /api/webhooks/:id/calls    → { "calls": [{ "received_at", "event", "result", "answers" }] }
+GET /api/webhooks/:id/sample   → { "sample": { "id", "received_at", "body" } | null }
+```
 
 What it writes is news like anybody's: the trail says it came through the hook, the people on the task
 are told, and rules and outgoing hooks hear it with `cause.door` set to `hook`.
 
 The same delivery sent twice has one effect. It is recognised by `X-GitHub-Delivery`,
 `X-Gitlab-Event-UUID`, `webhook-id` or `Idempotency-Key`, and without any of them by an identical body
-within ten minutes; the second answer says `"repeat": true`. Both content types GitHub offers are read:
+within ten minutes; the second answer says `"repeat": true`. A rule with a `key` does hear an identical
+body again, because the same monitor may be down for the second time. Both content types GitHub offers are read:
 JSON, and a form with the JSON in a field called `payload`. When something last arrived and what came
 of it is on the hook's card, and on its row as `last_received_at` and `last_result`.
 

@@ -699,7 +699,9 @@ would close them in — is in [`docs/comparison.md`](docs/comparison.md).
       can be given a URL to *receive* on, and a commit message naming a task gets commented on it —
       `fixes SRV-12` moves it to Done once it is on the default branch, and the trail, the people on
       the task, the rules and the outgoing hooks hear about it like about any other change. Reads GitHub and GitLab push payloads, and anything sending
-      the same three fields; a payload it does not recognise is accepted and ignored, because
+      the same three fields. Any other call can set off a rule built by pointing at the fields of the
+      last one that came, and every call is listed on the hook's card with what each rule made of it.
+      What nothing waits for is still accepted, because
       answering with an error trains people to turn the integration off.
       Which is also the whole of the n8n story: a webhook out, a token in, and MCP for the reports
       that would otherwise be a page of list-and-join nodes. Written down in
@@ -1215,8 +1217,10 @@ would close them in — is in [`docs/comparison.md`](docs/comparison.md).
       word "integration" suggests:
       **Already working, today, with no GitHub-specific code.** An *incoming* hook is a URL you give
       GitHub as a webhook; a commit message naming a task gets commented on that task, and
-      `fixes SRV-12` moves it to Done once it is on the default branch. GitHub's and GitLab's push payload shapes are both read, and a
-      payload neither recognises is accepted and ignored rather than answered with an error — an
+      `fixes SRV-12` moves it to Done once it is on the default branch. A rule can wait for a pull
+      request that names a task to be opened, merged or closed, and any other call can set a rule off
+      too. GitHub's and GitLab's shapes are both read, and a payload nothing here waits for is
+      accepted rather than answered with an error — an
       integration that returns 500 is an integration somebody switches off. An *outgoing* hook posts
       task and comment events anywhere, signed with HMAC-SHA256, and can wear Slack's or Discord's
       body shape instead of Kolibri's. See [`docs/api.md`](docs/api.md).
@@ -1824,7 +1828,7 @@ confused later.
       bound. Nothing is wrong today and nothing has been measured. The options when it does start to
       hurt: a windowed sync, an age-based local prune, or paging the stream. The measurement to take
       first is the size of one device's mirror after a busy year.
-- [ ] **An assistant cannot read a conversation.** MCP exposes 172 tools over tasks, pages, time and
+- [ ] **An assistant cannot read a conversation.** MCP exposes 179 tools over tasks, pages, time and
       cycles, and none of them touch chat — so "what did we decide about the pricing page" finds the
       task and the page and misses the room the decision was actually made in. The permission story
       is already settled: a token acts as the person it belongs to, so it would see exactly what they
@@ -1927,7 +1931,7 @@ follows is what was deliberately *not* built, and why, so that none of it is re-
       that one column and can never invent one — and both the terminal and a comment above the table
       say so rather than leaving it to be inferred. Doing it properly means rebuilding the table
       instead of altering it, in a generator that so far only ever adds. It is one column out of the
-      **151** the list carries; the other undroppable-looking eight turned out to be something else
+      **161** the list carries; the other undroppable-looking eight turned out to be something else
       entirely, list entries for columns `CREATE TABLE` never creates at all, which is the shape
       everything here is trying to reach. The shape comparison inherits the same blind spot: the
       recorded table carries the `UNIQUE`, so the check believes an upgraded instance has it, while
@@ -2073,9 +2077,9 @@ MCP tools for running an outage and writing it up. See [`docs/incidents.md`](doc
 - [ ] **Not in the workspace export.** `exportWorkspace` carries meetings and nothing else of this
       kind — no decisions, KPIs or budgets either. An incident names applications, pages and tasks by
       id, so carrying it means remapping three lists on the way in.
-- [ ] **Nothing opens one on its own.** No alert integration: a monitor cannot page anybody here. An
-      incoming webhook that names an application would be the shape; wait for a workspace that has
-      a monitor to point at it.
+- [ ] **Nothing opens one on its own.** A monitor's alert opens a task, brings it up to date and
+      finishes it, through a rule on an incoming webhook. A step that opens an *incident* instead would
+      have to name the application, and nobody has asked for it yet.
 - [ ] **No status page.** Updates are for the workspace. Publishing one to customers is a share link
       of a new kind, with a visibility rule per line, and that is a design rather than a column.
 - [ ] **Not in the calendar feed, and no SLA.** A response or resolution target per priority would

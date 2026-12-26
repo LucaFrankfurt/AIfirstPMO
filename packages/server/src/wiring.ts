@@ -29,6 +29,7 @@ import { upgradeRules } from './modules/automation/upgrade.ts';
 import { backfillTaskStamps } from './modules/work/stamps.ts';
 import { installNotifications } from './modules/notifications/effects.ts';
 import { installWebhookEvents } from './adapters/webhooks/effects.ts';
+import { installRuleSending } from './adapters/webhooks/rule-send.ts';
 import { installBackends } from './backends.ts';
 import { installPushDelivery } from './adapters/push/delivery.ts';
 import { installTelegramDelivery } from './adapters/telegram/delivery.ts';
@@ -95,6 +96,7 @@ export function installEffects(): void {
   // A product changing rung tells its watchers — the products module's own rule on the same port.
   installRoadmapNotices();
   installWebhookEvents();
+  installRuleSending();
   // The half every binary needs, including the ones that never write.
   installBackends();
   installPushDelivery();

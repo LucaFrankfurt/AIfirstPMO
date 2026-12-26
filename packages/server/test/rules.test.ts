@@ -19,7 +19,6 @@ const { server } = await import('../src/index.ts');
 const { all, get, run } = await import('../src/kernel/platform/db/index.ts');
 const { onCommitted } = await import('../src/kernel/write-path/repo.ts');
 const { runWaits } = await import('../src/modules/automation/clock.ts');
-const { onRuleSend } = await import('../src/modules/automation/engine.ts');
 const { sweep } = await import('../src/modules/automation/scheduler.ts');
 
 const DAY = 86_400_000;
@@ -588,13 +587,16 @@ describe('something a rule needs is deleted', () => {
 describe('sending', () => {
   it('goes out after the save, once, and only for administrators’ rules', async () => {
     const p = await project();
-    const hook = await api(ada, `/api/workspaces/${ws}/webhooks`, { name: 'Slack', url: 'https://hooks.example.com/x', events: '', direction: 'out', format: 'slack' });
-    const sent: any[] = [];
-    onRuleSend((id, payload) => { sent.push([id, payload.text, payload.task?.identifier]); return true; });
-    await rule(p, { when: { on: 'changed', field: 'priority', to: ['urgent'] }, then: [{ do: 'send', hook: hook.id, text: 'Urgent: {title}' }] });
+    const hook = await api(ada, `/api/workspaces/${ws}/webhooks`, { name: 'Slack', url: 'http://127.0.0.1:9/x', events: '', direction: 'out', format: 'slack' });
+    const definition = { when: { on: 'changed', field: 'priority', to: ['urgent'] }, then: [{ do: 'send', hook: hook.id, text: 'Urgent: {title}' }] } as Partial<RuleDefinition>;
+    await assert.rejects(rule(p, definition, {}, lin), /administrator|40[03]/);
+    const made = await rule(p, definition);
     const mine = await task(p, { title: 'Till is down' });
     await patch(mine.id, { priority: 'urgent' });
-    assert.deepEqual(sent, [[hook.id, 'Urgent: Till is down', mine.identifier]]);
+    // Read off the queue the hook's own events wait in: it is the same way out.
+    const sent = all<any>(`SELECT event, subject, body, chain_id FROM webhook_deliveries WHERE webhook_id = ?`, hook.id);
+    assert.deepEqual(sent.map((row) => [row.event, row.subject, JSON.parse(row.body).text]), [['rule.sent', `${mine.identifier} Till is down`, 'Urgent: Till is down']]);
+    assert.equal(sent[0].chain_id, runs(made.id)[0].chain_id, 'and says which run of rules it is from');
   });
 });
 

@@ -20,6 +20,7 @@ import { badRequest, forbidden, HttpError, notFound } from '../../kernel/platfor
 import { uid } from '../../kernel/platform/ids.ts';
 import { serverClock } from '../../kernel/write-path/bootstrap.ts';
 import { canSeeProject, canSeeTask, onWrite, serialize, writeEntity, type Cause, type WriteOpts } from '../../kernel/write-path/repo.ts';
+import { tryCall } from './calls.ts';
 import { present, settle } from './clock.ts';
 import { definitionFor, letIn, newChain, reaches, runRule, tellOwners, type LetIn, type Outcome } from './engine.ts';
 import { isOpen, lookFor, lookup, spellFor, taskOf } from './facts.ts';
@@ -129,6 +130,8 @@ export interface Tried {
   outcome: Outcome | null;
   /** For a clock's trigger: how many tasks match today, and the first few. */
   present: { count: number; tasks: { id: string; identifier: string; title: string }[] } | null;
+  /** For a call: what each entry of the one handed in would come to. */
+  calls?: ReturnType<typeof tryCall>;
 }
 
 class Back extends Error {}
@@ -140,7 +143,7 @@ class Back extends Error {}
  * rolled back — so what is shown is what would happen, and nothing that waits
  * for a commit ever leaves: no message, no call, no live nudge.
  */
-export function tryRule(workspaceId: string, userId: string, input: RuleInput, taskId: string | null, answers?: Record<string, string>): Tried {
+export function tryRule(workspaceId: string, userId: string, input: RuleInput, taskId: string | null, answers?: Record<string, string>, body?: unknown): Tried {
   const definition = readDefinition(input.definition);
   guardDefinition(workspaceId, input.project_id || null, userId, definition);
   const row: Row = {
@@ -149,6 +152,12 @@ export function tryRule(workspaceId: string, userId: string, input: RuleInput, t
     definition: JSON.stringify(definition),
   };
   const { when } = definition;
+  if (when.on === 'call' && body !== undefined) {
+    const hook = get<Row>(`SELECT * FROM webhooks WHERE id = ? AND workspace_id = ?`, when.hook, workspaceId);
+    const calls = hook ? takenBack(() => tryCall({ row, definition }, hook, body)
+      .map((answer) => (answer.task && !canSeeTask(userId, answer.task) ? { ...answer, title: null } : answer))) : [];
+    return { checks: [], outcome: null, present: null, calls };
+  }
   const clock = when.on === 'due' || when.on === 'waiting' || when.on === 'quiet';
   const found = clock ? present(row, when).filter(({ task }) => canSeeTask(userId, String(task.id))) : null;
   const already = found && {
@@ -164,19 +173,27 @@ export function tryRule(workspaceId: string, userId: string, input: RuleInput, t
     taskOf(task), row.project_id ? filters : spellFor(String(task.project_id), filters), at,
   ).map(({ filter, ok }) => ({ filter, ok })));
 
-  let outcome: Outcome | null = null;
+  const outcome = takenBack(() => {
+    const days = found?.find((entry) => entry.task.id === taskId)?.days;
+    return runRule({ row, definition }, { on: when.on, subject: task, ...(clock ? { days: days ?? 0 } : {}) }, {
+      actorId: clock ? '' : userId, chain: newChain(), button: when.on === 'button', answers,
+    });
+  });
+  return { checks, outcome, present: already };
+}
+
+/** What `fn` answers, with everything it did undone. */
+function takenBack<T>(fn: () => T): T {
+  let answer: { value: T } | undefined;
   try {
     tx(() => {
-      const days = found?.find((entry) => entry.task.id === taskId)?.days;
-      outcome = runRule({ row, definition }, { on: when.on, subject: task, ...(clock ? { days: days ?? 0 } : {}) }, {
-        actorId: clock ? '' : userId, chain: newChain(), button: when.on === 'button', answers,
-      });
+      answer = { value: fn() };
       throw new Back();
     });
   } catch (error) {
     if (!(error instanceof Back)) throw error;
   }
-  return { checks, outcome, present: already };
+  return answer!.value;
 }
 
 /* ---------------------------------------------------------------- pressing */

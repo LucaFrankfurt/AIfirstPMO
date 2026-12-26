@@ -103,8 +103,8 @@ describe('the rules to start from', () => {
     for (const starter of STARTERS) {
       const seed = startFrom(starter, 'ideas', t);
       const problems = problemsOf(seed.definition, { project: 'ideas', admin: true, look }).map((problem) => problem.code);
-      // No column for planned work here, no address to listen on, and nothing has arrived to take a title from.
-      const open: Record<string, string[]> = { pick: ['nothing'], merged: ['hook_needed', 'nothing'], alert: ['hook_needed', 'title_needed'] };
+      // No column for planned work here, and no address to listen on.
+      const open: Record<string, string[]> = { pick: ['nothing'], merged: ['hook_needed', 'nothing'], alert: ['hook_needed'] };
       assert.deepEqual(problems, open[starter.id] ?? [], starter.id);
     }
   });

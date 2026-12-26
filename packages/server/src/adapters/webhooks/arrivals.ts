@@ -1,10 +1,13 @@
 /**
  * What an incoming hook does with what it is sent.
  *
- * A commit message that says `fixes WEB-12` should reach WEB-12. What arrives
+ * Two things, side by side. The commits in it are read here, with nothing to
+ * set up: a message that says `fixes WEB-12` should reach WEB-12. What arrives
  * is somebody else's JSON, so nothing is trusted: only commit messages and the
  * branch are read, only task identifiers are taken out of them, and the most
- * that can happen is a comment and a move to a Done column.
+ * that can happen is a comment and a move to a Done column. And the rules that
+ * wait on this address are told, a pull request in one shape whoever hosts it;
+ * what they make of it is theirs (`automation/calls.ts`).
  *
  * Both are **announced**. They are written as the server, because the guards
  * written for people do not apply to a machine nobody signed in — but a commit
@@ -19,10 +22,13 @@ import { all, get, run, tx, type Row } from '../../kernel/platform/db/index.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 import { serverClock } from '../../kernel/write-path/bootstrap.ts';
 import { withCause, writeEntity } from '../../kernel/write-path/repo.ts';
+import { hearCall } from '../../modules/automation/calls.ts';
+import { chainFromOutside, type Chain } from '../../modules/automation/engine.ts';
+import { REFERENCE } from '../../modules/work/named.ts';
+import { noteCall } from './inbox.ts';
+import { pullRequestIn } from './pulls.ts';
 import { noteOnHook } from './webhooks.ts';
 
-/** `WEB-12`, `fixes WEB-12`, `Closes web-12.` — anything that names a task. */
-const REFERENCE = /\b([A-Za-z][A-Za-z0-9]{0,9})-(\d{1,7})\b/g;
 /** The words that mean "and it is done", in the two languages this speaks. */
 const CLOSING = /\b(fix|fixes|fixed|close|closes|closed|resolve|resolves|resolved|erledigt|schließt|schliesst|behebt)\b/i;
 
@@ -109,6 +115,14 @@ export function pruneArrivals(now = Date.now()): number {
 
 /* ----------------------------------------------------------- the arrival */
 
+/** What the request said beside its body. */
+export interface Arrival {
+  /** `x-kolibri-chain`, where the sender passes on what it is answering. */
+  chain?: string | null;
+  /** What the sender calls this kind of event. */
+  event?: string | null;
+}
+
 /**
  * Act on one delivery, all of it or none, and write on the hook what came of it.
  *
@@ -116,22 +130,31 @@ export function pruneArrivals(now = Date.now()): number {
  * note that this delivery was dealt with — and the sender's own retry finds the
  * same work still to do.
  */
-export function receive(hook: Row, body: unknown, delivery: string, now = Date.now()): HookResult {
+export function receive(hook: Row, body: unknown, delivery: string, now = Date.now(), arrival: Arrival = {}): HookResult {
   const name = String(hook.name ?? '').trim();
-  return withCause({ door: 'hook', ref: String(hook.id), name: name || null }, () => tx(() => {
-    const result = actedOn(String(hook.id), delivery, now)
-      ? { outcome: 'repeat' as const, linked: 0, closed: 0, held: 0 }
-      : readPush(hook, body);
-    if (result.linked || result.closed) {
+  const chain = chainFromOutside(arrival.chain);
+  return withCause({ door: 'hook', ref: String(hook.id), name: name || null, chain }, () => tx(() => {
+    const again = actedOn(String(hook.id), delivery, now);
+    const result: HookResult = again ? { outcome: 'repeat', linked: 0, closed: 0, held: 0 } : readPush(hook, body, chain);
+    // The same id is the same delivery. The same bytes may be the same monitor
+    // down for the second time, and a rule that keeps things apart by a key can tell.
+    const rules = again && delivery.startsWith('id:') ? []
+      : hearCall({ hook, body, pull: pullRequestIn(body), chain, repeat: again });
+    const did = rules.filter((answer) => answer.skipped === '').length;
+    if (did) result.rules = did;
+    else if (rules.length) result.asked = rules.length;
+    if (did && again) result.outcome = 'done';
+    if (result.linked || result.closed || did) {
       run(`INSERT OR REPLACE INTO webhook_arrivals (webhook_id, delivery, arrived_at) VALUES (?, ?, ?)`,
         hook.id, delivery, now);
     }
+    noteCall(hook, { event: arrival.event ?? null, body, result, rules, at: now });
     noteOnHook(hook.id, 'last_received_at', { last_result: JSON.stringify(result) });
     return result;
   }));
 }
 
-function readPush(hook: Row, body: unknown): HookResult {
+function readPush(hook: Row, body: unknown, chain: Chain): HookResult {
   const result: HookResult = { outcome: 'no-commits', linked: 0, closed: 0, held: 0 };
   const commits = commitsIn(body);
   if (!commits.length) return result;
@@ -160,6 +183,8 @@ function readPush(hook: Row, body: unknown): HookResult {
   let named = false;
 
   for (const commit of commits) {
+    // One chain for the push, and for each commit the room one change has.
+    chain.writes = 0;
     const first = commit.message.split('\n')[0];
     for (const match of commit.message.matchAll(REFERENCE)) {
       const task = byIdentifier.get(`${match[1].toUpperCase()}-${match[2]}`);

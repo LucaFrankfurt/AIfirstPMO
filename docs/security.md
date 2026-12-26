@@ -31,7 +31,7 @@ Three questions, asked in this order, in `lib/auth.ts` and `lib/repo.ts`:
    a "public" project is public *to that workspace*, and `canSeeProject` used to answer the
    visibility question without asking the membership one.
 3. **Does the token carry the scope?** API and MCP tokens are `read` or `read,write`. A read-only
-   token is refused by every write path, including all 99 writing MCP tools.
+   token is refused by every write path, including all 102 writing MCP tools.
 4. **Does the row answer for itself?** Most do not — they follow their project, and that is the
    whole of it. Two do: a **secret**, and a **page**, which can be `access: 'private'` inside a
    project everybody can see. `pageIsVisible` in `lib/repo.ts` asks both halves, and it is one
@@ -83,7 +83,19 @@ which is the function the pull, the REST list and the REST row all answer throug
 that quotes the address is shortened with it. No project export contains hooks. When somebody becomes
 an admin, or stops being one, the workspace's hooks are sent out again (`webhooks/resend.ts`), so the
 device ends up holding what its owner may read. What the server cannot do is take back an address a
-person already knows: when an admin leaves, renew it at the service it belongs to.
+person already knows: when an admin leaves, renew it at the service it belongs to. The address of an
+*incoming* hook, and the secret an outgoing one signs with, are renewed here, on the hook's card; the
+old one stops with that request.
+
+**A key for the receiver is written and never read back.** A hook can carry one header of its own for
+an API that asks for it. The value is sealed (`webhooks/key.ts`), it is not on the sync stream or in any
+answer, and a receiver's reply that repeats it is shown without it. It is removed when the hook's address
+changes to another host, so nobody who may edit the address can send the key to themselves.
+
+**What another system sends is somebody else's data.** An incoming hook lists its last fifty calls and
+keeps the body of the newest alone, at most 64 KB and for thirty days. Both are for administrators who
+can also see the project the hook belongs to, and a task or a rule of a private project they are not in
+is left out of the list by name. A rule reads a call by dotted paths and nothing in it is ever evaluated.
 
 **A rule has the rights of whoever saved it last.** An automation rule goes on acting when nobody is
 looking, so what it may do is settled when it is saved and asked of that person: every project, column and

@@ -19,7 +19,7 @@ import { ACTIONS, actionSpec, allows, subjectOf, triggerSpec, unknownPlaceholder
 export type ProblemCode =
   | 'unknown' | 'no_steps' | 'too_many' | 'state_needed' | 'days_needed' | 'field_needed' | 'hook_needed' | 'moment_needed'
   | 'question_label' | 'pair' | 'admin' | 'people_needed' | 'person_needed' | 'text_needed' | 'template_needed'
-  | 'title_needed' | 'project_needed' | 'nothing' | 'placeholder' | 'answer' | 'gone' | 'foreign' | 'condition_open' | 'conditions_task' | 'private';
+  | 'title_needed' | 'project_needed' | 'nothing' | 'placeholder' | 'answer' | 'gone' | 'foreign' | 'condition_open' | 'conditions_task' | 'private' | 'key_needed';
 
 export interface RuleProblem {
   code: ProblemCode;
@@ -85,6 +85,9 @@ function whenProblems(when: RuleWhen, facts: RuleFacts): RuleProblem[] {
     case 'call':
       if (!when.hook) say('hook_needed');
       if ((when.match?.length ?? 0) > MAX_CONDITIONS) say('too_many', 'match');
+      if ((when.tasks_in?.length ?? 0) > MAX_CONDITIONS) say('too_many', 'tasks_in');
+      // "It is over" has to be said about something: the task a key was filed as, or one the call names.
+      if (when.done && !when.key && !when.tasks_in?.length) say('key_needed');
       break;
     case 'moment':
       if (!(RULE_MOMENTS as readonly string[]).includes(when.moment)) say('moment_needed');

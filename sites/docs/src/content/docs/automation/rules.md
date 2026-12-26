@@ -87,8 +87,9 @@ Open **Log** in its menu. Every run is there, also the ones that did nothing, wi
 | *a rule created this task* | This rule creates tasks, and leaves alone the ones a rule created |
 | *another rule had already moved it* | The first of the two in the list did |
 
-If a rule fails five times in a row it is switched off, and whoever saved it last is told. The same happens
-when a column or a template it needs is deleted. What you were doing when it failed is not affected: your
+If a rule fails five times in a row it is switched off, and whoever saved it last is told. Whoever
+deletes a column, a label or a template a rule needs is asked what the rule should use instead, and
+without an answer it is switched off as well. What you were doing when it failed is not affected: your
 card moves.
 
 ## When it does too much
@@ -116,6 +117,21 @@ by an administrator.
 
 A **private project** is left out until somebody in it lets the rule in, in the project's settings. When the
 rule is changed, it needs a new yes.
+
+## From another system
+
+An administrator can let other systems set a rule off, and send something out from one.
+
+- **A pull request** that names a task, `WEB-42` in its title, its text or its branch, is about that task.
+  *When it is merged, move it to Done* is the usual one.
+- **A call.** Under **Settings → Data**, make an incoming address and give it to the other system. When its
+  first call has arrived, start a rule with *Another system calls*. The editor shows what came in; point at
+  the fields that matter, and say which one tells what it is about. An alert then files one task, brings it
+  up to date while it goes on, and finishes it when it is over.
+- **Sending** is a step like any other: *send it to another system*, to Slack, Discord or an address of
+  your own.
+
+*Calls*, on the address's card in the settings, lists what came in and what each rule made of it.
 
 ## Where the messages go
 

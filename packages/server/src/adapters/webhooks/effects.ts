@@ -14,7 +14,7 @@ import type { EntityName } from '@kolibri/shared';
 import { all, get, type Row } from '../../kernel/platform/db/index.ts';
 import { env } from '../../kernel/platform/env.ts';
 import {
-  displayName, onCommitted, parseIds, type Door, type WriteOpts,
+  displayName, onCommitted, parseIds, withCause, type Door, type WriteOpts,
 } from '../../kernel/write-path/repo.ts';
 import { dispatch } from './webhooks.ts';
 
@@ -289,6 +289,13 @@ function taskPayload(
   changed: Record<string, unknown>,
   opts: WriteOpts,
 ): Record<string, unknown> {
+  return { ...taskShape(row, state), changed: Object.keys(changed), ...who(opts) };
+}
+
+/** The half that is the task itself, for a rule that sends one on without anything having changed. */
+export function taskShape(
+  row: Row, state = row.state_id ? get<Row>(`SELECT name, group_key FROM states WHERE id = ?`, row.state_id) : undefined,
+): Record<string, unknown> {
   const labels = parseIds(row.labels);
   return {
     id: row.id,
@@ -309,9 +316,7 @@ function taskPayload(
     start_date: row.start_date ?? null,
     due_date: row.due_date ?? null,
     completed_at: row.completed_at ?? null,
-    changed: Object.keys(changed),
     url: env.publicUrl ? `${env.publicUrl}/t/${row.id}` : null,
-    ...who(opts),
   };
 }
 
@@ -324,5 +329,14 @@ function labelNames(ids: string[]): string[] {
   ).map((row) => String(row.name));
 }
 
-/** Hung off the write path by `wiring.ts`. */
-export const installWebhookEvents = (): void => onCommitted(fireWebhooks);
+/**
+ * Hung off the write path by `wiring.ts`.
+ *
+ * Under the cause the write came with: by the time it is committed the rule
+ * that made it is done, and the call has to say which run of rules it is from.
+ */
+export const installWebhookEvents = (): void => onCommitted((entity, row, before, changed, opts) => {
+  const fire = () => fireWebhooks(entity, row, before, changed, opts);
+  if (opts.cause) withCause(opts.cause, fire);
+  else fire();
+});

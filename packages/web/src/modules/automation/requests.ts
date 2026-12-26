@@ -28,6 +28,10 @@ export interface RunDetail {
   sent?: string[];
   skipped?: { index: number; why: string; needs?: string[] }[];
   missed?: Filters[];
+  /** How often it had run in ten minutes, when it was stopped for that. */
+  often?: number;
+  /** Which alert or order a call was about, by the value of its key. */
+  about?: string;
   error?: string;
 }
 
@@ -48,10 +52,19 @@ export interface Run {
   created_at: number;
 }
 
+/** What one rule made of a call: the reasons of a run, and a few of its own. See `automation/calls.ts` on the server. */
+export interface CallAnswer {
+  skipped: string;
+  missed?: { path: string; is: string[]; was: string | null };
+  detail?: RunDetail;
+}
+
 export interface Tried {
   checks: { filter: Filters; ok: boolean }[][];
   outcome: { skipped: string; detail: RunDetail } | null;
   present: { count: number; tasks: { id: string; identifier: string; title: string }[] } | null;
+  /** What each entry of a call would come to, and the title of the task it is or would be about. */
+  calls?: (CallAnswer & { title: string | null })[];
 }
 
 export interface Version {
@@ -76,6 +89,8 @@ export async function saveRule(workspaceId: string, id: string | null, draft: Ru
 
 export const tryRule = (workspaceId: string, draft: RuleDraft, taskId?: string, answers?: Record<string, string>): Promise<Tried> =>
   api.post(`/api/workspaces/${workspaceId}/rules/try`, { ...draft, task_id: taskId, answers });
+export const tryOnCall = (workspaceId: string, draft: RuleDraft, body: unknown): Promise<Tried> =>
+  api.post(`/api/workspaces/${workspaceId}/rules/try`, { ...draft, body });
 
 export const pressRule = (id: string, taskIds: string[], answers: Record<string, string>): Promise<{ results: { task_id: string; outcome: { skipped: string; detail: RunDetail } }[] }> =>
   api.post(`/api/rules/${id}/press`, { task_ids: taskIds, answers });
