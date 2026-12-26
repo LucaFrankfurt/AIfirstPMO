@@ -292,23 +292,32 @@ Two things point at it from the rest of the app:
 
 ### Templates and rules
 
-`lib/automation.ts` hangs off the same write path as notifications: `afterWrite` sees every
-non-system task write, works out whether a state was entered or a task created, and asks the
-enabled rules whether they care.
+`modules/automation` hangs off the same write path as notifications. `events.ts` says what a write was
+in the words a rule waits for, `engine.ts` runs the rules that wait for it, `clock.ts` finds the ones a
+date sets off, and `save.ts` is the one way a rule is written. What a rule *means* is shared: its shape in
+`kernel/registry/rules.ts`, and in `shared/modules/automation` what may be said, what is wrong with it,
+what its steps come to and how it reads as a sentence. The browser, the server and the assistants' tools
+call the same functions.
 
-Three decisions shape it:
+Four decisions shape it:
 
-- **Recipients are selectors, not ids.** "Whoever leads the project" survives a change of lead;
-  a stored id does not. They combine, de-duplicate, and are filtered through `canSeeProject`, so a
-  rule cannot hand somebody a task inside a private project they are not in.
-- **Generated tasks are recognisable.** Every run is written to `automation_runs` with the id of
-  what it made, so "did a rule create this?" is one indexed lookup — and rules skip such tasks
-  unless deliberately told otherwise. A depth counter backs that up.
-- **Deciding to do nothing is a result.** A rule whose recipients all resolve away looks identical
-  to a broken one from outside, so the skip and its reason are written down and shown in the UI.
+- **It runs inside the save, and fails alone.** Synchronously, in the same transaction, because a batch
+  promises every task or none and that has to include what a rule files. Each rule has a savepoint of its
+  own, so one that cannot do its job is put back without the change that set it off.
+- **One write is one chain.** Everything it sets off, however many rules long, shares a `Chain`: a rule
+  runs once per task in it, a task's column changes once in it, and it writes so much and no more. This is
+  what lets a rule move a task, which used to be refused; see [`automation.md`](automation.md).
+- **People are selectors, not ids.** "Whoever leads the project" survives a change of lead. They combine,
+  de-duplicate, and are filtered through `canSeeProject`.
+- **Deciding to do nothing is a result.** A rule whose people all resolve away looks identical to a broken
+  one from outside, so every run and every step that came to nothing is written down with its reason.
 
-`automation_runs` is server-side bookkeeping and is deliberately *not* in the entity registry: it is
-an audit trail, not shared state, and syncing it would put every rule's history on every device.
+`automation` leans on `work`, `planning` and `notifications`, and none of them may lean back. The buttons a
+workspace built show up on tasks through a port, `kernel/design-system/extras.ts`.
+
+`automation_runs`, `rule_marks`, `rule_waits` and `rule_versions` are server-side bookkeeping and
+deliberately *not* in the entity registry: they are a trail and a memory, not shared state, and syncing
+them would put every rule's history on every device.
 
 ## MCP bridge
 

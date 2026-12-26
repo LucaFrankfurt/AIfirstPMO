@@ -14,12 +14,12 @@ import {
 } from '../../kernel/registry/rules.ts';
 import type { Filters, ID, Recipient } from '../../kernel/registry/types.ts';
 import { refsOf, type RefKind } from './refs.ts';
-import { ACTIONS, actionSpec, allows, triggerSpec, unknownPlaceholders } from './vocabulary.ts';
+import { ACTIONS, actionSpec, allows, subjectOf, triggerSpec, unknownPlaceholders } from './vocabulary.ts';
 
 export type ProblemCode =
   | 'unknown' | 'no_steps' | 'too_many' | 'state_needed' | 'days_needed' | 'field_needed' | 'hook_needed' | 'moment_needed'
   | 'question_label' | 'pair' | 'admin' | 'people_needed' | 'person_needed' | 'text_needed' | 'template_needed'
-  | 'title_needed' | 'project_needed' | 'nothing' | 'placeholder' | 'answer' | 'gone' | 'foreign' | 'condition_open' | 'private';
+  | 'title_needed' | 'project_needed' | 'nothing' | 'placeholder' | 'answer' | 'gone' | 'foreign' | 'condition_open' | 'conditions_task' | 'private';
 
 export interface RuleProblem {
   code: ProblemCode;
@@ -166,6 +166,8 @@ export function problemsOf(definition: RuleDefinition, facts: RuleFacts): RulePr
   if (definition.then.length > MAX_STEPS) out.push({ code: 'too_many', at: 'when', what: 'then' });
   if (definition.if.length > MAX_CONDITIONS) out.push({ code: 'too_many', at: 'if' });
   if (unfinished(definition.if)) out.push({ code: 'condition_open', at: 'if' });
+  // Conditions are a task list's filters. Of a page or a call nobody would ask them, and the rule would run on every one.
+  if (definition.if.length && subjectOf(definition.when) !== 'task') out.push({ code: 'conditions_task', at: 'if' });
   definition.then.forEach((step, index) => out.push(...stepProblems(step, definition.when, index, facts)));
   if (facts.look) out.push(...goneFrom(definition, facts.look, facts.project));
   return out;

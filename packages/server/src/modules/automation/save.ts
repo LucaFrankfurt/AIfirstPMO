@@ -86,18 +86,25 @@ export function saveRule(workspaceId: string, userId: string, id: string | null,
     const definition = readDefinition(input.definition);
     guardDefinition(workspaceId, projectId, userId, definition);
 
+    // What an assistant writes waits for a person to read it. Decided here and
+    // not in the assistants' tools, so no door of theirs can forget; and kept
+    // as the reason it is off, which every device already has in its list.
+    const drafted = cause?.door === 'assistant';
+    const enabled = drafted ? 0 : input.enabled === undefined ? existing?.enabled ?? 1 : input.enabled ? 1 : 0;
+    const waits = !drafted ? null : existing && existing.paused_reason !== 'drafted' ? 'redrafted' : 'drafted';
+
     const last = get<Row>(`SELECT sort_order FROM automations WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY sort_order DESC LIMIT 1`, workspaceId);
     const { row } = writeEntity('automation', id ?? uid(), {
       workspace_id: workspaceId,
       project_id: projectId,
       name: String(input.name ?? '').trim().slice(0, 120) || 'Rule',
-      enabled: input.enabled === undefined ? existing?.enabled ?? 1 : input.enabled ? 1 : 0,
+      enabled,
       definition: remember(definition, projectId),
       // A kind older engines and older apps do not know, and so leave alone.
       trigger_kind: 'definition',
       saved_by: userId,
       saved_at: Math.max(Date.now(), Number(existing?.saved_at ?? 0) + 1),
-      paused_reason: null,
+      paused_reason: waits,
       ...(existing ? {} : { created_by: userId, sort_order: orderKey((last?.sort_order as string | undefined) ?? null, null) }),
     }, { workspaceId, actorId: userId, hlc: serverClock.now(), system: true, ...(cause ? { cause } : {}) });
     if (Number(row.enabled) && !input.include_present) settle(row, definition.when);
@@ -176,7 +183,11 @@ export function tryRule(workspaceId: string, userId: string, input: RuleInput, t
  * from the same plan, offline if need be, and the changes say which button
  * they came from.
  */
-export function pressButton(rule: Row, userId: string, taskIds: string[], answers: Record<string, string>): { task_id: string; outcome: Outcome }[] {
+export function pressButton(
+  rule: Row, userId: string, taskIds: string[], answers: Record<string, string>,
+  /** False when an assistant pressed it under this person's name, who then has not seen it happen. */
+  hand = true,
+): { task_id: string; outcome: Outcome }[] {
   const definition = definitionFor(rule);
   if (!definition || definition.when.on !== 'button') throw badRequest('That rule is not a button');
   for (const question of definition.when.ask ?? []) {
@@ -197,7 +208,7 @@ export function pressButton(rule: Row, userId: string, taskIds: string[], answer
       return { task_id: id, outcome: { skipped: 'not-found', detail: {}, createdTaskId: null } };
     }
     chain.writes = 0;
-    return { task_id: id, outcome: runRule({ row: rule, definition }, { on: 'button', subject: task }, { actorId: userId, chain, button: true, answers }) };
+    return { task_id: id, outcome: runRule({ row: rule, definition }, { on: 'button', subject: task }, { actorId: userId, chain, hand, button: true, answers }) };
   });
 }
 

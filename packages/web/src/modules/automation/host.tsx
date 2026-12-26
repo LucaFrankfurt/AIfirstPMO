@@ -1,6 +1,6 @@
 /**
- * The two dialogs the rest of the app can ask for: the builder, and what a
- * button wants to know before it runs. Mounted once, by the shell.
+ * The dialogs the rest of the app can ask for: the builder, a template, and
+ * what a button wants to know before it runs. Mounted once, by the shell.
  */
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { definitionOf, type Automation, type RuleDefinition, type RuleQuestion, type Task } from '@kolibri/shared';
@@ -20,6 +20,7 @@ import { taskRuns } from './requests';
 
 /** Fetched when somebody opens it: most people press rules and never write one. */
 const RuleEditor = lazy(() => import('./editor').then((m) => ({ default: m.RuleEditor })));
+const TemplateEditor = lazy(() => import('./templates').then((m) => ({ default: m.TemplateEditor })));
 
 const LogSheet = lazy(() => import('./log').then((m) => ({ default: m.LogSheet })));
 
@@ -78,6 +79,16 @@ export function RuleHost() {
             ask={() => taskRuns(request.task.id)} onClose={close}
           />
         </Suspense>
+      )}
+      {request?.open === 'template' && (
+        <Suspense fallback={null}><TemplateEditor
+          key={round} templateId={request.templateId} onClose={close}
+          onDelete={async (id, name) => {
+            if (!(await confirm(t('tpl.deleteConfirm', { name })))) return;
+            remove('template', id);
+            close();
+          }}
+        /></Suspense>
       )}
       {request?.open === 'press' && (
         <Questions key={round} rule={request.rule} tasks={request.tasks} onClose={close} onAnswer={(definition, answers) => {

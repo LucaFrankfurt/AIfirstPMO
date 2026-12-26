@@ -27,11 +27,12 @@ sidebar:
 | **Outbox** | The queue of changes made on your device that have not reached the server yet — see [working offline](/beyond/offline/) |
 | **Page** | A markdown wiki document, nested to any depth — see [pages](/pages/) |
 | **Relation** | A link between two tasks: blocks, is blocked by, relates to, duplicates |
-| **Rule** | A watcher that files a template when something happens — see [rules](/automation/rules/) |
+| **Rule** | Does a few steps by itself when something happens to a task — see [rules and buttons](/automation/rules/) |
+| **Button** | The same steps, done when somebody presses it |
 | **Saved view** | A named layout, grouping, filter and sort — see [saved views](/views/saved/) |
 | **State** | A column in a project's workflow. Its name is yours; its group is one of five |
 | **Sub-task** | A whole task with a parent. Not a checklist item |
-| **Template** | A task written in advance, with a checklist that becomes sub-tasks — see [task templates](/automation/templates/) |
+| **Template** | A task written in advance, with a checklist to tick off or to file as sub-tasks — see [task templates](/automation/templates/) |
 | **Tombstone** | What a delete actually writes. It syncs, and *Settings → Data* undoes it |
 | **Team** | A group of people who own projects, and a recipient a rule can address |
 | **WIP limit** | A number on a board column that colours its header when exceeded. It never refuses a drop |

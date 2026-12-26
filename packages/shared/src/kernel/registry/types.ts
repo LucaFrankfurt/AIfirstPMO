@@ -2670,7 +2670,11 @@ export interface Automation extends Base {
   /** Whoever saved it last. The rule can do no more than they could. */
   saved_by?: ID | null;
   saved_at?: number | null;
-  /** Why it was switched off, when nobody did it: `failed`, or what it needs is gone. */
+  /**
+   * Why it is off, when nobody switched it off: `failed`, `gone:…` for
+   * something it needs, or an assistant wrote it (`drafted`) or changed it
+   * (`redrafted`) and nobody has switched it on since.
+   */
   paused_reason?: string | null;
 }
 

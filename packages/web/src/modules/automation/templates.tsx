@@ -7,14 +7,14 @@
  */
 import { useState } from 'react';
 import {
-  labelApplies, PRIORITIES, TEMPLATE_KINDS, type Priority, type Template, type TemplateKind,
+  labelApplies, PRIORITIES, TEMPLATE_KINDS, type Priority, type TemplateKind,
 } from '@kolibri/shared';
 import { MarkdownEditor } from '../pages/Markdown';
 import { api } from '../../kernel/sync/api';
 import { byId, list, useQuery } from '../../kernel/sync/store';
 import { create, remove, update } from '../../kernel/sync/mutations';
 import { pull } from '../../kernel/sync/sync';
-import { useCanWrite, useMe, useMembers, useRunsWorkspace, useSession } from '../../kernel/identity/session';
+import { useCanWrite, useMembers, useSession } from '../../kernel/identity/session';
 import { priorityKey, useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { cn } from '../../kernel/design-system/cn';
 import { Button } from '../../kernel/design-system/ui/button';
@@ -25,6 +25,7 @@ import { Icon } from '../../kernel/design-system/ui/icon';
 import { SectionHeading } from '../../kernel/design-system/ui/section';
 import { Sheet, useConfirm, useDirty } from '../../kernel/design-system/ui/sheet';
 import { useToast } from '../../kernel/design-system/ui/toast';
+import { useMayEdit } from './use-may-edit';
 import { Things } from './parts';
 
 const KIND_KEY: Record<TemplateKind, TranslationKey> = {
@@ -35,19 +36,11 @@ const KIND_ICON: Record<TemplateKind, string> = {
   feedback: '🔍', review: '👀', task: '📋', bug: '🐞', checklist: '☑️',
 };
 
-/** Every member writes templates for their projects; one for the whole workspace is its author's and the admins'. */
-function useMayEditTemplate(): (row: Template) => boolean {
-  const me = useMe();
-  const admin = useRunsWorkspace();
-  const canWrite = useCanWrite();
-  return (row) => canWrite && (admin || !!row.project_id || (!!row.created_by && row.created_by === me));
-}
-
 export function Templates({ projectId }: { /** Only this project's and the workspace's; every one of them when left out. */ projectId?: string }) {
   const t = useT();
   const { workspaceId } = useSession();
   const canWrite = useCanWrite();
-  const mayEdit = useMayEditTemplate();
+  const mayEdit = useMayEdit();
   const { confirm, dialog } = useConfirm();
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const templates = useQuery(
@@ -121,7 +114,7 @@ function UseTemplateButton({ templateId }: { templateId: string }) {
 
 /* -------------------------------------------------------- template editor */
 
-function TemplateEditor({
+export function TemplateEditor({
   templateId, projectId, onClose, onDelete,
 }: { templateId?: string; projectId?: string; onClose: () => void; onDelete: (id: string, name: string) => void }) {
   const t = useT();

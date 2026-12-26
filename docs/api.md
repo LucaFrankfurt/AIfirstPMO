@@ -350,6 +350,43 @@ GET  /api/workspaces/:ws/by-identifier/WEB-42
 POST /api/workspaces/:ws/tasks/bulk          { ids, patch }  or  { ids, op: "delete" }
 ```
 
+### Rules and buttons
+
+Reading, switching, naming, ordering and deleting a rule are the ordinary routes of the collection
+`automations`. What a rule *says* is saved whole, through a route of its own, and never merged:
+
+```
+POST /api/workspaces/:ws/rules               { name, project_id, definition, enabled?, include_present? }
+PUT  /api/rules/:id                          the same, and `base`: the `saved_at` it was edited from
+POST /api/workspaces/:ws/rules/try           { definition, project_id, task_id?, answers? }  changes nothing
+POST /api/rules/:id/press                    { task_ids, answers }  a button, as the person who asks
+```
+
+`definition` is `RuleDefinition` in `packages/shared/src/kernel/registry/rules.ts`: `{ v: 1, when, if,
+then, options }`, with ids and never names. One that cannot work is a 400 whose `problems` name each part
+and what is wrong with it, by code. A `base` that is no longer the rule's `saved_at` is a 409
+`rule_changed` with the `rule` as it is now. For a rule about time, `include_present` takes the tasks that
+fit already as well; without it, it starts from now on.
+
+```
+GET  /api/automations/:id/runs               what one rule did, and why it did nothing
+GET  /api/workspaces/:ws/rule-runs           every rule's, newest first; ?problems=1 for what went wrong
+GET  /api/tasks/:id/rule-runs                every rule that looked at this task
+GET  /api/rules/:id/versions                 what it said before, and who changed it
+POST /api/rules/:id/versions/:version/restore
+GET  /api/workspaces/:ws/rules/deleted       the ones deleted lately
+GET  /api/projects/:id/let-in                a private project: which rules for every project run in it
+POST /api/projects/:id/let-in                { rule_id, allow }
+GET  /api/workspaces/:ws/rules/unowned       rules from before their author was recorded, for an admin
+POST /api/workspaces/:ws/rules/unowned       looked over and kept
+POST /api/templates/:id/apply                { project_id?, assignees? }  file a template by hand
+```
+
+A run about work the caller cannot open says that it happened and nothing else, with `hidden: true`. Where
+a project's rules send their messages is its `rule_channels`, a list out of `inbox`, `telegram`, `push` and
+`email`; somebody's own say over it is `rule_prefs` in `PATCH /api/me`: `project`, `inbox` or `off`.
+What a rule is and why it is the way it is: [`automation.md`](automation.md).
+
 ### Pages
 
 ```
@@ -721,6 +758,6 @@ things. See [`sync.md`](sync.md).
 GET /api/health     { status, seq, uptime }
 GET /api/config     { allowSignup, hasUsers, maxUploadBytes, version }
 GET /api/session    the signed-in user and their workspaces
-PATCH /api/me       { name, avatar_url, timezone, bio }
+PATCH /api/me       { name, avatar_url, timezone, bio, rule_prefs }
 POST /api/me/password  { current, next }   signs other devices out
 ```

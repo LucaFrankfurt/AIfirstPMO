@@ -51,11 +51,11 @@ The full table, including the relative offsets and what happens over MCP, is in
 ## The other five ways
 
 **From a template.** *Settings → Templates & rules*, or the template picker in the quick-add
-sheet. A template is a task written in advance: title, description, priority and a checklist that
-becomes real sub-tasks. See [task templates](/automation/templates/).
+sheet. A template is a task written in advance: title, description, priority and a checklist. See
+[task templates](/automation/templates/).
 
-**By a rule.** Something happens — a task enters review, a due date is three days out — and a
-task is filed automatically, addressed to whoever the rule names. See [rules](/automation/rules/).
+**By a rule or a button.** Something happens, or somebody presses, and a task is filed for whoever
+the rule names. See [rules and buttons](/automation/rules/).
 
 **By importing.** *Project → Settings → Import from a file* reads a CSV, and also reads exports from
 Jira, Linear, Plane, OpenProject, Trello and Todoist by shape. Nothing is written until you have
@@ -89,5 +89,5 @@ sub-tasks show up in searches and reports, and it means a sub-task can outlive i
 sprint.
 
 If what you want really is a checklist, put it in the description as markdown checkboxes, or use
-a [template](/automation/templates/) — a template's checklist becomes sub-tasks precisely when
-you want the heavier thing.
+a [template](/automation/templates/) — a template's checklist becomes sub-tasks only when you ask
+for the heavier thing.

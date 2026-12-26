@@ -3479,7 +3479,8 @@ mark.anchor.active { background: color-mix(in srgb, var(--accent) 18%, transpare
 /* The list, the log and the notes above them. */
 .rule-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
 .rule-row:first-child, .rule-run:first-child { border-top: none; }
-.rule-row.off .rule-open { opacity: 0.65; }
+/* What is off steps back; why it is off does not. */
+.rule-row.off .rule-open > :not(.rule-paused) { opacity: 0.65; }
 .rule-row .auto-switch { margin-top: 2px; }
 .rule-open { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: inherit; text-align: start; cursor: pointer; }
 .rule-open:disabled { cursor: default; }
@@ -3497,18 +3498,19 @@ mark.anchor.active { background: color-mix(in srgb, var(--accent) 18%, transpare
 .rule-starter:hover { border-color: var(--line-strong); background: var(--bg-hover); }
 
 .gx-auto { flex-direction: row; align-items: stretch; gap: 8px; }
-.gx-auto .gx-tpl, .gx-auto .gx-auto-out { flex: 1; min-width: 0; }
-.gx-auto-middle { display: flex; flex-direction: column; justify-content: center; gap: 6px; flex: 0 0 34%; }
-.gx-auto .gx-rule { gap: 5px; }
+.gx-auto .gx-rule-card { flex: 0 1 40%; min-width: 0; align-self: flex-start; }
+.gx-auto .gx-auto-out { flex: 1; min-width: 0; }
+.gx-auto-middle { display: flex; flex-direction: column; justify-content: center; flex: 0 0 44px; }
 .gx-auto-out { display: flex; flex-direction: column; gap: 6px; }
-.gx-checks { display: flex; flex-direction: column; gap: 5px; }
-.gx-check { display: flex; align-items: center; gap: 6px; }
-.gx-check > i { width: 11px; height: 11px; border-radius: 3px; border: 1.4px solid var(--line-strong); flex: none; }
+/* The part's name over what it says: beside it, a long column name pushed the other out of the card. */
+.gx-part { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.gx-told { font-size: 11.5px; padding: 5px 6px; border-radius: 6px; background: var(--bg-raised); border: 1px solid var(--line); }
 .gx-made { border-color: var(--accent); gap: 5px; }
 .gx-runlog { font-size: 11px; gap: 6px; }
 .gx-run-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); flex: none; }
 @media (max-width: 699px) {
   .gx-auto { flex-direction: column; }
+  .gx-auto .gx-rule-card { flex: none; align-self: stretch; }
   .gx-auto-middle { flex: none; }
   .gx-auto .gx-conn.right { flex-direction: column; min-height: 20px; }
 }

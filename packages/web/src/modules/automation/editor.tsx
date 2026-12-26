@@ -9,7 +9,7 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import {
-  actionsFor, problemsOf, pushesBack, RULE_VERSION, triggerSpec,
+  actionsFor, problemsOf, pushesBack, RULE_VERSION, subjectOf, triggerSpec,
   type RuleDefinition, type RuleProblem, type RuleWhen,
 } from '@kolibri/shared';
 import { byId, list, useQuery } from '../../kernel/sync/store';
@@ -74,7 +74,7 @@ export function RuleEditor({ ruleId, seed, onClose, onDelete }: {
   // still open, and the sentence below reads the rule without it.
   const found = useMemo(() => problemsOf(draft.definition, { project: draft.project_id, admin, look }), [draft.definition, draft.project_id, admin]);
   const problems = asked ? (found.length ? found : refused) : [];
-  const task = triggerSpec(when.on)?.subject === 'task';
+  const task = subjectOf(when) === 'task';
   const button = when.on === 'button';
 
   const toSave: RuleDraft = { name: draft.name.trim(), project_id: draft.project_id, definition, base };
@@ -87,7 +87,7 @@ export function RuleEditor({ ruleId, seed, onClose, onDelete }: {
   /** Another trigger may lead to fewer steps; the ones it cannot lead to would only be refused. */
   const setWhen = (next: RuleWhen) => {
     const possible = new Set(actionsFor(next).map((spec) => spec.do));
-    change({ when: next, then: next.on === when.on ? draft.definition.then : draft.definition.then.filter((step) => step.do === 'set' || possible.has(step.do)) });
+    change({ when: next, if: subjectOf(next) === 'task' ? draft.definition.if : [], then: next.on === when.on ? draft.definition.then : draft.definition.then.filter((step) => step.do === 'set' || possible.has(step.do)) });
   };
 
   const save = async () => {

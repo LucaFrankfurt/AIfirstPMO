@@ -8,7 +8,7 @@
  */
 import {
   fieldValueId, HORIZON_DAYS, addDays, relocate, sameName, widen,
-  type FieldKind, type Filters, type PlanContext, type Recipient, type RefKind, type Scoped, type StateGroup, type Task, type ViewLookup,
+  type FieldKind, type Filters, type NameOf, type PlanContext, type Recipient, type RefKind, type Scoped, type StateGroup, type Task, type ViewLookup,
 } from '@kolibri/shared';
 import { all, get, type Row } from '../../kernel/platform/db/index.ts';
 import { todayFor } from '../../kernel/i18n/i18n.ts';
@@ -189,3 +189,17 @@ export function lookFor(workspaceId: string, userId: string | null): (kind: RefK
   };
 }
 
+
+/**
+ * What an id is called, for one reader: a sentence about a rule is read by
+ * people who may not open everything it names. Nothing for what is gone or not
+ * theirs, unless the rule remembers what the column or label was called.
+ */
+export function namesFor(workspaceId: string, userId: string, remembered?: Record<string, string>): NameOf {
+  const look = lookFor(workspaceId, userId);
+  return (kind, id) => {
+    const found = look(kind, id);
+    const name = found && !found.gone ? get<Row>(`SELECT name FROM ${TABLES[kind]} WHERE id = ?`, id)?.name : undefined;
+    return name ? String(name) : remembered?.[id];
+  };
+}

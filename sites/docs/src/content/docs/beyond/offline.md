@@ -26,7 +26,8 @@ Everything you can see, and most of what you can do:
 | Full-text search | The body-of-everything search is the server's. Title search still works |
 | Attachments you have not opened before | Files are cached once you have seen them, not preemptively |
 | Presence and typing indicators | Both are claims about right now, carried on a connection |
-| Anything a [rule](/automation/rules/) does | Rules run on the server, so they fire when your change arrives |
+| Anything a [rule](/automation/rules/) does | Rules run on the server, so they fire when your change arrives. A button works, unless it tells somebody or files a task |
+| Saving what a rule says | It is saved as a whole and checked by the server. Switching one on or off is a change like any other, and waits its turn |
 | Sending an invite, or anything that emails | |
 
 ## What happens when you come back

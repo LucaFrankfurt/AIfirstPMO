@@ -313,6 +313,10 @@ always called it. `billing` still works and is documented as the older spelling.
 | `assigned_lines` | lines of pages that belong to somebody — `{@handle}` at the end of the line. With `page`, every owned line on it and who holds it; without, the lines `person` holds across the workspace (the token owner when left out). Each answers its `line` (from 0, over the body `get_page` returns), its words, its `people`, every `handle` written on it — one nobody answers to included, since that is a typo to fix — and `done`, a checklist line's box. `open_only` leaves ticked ones out |
 | `list_page_comments` | a page's discussion, oldest first — with the quoted passage on a text page, or the board a comment is pinned to on a canvas, whether it is still open, and for a suggestion what it `suggests` |
 | `list_templates` | pre-written tasks, with the checklist each one carries |
+| `list_rules` | the rules and buttons a workspace built: what each says as a sentence, in the language the app says it to the token's owner, whether it is on, why it is paused when nobody switched it off, and the last thing that went wrong. With a `project`, what runs there: its own and the ones for every project |
+| `get_rule` | one rule in full: its definition, what the ids in it are called, its last runs with what each did or why it did nothing, and the `saved_at` that `update_rule` asks for |
+| `rule_vocabulary` | every trigger, condition and step a rule can have here, each with an example and what it means, which steps may follow which trigger, and the `{names}` a text may use |
+| `test_rule` | what a rule or button would do to one task, condition by condition and step by step. It is run for real and taken back, so nothing changes; a read-only token may ask |
 | `list_time` | logged time, narrowed by task, project, date range or `mine`, with the total |
 | `list_members` | people with role and open task count |
 | `list_labels` | labels with the count of open tasks carrying each; `project` narrows to that project's own plus the workspace-wide ones |
@@ -598,6 +602,9 @@ is inclusive to the end of the day it names.
 | `save_page_version` | keeps what a page says now as a named version — "V5", "as approved" — instead of a copy with a version number in its title, so links keep landing on the one page. A named version is never folded into the next edit and never drops off the history |
 | `new_series_entry` | the next dated entry under a series page, titled `<series> · YYYY-MM-DD` in one format, in the series' project with its type and labels; from a template, from `content`, or empty. A title already in use gets a counter rather than a duplicate |
 | `apply_template` | files a real task from a template, checklist and all — the same path the automations use |
+| `draft_rule` | a new rule or button, saved switched **off**. Takes `when`, `if`, `then` and `options`, or a whole `definition` as `get_rule` shows it, with names wherever an id goes. Answers with the sentence, the tasks it would fit already, and where a person switches it on |
+| `update_rule` | changes what a rule says; parts that are left out stay. A rule whose content changes is switched off by it, one that only gets a new name is not. Needs `saved_at`, and one that is out of date is told what the rule says now |
+| `press_button` | presses one of the workspace's own buttons on up to a hundred tasks, as the token's owner and with their rights. What the button asks goes into `answers` |
 | `log_time` | records time spent; takes `90`, `1h30`, `1.5h` or `1:30`, defaults to today and to the token owner |
 | `create_budget` | an envelope of money over a period, scoped like a cycle: one project's, several, or the workspace |
 | `add_budget_line` | a planned cost. `amount` is **per occurrence**, so twelve months of hosting is one monthly line; `allocations` splits it between projects in percent |
@@ -854,6 +861,33 @@ kind of column MCP could not create the commonest one.
 Changing a state's **group** is the consequential edit. It moves no task, but it changes what every
 count in the app says about the tasks already sitting in that column — dragging a column from
 `started` to `completed` marks that work finished everywhere at once.
+
+### Rules, and the switch that is not there
+
+The order is in the descriptions, because a model reads those and not this page: `list_rules`, since
+the rule may exist already; `rule_vocabulary`; `draft_rule`; `test_rule` on a real task; and then ask
+the person to switch it on.
+
+**There is no tool that switches a rule on, and none is missing.** A rule goes on acting under its
+author's name long after the conversation it came out of. The least somebody can have done is read the
+sentence it makes, and the switch in the app is where they do that. So everything saved over MCP is off,
+a rule that was running included, and the list in the app says who is waiting: *Drafted by an assistant,
+not on yet*. It is decided in `saveRule` by the door the save came through, not in the tools.
+
+**Names go where ids go.** `"states": ["In Review"]`, `"who": ["lead", "Lin", "team:Design"]`. They are
+looked up among what the token's owner may open, and what they may not open is answered like what does
+not exist, word for word.
+
+**What cannot work is refused whole, with all of it said at once**: a field the trigger does not have, a
+step that cannot follow it, a name in a text nothing fills, a column that is not there with the ones that
+are. Nothing is stored half.
+
+`rule_vocabulary` is made from the lists the editor and the engine use. The line about each field is
+typed against the definition itself (`adapters/mcp/rule-words.ts`), so a trigger or a field added there
+does not compile until somebody has said here what it is for.
+
+A button pressed over MCP is pressed as the token's owner, and a message it sends to *whoever set it off*
+does reach them: they have not seen it happen.
 
 ### Cycles, and a status nothing reads yet
 

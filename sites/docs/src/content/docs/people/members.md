@@ -38,7 +38,8 @@ in search, not in the portfolio, and not reachable by URL for anybody else.
 Two consequences that catch people out:
 
 - **A [rule](/automation/rules/) cannot file into a private project for somebody who is not in
-  it.** Recipients who cannot see the project are dropped, and the rule's log says so.
+  it.** Recipients who cannot see the project are dropped, and the rule's log says so. A rule for every
+  project does not run in a private one until somebody in it [lets it in](/automation/rules/#for-every-project).
 - **A [shared view](/views/saved/#sharing-one) resolves as the person who shared it.** If your
   view spans a private project, the link shares that project's tasks.
 

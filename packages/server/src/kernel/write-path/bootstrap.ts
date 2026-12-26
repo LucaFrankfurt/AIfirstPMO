@@ -394,6 +394,10 @@ export function seedFeedbackAutomation(
     fan_out: 'single',
     exclude_actor: 1,
     link_kind: 'relates_to',
+    // Somebody made the project, and the rule with it. Without a name it would
+    // be shown to every administrator as one from before names were kept.
+    created_by: actorId,
+    saved_by: actorId,
   }, { workspaceId, actorId, hlc: hlc(), system: true });
 
   return { templateId, automationId };

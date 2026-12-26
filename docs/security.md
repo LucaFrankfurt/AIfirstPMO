@@ -85,6 +85,17 @@ an admin, or stops being one, the workspace's hooks are sent out again (`webhook
 device ends up holding what its owner may read. What the server cannot do is take back an address a
 person already knows: when an admin leaves, renew it at the service it belongs to.
 
+**A rule has the rights of whoever saved it last.** An automation rule goes on acting when nobody is
+looking, so what it may do is settled when it is saved and asked of that person: every project, column and
+template it names (`guardDefinition`), with a project they cannot open answered like one that does not
+exist. Who happens to set it off later adds nothing and takes nothing away. A colleague who changes a rule
+takes it over with their own rights, and cannot save it with a step in it they could not have written. A
+rule for every project runs in the projects open to the whole workspace; a private one lets a rule in by
+name, for the version somebody in it has read. What sets a rule off is ranked as well: something a stranger
+can cause, a public form, a mail, a pull request somebody only opened, can have a task filed and a member
+told, and never changes a task that is there. An assistant can write a rule and not switch it on. See
+[`automation.md`](automation.md).
+
 **A permission is only worth who may change it.** A column can name the roles that may move work into
 it, and that list is the project lead's and the admins' to change — set, clear, or bring along on a new
 column — in the write path, so at every door. Leading a project therefore carries a right, and

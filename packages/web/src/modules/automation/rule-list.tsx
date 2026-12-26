@@ -8,33 +8,26 @@ import { useState } from 'react';
 import { orderKey, type Automation } from '@kolibri/shared';
 import { remove, update } from '../../kernel/sync/mutations';
 import { byId, useQuery } from '../../kernel/sync/store';
-import { useCanWrite, useMe, useRunsWorkspace, useSession } from '../../kernel/identity/session';
-import { useT, type TranslationKey } from '../../kernel/i18n/i18n';
+import { useSession } from '../../kernel/identity/session';
+import { useT } from '../../kernel/i18n/i18n';
+import { cn } from '../../kernel/design-system/cn';
 import { Icon } from '../../kernel/design-system/ui/icon';
 import { MenuButton } from '../../kernel/design-system/ui/menu-button';
 import { useConfirm } from '../../kernel/design-system/ui/sheet';
 import { useToast } from '../../kernel/design-system/ui/toast';
 import { openRule } from './host-events';
 import { HistorySheet, LogSheet } from './log';
+import { useMayEdit } from './use-may-edit';
 import { readRule, rulesIn } from './mirror';
+import { pausedText } from './paused';
 import { ruleRuns } from './requests';
 import { Sentence } from './sentence';
 
-/** Mirrors `mayEditRule` on the server, which is the half that refuses. */
-export function useMayEdit(): (rule: Automation) => boolean {
-  const me = useMe();
-  const admin = useRunsWorkspace();
-  const canWrite = useCanWrite();
-  return (rule) => canWrite && (admin || !!rule.project_id || (!!rule.created_by && rule.created_by === me));
-}
-
-/** Why a rule is off, when it was not a person who switched it off. */
 function Paused({ reason }: { reason: string }) {
-  const t = useT();
-  const [what, kind, ...name] = reason.split(':');
+  const { text, waits } = pausedText(reason, useT());
   return (
-    <span className="block text-label text-danger">
-      {what === 'gone' ? t('rule.paused.gone', { kind: t(`rule.thing.${kind}` as TranslationKey), name: name.join(':') }) : t('rule.paused.failed')}
+    <span className={cn('rule-paused text-label', waits ? 'flex items-start gap-1 text-accent' : 'block text-danger')}>
+      {waits && <Icon name="sparkle" size={12} className="mt-1 flex-none" />} {text}
     </span>
   );
 }

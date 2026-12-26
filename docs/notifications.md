@@ -21,6 +21,8 @@ every channel off never means missing something — it just means you have to lo
 | `due_soon` | A task you are on is due within two days, or is already past due | yes |
 | `invite` | You were invited to a workspace (email only — you have no account yet) | yes |
 | `message` | Somebody wrote to you directly, or named you in a channel | instant channels only |
+| `rule` | A rule or a button names you in a message | the project decides, see below |
+| `rule_problem` | A rule you saved last failed, was switched off after failing five times in a row, or lost something it needs | no |
 | `decision` | A ballot was opened that you can vote in | no |
 | `agenda` | Somebody made you responsible for a point on a meeting's agenda — not again when the point is carried to the next meeting | yes |
 | `incident` | Somebody made you the manager of an incident, or put you on it as a responder — not for one that is already over | yes |
@@ -43,6 +45,12 @@ time it reaches the review column after that. Whoever puts themselves down for i
 the reviewer sends it back, their sentence is written as a comment and the people on the task get one
 notice, `sent_back`, with the sentence in it, instead of a comment and a move one after the other.
 Everybody else who follows the task hears of the comment as usual.
+
+**What a rule says goes where its project wants it**, and "important" is not asked. That list knows a
+deadline from a comment and nothing about what somebody will write in a rule. A project names the
+channels in its settings, the inbox always among them; until somebody does it is the inbox and
+Telegram. A reader has the last word under *Messages from rules*: as the project decides, inbox only,
+or nothing. See [`automation.md`](automation.md#where-messages-go).
 
 No other change of column is a notice. A team moves cards a dozen times a day, and a bell that rang
 for each would be one nobody looks at; these are the moves that end something somebody else is

@@ -109,6 +109,22 @@ Consequences worth knowing:
 Rows are soft-deleted (`deleted_at`), so a delete syncs like any other change instead of leaving
 peers with a row they can never learn about.
 
+### Rules are saved whole
+
+One thing is not merged field by field: what an automation rule says. A rule is one thought, and half of
+one person's joined to half of another's is a rule neither of them wrote. So `definition` is
+`serverOnly` in the registry and has a door of its own, `POST /api/workspaces/:ws/rules` and
+`PUT /api/rules/:id`, which takes all of it and the `saved_at` it was edited from. A save that is out of
+date is a 409 with what the rule says now. Switching a rule, naming it, ordering and deleting it are
+ordinary writes and go through the outbox like any other, so those work offline and saving a rule does not.
+
+**An app has to say that it can read them.** One from before rules were definitions would draw such a rule
+as an empty form and, if somebody saved it, write the old columns over it. So the pull takes
+`knows=rules`, and without it a rule with a definition is sent as one that was deleted, which every
+version knows how to show. A newer app says it, and starts from cursor `0` once when it begins to, because
+the rules it was not sent are behind the cursor it has. What a client knows is kept beside the cursor for
+that comparison. The next change old apps cannot survive has a word to add there.
+
 ## Cursors: one monotonic counter
 
 Every write bumps a global counter and stamps the row with it. A pull is then a range scan:

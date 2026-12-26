@@ -724,16 +724,30 @@ would close them in — is in [`docs/comparison.md`](docs/comparison.md).
       usable by hand, from the quick-add sheet and over MCP; rules that file one when a task enters
       a state or is created, with recipients as selectors rather than names.
       See [`docs/automation.md`](docs/automation.md).
-- [x] **A second rule action: change the task it watched.** Deliberately narrow — the priority
-      only. `state_id` is not settable, because a rule that moves a task can trigger a rule that
-      moves it back, and two rules editing one row is a merge problem rather than a feature flag.
+- [x] **A second rule action: change the task it watched.** Deliberately narrow at first, the
+      priority only. Moving a task used to be refused, because a rule that moves a task can trigger
+      a rule that moves it back, and two rules editing one row is a merge problem rather than a
+      feature flag. What changed is the engine and not the argument: everything one write sets off
+      is one chain now, in which a rule runs once per task and a task changes its column once, and
+      the first rule in the list is the one that does. See *Why rules may move tasks* in
+      [`docs/automation.md`](docs/automation.md).
 - [x] **Rule actions beyond the priority.** A rule can now add a label, assign somebody, and set a
       due date a number of days out. Two of those are not fields: adding a label is an *append*,
       because replacing the list would quietly strip what somebody had put there, and "due in three
-      days" is a calculation against the day the rule ran. Still never the state, for the reason it
-      never was: two rules editing one row is a merge problem rather than a feature flag.
-- [x] **Scheduled triggers.** `due_in`, swept once a day by `lib/scheduler.ts`. It records the day
-      it ran, so a restart does not re-fire it.
+      days" is a calculation against the day the rule ran. Still never the state, until the entry
+      below.
+- [x] **Rules as one definition, and buttons.** When, only if, then: several steps in order, the
+      task list's own filters as conditions, triggers for being assigned, sent back, unblocked,
+      waiting too long and touched by nobody, and steps that move a task on or to another project.
+      The same definition with a press in front of it is a button, which a workspace builds itself.
+      Each rule runs in a savepoint, a chain of them is bounded, and every version of a rule is kept.
+- [x] **Assistants draft rules.** Tools over MCP to read them, learn what can be said, draft,
+      try on a task, change, press a button. What is not there is deliberate: none of them switches
+      a rule on. A person does, and the list says which rules are waiting for one.
+- [x] **Scheduled triggers.** Near or past the due date, too long in one column, touched by nobody,
+      swept once an hour by `modules/automation/scheduler.ts`. What was handled is marked per task and
+      date, so a restart does not re-fire it and a deadline that moves is a new one. It used to be one
+      mark per rule and day, and one task that failed had its neighbours filed again every hour.
 - [x] **Rules that watch a page edit or a comment.** Both fire against the task or page they hang
       off; previously only a task changing state could trigger one.
 - [x] **Bulk actions in the list and table views.** Tick a row, shift-click for a range, long press
@@ -916,8 +930,9 @@ would close them in — is in [`docs/comparison.md`](docs/comparison.md).
       the person may move cards into; the default moves with them; the last column cannot be deleted;
       and undo puts back the column, the default and every card that has not been moved on since.
       Both doors — the board and project settings — go through the same `useDeleteState`.
-      **Known and left open.** A rule triggered by a card entering the deleted column is not
-      re-pointed, so it simply never fires again. The cards are moved as ordinary edits, so each one
+      A rule that waited for the deleted column used to stay on and never fire again; it is switched
+      off now, says which column is gone, and whoever saved it last is told.
+      **Known and left open.** The cards are moved as ordinary edits, so each one
       is a state change like any other — a rule watching the column they land in fires for each. A
       device that was offline when the column went can still write a task into it: the server checks
       a `state_id` is live only when the task changes project.

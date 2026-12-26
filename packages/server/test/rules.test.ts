@@ -252,6 +252,22 @@ describe('who may write a rule', () => {
   });
 });
 
+describe('rules nobody is on record for', () => {
+  it('are the old ones, and not the one a new project starts with', async () => {
+    const p = await project();
+    const asked = async () => (await api(ada, `/api/workspaces/${ws}/rules/unowned`)).filter((row: any) => row.project_id === p.id);
+    const [seeded] = all<any>(`SELECT * FROM automations WHERE project_id = ?`, p.id);
+    assert.deepEqual([seeded.created_by, seeded.saved_by], [ada.id, ada.id], 'whoever made the project');
+    assert.deepEqual(await asked(), []);
+
+    run(`UPDATE automations SET created_by = NULL, saved_by = NULL WHERE id = ?`, seeded.id);
+    assert.equal((await asked()).length, 1, 'one from before that was kept is shown once');
+    await api(ada, `/api/workspaces/${ws}/rules/unowned`, {});
+    assert.deepEqual(await asked(), []);
+    assert.equal(get<any>(`SELECT created_by FROM automations WHERE id = ?`, seeded.id).created_by, ada.id);
+  });
+});
+
 describe('a rule for the whole workspace', () => {
   it('stays out of a private project until somebody there lets it in, and again once it is changed', async () => {
     const secret = await project({ visibility: 'private' });

@@ -21,6 +21,7 @@ import { workspaceTools } from './tools/workspace.ts';
 import { taskTools } from './tools/tasks.ts';
 import { attachmentTools } from './tools/attachments.ts';
 import { planningTools } from './tools/planning.ts';
+import { ruleTools } from './tools/rules.ts';
 import { configTools } from './tools/config.ts';
 import { pageTools } from './tools/pages.ts';
 import { kpiTools } from './tools/kpis.ts';
@@ -70,6 +71,7 @@ const TOOLS: ToolDef[] = [
   ...taskTools,
   ...attachmentTools,
   ...planningTools,
+  ...ruleTools,
   ...configTools,
   ...pageTools,
   ...kpiTools,

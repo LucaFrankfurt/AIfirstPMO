@@ -1,110 +1,132 @@
 ---
-title: Rules
-description: When something happens to a task, file work for the people who need to know — addressed by role rather than by name, and unable to run away.
+title: Rules and buttons
+description: The small steps nobody should have to remember, done by themselves when something happens, or in one press when you decide.
 sidebar:
   order: 3
 ---
 
-*Settings → Templates & rules.* A rule watches for one thing happening and files a
-[template](/automation/templates/) for you.
+*Settings → Templates & rules*, or the settings of a project.
 
-The one everybody wants: **when a task enters review, ask somebody for feedback.** Every new
-project starts with exactly that, switched on.
+A **rule** does something by itself when something happens. A **button** does the same when somebody
+presses it. Every member can write both.
 
-## What a rule is made of
+## Starting one
+
+Press *New rule* and take a suggestion. It is filled in with your own columns, and you change what does
+not fit. Every rule has the same three parts:
 
 | | |
 |---|---|
-| **Scope** | One project, or the whole workspace so every project behaves the same |
-| **When** | A task enters a named state · a task enters a state *group* · a task is created · a task is due in *n* days · a page is edited · somebody comments |
-| **What it does** | File a task from a template, or change the priority of the task it watched |
-| **File this** | Which template |
-| **Give it to** | A list of selectors — see below |
-| **How many** | One task with everybody on it, or one task each |
-| **Link back** | *relates to*, *blocks*, … or nothing |
-| **At most once** | Off by default, so a second review round asks again |
-| **Also apply to generated tasks** | Off by default, so a rule cannot feed itself |
+| **When** | One thing that happens: a task enters a column, somebody is put on it, it has waited three days, its date is near or past |
+| **Only if** | Which tasks it is about: urgent ones, the ones nobody is on, the ones with a label. Leave it out and it counts for all of them |
+| **Then** | The steps, in order: move it, put somebody on it, set a date, add a label, tell somebody, write a comment, create another task |
 
-## Who gets it
+Under the form stands the whole rule as a sentence. **Read it before you save.** The list shows the same
+sentence afterwards.
 
-Recipients are **selectors, not names**. A rule that says *whoever leads the project* keeps
-meaning that after the lead changes; a stored name does not.
+*Try it on a task* shows which conditions fit and what would happen. Nothing is changed and nobody is
+told.
 
-| Selector | Resolves to |
-|---|---|
-| A named person | Exactly them |
-| Whoever is on the task | The source task's assignees |
-| Whoever created the task | Its author |
-| Whoever triggered it | The person whose change fired the rule |
-| The project lead | The target project's lead |
-| Everyone in a team | That team's members |
-| Everyone with a role | Everybody who is owner, admin or member |
+## Some that earn their place
 
-Several combine and the result is de-duplicated, so *the lead and the design team* is one rule,
-not two. Two things then narrow it:
+- **Review waiting.** After three days in review, tell the reviewer, or the project lead if there is none.
+- **Whoever starts it is on it.** When a task goes into progress and nobody is on it, it gets whoever
+  moved it.
+- **Two days overdue.** Tell whoever is on it and the project lead.
+- **[Bug] in the title becomes a label**, so a filter finds it.
 
-- **Skip whoever triggered it** — on by default, because you rarely review your own work. Asking
-  for the actor *explicitly* wins over this, so the two settings cannot contradict each other.
-- **Anyone who cannot see the project the task lands in is dropped.** A rule is not a way around
-  a private project.
+Every new project starts with one: when a task enters review, its lead is asked for feedback with a task
+of their own. Switch it off if you do not need it.
 
-If nobody is left, the rule files nothing and **says so in its log**, rather than creating a
-ticket nobody is on. On a one-person workspace the seeded review rule therefore does nothing at
-all, correctly, and the log explains it.
+## Who
 
-## Placeholders
+Name people by what they are to the task: whoever is on it, the project lead, the reviewer, a team. The
+rule goes on meaning the right person after somebody changes jobs, and a name does not.
 
-A template's title and description may refer to the task that triggered the rule:
+*Whoever is on it, otherwise the project lead* is the one to reach for. A lot of open work has nobody on
+it, and that is the work that needs somebody told.
+
+Anybody who cannot open the project is left out. If that leaves nobody, the rule does nothing and its log
+says so.
+
+## Buttons
+
+*New button.* It appears on the tasks its conditions fit, and does all its steps in one press.
+
+A button can ask something first. *Accept* asks who takes it, moves the task to where it gets built and
+puts them on it. *Reject* asks for the reason, writes it down as a comment and closes the task.
+
+You are the one who presses it, so it can do what you can do and no more. What it changes on the task can
+be undone, and works without a connection. A message it has sent cannot be taken back.
+
+## Names in a text
+
+A message, a comment or a [template](/automation/templates/) can name what it is about. The editor offers
+the names under the text, and these are the ones for a task:
 
 | | |
 |---|---|
 | `{identifier}` | `WEB-42` |
-| `{title}` | The source task's title |
-| `{project}` | Its project's name |
-| `{actor}` | Who caused the trigger |
-| `{state}` | The state it entered |
+| `{title}` | Its title |
+| `{project}` | Its project |
+| `{state}` | The column it is in |
+| `{actor}` | Who set it off |
 | `{url}` | A link straight to it |
+| `{days}` | For a rule about time: how many |
 
-Anything else is left as written rather than turned into a hole.
+## When a rule does nothing
 
-## The log
-
-Every decision a rule makes is written down, **including the decisions to do nothing**, under
-**Log** beside the rule:
+Open **Log** in its menu. Every run is there, also the ones that did nothing, with the reason:
 
 | It says | It means |
 |---|---|
-| *filed WEB-43* | It worked |
-| *nobody to give it to* | Every selector resolved to nobody, or to people who cannot see the project |
-| *already done for this task* | *At most once* is on and it has run before |
-| *that task came from a rule* | The trigger was a generated task |
-| *the template is gone* | Somebody deleted it |
+| *did not fit* | The task did not meet a condition, and it says which |
+| *nobody to give it to* | Nobody it names is there, or can open the project |
+| *once per task, and it had run before* | *Only once for each task* is on |
+| *a rule created this task* | This rule creates tasks, and leaves alone the ones a rule created |
+| *another rule had already moved it* | The first of the two in the list did |
 
-This is the first place to look when a rule seems quiet. It is almost always the second row.
+If a rule fails five times in a row it is switched off, and whoever saved it last is told. The same happens
+when a column or a template it needs is deleted. What you were doing when it failed is not affected: your
+card moves.
 
-## Why it cannot run away
+## When it does too much
 
-Three guards, because a rule engine that files tasks about its own tasks is worse than no rule
-engine:
+Rules can set each other off, and that ends by itself. For one change of yours, a rule runs once on a task,
+a task is moved once, and the first rule in the list is the one that moves it. Change the order in the
+rule's menu.
 
-1. Tasks a rule created are **recognisable**, and rules skip them unless you deliberately turn
-   *also apply to generated tasks* on.
-2. A **depth counter stops any chain at three**, even if you do turn that on.
-3. *Entering in progress* fires only when the **group** actually changes, so moving a task
-   between two different in-progress states is not entering it a second time.
+*What it said before*, in the same menu, brings back an earlier version. *Deleted lately*, at the bottom of
+the page, brings back a rule somebody deleted.
 
-## Two limits worth knowing
+## Rules about time
 
-**Rules run on the server.** A change you make offline fires its rule when your device syncs, not
-before — so a feedback task appears a moment after the board move reaches the server, not on the
-device that made it.
+*Two days before it is due*, *three days in review*, *untouched for two weeks*. The server looks once an
+hour.
 
-**A rule can change the task it watched, but only its priority.** Setting the state is
-deliberately not offered: a rule that moves a task can trigger a rule that moves it back, and two
-rules editing one row is a merge problem rather than a feature.
+When you save one, it counts the tasks that fit already and asks whether to take them as well. It starts
+from now on unless you say so, or a new rule about overdue work would write to everybody about last spring.
 
-:::tip[The due-date trigger is a clock]
-*Due in n days* is swept once a day and records the day it ran, so restarting the server does not
-re-fire it. *Skip whoever triggered it* does not apply — nobody did — because excluding the actor
-there would exclude the task's creator, usually the only recipient such a rule has.
+## For every project
+
+A rule can apply to one project or to all of them. For all of them, a column means the column of that name
+in each project, and a project that has none is left alone. Such a rule is changed by whoever wrote it, or
+by an administrator.
+
+A **private project** is left out until somebody in it lets the rule in, in the project's settings. When the
+rule is changed, it needs a new yes.
+
+## Where the messages go
+
+To the inbox, and from there to Telegram, phones and email as the project decides in its settings. What
+reaches you is yours to say: *Settings → Notifications → Messages from rules*.
+
+## From an assistant
+
+[An assistant](/beyond/assistant/) can write a rule for you, and it is saved switched off. The list says
+*Drafted by an assistant, not on yet*. Read the sentence, and switch it on if it is what you meant.
+
+:::note[Rules run on the server]
+A change you make offline sets its rules off when your device syncs, so what they do appears a moment
+later. A button works on the train.
 :::

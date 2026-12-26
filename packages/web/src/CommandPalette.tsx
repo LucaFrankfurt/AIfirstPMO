@@ -1,9 +1,10 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { asIdentifier, matchesTerms, pageExcerpt, parseTerms, pathOf } from '@kolibri/shared';
+import { asIdentifier, matchesTerms, pageExcerpt, parseTerms, pathOf, RULE_VERSION } from '@kolibri/shared';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { useNavigate } from 'react-router-dom';
 import { byId, list, useQuery } from './kernel/sync/store';
 import { createPage } from './kernel/sync/mutations';
+import { useActiveProject } from './kernel/design-system/active-project';
 import { useOpenTask } from './kernel/design-system/navigation';
 import { DESTINATIONS, enabled } from './kernel/design-system/nav';
 import { useCanWrite, useFeatures, useMe, useSession } from './kernel/identity/session';
@@ -12,6 +13,9 @@ import { useRecents } from './kernel/search/recents';
 import { Icon } from './kernel/design-system/ui/icon';
 import { StateDot } from './kernel/design-system/ui/marks';
 import { ProjectMark } from './kernel/design-system/ui/project-mark';
+import { builtIn } from './modules/automation/built';
+import { openRule } from './modules/automation/host-events';
+import { useMayEdit } from './modules/automation/use-may-edit';
 import { stateOf } from './modules/work/task-parts';
 
 interface Command {
@@ -62,6 +66,10 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   const projects = useQuery(() => list('project', (p) => p.workspace_id === workspaceId), [workspaceId]);
   const pages = useQuery(() => list('page', (p) => p.workspace_id === workspaceId && !p.archived), [workspaceId]);
 
+  const mayEdit = useMayEdit();
+  const built = useQuery(() => builtIn(workspaceId, mayEdit), [workspaceId, mayEdit]);
+  const activeProject = useActiveProject();
+
   const recents = useRecents(workspaceId, RECENT);
 
   const commands = useMemo<Command[]>(() => {
@@ -85,6 +93,14 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
           run: () => {
             navigate(`/pages/${createPage({ title: t('common.untitled') }, me)}`);
             onClose();
+          },
+        },
+        {
+          id: 'new-rule', section: 'palette.actions' as const, mark: icon('bolt'), title: t('rule.new'),
+          // For the project somebody is in, as a new task is.
+          run: () => {
+            onClose();
+            openRule({ seed: { project_id: activeProject ?? null, definition: { v: RULE_VERSION, when: { on: 'entered' }, if: [], then: [], options: {} } } });
           },
         },
       ] : []),
@@ -153,6 +169,15 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
         run: go(`/pages/${page.id}`),
       }));
 
+    const builtCommands = built.filter((entry) => match(entry.name)).slice(0, 8).map((entry) => ({
+      id: entry.id,
+      section: 'palette.rules' as const,
+      mark: entry.icon || icon(entry.what === 'rule' ? 'bolt' : 'agenda'),
+      title: entry.name,
+      hint: entry.project ? projects.find((project) => project.id === entry.project)?.key : undefined,
+      run: entry.open ? () => { onClose(); entry.open!(); } : go('/settings?tab=automation'),
+    }));
+
     // The palette answers from the local cache, which is fast and does not
     // know what is inside a description or a comment. Rather than end at "no
     // match", it hands the same words to the search screen, which does.
@@ -192,11 +217,12 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       ...taskCommands,
       ...projectCommands,
       ...pageCommands,
+      ...builtCommands,
       ...actions.filter((command) => match(command.title)),
       ...navigation.filter((command) => match(command.title)),
       ...fullText,
     ];
-  }, [query, tasks, projects, pages, recents, navigate, openTask, onClose, t, has, canWrite, me]);
+  }, [query, tasks, projects, pages, built, recents, navigate, openTask, onClose, t, has, canWrite, activeProject, me]);
 
   useEffect(() => setActive(0), [query]);
 
