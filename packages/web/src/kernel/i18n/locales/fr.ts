@@ -61,6 +61,7 @@ export const fr: Catalogue = {
   'error.reviewerOutside': 'Cette personne ne peut pas ouvrir ce projet, la relecture n’a donc été demandée à personne',
   'error.columnNeeds': 'La colonne demande quelque chose que cette tâche n’a pas encore. La modification a été annulée',
   'error.columnNeedsForbidden': 'Seuls le responsable du projet ou un administrateur peuvent dire ce qu’il faut à une tâche pour entrer dans une colonne. La modification a été annulée',
+  'error.filedAtStart': 'La colonne n’a pas accepté cette tâche. Elle se trouve là où commencent les nouvelles tâches. Tout le reste est enregistré',
   'error.addressRefused': 'Un message à cette adresse est déjà revenu, rien n’a donc été envoyé',
   'error.notFound': 'Introuvable — peut-être a-t-il été supprimé',
   'error.tooLarge': 'C’est trop volumineux pour le serveur',

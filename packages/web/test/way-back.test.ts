@@ -21,7 +21,7 @@ const { server } = await import('../../server/src/index.ts');
 const { get, run } = await import('../../server/src/kernel/platform/db/index.ts');
 const store = await import('../src/kernel/sync/store');
 const sync = await import('../src/kernel/sync/sync');
-const { comment, moveTasksToProject, update, updateTasks } = await import('../src/kernel/sync/mutations');
+const { comment, createTask, moveTasksToProject, update, updateTasks } = await import('../src/kernel/sync/mutations');
 const { gate } = await import('../src/modules/planning/needs');
 const { workListTasks } = await import('../src/modules/work/visible');
 
@@ -89,6 +89,24 @@ describe('offline, in the order it was done', () => {
     assert.deepEqual(refused(), [], 'nothing of it is refused');
     assert.equal(onServer(id).state_id, p.s['In Progress'], 'it stands where it was put');
     assert.equal(row(id).state_id, p.s['In Progress']);
+  });
+});
+
+describe('a task written into a column that has begun to refuse', () => {
+  it('is there after all, where new tasks start, and whoever wrote it is told', async () => {
+    const p = await project('Train', 'TRN');
+    await sync.pull();
+    net.online = false;
+    const id = createTask({ project_id: p.id, title: 'Written on the train', description: 'Two hours of notes', state_id: p.s['In Progress'] }, ada);
+    comment({ task_id: id }, 'and a comment', ada);
+    await call(`/api/states/${p.s['In Progress']}`, { needs: ['assignee'], needs_mode: 'refuse' }, 'PATCH');
+    await online();
+    assert.equal(onServer(id).description, 'Two hours of notes');
+    assert.deepEqual([row(id).state_id, row(id).identifier], [p.s.Backlog, onServer(id).identifier], 'and the screen says the same');
+    assert.equal(store.list('comment', (one) => one.task_id === id).length, 1);
+    const [kept, ...more] = sync.getStatus().rejected;
+    assert.deepEqual([kept.patch, more], [{ state_id: p.s['In Progress'] }, []], 'the column is all that was not saved');
+    assert.match(kept.reason, /where new tasks start/);
   });
 });
 

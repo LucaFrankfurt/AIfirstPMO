@@ -34,8 +34,10 @@ import { hasFeature } from '../../kernel/platform/features.ts';
  * Whoever acted is left out, and which question that is depends on the branch:
  * `didItThemselves` where something is put on somebody or happens to their
  * work, the plain actor where it does not. `audience.ts` says why.
+ *
+ * `only` narrows it to some of the people it would tell; see `tellUnheard`.
  */
-function notify(entity: EntityName, row: Row, before: Row | undefined, changed: Record<string, unknown>, opts: WriteOpts): void {
+function notify(entity: EntityName, row: Row, before: Row | undefined, changed: Record<string, unknown>, opts: WriteOpts, only?: Set<string>): void {
   if (!isNews(opts)) return;
   const targets = new Map<string, { kind: string; title: (t: Translator) => string; body: string | null; channelId?: string; conversationId?: string }>();
 
@@ -296,6 +298,7 @@ function notify(entity: EntityName, row: Row, before: Row | undefined, changed: 
    */
   const subject = entity === 'page' || entity === 'task' || entity === 'comment' ? entity : null;
   for (const [userId, payload] of targets) {
+    if (only && !only.has(userId)) continue;
     // `aboutChat` asked its own question: about the chat, which is what it opens.
     if (subject && !payload.conversationId && !canSeeSubject(userId, subject, String(row.id))) continue;
     const t = translatorFor(userId);
@@ -322,6 +325,29 @@ function notify(entity: EntityName, row: Row, before: Row | undefined, changed: 
       actorId: faceFor(userId, opts),
     });
   }
+}
+
+/**
+ * What a reviewer wrote on sending work back, for whoever is on the task and
+ * did not hear it with the move.
+ *
+ * Asked once the whole push is through, because the move comes after the
+ * sentence and may be refused, or never come: the column began to ask for
+ * something, or is somebody else's to fill by now. The comment stands then, and
+ * its words would have reached everybody but the people they were meant for.
+ */
+export function tellUnheard(commentId: string): void {
+  const said = get<Row>(`SELECT * FROM comments WHERE id = ? AND deleted_at IS NULL`, commentId);
+  const task = said?.task_id ? get<Row>(`SELECT assignees FROM tasks WHERE id = ?`, said.task_id) : undefined;
+  if (!said || !task) return;
+  const unheard = parseIds(task.assignees).filter((userId) => !get(
+    `SELECT 1 FROM notifications WHERE user_id = ? AND task_id = ? AND kind = 'sent_back' AND created_at >= ?`,
+    userId, said.task_id, said.created_at,
+  ));
+  if (!unheard.length) return;
+  notify('comment', said, undefined, { body: said.body }, {
+    workspaceId: String(said.workspace_id), actorId: String(said.author_id ?? ''), hlc: '',
+  }, new Set(unheard));
 }
 
 /**

@@ -45,6 +45,7 @@ const BY_CODE: Partial<Record<string, TranslationKey>> = {
   reviewer_outside: 'error.reviewerOutside',
   column_needs: 'error.columnNeeds',
   column_needs_forbidden: 'error.columnNeedsForbidden',
+  filed_at_start: 'error.filedAtStart',
   address_refused: 'error.addressRefused',
 };
 

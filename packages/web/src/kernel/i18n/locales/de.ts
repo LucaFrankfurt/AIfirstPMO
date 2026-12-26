@@ -54,6 +54,7 @@ export const de: Catalogue = {
   'error.reviewerOutside': 'Diese Person kann das Projekt nicht öffnen, deshalb wurde niemand um eine Prüfung gebeten',
   'error.columnNeeds': 'Die Spalte verlangt etwas, das der Aufgabe noch fehlt. Die Änderung wurde zurückgenommen',
   'error.columnNeedsForbidden': 'Nur die Projektleitung oder Admins können sagen, was eine Aufgabe für eine Spalte braucht. Die Änderung wurde zurückgenommen',
+  'error.filedAtStart': 'Die Spalte hat diese Aufgabe nicht angenommen. Sie steht jetzt dort, wo neue Aufgaben anfangen. Alles andere ist gespeichert',
   'error.addressRefused': 'Mails an diese Adresse sind schon einmal zurückgekommen, deshalb wurde nichts verschickt',
   'error.notFound': 'Nicht gefunden — vielleicht wurde es gelöscht',
   'error.tooLarge': 'Das ist zu groß für den Server',

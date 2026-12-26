@@ -158,15 +158,13 @@ const forget = () => run(`DELETE FROM notifications`);
 
 /** What a device sends when somebody presses "Send back": the sentence and the move, both marked. */
 const device = new Clock('phone');
+const marked = (entity: string, entityId: string, fields: Record<string, unknown>) =>
+  ({ id: crypto.randomUUID(), entity, entityId, op: 'upsert', patch: fields, hlc: device.now(), button: SENT_BACK });
+const pushAs = (who: Person, mutations: unknown[]) => call(who, '/api/sync/push', { workspaceId: ws, clientId: 'phone', mutations });
 async function sendBack(who: Person, task: any, sentence: string, to: Record<string, unknown>): Promise<any> {
-  const mutation = (entity: string, entityId: string, fields: Record<string, unknown>) =>
-    ({ id: crypto.randomUUID(), entity, entityId, op: 'upsert', patch: fields, hlc: device.now(), button: SENT_BACK });
-  const answer = await call(who, '/api/sync/push', {
-    workspaceId: ws, clientId: 'phone',
-    mutations: [
-      mutation('comment', crypto.randomUUID(), { task_id: task.id, body: sentence, author_id: who.id }), mutation('task', task.id, to),
-    ],
-  });
+  const answer = await pushAs(who, [
+    marked('comment', crypto.randomUUID(), { task_id: task.id, body: sentence, author_id: who.id }), marked('task', task.id, to),
+  ]);
   assert.deepEqual(answer.rejected, []);
   return answer;
 }
@@ -301,6 +299,33 @@ describe('sent back', () => {
     forget();
     await sendBack(grace, it_, 'Not yet', { state_id: its['In Progress'], reviewer_id: null });
     assert.deepEqual(heard(lin).map((one) => [one.kind, one.body]), [['sent_back', 'Not yet']]);
+  });
+
+  it('reaches whoever is on it when the move beside it is refused, once', async () => {
+    const it_ = await make({ state_id: states['In Review'], assignees: [lin.id, grace.id], reviewer_id: grace.id });
+    forget();
+    // Since Grace last saw the board, work in progress has become the administrators' to hand out.
+    await call(ada, `/api/states/${states['In Progress']}`, { allowed_roles: ['admin'] }, 'PATCH');
+    try {
+      const both = [
+        marked('comment', crypto.randomUUID(), { task_id: it_.id, body: 'The totals are wrong', author_id: grace.id }),
+        marked('task', it_.id, { state_id: states['In Progress'] }),
+      ];
+      assert.equal((await pushAs(grace, both)).rejected.length, 1);
+      // The answer got lost on the way, so the device sends it again.
+      await pushAs(grace, both);
+      assert.deepEqual(heard(lin).map((one) => [one.kind, one.body]), [['comment', 'The totals are wrong']]);
+      assert.deepEqual([heard(ada).length, heard(grace).length], [1, 0], 'who filed it heard of the comment, who wrote it did not');
+    } finally {
+      await call(ada, `/api/states/${states['In Progress']}`, { allowed_roles: [] }, 'PATCH');
+    }
+  });
+
+  it('reaches them too when a device marks a sentence and moves nothing', async () => {
+    const it_ = await make({ state_id: states['In Progress'], assignees: [lin.id] });
+    forget();
+    await pushAs(grace, [marked('comment', crypto.randomUUID(), { task_id: it_.id, body: 'Quietly, @lin', author_id: grace.id })]);
+    assert.deepEqual(heard(lin).map((one) => [one.kind, one.body]), [['mention', 'Quietly, @lin']]);
   });
 
   it('an ordinary comment and an ordinary move are two things, as they were', async () => {

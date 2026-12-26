@@ -15,13 +15,14 @@ import {
   type PushRequest,
   type PushResponse,
 } from '@kolibri/shared';
-import { all, constraintFailure, currentSeq, get, run, tx, type Row } from '../../platform/db/index.ts';
+import { all, constraintFailure, currentSeq, get, run, savepoint, tx, type Row } from '../../platform/db/index.ts';
 import { hasRole, requireAuth, requireWorkspace } from '../../identity/auth.ts';
 import { badRequest, forbidden, HttpError, notFound, readJson, type Ctx, type Router } from '../../platform/http.ts';
-import { canSeeProject, serializeFor, visiblePageSql, visibleProjectsSql, visibleTaskSql, writeEntity, type Cause } from '../../write-path/repo.ts';
+import { canSeeProject, serializeFor, visiblePageSql, visibleProjectsSql, visibleTaskSql, writeEntity, type Cause, type WriteResult } from '../../write-path/repo.ts';
 import { serverClock } from '../../write-path/bootstrap.ts';
 import { subscribe, subscribeUser, type BusEvent } from '../../platform/bus.ts';
 import { snapshot, subscribePresence, touch, visiblePeople } from '../../../modules/chat/presence.ts';
+import { tellUnheard } from '../../../modules/notifications/effects.ts';
 import { openEnvironmentSql } from '../../../modules/secrets/rules/environments.ts';
 
 /** Activities are history, not state: they are read on demand, never mirrored. */
@@ -607,29 +608,36 @@ export function registerSyncRoutes(router: Router): void {
     const accepted: string[] = [];
     const rejected: PushResponse['rejected'] = [];
     const patched: ChangeSet = {};
+    // What reviewers wrote on sending work back, which is told with the move beside it.
+    const sentences: string[] = [];
+    const refuse = (id: string, err: unknown): void => {
+      const status = err instanceof HttpError ? err.status : constraintFailure(err) ? 400 : 500;
+      rejected.push({
+        id, reason: err instanceof Error ? err.message : 'failed', status,
+        ...(err instanceof HttpError && err.code ? { code: err.code } : {}),
+      });
+    };
 
     for (const mutation of body.mutations) {
       try {
         if (guest && !isGuestWritable(mutation?.entity as EntityName)) {
           throw forbidden('Guests cannot modify this workspace');
         }
-        const result = applyMutation(mutation, workspaceId, auth.userId, body.clientId);
-        accepted.push(mutation.id);
-        if (result) {
+        const { row, created, short } = applyMutation(mutation, workspaceId, auth.userId, body.clientId);
+        if (short) refuse(mutation.id, short);
+        else accepted.push(mutation.id);
+        if (row) {
           const list = ((patched as Record<string, Row[]>)[mutation.entity] ??= []);
-          list.push(result);
+          list.push(row);
         }
+        if (created && mutation.entity === 'comment' && mutation.button === SENT_BACK) sentences.push(mutation.entityId);
       } catch (err) {
-        const status = err instanceof HttpError ? err.status : constraintFailure(err) ? 400 : 500;
         // `mutation?.`: one malformed entry is rejected on its own rather than failing the batch.
-        rejected.push({
-          id: mutation?.id,
-          reason: err instanceof Error ? err.message : 'failed',
-          status,
-          ...(err instanceof HttpError && err.code ? { code: err.code } : {}),
-        });
+        refuse(mutation?.id, err);
       }
     }
+    // The move may have been refused, and the sentence stands all the same.
+    for (const id of sentences) tellUnheard(id);
 
     const response: PushResponse = { accepted, rejected, patched, cursor: currentSeq() };
     return response;
@@ -744,14 +752,23 @@ function pressed({ button, entity, entityId, patch }: Mutation, workspaceId: str
   return own ? { cause: { door: 'button', ref: String(rule.id), name: String(rule.name) } } : {};
 }
 
-export function applyMutation(mutation: Mutation, workspaceId: string, actorId: string, clientId?: string): Row | null {
+interface Applied {
+  /** What the server settled, for the device to take over. */
+  row: Row | null;
+  /** Whether it made the row, now and not with an earlier copy of the same push. */
+  created?: boolean;
+  /** The part of the change that was refused, where the rest of it was taken. */
+  short?: HttpError;
+}
+
+function applyMutation(mutation: Mutation, workspaceId: string, actorId: string, clientId?: string): Applied {
   if (!mutation?.id || !mutation.entity || !mutation.entityId) throw badRequest('Malformed mutation');
   const def = entityDef(mutation.entity);
   if (!def) throw badRequest(`Unknown entity ${mutation.entity}`);
 
   return tx(() => {
     const seen = get(`SELECT id FROM applied_mutations WHERE id = ?`, mutation.id);
-    if (seen) return null; // retried push, already applied
+    if (seen) return { row: null }; // retried push, already applied
     run(`INSERT INTO applied_mutations (id, workspace_id, applied_at) VALUES (?, ?, ?)`, mutation.id, workspaceId, Date.now());
 
     if (def.readOnly && !(mutation.entity === 'notification')) throw forbidden(`${mutation.entity} is read-only`);
@@ -776,19 +793,52 @@ export function applyMutation(mutation: Mutation, workspaceId: string, actorId: 
     const hlc = serverClock.admit(mutation.hlc, STAMP_LEEWAY);
     if (!hlc) throw badRequest('Malformed hlc');
 
-    const { row, forced } = writeEntity(entity, mutation.entityId, mutation.patch ?? {}, {
+    const { written: { row, forced, created }, short } = filed(entity, existing, mutation.patch ?? {}, (patch) => writeEntity(entity, mutation.entityId, patch, {
       workspaceId,
       actorId,
       hlc,
       op: mutation.op === 'delete' ? 'delete' : 'upsert',
       origin: clientId,
       ...pressed(mutation, workspaceId, actorId),
-    });
+    }));
 
     // What the server settled goes back as it is, past `serializeFor` — so a
     // secret minted on create is taken out here, or the device that made a
     // webhook keeps its signing key with the row.
     for (const field of def.secret ?? []) delete forced[field];
-    return Object.keys(forced).length ? { id: row.id, ...forced, seq: row.seq, updated_at: row.updated_at } : null;
+    return {
+      row: Object.keys(forced).length ? { id: row.id, ...forced, seq: row.seq, updated_at: row.updated_at } : null,
+      created, ...(short ? { short } : {}),
+    };
   });
+}
+
+/**
+ * Write it, and do not lose a new task over the column it was written into.
+ *
+ * On a train somebody writes two hours of notes into *In Progress*, and
+ * meanwhile the column has begun to ask for somebody on the task, or to be
+ * the administrators' to fill. Refused, the task and every comment on it were
+ * gone from the device but for a line in the list of refused changes. A move
+ * that is refused leaves the task where it was. A new one has nowhere to be
+ * left, so it goes where new tasks start, and the device is told that the
+ * column is the one thing it did not get.
+ */
+function filed(
+  entity: EntityName, existing: Row | undefined, patch: Record<string, unknown>, write: (patch: Record<string, unknown>) => WriteResult,
+): { written: WriteResult; short?: HttpError } {
+  if (entity !== 'task' || existing || !patch.state_id) return { written: write(patch) };
+  try {
+    return { written: savepoint(() => write(patch)) };
+  } catch (error) {
+    if (!(error instanceof HttpError)) throw error;
+    const { state_id: _column, ...rest } = patch;
+    try {
+      const written = savepoint(() => write(rest));
+      return { written, short: new HttpError(409, `${error.message}, so the task was filed where new tasks start`, 'filed_at_start') };
+    } catch {
+      // It was not about the column, or there is no other one for it either.
+      throw error;
+    }
+  }
 }

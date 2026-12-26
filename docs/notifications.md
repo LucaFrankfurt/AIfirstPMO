@@ -49,6 +49,7 @@ to review once it is ready"* while it is still being worked on, and *"Waiting fo
 time it reaches the review column after that. Whoever puts themselves down for it hears nothing. When
 the reviewer sends it back, their sentence is written as a comment and the people on the task get one
 notice, `sent_back`, with the sentence in it, instead of a comment and a move one after the other.
+Where the move is refused, because the column has become somebody else's to fill, they hear of the comment.
 Everybody else who follows the task hears of the comment as usual.
 
 **What a rule says goes where its project wants it**, and "important" is not asked. That list knows a

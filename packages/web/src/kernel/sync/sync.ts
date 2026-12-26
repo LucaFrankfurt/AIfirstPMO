@@ -464,7 +464,10 @@ async function push(): Promise<void> {
     if (declined.length) {
       await keepRejected(batch.flatMap((mutation) => {
         const refusal = declined.find((r) => r.id === mutation.id);
-        return refusal === undefined ? [] : [{ ...mutation, reason: refusalText(currentLocale(), refusal) }];
+        if (refusal === undefined) return [];
+        // A new task that was taken, but for the column: that is all there is to keep of it.
+        const patch = refusal.code === 'filed_at_start' ? { state_id: mutation.patch.state_id } : mutation.patch;
+        return [{ ...mutation, patch, reason: refusalText(currentLocale(), refusal) }];
       }), db);
     }
     const done = new Set([...response.accepted, ...declined.map((r) => r.id)]);

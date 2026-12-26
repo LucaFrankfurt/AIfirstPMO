@@ -204,6 +204,33 @@ describe('a column that says what it needs', () => {
     assert.equal((await raw(lin, `/api/tasks/${mine.id}`, { state_id: mine.state_id, assignees: [] }, 'PATCH')).status, 409, 'moved back, it is asked like any other');
   });
 
+  it('keeps a task a device wrote there while it asked for nothing, and says where it went', async () => {
+    const p = await project();
+    await column(p.states['In Progress'], { needs: ['assignee'], needs_mode: 'refuse' });
+    await column(p.states['In Review'], { allowed_roles: ['admin'] });
+    for (const name of ['In Progress', 'In Review']) {
+      const id = `train-${p.key}-${name}`;
+      const clock = new Clock('train');
+      const answer = await api(lin, '/api/sync/push', {
+        workspaceId: ws, clientId: 'train',
+        mutations: [
+          { id: `${id}-1`, entity: 'task', entityId: id, op: 'upsert', patch: { project_id: p.id, title: 'Written on the train', description: 'Two hours of notes', state_id: p.states[name] }, hlc: clock.now() },
+          { id: `${id}-2`, entity: 'comment', entityId: `${id}-c`, op: 'upsert', patch: { task_id: id, body: 'and a comment' }, hlc: clock.now() },
+        ],
+      });
+      assert.deepEqual(answer.rejected.map((one: any) => [one.id, one.status, one.code]), [[`${id}-1`, 409, 'filed_at_start']]);
+      assert.deepEqual([at(id), get<any>(`SELECT description FROM tasks WHERE id = ?`, id).description], ['Backlog', 'Two hours of notes']);
+      const settled = answer.patched.task.find((row: any) => row.id === id);
+      assert.deepEqual([settled.state_id, settled.identifier], [p.states.Backlog, get<any>(`SELECT identifier FROM tasks WHERE id = ?`, id).identifier]);
+      assert.equal(get<any>(`SELECT count(*) AS n FROM comments WHERE task_id = ?`, id).n, 1);
+    }
+    const numbers = all<any>(`SELECT number FROM tasks WHERE project_id = ? ORDER BY number`, p.id).map((row) => row.number);
+    assert.deepEqual(numbers, [1, 2], 'and the refusal costs no number');
+    // What was wrong besides the column is still refused, in its own words.
+    const wrong = await push(lin, `wrong-${p.key}`, { project_id: p.id, title: 'No', state_id: p.states['In Progress'], priority: 'whenever' });
+    assert.match(wrong.rejected[0].reason, /priority/);
+  });
+
   it('lets an import through: what it brings was true somewhere else', async () => {
     const p = await project();
     for (const id of Object.values(p.states)) await column(id, { needs: ['assignee'], needs_mode: 'refuse' });
