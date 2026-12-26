@@ -373,6 +373,9 @@ for (const [table, column, definition] of [
   // From when on a mail in each folder is news. Null on every mailbox before
   // it, which the next poll fills in.
   ['mailboxes', 'folders_since', 'TEXT'],
+  // When the owner last heard that it is behind, or over. Null is "not lately".
+  ['kpis', 'standing_told_at', 'INTEGER'],
+  ['budgets', 'standing_told_at', 'INTEGER'],
 ] as const) {
   const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
   if (!columns.some((c) => c.name === column)) {
@@ -702,6 +705,8 @@ let depth = 0;
 let points = 0;
 /** What the open transaction will do once it can no longer be taken back. */
 let due: (() => void)[] = [];
+/** What it will look at once, when everything is written, by what it is about. */
+let closing = new Map<string, () => void>();
 
 /**
  * Do this once the transaction has committed — or now, when none is open.
@@ -719,15 +724,43 @@ export function afterCommit(fn: () => void): void {
   else due.push(fn);
 }
 
+/**
+ * Do this at the end of the transaction, still inside it, and once for each `key`
+ * — or now, when none is open.
+ *
+ * For a question about many rows that every one of them raises: whether a budget
+ * is over its limit is read off all its invoices, and a thousand invoices in one
+ * transaction are one question and not a thousand. The last to ask is the one
+ * who is answered; `yields` leaves the place to whoever asked before. One that
+ * fails is taken back alone and logged, and what was written stands.
+ */
+export function beforeCommit(key: string, fn: () => void, yields = false): void {
+  if (depth === 0) fn();
+  else if (!yields || !closing.has(key)) closing.set(key, fn);
+}
+
+function lookOnce(): void {
+  // Until there is none: what one of them writes may raise the next question.
+  while (closing.size) {
+    const looks = [...closing.values()];
+    closing = new Map();
+    for (const look of looks) {
+      try { savepoint(look); } catch (error) { console.error('[before commit]', error); }
+    }
+  }
+}
+
 /** Runs `fn` in a transaction; nested calls join the outer transaction. */
 export function tx<T>(fn: () => T): T {
   if (depth > 0) return fn();
   depth++;
   due = [];
+  closing = new Map();
   let result: T;
   db.exec('BEGIN IMMEDIATE');
   try {
     result = fn();
+    lookOnce();
     db.exec('COMMIT');
   } catch (err) {
     due = [];
@@ -760,6 +793,7 @@ export function savepoint<T>(fn: () => T): T {
   if (depth === 0) return tx(fn);
   const name = `part_${++points}`;
   const held = due.length;
+  const asked = new Map(closing);
   db.exec(`SAVEPOINT ${name}`);
   try {
     const result = fn();
@@ -769,6 +803,7 @@ export function savepoint<T>(fn: () => T): T {
     db.exec(`ROLLBACK TO ${name}`);
     db.exec(`RELEASE ${name}`);
     due.length = held;
+    closing = asked;
     throw err;
   } finally {
     points--;

@@ -366,8 +366,10 @@ CREATE TABLE IF NOT EXISTS budgets (
   archived     INTEGER NOT NULL DEFAULT 0,
   sort_order   TEXT NOT NULL DEFAULT 'V',
   -- Within its limit or over it when it was last looked at, so that crossing
-  -- it is news once. Server-only; null until somebody has looked.
+  -- it is news once. Server-only; null until somebody has looked. And when it
+  -- was last said: see `mayBeSaid` in `modules/notifications/audience.ts`.
   standing     TEXT,
+  standing_told_at INTEGER,
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL,
   deleted_at   INTEGER,
@@ -955,8 +957,10 @@ CREATE TABLE IF NOT EXISTS kpis (
   archived     INTEGER NOT NULL DEFAULT 0,
   sort_order   TEXT NOT NULL DEFAULT 'V',
   -- On its way or behind its target when it was last looked at — what a
-  -- budget's `standing` is, for the same reason. Server-only.
+  -- budget's `standing` is, for the same reason, and when that was last said.
+  -- Server-only.
   standing     TEXT,
+  standing_told_at INTEGER,
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL,
   deleted_at   INTEGER,

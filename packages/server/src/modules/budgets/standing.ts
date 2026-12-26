@@ -4,23 +4,31 @@
  * What a KPI's `standing` is next door, for money: the last answer is kept
  * beside the row, the owner hears when it turns, and hears again only after
  * the budget has been within its limit in between — because somebody raised
- * it, or an invoice was taken back.
+ * it, or an invoice was taken back — and no more than once a day.
  *
  * Over means what has gone or been promised is more than was approved, or than
  * was planned where nobody has approved anything. Not the forecast, which the
  * list colours by: a forecast is a warning, and this says it has happened.
  */
 import { formatMoney, rollUp, type Budget, type BudgetActual, type BudgetLine } from '@kolibri/shared';
-import { all, get, run, type Row } from '../../kernel/platform/db/index.ts';
+import { all, beforeCommit, get, run, type Row } from '../../kernel/platform/db/index.ts';
 import { hasFeature } from '../../kernel/platform/features.ts';
 import { localeOf, todayFor, translatorFor } from '../../kernel/i18n/i18n.ts';
 import { happened, raise } from '../../kernel/write-path/moments.ts';
 import { canSeeSubject, parseIds, serialize, type WriteOpts } from '../../kernel/write-path/repo.ts';
-import { didItThemselves, faceFor } from '../notifications/audience.ts';
+import { didItThemselves, faceFor, mayBeSaid } from '../notifications/audience.ts';
 import { createNotification } from '../notifications/notify.ts';
 
 const rows = (entity: 'budgetLine' | 'budgetActual', table: string, budgetId: unknown): unknown[] =>
   all<Row>(`SELECT * FROM ${table} WHERE budget_id = ? AND deleted_at IS NULL`, budgetId).map((row) => serialize(entity, row));
+
+/**
+ * Look at one when everything in this transaction is written. See `weighKpiLater`:
+ * a planned line that is deleted lets go of its invoices first, one by one and
+ * as the server, and it is the deletion that took the budget over.
+ */
+export const weighBudgetLater = (id: string, opts: WriteOpts): void =>
+  beforeCommit(`budget:${id}`, () => weighBudget(id, opts), !happened(opts));
 
 /** Look at one, keep the answer, and tell its owner when it has gone over. See `weighKpi`. */
 export function weighBudget(id: string, opts?: WriteOpts, now = Date.now()): void {
@@ -38,9 +46,10 @@ export function weighBudget(id: string, opts?: WriteOpts, now = Date.now()): voi
   if (!limit) return;
   const standing = totals.actual > limit ? 'over' : 'within';
   if (standing === budget.standing) return;
-  run(`UPDATE budgets SET standing = ? WHERE id = ?`, standing, id);
-  if (standing !== 'over' || (opts ? !happened(opts) : !budget.standing)) return;
-  if (!hasFeature(String(budget.workspace_id), 'budget')) return;
+  if (standing === 'over' && !mayBeSaid(budget.standing_told_at, now)) return;
+  const news = standing === 'over' && (opts ? happened(opts) : !!budget.standing) && hasFeature(String(budget.workspace_id), 'budget');
+  run(`UPDATE budgets SET standing = ?, standing_told_at = ? WHERE id = ?`, standing, news ? now : budget.standing_told_at, id);
+  if (!news) return;
 
   const owner = budget.owner_id ? String(budget.owner_id) : null;
   const said = (locale: string) => ({

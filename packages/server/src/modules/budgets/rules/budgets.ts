@@ -10,7 +10,7 @@
 import { type Allocation, BUDGET_STATUS, COST_CATEGORIES, COST_CONFIDENCE, COST_KINDS, COST_RECURRENCES, type EntityName, normaliseAllocations, SPEND_STAGES } from '@kolibri/shared';
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
 import { todayFor } from '../../../kernel/i18n/i18n.ts';
-import { weighBudget } from '../standing.ts';
+import { weighBudgetLater } from '../standing.ts';
 import { type EntityRule, settleProjectScope, writeEntity, type WriteOpts } from '../../../kernel/write-path/repo.ts';
 
 /** The four tables a budget is made of. */
@@ -165,7 +165,7 @@ export const budgetRules = {
   effects(entity, row, before, changed, opts) {
     if (entity === 'budget' && row.deleted_at && !before?.deleted_at) tombstoneBudgetChildren(row, opts);
     if (entity === 'budgetLine' && row.deleted_at && !before?.deleted_at) detachActualsOf(row, opts);
-    // Last, over the rows as they now stand: whether it has gone over its limit.
-    if (entity !== 'budgetScenario') weighBudget(String(entity === 'budget' ? row.id : row.budget_id), opts);
+    // Over the rows as they stand at the end: whether it has gone over its limit.
+    if (entity !== 'budgetScenario') weighBudgetLater(String(entity === 'budget' ? row.id : row.budget_id), opts);
   },
 } satisfies EntityRule;

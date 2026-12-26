@@ -170,6 +170,6 @@ target everybody is working toward and nobody may read is a target in name only.
   no scoring. A KPI here is one number with one direction.
 - **Not a band.** See `direction` above.
 - **Not monitoring.** Its owner is told once when a KPI falls behind its target,
-  and again only after it was back on its line (`modules/kpis/standing.ts`); a
-  rule can wait for the same moment. There are no thresholds to set beside the
+  and again only after it was back on its line, no more than once a day however
+  often it is measured (`modules/kpis/standing.ts`); a rule can wait for the same moment. There are no thresholds to set beside the
   target and nobody is told twice about the same miss.

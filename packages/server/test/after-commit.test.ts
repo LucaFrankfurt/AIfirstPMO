@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import { after, beforeEach, describe, it } from 'node:test';
 
-const { afterCommit, currentSeq, get, run, savepoint, tx, close } = await import('../src/kernel/platform/db/index.ts');
+const { afterCommit, beforeCommit, currentSeq, get, run, savepoint, tx, close } = await import('../src/kernel/platform/db/index.ts');
 const { createNotification, onNotification } = await import('../src/modules/notifications/notify.ts');
 const { currentCause, onCommitted, withCause, writeEntity } = await import('../src/kernel/write-path/repo.ts');
 const { serverClock } = await import('../src/kernel/write-path/bootstrap.ts');
@@ -62,6 +62,43 @@ describe('after the commit', () => {
     });
     assert.equal(scraps(), 1);
     assert.deepEqual(heard, ['next']);
+  });
+});
+
+describe('before the commit', () => {
+  it('looks once for each thing, when everything is written, and what it writes is part of it', () => {
+    const seen: string[] = [];
+    const look = (name: string) => () => { seen.push(`${name} ${scraps()}`); run(`INSERT INTO scraps VALUES ('found')`); };
+    assert.throws(() => tx(() => { beforeCommit('budget', look('a')); throw new Error('back'); }), /back/);
+    tx(() => {
+      for (const name of ['a', 'b', 'c']) {
+        run(`INSERT INTO scraps VALUES (?)`, name);
+        beforeCommit('budget', look(name));
+      }
+      beforeCommit('budget', look('the server'), true);
+      beforeCommit('kpi', look('the server'), true);
+      assert.deepEqual(seen, []);
+    });
+    assert.deepEqual(seen, ['c 3', 'the server 4'], 'by the last to ask, and by one that yields only where nobody did');
+    assert.equal(scraps(), 5);
+    beforeCommit('budget', look('now'));
+    assert.equal(seen.at(-1), 'now 5');
+  });
+
+  it('forgets what a part that failed had asked for, and a look that fails takes back only itself', () => {
+    const seen: string[] = [];
+    tx(() => {
+      run(`INSERT INTO scraps VALUES ('kept')`);
+      beforeCommit('budget', () => seen.push('the person'));
+      assert.throws(() => savepoint(() => {
+        beforeCommit('budget', () => seen.push('the rule'));
+        beforeCommit('kpi', () => seen.push('the rule'));
+        throw new Error('no');
+      }));
+      beforeCommit('page', () => { run(`INSERT INTO scraps VALUES ('half')`); throw new Error('cannot say'); });
+    });
+    assert.deepEqual(seen, ['the person']);
+    assert.equal(scraps(), 1);
   });
 });
 

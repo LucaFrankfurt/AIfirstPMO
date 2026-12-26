@@ -47,6 +47,18 @@ const doorOf = (opts: WriteOpts): Door => opts.cause?.door ?? 'person';
 export const didItThemselves = (userId: string, opts: WriteOpts): boolean =>
   userId === opts.actorId && !ON_BEHALF.has(doorOf(opts));
 
+const A_DAY = 86_400_000;
+
+/**
+ * Whether it may be said again that something has gone over its line.
+ *
+ * A figure that is measured every few minutes and sits on the line goes over it
+ * all day, and each time is a turn for the worse. So it is said once a day at
+ * most. The turn is not lost: whoever holds it back leaves the last answer as it
+ * was, and asks again at the next change or the next hourly look.
+ */
+export const mayBeSaid = (lastTold: unknown, now: number): boolean => !lastTold || now - Number(lastTold) >= A_DAY;
+
 /** Whether a write like this one is told to anybody at all: not through a quiet door, and not as one part of what is told already. */
 export const isNews = (opts: WriteOpts): boolean => !opts.part && !QUIET.has(doorOf(opts));
 

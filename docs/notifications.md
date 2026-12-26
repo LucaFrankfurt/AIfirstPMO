@@ -91,6 +91,12 @@ the row (`standing`), so the news is the difference and not the state: still beh
 server that starts telling people about them does not begin with every miss of the last two years.
 A KPI owner hears at the first step below the line, `at_risk`, and not again at `off_track`.
 
+A figure that is measured every few minutes and sits on its line crosses it all day, so it is said once a
+day at most, to the owner and to the rules that wait for it. A turn that falls into that day is not
+lost: where the figure is still behind once the day is over, it is said then. And a change is weighed when
+all of it is written. Deleting a planned line lets go of its invoices, and what that adds up to is said
+once, as the doing of whoever deleted the line.
+
 Mentions accept what people actually type: `@ada`, `@adalovelace`, `@ada@example.com`. Unknown
 handles are left alone, and mentioning yourself does nothing.
 

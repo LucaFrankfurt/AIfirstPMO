@@ -231,6 +231,7 @@ describe('a KPI', () => {
   const kpi = (extra: Record<string, unknown> = {}) => api(ada, `/api/workspaces/${ws}/kpis`, { name: 'Uptime', unit: 'percent', baseline: 90, cadence: 'yearly', owner_id: lin.id, ...extra });
   const target = (id: string, value: number, due: string | null = null) => api(ada, `/api/workspaces/${ws}/kpi-targets`, { kpi_id: id, value, due_on: due });
   const measure = (id: string, value: number, on = today, who = ada) => api(who, `/api/workspaces/${ws}/kpi-readings`, { kpi_id: id, value, measured_on: on });
+  const aDayLater = (id: string) => run(`UPDATE kpis SET standing_told_at = standing_told_at - 86400000 WHERE id = ?`, id);
 
   it('tells its owner when it falls behind, once, and again only after it was fine in between', async () => {
     const rule = await waiting('kpi_missed');
@@ -246,10 +247,43 @@ describe('a KPI', () => {
     assert.equal(notice.body, 'Measured: 95 %. Target: 99 %.');
     assert.equal(notice.link, `/kpis/${id}`);
     assert.equal(runsOf(rule.id), 1);
+    aDayLater(id);
+    await measure(id, 93);
+    assert.equal(told(lin, 'kpi_missed').length, 1, 'nor a day later');
     await measure(id, 99);
     await measure(id, 93);
     assert.equal(told(lin, 'kpi_missed').length, 2);
     assert.equal(runsOf(rule.id), 2);
+  });
+
+  it('that swings around its line is said once a day, and once more where it ends up behind', async () => {
+    const rule = await waiting('kpi_missed');
+    const { id } = await kpi();
+    await target(id, 99);
+    await measure(id, 99);
+    for (let i = 0; i < 5; i++) { await measure(id, 98); await measure(id, 99); }
+    await measure(id, 98);
+    assert.equal(told(lin, 'kpi_missed').length, 1);
+    assert.equal(runsOf(rule.id), 1);
+    sweep();
+    assert.equal(told(lin, 'kpi_missed').length, 1);
+    sweep(Date.now() + 86_400_000);
+    assert.equal(told(lin, 'kpi_missed').length, 2, 'the turn that was held back is not lost');
+    sweep(Date.now() + 3 * 86_400_000);
+    assert.equal(told(lin, 'kpi_missed').length, 2);
+  });
+
+  it('that falls behind because its milestone was deleted is told to its owner', async () => {
+    const rule = await waiting('kpi_missed');
+    const p = await project();
+    const milestone = await api(ada, `/api/workspaces/${ws}/modules`, { name: 'Launch', project_id: p.id, target_date: addDays(today, 200) });
+    const { id } = await kpi({ baseline: 0 });
+    await api(ada, `/api/workspaces/${ws}/kpi-targets`, { kpi_id: id, value: 100, module_id: milestone.id });
+    await measure(id, 10);
+    assert.equal(told(lin, 'kpi_missed').length, 0, 'there is time until then');
+    await api(ada, `/api/modules/${milestone.id}`, undefined, 'DELETE');
+    assert.equal(told(lin, 'kpi_missed').length, 1);
+    assert.equal(runsOf(rule.id), 1);
   });
 
   it('is found by the clock when only a day went by', async () => {
@@ -270,7 +304,7 @@ describe('a KPI', () => {
     await target(id, 99);
     await measure(id, 91, today, lin);
     run(`DELETE FROM notifications`);
-    run(`UPDATE kpis SET standing = NULL WHERE id = ?`, id);
+    run(`UPDATE kpis SET standing = NULL, standing_told_at = NULL WHERE id = ?`, id);
     sweep();
     assert.equal(get<any>(`SELECT standing FROM kpis WHERE id = ?`, id).standing, 'behind');
     assert.equal(told(lin, 'kpi_missed').length, 0);
@@ -296,6 +330,7 @@ describe('a budget', () => {
   it('tells its owner when it goes over, once per crossing', async () => {
     const rule = await waiting('budget_over');
     const budget = await api(ada, `/api/workspaces/${ws}/budgets`, { name: 'Hosting', approved: 100_000, currency: 'EUR', owner_id: lin.id });
+    const aDayLater = () => run(`UPDATE budgets SET standing_told_at = standing_told_at - 86400000 WHERE id = ?`, budget.id);
     const spend = (amount: number, who = ada) => api(who, `/api/workspaces/${ws}/budget-actuals`, { budget_id: budget.id, label: 'Bill', amount, spent_on: todayIn() });
     await spend(90_000);
     assert.equal(told(lin, 'budget_over').length, 0);
@@ -307,13 +342,45 @@ describe('a budget', () => {
     assert.equal(notices[0].body, 'Spent and promised: €1,100.00. Limit: €1,000.00.');
     assert.equal(notices[0].link, `/budgets/${budget.id}`);
     assert.equal(runsOf(rule.id), 1);
+    aDayLater();
     await api(ada, `/api/budget-actuals/${second.id}`, undefined, 'DELETE');
     await spend(30_000);
     assert.equal(told(lin, 'budget_over').length, 2, 'an invoice taken back, and over again');
+    aDayLater();
     await api(ada, `/api/budgets/${budget.id}`, { approved: 500_000 }, 'PATCH');
     await spend(400_000, lin);
     assert.equal(told(lin, 'budget_over').length, 2, 'who booked it has just seen it turn red');
     assert.equal(runsOf(rule.id), 3, 'and a rule hears it all the same');
+  });
+
+  it('tells its owner when it is over because the line its invoice was booked on was deleted', async () => {
+    const rule = await waiting('budget_over');
+    const budget = await api(ada, `/api/workspaces/${ws}/budgets`, { name: 'Office', currency: 'EUR', owner_id: lin.id });
+    const line = (amount: number) => api(ada, `/api/workspaces/${ws}/budget-lines`, { budget_id: budget.id, name: 'Line', amount, starts_on: todayIn(), recurrence: 'once' });
+    await line(10_000);
+    const gone = await line(90_000);
+    await api(ada, `/api/workspaces/${ws}/budget-actuals`, { budget_id: budget.id, amount: 50_000, spent_on: todayIn(), line_id: gone.id });
+    assert.equal(told(lin, 'budget_over').length, 0);
+    await api(ada, `/api/budget-lines/${gone.id}`, undefined, 'DELETE');
+    assert.equal(told(lin, 'budget_over').length, 1);
+    assert.equal(runsOf(rule.id), 1);
+  });
+
+  it('is weighed once for everything one change brings, and not once for each invoice', async () => {
+    const { tx } = await import('../src/kernel/platform/db/index.ts');
+    const { writeEntity } = await import('../src/kernel/write-path/repo.ts');
+    const { serverClock } = await import('../src/kernel/write-path/bootstrap.ts');
+    const rule = await waiting('budget_over');
+    const budget = await api(ada, `/api/workspaces/${ws}/budgets`, { name: 'Ledger', approved: 1_000, currency: 'EUR', owner_id: lin.id });
+    tx(() => {
+      // Over with the second, and back within the limit before anybody could look.
+      for (const amount of [900, 900, -900]) {
+        writeEntity('budgetActual', `ledger-${amount}-${Math.random()}`, { budget_id: budget.id, amount, spent_on: todayIn() }, { workspaceId: ws, actorId: ada.id, hlc: serverClock.now() });
+      }
+    });
+    assert.equal(told(lin, 'budget_over').length, 0);
+    assert.equal(runsOf(rule.id), 0);
+    assert.equal(get<any>(`SELECT standing FROM budgets WHERE id = ?`, budget.id).standing, 'within');
   });
 });
 

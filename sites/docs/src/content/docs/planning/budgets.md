@@ -112,7 +112,7 @@ for is the most interesting row on the screen**, so it gets its own figure rathe
 filed under whichever line was closest.
 
 **Its owner hears when it goes over** what was approved, or what was planned where nothing was
-approved. Once, and again only after it was back within it.
+approved. Once, and again only after it was back within it, once a day at most.
 
 ## Closing a month in two presses
 

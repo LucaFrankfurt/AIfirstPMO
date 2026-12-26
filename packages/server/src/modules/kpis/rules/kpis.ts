@@ -10,7 +10,7 @@
 import { type EntityName, MEASURE_CADENCES, MEASURE_DIRECTIONS, MEASURE_UNITS } from '@kolibri/shared';
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
 import { todayFor } from '../../../kernel/i18n/i18n.ts';
-import { weighAfter } from '../standing.ts';
+import { weighAfter, weighKpiLater } from '../standing.ts';
 import { type EntityRule, settleProjectScope, writeEntity, type WriteOpts } from '../../../kernel/write-path/repo.ts';
 
 /** The three tables a KPI is made of. */
@@ -127,8 +127,10 @@ function tombstoneKpiChildren(kpi: Row, opts: WriteOpts): void {
  * budget line, which is how that lesson was learned.
  */
 function detachTargetsOf(module: Row, opts: WriteOpts): void {
-  for (const row of all<Row>(`SELECT id FROM kpi_targets WHERE module_id = ? AND deleted_at IS NULL`, module.id)) {
+  for (const row of all<Row>(`SELECT id, kpi_id FROM kpi_targets WHERE module_id = ? AND deleted_at IS NULL`, module.id)) {
     writeEntity('kpiTarget', String(row.id), { module_id: null }, { ...opts, op: undefined, system: true, silent: true });
+    // By whoever deleted it: nothing points from the milestone to the KPI any more.
+    weighKpiLater(String(row.kpi_id), opts);
   }
 }
 
@@ -154,7 +156,7 @@ export const kpiRules = {
   effects(entity, row, before, changed, opts) {
     if (entity === 'kpi' && row.deleted_at && !before?.deleted_at) tombstoneKpiChildren(row, opts);
     if (entity === 'module' && row.deleted_at && !before?.deleted_at) detachTargetsOf(row, opts);
-    // Last, over the rows as they now stand: whether it has fallen behind.
+    // Over the rows as they stand at the end: whether it has fallen behind.
     if (entity !== 'module' || changed.target_date !== undefined) weighAfter(entity, row, opts);
   },
 } satisfies EntityRule;
