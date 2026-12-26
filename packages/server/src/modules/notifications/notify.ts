@@ -13,7 +13,7 @@
  * adapters, and *which* channels exist is not this module's business. It knows
  * one row was written, for this person, and says so.
  */
-import { nextSeq, run } from '../../kernel/platform/db/index.ts';
+import { afterCommit, nextSeq, run } from '../../kernel/platform/db/index.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 
 
@@ -75,8 +75,9 @@ export function createNotification(input: NewNotification): string {
   );
 
   // None of them may sit in the path of somebody's edit — see each carrier for
-  // how it makes sure of that.
-  for (const carry of carriers) carry({ id, userId: input.userId });
+  // how it makes sure of that. And none may go out for a row that is then taken
+  // back: a phone that rang about it cannot be un-rung.
+  for (const carry of carriers) afterCommit(() => carry({ id, userId: input.userId }));
 
   return id;
 }

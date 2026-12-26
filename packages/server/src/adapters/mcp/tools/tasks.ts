@@ -4,7 +4,7 @@
 import { byDueDate, PRIORITIES, readFieldValue, RELATION_KINDS, type RelationKind } from '@kolibri/shared';
 import { all, get, limitOf, type Row, tx } from '../../../kernel/platform/db/index.ts';
 import {
-  coversProjectSql, deleteEntity, visibleProjectIds, visibleProjectsSql, withEffectsHeld, writeEntity,
+  coversProjectSql, deleteEntity, visibleProjectIds, visibleProjectsSql, writeEntity,
 } from '../../../kernel/write-path/repo.ts';
 import { searchWorkspace } from '../../../kernel/search/search.ts';
 import { uid } from '../../../kernel/platform/ids.ts';
@@ -307,11 +307,11 @@ export const taskTools: ToolDef[] = [
 
       const fallback = str(args.project);
       // `tx` rolls back on a throw, so a rejected entry takes the whole batch
-      // with it — and `withEffectsHeld` extends that promise to the effects a
-      // rollback cannot reach: webhooks and pushes for the early entries wait
-      // for the commit, instead of announcing tasks that end up never existing.
+      // with it — and so do the webhooks and pushes of the early entries, which
+      // wait for the commit instead of announcing tasks that end up never
+      // existing. See `afterCommit` in platform/db.
       const order = new Map<string, { prev: string | null; bound: string | null }>();
-      const rows = withEffectsHeld(() => tx(() => entries.map((entry, index) => {
+      const rows = tx(() => entries.map((entry, index) => {
         if (!entry || typeof entry !== 'object') {
           throw new McpError(`tasks[${index}] is not an object`, -32602);
         }
@@ -323,7 +323,7 @@ export const taskTools: ToolDef[] = [
           const detail = error instanceof Error ? error.message : String(error);
           throw new McpError(`tasks[${index}]: ${detail}`, error instanceof McpError ? error.code : -32602);
         }
-      })));
+      }));
 
       return { created: rows.length, tasks: rows.map(taskView) };
     },

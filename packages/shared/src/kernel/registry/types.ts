@@ -2827,6 +2827,11 @@ export interface Activity extends Base {
   field: string | null;
   old_value: string | null;
   new_value: string | null;
+  /** The door it came through when not the actor at a screen: `assistant`, `rule`, `hook`, … Missing on older rows. */
+  via?: string | null;
+  cause_id?: ID | null;
+  /** What the rule or hook was called then — the row itself may be gone. */
+  cause_name?: string | null;
 }
 
 /**

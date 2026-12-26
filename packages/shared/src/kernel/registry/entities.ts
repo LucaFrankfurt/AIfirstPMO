@@ -883,7 +883,7 @@ export const ENTITIES = {
   },
   activity: {
     table: 'activities',
-    fields: ['workspace_id', 'project_id', 'task_id', 'page_id', 'product_id', 'actor_id', 'verb', 'field', 'old_value', 'new_value'],
+    fields: ['workspace_id', 'project_id', 'task_id', 'page_id', 'product_id', 'actor_id', 'verb', 'field', 'old_value', 'new_value', 'via', 'cause_id', 'cause_name'],
     readOnly: true,
   },
   /**

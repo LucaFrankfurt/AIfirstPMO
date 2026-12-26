@@ -14,11 +14,35 @@ import {
   type CrdtState,
   type EntityName,
 } from '@kolibri/shared';
-import { all, get, nextSeq, run, tx, type Row } from '../platform/db/index.ts';
+import { afterCommit, all, get, nextSeq, run, tx, type Row } from '../platform/db/index.ts';
 import { badRequest, notFound } from '../platform/http.ts';
 import { shareToken, token, uid } from '../platform/ids.ts';
 import { publish } from '../platform/bus.ts';
 
+
+/**
+ * The door a write came through.
+ *
+ * `actorId` says on whose authority; this says how. The two were one thing
+ * while everything came from a person at a screen. An assistant works under
+ * its owner's token, a commit closes a task as whoever set the hook up, and a
+ * rule changes one on behalf of whoever set it off — and "you did it yourself,
+ * so you are not told" was wrong in all three.
+ */
+export const DOORS = [
+  'person', 'assistant', 'api', 'rule', 'hook', 'form', 'visitor', 'recurrence', 'import', 'cascade',
+] as const;
+export type Door = (typeof DOORS)[number];
+
+export interface Cause {
+  door: Door;
+  /** The rule or the hook, where one of them is what did it. */
+  ref?: string | null;
+  /** What to call it in the trail, kept because the row behind `ref` may go. */
+  name?: string | null;
+  /** The run of rules this write is part of. The engine's own; see `automation/engine.ts`. */
+  chain?: object;
+}
 
 export interface WriteOpts {
   workspaceId: string;
@@ -44,7 +68,29 @@ export interface WriteOpts {
    * nobody did. The actor of such a write is `system`, and the trail says that.
    */
   announce?: boolean;
+  /** How the write came about, when it was not a person at a screen. Inherited — see `withCause`. */
+  cause?: Cause;
 }
+
+let ambient: Cause | undefined;
+
+/**
+ * Everything written inside `fn` came about this way.
+ *
+ * Ambient rather than passed, because the writes that forgot to pass it are
+ * exactly the ones it is for: a rule files a task, the template's sub-tasks
+ * and the relation back are three more calls, and the guard against a rule
+ * feeding itself missed all of them. Synchronous only — nothing in here may
+ * await, and nothing on the write path does.
+ */
+export function withCause<T>(cause: Cause, fn: () => T): T {
+  const outer = ambient;
+  ambient = cause;
+  try { return fn(); } finally { ambient = outer; }
+}
+
+/** What brought the current write about, for a listener deeper down. */
+export const currentCause = (): Cause | undefined => ambient;
 
 export interface WriteResult {
   row: Row;
@@ -131,7 +177,8 @@ export function writeEntity(entity: EntityName, id: string, patch: Record<string
   if (!def) throw badRequest(`Unknown entity ${entity}`);
   if (def.readOnly && !opts.system) throw badRequest(`${entity} is managed by the server`);
 
-  return tx(() => {
+  if (!opts.cause && ambient) opts = { ...opts, cause: ambient };
+  const written = tx((): WriteResult => {
     const table = def.table;
     const existing = get<Row>(`SELECT * FROM ${table} WHERE id = ?`, id);
     // An id names a row anywhere in the database; a write only reaches its own workspace's.
@@ -203,13 +250,18 @@ export function writeEntity(entity: EntityName, id: string, patch: Record<string
 
     afterWrite(entity, row, existing, values, opts);
     if (!opts.silent) {
-      publish({ workspaceId: opts.workspaceId, seq, origin: opts.origin, kind: entity });
+      afterCommit(() => publish({ workspaceId: opts.workspaceId, seq, origin: opts.origin, kind: entity }));
       if (row.workspace_id == null && isCrossWorkspace(entity)) {
-        publish({ workspaceId: opts.workspaceId, seq, origin: opts.origin, kind: entity, users: audienceOf(row) });
+        const users = audienceOf(row);
+        afterCommit(() => publish({ workspaceId: opts.workspaceId, seq, origin: opts.origin, kind: entity, users }));
       }
     }
     return { row, forced, created };
   });
+  // Read again: a rule may have changed the row since, and an answer that says
+  // "none" about a priority the database holds as "low" is an answer the caller
+  // builds on.
+  return { ...written, row: get<Row>(`SELECT * FROM ${def.table} WHERE id = ?`, id) ?? written.row };
 }
 
 /** Who pulls a row that sits in no workspace: its owner, or the people in its conversation. */
@@ -403,20 +455,17 @@ function afterWrite(entity: EntityName, row: Row, before: Row | undefined, chang
   recordActivity(entity, row, before, changed, opts);
   /*
    * The two effects that leave the process — notifications reach phones and
-   * webhooks reach other people's servers — honour the deferral window below.
-   * Everything above them is a database write, which a rollback takes back;
-   * these two cannot be taken back, so inside a wrapped transaction they wait
-   * for the commit. The listeners stay inline on purpose — the rules engine is
-   * one, and what it *writes* must land inside the transaction, while what
-   * those writes notify comes back through here and queues itself. See
-   * `onWrite` below for why this is a list of functions rather than the bus.
+   * webhooks reach other people's servers — wait for the commit, because a
+   * rollback cannot take them back. The listeners stay inline on purpose: the
+   * rules engine is one, and what it *writes* must land inside the transaction,
+   * while what those writes notify comes back through here and queues itself.
+   *
+   * Queued before the listeners run, so the news goes out in the order it
+   * happened. It used to be the other way round, and a receiver heard about the
+   * task a rule filed before it heard about the move that had it filed.
    */
-  const external = (): void => {
-    for (const listener of committed) listener(entity, row, before, changed, opts);
-  };
+  for (const listener of committed) afterCommit(() => listener(entity, row, before, changed, opts));
   for (const listener of listeners) listener(entity, row, before, changed, opts);
-  if (pendingEffects) pendingEffects.push(external);
-  else external();
 }
 
 /* ------------------------------------------------------------ entity rules */
@@ -540,8 +589,9 @@ export function onWrite(listener: WriteListener): void {
  * land in the same transaction. These run after the commit instead, because
  * what they do leaves the process: a notification reaches a phone, a webhook
  * reaches somebody else's server, and a rollback calls neither of them back.
- * Inside a wrapped transaction they wait; outside one there is nothing to wait
- * for and they run at the end of the write.
+ * However deep the write was, they wait for the outermost transaction — see
+ * `afterCommit` in `platform/db`, which `create_tasks_batch` relies on for the
+ * half of "every task or none" that a rollback cannot keep on its own.
  *
  * `notify` and `fireWebhooks` used to be called from `afterWrite` by name,
  * which is how the write path came to hold the notification copy and the
@@ -559,40 +609,6 @@ export function onCommitted(listener: WriteListener): void {
 export function clearWriteListeners(): void {
   listeners.length = 0;
   committed.length = 0;
-}
-
-/* ------------------------------------------------------- deferred effects */
-
-let pendingEffects: (() => void)[] | null = null;
-
-/**
- * Hold the irreversible side effects of every write inside `fn` until it
- * returns, then release them; a throw discards them along with the writes.
- *
- * This exists for `create_tasks_batch`, whose promise is "every task or none".
- * The database half of that promise was a transaction; the other half was not:
- * `afterWrite` fired webhooks and push notifications inline, so a batch of
- * twenty that failed on the twentieth had already told Slack about nineteen
- * tasks that, after the rollback, never existed — and the retry the
- * transaction makes safe told it about them all again.
- *
- * The queue is released *after* `fn` returns — after the transaction inside it
- * has committed — so a webhook can never describe an uncommitted row. Nested
- * windows join the outer one, exactly as nested `tx` calls do.
- */
-export function withEffectsHeld<T>(fn: () => T): T {
-  if (pendingEffects) return fn();
-  const queue: (() => void)[] = [];
-  pendingEffects = queue;
-  let out: T;
-  try {
-    out = fn();
-  } finally {
-    // Cleared either way; on a throw the queue is simply never released.
-    pendingEffects = null;
-  }
-  for (const effect of queue) effect();
-  return out;
 }
 
 /**
@@ -777,10 +793,11 @@ function recordActivity(entity: EntityName, row: Row, before: Row | undefined, c
   };
   const push = (verb: string, field: string | null, oldValue: unknown, newValue: unknown) => {
     run(
-      `INSERT INTO activities (id, workspace_id, project_id, task_id, page_id, product_id, actor_id, verb, field, old_value, new_value, created_at, updated_at, seq, clocks)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}')`,
+      `INSERT INTO activities (id, workspace_id, project_id, task_id, page_id, product_id, actor_id, verb, field, old_value, new_value, via, cause_id, cause_name, created_at, updated_at, seq, clocks)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}')`,
       uid(), base.workspace_id, base.project_id, base.task_id, base.page_id, base.product_id, base.actor_id,
       verb, field, oldValue == null ? null : String(oldValue), newValue == null ? null : String(newValue),
+      opts.cause?.door ?? null, opts.cause?.ref ?? null, opts.cause?.name ?? null,
       Date.now(), Date.now(), nextSeq(),
     );
   };

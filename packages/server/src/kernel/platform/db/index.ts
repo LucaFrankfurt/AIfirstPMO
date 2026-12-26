@@ -57,6 +57,9 @@ for (const [table, column, definition] of [
   ['pages', 'is_template', 'INTEGER NOT NULL DEFAULT 0'],
   ['pages', 'format', `TEXT NOT NULL DEFAULT 'markdown'`],
   ['activities', 'secret_id', 'TEXT'],
+  ['activities', 'via', 'TEXT'],
+  ['activities', 'cause_id', 'TEXT'],
+  ['activities', 'cause_name', 'TEXT'],
   ['secrets', 'environment_id', 'TEXT'],
   ['projects', 'parent_id', 'TEXT'],
   ['states', 'wip_limit', 'INTEGER NOT NULL DEFAULT 0'],
@@ -625,21 +628,80 @@ export const pluck = <T = unknown>(sql: string, ...params: unknown[]): T | undef
   return row ? (Object.values(row)[0] as T) : undefined;
 };
 
-/** Runs `fn` in a transaction; nested calls join the outer transaction. */
 let depth = 0;
+let points = 0;
+/** What the open transaction will do once it can no longer be taken back. */
+let due: (() => void)[] = [];
+
+/**
+ * Do this once the transaction has committed — or now, when none is open.
+ *
+ * For whatever leaves the process: a push, a webhook, a live nudge. The list
+ * belongs to the transaction rather than to whoever wrote the row, because the
+ * two disagreed: an effect fired at the end of one write while an outer
+ * transaction was still open, and a later failure rolled back a row somebody's
+ * phone had already rung for. The live stream was the quieter half of it — a
+ * write that rolled back had published its sequence number, and a stream that
+ * has seen 318 drops every nudge until the counter gets there again.
+ */
+export function afterCommit(fn: () => void): void {
+  if (depth === 0) fn();
+  else due.push(fn);
+}
+
+/** Runs `fn` in a transaction; nested calls join the outer transaction. */
 export function tx<T>(fn: () => T): T {
   if (depth > 0) return fn();
   depth++;
+  due = [];
+  let result: T;
   db.exec('BEGIN IMMEDIATE');
   try {
-    const result = fn();
+    result = fn();
     db.exec('COMMIT');
-    return result;
   } catch (err) {
+    due = [];
     try { db.exec('ROLLBACK'); } catch { /* already rolled back */ }
     throw err;
   } finally {
     depth--;
+  }
+  // Outside the transaction, in the order they were asked for. One that fails
+  // is logged and stepped over: the write is done and says so, and there is
+  // nothing left to refuse.
+  const effects = due;
+  due = [];
+  for (const effect of effects) {
+    try { effect(); } catch (error) { console.error('[after commit]', error); }
+  }
+  return result;
+}
+
+/**
+ * A part of a transaction that may fail alone.
+ *
+ * Nested `tx` joins the outer transaction, so a throw anywhere inside takes
+ * the whole of it back — right for "every task or none", and wrong for a rule
+ * somebody else wrote, whose failure used to refuse the card a person was
+ * moving. What this rolls back is its own rows and its own queued effects; the
+ * rest of the transaction never knows.
+ */
+export function savepoint<T>(fn: () => T): T {
+  if (depth === 0) return tx(fn);
+  const name = `part_${++points}`;
+  const held = due.length;
+  db.exec(`SAVEPOINT ${name}`);
+  try {
+    const result = fn();
+    db.exec(`RELEASE ${name}`);
+    return result;
+  } catch (err) {
+    db.exec(`ROLLBACK TO ${name}`);
+    db.exec(`RELEASE ${name}`);
+    due.length = held;
+    throw err;
+  } finally {
+    points--;
   }
 }
 

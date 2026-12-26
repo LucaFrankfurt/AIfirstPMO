@@ -356,7 +356,7 @@ footer {
 <!-- generated: tally -->
     <div><span class="v num">541</span><span class="k">source files</span></div>
     <div><span class="v num">54</span><span class="k">modules</span></div>
-    <div><span class="v num">157 013</span><span class="k">lines</span></div>
+    <div><span class="v num">157 106</span><span class="k">lines</span></div>
 <!-- end -->
     <div><span class="v num">71</span><span class="k">entities</span></div>
     <div><span class="v num">181</span><span class="k">endpoints</span></div>
@@ -441,9 +441,9 @@ footer {
 
     <div class="legend" role="list">
 <!-- generated: legend -->
-      <span role="listitem"><i style="background: var(--kernel)"></i> Kernel — 42 815 lines, 27%</span>
-      <span role="listitem"><i style="background: var(--capability)"></i> Capability — 77 952 lines, 50%</span>
-      <span role="listitem"><i style="background: var(--adapter)"></i> Adapter — 33 315 lines, 21%</span>
+      <span role="listitem"><i style="background: var(--kernel)"></i> Kernel — 42 904 lines, 27%</span>
+      <span role="listitem"><i style="background: var(--capability)"></i> Capability — 77 953 lines, 50%</span>
+      <span role="listitem"><i style="background: var(--adapter)"></i> Adapter — 33 318 lines, 21%</span>
       <span role="listitem"><i style="background: var(--shell)"></i> Shell — 2 931 lines, 2%</span>
 <!-- end -->
     </div>
@@ -454,10 +454,10 @@ footer {
       Two rows were the whole diagnosis a second time. <code>notifications</code> was
       <strong>58 lines</strong> — writing a notification is one small function, because everything it
       <em>meant</em> had been distributed into <code>repo.ts</code> and everything it <em>did</em>
-      into five adapters. It is <strong>636 lines</strong> now, and the growth is the fix: the
+      into five adapters. It is <strong>637 lines</strong> now, and the growth is the fix: the
       meaning came home when <code>repo</code> started offering <code>onCommitted</code>, and the
       delivery stayed in the adapters but through a port they register with. And
-      <code>adapter/mcp</code> is <strong>13 791</strong>: the assistant's view of the product is
+      <code>adapter/mcp</code> is <strong>13 794</strong>: the assistant's view of the product is
       larger than the largest thing the product actually does. Fifteen files rather than three, now,
       which makes it readable — not smaller. Finding 7 is why.
     </p>
@@ -822,8 +822,8 @@ footer {
       <em>contains</em> every capability's rules and <em>imported</em> the rules engine it calls.
       Both become the same thing — a hook a module registers for. The right half below is now
       real: <code>onWrite</code> exists and <code>automation</code> is its first user. Note what did
-      <em>not</em> change: the calls stay synchronous and inside the transaction, which is the
-      invariant <code>withEffectsHeld</code> exists to protect.
+      <em>not</em> change: the calls stay synchronous and inside the transaction, which is
+      what keeps “every task or none” true for the rows a rule files.
     </p>
 
     <figure>
@@ -1015,7 +1015,7 @@ footer {
   <h2>What this won't fix</h2>
   <ul class="plain">
     <li>
-      <strong><code>repo.ts</code> got smaller than this said it would.</strong> It is 1458 lines,
+      <strong><code>repo.ts</code> got smaller than this said it would.</strong> It is 1475 lines,
       from 2 370. This entry used to promise a floor around 1 300 — the merge, the transaction, the
       tombstones, the search index and the generic effects, said to belong together. Two of them did
       not: the notification copy and the webhook payloads were a capability and an adapter sitting in
@@ -1423,11 +1423,11 @@ footer {
 const MODULES = [
 {"ring":"kernel","name":"i18n","flag":"","files":5,"lines":14220,"biggest":"kernel/i18n/locales/en.ts","biggestLines":4482},
 {"ring":"kernel","name":"design-system","flag":"","files":58,"lines":5678,"biggest":"kernel/design-system/conversation.tsx","biggestLines":590},
-{"ring":"kernel","name":"registry","flag":"","files":10,"lines":5149,"biggest":"kernel/registry/types.ts","biggestLines":3359},
+{"ring":"kernel","name":"registry","flag":"","files":10,"lines":5154,"biggest":"kernel/registry/types.ts","biggestLines":3364},
 {"ring":"kernel","name":"sync","flag":"","files":9,"lines":3165,"biggest":"kernel/sync/routes/sync.ts","biggestLines":742},
+{"ring":"kernel","name":"write-path","flag":"","files":3,"lines":3068,"biggest":"kernel/write-path/repo.ts","biggestLines":1475},
 {"ring":"kernel","name":"identity","flag":"","files":16,"lines":3059,"biggest":"kernel/identity/routes/auth.ts","biggestLines":620},
-{"ring":"kernel","name":"write-path","flag":"","files":3,"lines":3046,"biggest":"kernel/write-path/repo.ts","biggestLines":1458},
-{"ring":"kernel","name":"platform","flag":"","files":11,"lines":2753,"biggest":"kernel/platform/env.ts","biggestLines":745},
+{"ring":"kernel","name":"platform","flag":"","files":11,"lines":2815,"biggest":"kernel/platform/env.ts","biggestLines":745},
 {"ring":"kernel","name":"search","flag":"","files":9,"lines":2448,"biggest":"kernel/search/routes/search.tsx","biggestLines":508},
 {"ring":"kernel","name":"files","flag":"","files":10,"lines":1303,"biggest":"kernel/files/zip.ts","biggestLines":327},
 {"ring":"kernel","name":"feedback","flag":"","files":8,"lines":1171,"biggest":"feedback/src/kernel/feedback/input.ts","biggestLines":251},
@@ -1452,11 +1452,11 @@ const MODULES = [
 {"ring":"capability","name":"secrets","flag":"secrets","files":6,"lines":1419,"biggest":"modules/secrets/routes/secrets.tsx","biggestLines":501},
 {"ring":"capability","name":"decisions","flag":"decisions","files":7,"lines":1208,"biggest":"modules/decisions/decision-parts.tsx","biggestLines":283},
 {"ring":"capability","name":"ai-review","flag":"ai","files":9,"lines":1170,"biggest":"modules/ai-review/review.ts","biggestLines":204},
-{"ring":"capability","name":"notifications","flag":"","files":2,"lines":636,"biggest":"modules/notifications/effects.ts","biggestLines":553},
+{"ring":"capability","name":"notifications","flag":"","files":2,"lines":637,"biggest":"modules/notifications/effects.ts","biggestLines":553},
 {"ring":"capability","name":"trash","flag":"","files":2,"lines":520,"biggest":"modules/trash/trash.ts","biggestLines":281},
 {"ring":"capability","name":"intake","flag":"","files":1,"lines":226,"biggest":"modules/intake/intake.tsx","biggestLines":226},
 {"ring":"capability","name":"share","flag":"","files":1,"lines":161,"biggest":"modules/share/share.tsx","biggestLines":161},
-{"ring":"adapter","name":"mcp","flag":"","files":23,"lines":13791,"biggest":"adapters/mcp/tools/products.ts","biggestLines":2212},
+{"ring":"adapter","name":"mcp","flag":"","files":23,"lines":13794,"biggest":"adapters/mcp/tools/products.ts","biggestLines":2212},
 {"ring":"adapter","name":"transfer","flag":"","files":9,"lines":4050,"biggest":"adapters/transfer/transfer.ts","biggestLines":905},
 {"ring":"adapter","name":"widget","flag":"","files":13,"lines":3062,"biggest":"adapters/widget/visitor.tsx","biggestLines":1035},
 {"ring":"adapter","name":"webhooks","flag":"","files":7,"lines":2007,"biggest":"adapters/webhooks/foreign.ts","biggestLines":747},

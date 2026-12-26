@@ -1951,6 +1951,13 @@ CREATE TABLE IF NOT EXISTS activities (
   field        TEXT,
   old_value    TEXT,
   new_value    TEXT,
+  -- How it came about, when it was not the actor at a screen: 'assistant',
+  -- 'rule', 'hook' and the rest of `DOORS` in write-path/repo.ts. Which rule or
+  -- hook, and what it was called, because the row may be gone by the time
+  -- somebody asks who changed the priority.
+  via          TEXT,
+  cause_id     TEXT,
+  cause_name   TEXT,
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL,
   deleted_at   INTEGER,

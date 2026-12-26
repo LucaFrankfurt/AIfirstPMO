@@ -756,6 +756,9 @@ export const writeOpts = (workspaceId: string, ctx: McpCtx) => ({
   actorId: ctx.auth.userId,
   hlc: serverClock.now(),
   origin: 'mcp',
+  // An assistant works under its owner's token. The trail says so, and the
+  // owner is told about what it finished — they did not do it themselves.
+  cause: { door: 'assistant' as const },
 });
 
 /**

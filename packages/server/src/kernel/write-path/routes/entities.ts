@@ -4,7 +4,7 @@ import {
   type EntityName, type ImportField, type Mapping, type WorkspaceRole,
 } from '@kolibri/shared';
 import { all, get, limitOf, run, type Row } from '../../platform/db/index.ts';
-import { hasRole, requireAuth, requireWorkspace } from '../../identity/auth.ts';
+import { hasRole, requireAuth, requireWorkspace, type Auth } from '../../identity/auth.ts';
 import { serverClock, createProject } from '../bootstrap.ts';
 import { badRequest, flag, forbidden, notFound, readJson, type Ctx, type Router } from '../../platform/http.ts';
 import { uid } from '../../platform/ids.ts';
@@ -18,7 +18,7 @@ import {
   canSeeBudget, canSeeChannel, canSeeField, canSeeKpi, canSeePage, canSeeProject, canSeeSubject, canSeeTask,
   coversProjectSql, deleteEntity,
   inWriteScope, pageIsVisible, parseIds, serialize, serializeFor, visiblePageSql, visibleProjectsSql, visibleTaskSql,
-  writeEntity,
+  writeEntity, type Cause,
 } from '../repo.ts';
 import { emptyTrash, purgeable } from '../../../modules/trash/trash.ts';
 import { listVersions, nameVersion } from '../../../modules/pages/rules/pages.ts';
@@ -318,6 +318,9 @@ function guardRow(ctx: Ctx, userId: string, entity: EntityName, row: Row, role: 
   guardRate(ctx, entity, String(row.workspace_id));
   if (entity === 'notification' && row.user_id !== userId) throw forbidden('Not your notification');
 }
+
+/** A token is a program acting under somebody's name; a session is the person. */
+const doorOf = (auth: Auth): { cause?: Cause } => (auth.tokenId ? { cause: { door: 'api' } } : {});
 
 export function registerEntityRoutes(router: Router): void {
   /* ----------------------------------------------------- audit log */
@@ -865,6 +868,7 @@ export function registerEntityRoutes(router: Router): void {
       workspaceId: ctx.params.ws,
       actorId: auth.userId,
       hlc: serverClock.now(),
+      ...doorOf(auth),
     });
     return serializeFor(entity, row, auth.userId);
   });
@@ -891,6 +895,7 @@ export function registerEntityRoutes(router: Router): void {
       workspaceId: row.workspace_id,
       actorId: auth.userId,
       hlc: serverClock.now(),
+      ...doorOf(auth),
     });
     return serializeFor(entity, updated, auth.userId);
   });
@@ -903,7 +908,7 @@ export function registerEntityRoutes(router: Router): void {
     if (!auth.scopes.has('write')) throw forbidden('Token is read-only');
     guardRow(ctx, auth.userId, entity, row, role);
     deleteEntity(entity, ctx.params.id, {
-      workspaceId: row.workspace_id, actorId: auth.userId, hlc: serverClock.now(),
+      workspaceId: row.workspace_id, actorId: auth.userId, hlc: serverClock.now(), ...doorOf(auth),
     });
     return { ok: true };
   });
@@ -1165,7 +1170,7 @@ export function registerEntityRoutes(router: Router): void {
       // A task in a private project is skipped like a missing one, so the answer does not confirm it exists.
       if (!task || !visibleRow(auth.userId, 'task', task)) continue;
       const { row } = writeEntity('task', id, body.op === 'delete' ? {} : body.patch ?? {}, {
-        workspaceId: ctx.params.ws, actorId: auth.userId, hlc: serverClock.now(),
+        workspaceId: ctx.params.ws, actorId: auth.userId, hlc: serverClock.now(), ...doorOf(auth),
         op: body.op === 'delete' ? 'delete' : 'upsert',
       });
       updated.push(serialize('task', row)!);
