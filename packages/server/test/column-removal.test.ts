@@ -112,6 +112,41 @@ describe('deleting a column', () => {
     assert.equal(await refused(other.states.Todo, {}), 400, 'the last one stays');
   });
 
+  it('puts no card of the trash where it could not have been moved', async () => {
+    const p = await shop();
+    const { Todo: todo, Done: done } = p.states;
+    await api(ada, `/api/projects/${p.id}`, { default_state_id: todo }, 'PATCH');
+    // Kept to administrators, and to what somebody has looked at.
+    await api(ada, `/api/states/${done}`, { allowed_roles: ['admin'], needs: ['reviewer'], needs_mode: 'refuse' }, 'PATCH');
+    const binned = async (extra: Record<string, unknown> = {}) => {
+      const card = await task(p, { state_id: p.lab, ...extra });
+      await api(ada, `/api/tasks/${card.id}`, undefined, 'DELETE');
+      return String(card.id);
+    };
+    const lab = async () => (await api(ada, `/api/workspaces/${place.ws}/states`, { project_id: p.id, name: 'Lab', group_key: 'started' })).id;
+
+    const hers = await binned({ reviewer_id: max.id });
+    const { id } = await remove(p.lab, { tasks_to: done }, lin);
+    assert.equal(at(hers), 'Todo', 'not Lin’s column to fill, so it waits where new tasks start');
+    await undo(p.lab, id, lin);
+    assert.equal(at(hers), 'Lab');
+
+    const lacks = await binned();
+    await remove(p.lab, { tasks_to: done });
+    assert.deepEqual([at(hers), at(lacks)], ['Done', 'Todo'], 'and an administrator’s only for what the column takes');
+    await patch(lacks, { title: 'Back' });
+    assert.deepEqual([at(lacks), read(lacks).deleted_at], ['Todo', null]);
+
+    // With nowhere this person may put a card, it is refused like one that stands on the board.
+    p.lab = await lab();
+    const last = await binned();
+    for (const state of [...Object.values(p.states), ...all<any>(`SELECT id FROM states WHERE project_id = ? AND deleted_at IS NULL`, p.id).map((one) => one.id)]) {
+      if (state !== p.lab) await api(ada, `/api/states/${state}`, { allowed_roles: ['admin'] }, 'PATCH');
+    }
+    assert.equal(await refused(p.lab, { tasks_to: done }, lin), 403);
+    assert.deepEqual([live(p.lab), at(last)], [true, 'Lab']);
+  });
+
   it('of a private project is nobody’s who cannot open it', async () => {
     const p = await project({ visibility: 'private' });
     assert.equal(await refused(p.states.Todo, {}, lin), 404);
@@ -160,6 +195,34 @@ describe('taking it back', () => {
     await undo(p.states.Done, id);
     assert.deepEqual([row(off.id).enabled, row(off.id).paused_reason, row(already.id).enabled], [1, null, 0]);
     assert.deepEqual([at(card.id), read(card.id).completed_at], ['Done', 1000]);
+  });
+
+  it('leaves the rules let in where they were, and stopped where nobody had let them in', async () => {
+    const p = await shop(`Lab ${Date.now()}`);
+    const [secret, other] = [await project({ visibility: 'private' }), await project({ visibility: 'private' })];
+    const wide = await rule(null, { when: { on: 'created' }, if: [{ not: { state: [p.lab] } }], then: [{ do: 'priority', to: 'high' }] });
+    await api(ada, `/api/projects/${secret.id}/let-in`, { rule_id: wide.id, allow: true, saved_at: wide.saved_at });
+    const runsIn = async (one: Project) => read((await task(one)).id).priority === 'high';
+    assert.deepEqual([await runsIn(secret), await runsIn(other)], [true, false]);
+    const { id } = await remove(p.lab, { rules_to: p.states.Todo });
+    assert.equal(await runsIn(secret), false, 'it says something else now, and nobody there has read that');
+    await undo(p.lab, id);
+    assert.deepEqual(JSON.parse(row(wide.id).definition).if, [{ not: { state: [p.lab] } }]);
+    assert.deepEqual([await runsIn(secret), await runsIn(other)], [true, false]);
+  });
+
+  it('leaves a rule off that misses another column by now, and says which', async () => {
+    const p = await shop();
+    const next = (await api(ada, `/api/workspaces/${place.ws}/states`, { project_id: p.id, name: 'Next', group_key: 'started' })).id;
+    const one = await rule(p, { when: { on: 'entered', states: [p.lab] }, then: [{ do: 'move', state: next }] });
+    const { id } = await remove(p.lab);
+    const second = await remove(next);
+    await undo(p.lab, id);
+    assert.deepEqual([row(one.id).enabled, row(one.id).paused_reason], [0, 'gone:state:Next']);
+    assert.equal((await raw(ada, `/api/automations/${one.id}`, { enabled: 1 }, 'PATCH')).status, 400, 'as switching it on by hand would answer');
+    await undo(next, second.id);
+    assert.equal(row(one.id).enabled, 0, 'the second deletion had not switched it off');
+    assert.equal((await raw(ada, `/api/automations/${one.id}`, { enabled: 1 }, 'PATCH')).status, 200);
   });
 
   it('is for whoever did it and the administrators', async () => {

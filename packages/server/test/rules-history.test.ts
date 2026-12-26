@@ -98,6 +98,19 @@ describe('an earlier version', () => {
     }
   });
 
+  it('is let in again by the private project that had read it, and by no other word of it', async () => {
+    const secret = await project({ visibility: 'private' });
+    const wide = await rule(null, { when: { on: 'created' }, then: [{ do: 'priority', to: 'high' }] });
+    await api(ada, `/api/projects/${secret.id}/let-in`, { rule_id: wide.id, allow: true, saved_at: wide.saved_at });
+    const [first] = await api(ada, `/api/rules/${wide.id}/versions`);
+    const lets = async () => (await api(ada, `/api/projects/${secret.id}/let-in`)).find((entry: any) => entry.rule.id === wide.id).let_in;
+    const definition = { ...wide.definition, then: [{ do: 'priority', to: 'low' }] };
+    await api(ada, `/api/rules/${wide.id}`, { name: 'Rule', project_id: null, definition, base: wide.saved_at }, 'PUT');
+    assert.equal(await lets(), false);
+    await api(ada, `/api/rules/${wide.id}/versions/${first.id}/restore`, {});
+    assert.equal(await lets(), true);
+  });
+
   it('is back and switched off where a column of it is gone, and says which', async () => {
     const p = await project();
     await column(p, 'Lab');

@@ -1175,7 +1175,7 @@ export interface Project extends Base {
   /** Where the messages of this project's rules go. Null until somebody decides; see `RULE_CHANNELS`. */
   rule_channels?: RuleChannel[] | null;
   /** The workspace rules this private project lets in, each with the version somebody here read. */
-  rules_let_in?: { rule: ID; saved_at: number | null; by?: ID }[];
+  rules_let_in?: { rule: ID; saved_at: number | null; by?: ID; says?: string }[];
   /**
    * Which weekdays this project works on, as `Date.getUTCDay()` numbers. On the
    * project rather than the workspace because a support rota and an office team

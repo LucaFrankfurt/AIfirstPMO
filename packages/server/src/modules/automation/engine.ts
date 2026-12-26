@@ -237,7 +237,13 @@ export function mayFinish(rule: Row, stateId: string): boolean {
   try { mayMoveInto(stateId, authorRole(rule)); return true; } catch { return false; }
 }
 
-export interface LetIn { rule: string; saved_at: number | null; by?: string }
+export interface LetIn {
+  rule: string;
+  saved_at: number | null;
+  by?: string;
+  /** What it said then, as a mark, for the day it says that again. */
+  says?: string;
+}
 
 export function letIn(project: Row): LetIn[] {
   try {

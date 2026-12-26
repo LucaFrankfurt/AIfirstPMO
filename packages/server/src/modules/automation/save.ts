@@ -24,8 +24,8 @@ import { tryCall } from './calls.ts';
 import { reasonOf, refused } from './carry.ts';
 import { present, settle, settleWork } from './clock.ts';
 import { definitionFor, letIn, newChain, reaches, runRule, tellOwners, type LetIn, type Outcome } from './engine.ts';
-import { carried, columnIn, isOpen, labelIn, lookFor, lookup, remember, spellFor, stillNamed, taskOf } from './facts.ts';
-import { guardDefinition, mayEditRule, onWordOf, roleOf } from './rules/automation.ts';
+import { carried, columnIn, isOpen, labelIn, lookFor, lookup, remember, sayingOf, spellFor, stillNamed, taskOf } from './facts.ts';
+import { guardDefinition, mayEditRule, missingIn, onWordOf, roleOf } from './rules/automation.ts';
 
 export interface RuleInput {
   /** For trying: the rule this is a draft of, whose tasks taken once are then remembered. */
@@ -104,6 +104,7 @@ export function saveRule(workspaceId: string, userId: string, id: string | null,
       ...(kept.place ? { sort_order: kept.place } : {}),
     }, { workspaceId, actorId: userId, hlc: serverClock.now(), system: true, ...(cause ? { cause } : {}) });
     onWordOf(String(row.id), workspaceId, userId);
+    if (existing && !projectId) keepLetIn(existing, Number(row.saved_at), definition, false);
     if (Number(row.enabled) && !input.include_present) settle(row, definition.when);
     return row;
   });
@@ -327,16 +328,44 @@ function noticeGone(entity: EntityName, row: Row, before: Row | undefined, opts:
       return !stillNamed(workspaceId, ref.kind, calledOf(definition, ref.kind, ref.id), ref.id);
     });
     if (!definition || !lost) continue;
-    // Everybody who reads the rule reads why it stopped. What was never written
-    // into it, because it is a private project's, is not written there now.
-    const home = lost.kind === 'project' ? lost.id : look(lost.kind, lost.id)?.project;
-    const secret = !!home && home !== rule.project_id && !isOpen(home);
-    const name = secret ? '' : calledOf(definition, lost.kind, lost.id);
+    const name = goneName(rule, definition, lost.kind, lost.id);
     // By whoever deleted it: its history says who that was, beside the reason.
     writeEntity('automation', String(rule.id), { enabled: 0, paused_reason: reasonOf({ kind: lost.kind, name }) }, {
       workspaceId, actorId: opts.actorId, hlc: serverClock.now(), system: true,
     });
     tellOwners(rule, 'notify.ruleGone', name);
+  }
+}
+
+/**
+ * What went is called this where the reason is written. Everybody who reads the
+ * rule reads that, so what was never written into it, because it is a private
+ * project's, is not written there now.
+ */
+function goneName(rule: Row, definition: RuleDefinition, kind: RefKind, id: string): string {
+  const home = kind === 'project' ? id : lookFor(String(rule.workspace_id), null)(kind, id)?.project;
+  return home && home !== rule.project_id && !isOpen(home) ? '' : calledOf(definition, kind, id);
+}
+
+/**
+ * On again, now that the column that switched them off is back.
+ *
+ * Only those that are still off for a column, and that miss nothing else: a
+ * rule that is off is not asked when the next thing it needs is deleted, and
+ * switched on without that it would run on every task and do nothing. It says
+ * what is missing now, and waits for somebody to choose.
+ */
+export function wakeRules(workspaceId: string, userId: string, ids: readonly string[]): void {
+  for (const id of ids) {
+    const rule = get<Row>(`SELECT * FROM automations WHERE id = ? AND deleted_at IS NULL AND enabled = 0 AND paused_reason LIKE 'gone:state:%'`, id);
+    const definition = rule && definitionFor(rule);
+    if (!rule || !definition) continue;
+    const [missing] = missingIn(rule, definition);
+    const reason = missing ? reasonOf({ kind: missing.what as RefKind, name: goneName(rule, definition, missing.what as RefKind, String(missing.id)) }) : null;
+    if (reason === rule.paused_reason) continue;
+    writeEntity('automation', id, { enabled: missing ? 0 : 1, paused_reason: reason }, {
+      workspaceId, actorId: userId, hlc: serverClock.now(), system: true,
+    });
   }
 }
 
@@ -396,7 +425,7 @@ function writeRef(entity: RefChange['entity'], row: Row, value: unknown, opts: R
     ...(entity === 'automation' ? { trigger_kind: 'definition', saved_at: savedAt, ...(by ? { saved_by: by } : {}) } : {}),
   }, { ...opts, workspaceId: String(row.workspace_id), hlc: serverClock.now(), system: true });
   if (entity === 'automation' && by) onWordOf(String(row.id), String(row.workspace_id), by);
-  if (entity === 'automation' && same && !row.project_id) keepLetIn(row, savedAt);
+  if (entity === 'automation') keepLetIn(row, savedAt, value as RuleDefinition, same);
 }
 
 /**
@@ -488,13 +517,25 @@ function spread(filters: Filters, label: string, to: readonly string[]): Filters
 export const namesRef = (workspaceId: string, kind: RefKind, id: string): boolean =>
   holders(workspaceId).some(({ entity, value }) => idsIn(entity, value, kind).includes(id));
 
-/** A rule saved again without being changed is let in wherever it was. */
-function keepLetIn(rule: Row, savedAt: number): void {
+/**
+ * A rule that says something else is let in nowhere until somebody has read it.
+ *
+ * Two do not. One that has only other names for the same things, which is what
+ * `same` says. And one that says again, word for word, what it said when a
+ * project let it in: a column was deleted and the deletion taken back, or an
+ * earlier version has been brought back. That is what was agreed to, whatever
+ * number the version has, and to stop there would be a rule that ends without a
+ * word to anybody.
+ */
+function keepLetIn(rule: Row, savedAt: number, now: RuleDefinition, same: boolean): void {
+  if (rule.project_id) return;
+  const [says, was] = [sayingOf(now), (rule.saved_at as number | null) ?? null];
   for (const project of all<Row>(`SELECT * FROM projects WHERE workspace_id = ? AND rules_let_in LIKE ?`, rule.workspace_id, `%${rule.id}%`)) {
     const entries = letIn(project);
-    if (!entries.some((entry) => entry.rule === rule.id && entry.saved_at === ((rule.saved_at as number | null) ?? null))) continue;
+    const holds = (entry: LetIn): boolean => entry.rule === rule.id && (entry.says === says || (same && entry.saved_at === was));
+    if (!entries.some(holds)) continue;
     writeEntity('project', String(project.id), {
-      rules_let_in: entries.map((entry) => (entry.rule === rule.id ? { ...entry, saved_at: savedAt } : entry)),
+      rules_let_in: entries.map((entry) => (holds(entry) ? { ...entry, saved_at: savedAt, says } : entry)),
     }, { workspaceId: String(rule.workspace_id), actorId: 'system', hlc: serverClock.now(), system: true });
   }
 }
@@ -514,7 +555,8 @@ export function setLetIn(project: Row, rule: Row, allow: boolean, userId: string
   if (allow && read !== ((rule.saved_at as number | null) ?? null)) throw new HttpError(409, 'Somebody has changed this rule. Read it again before you let it in.', 'rule_changed');
   const news = allow && !reaches(rule, String(project.id));
   const others = letIn(project).filter((entry) => entry.rule !== rule.id);
-  const next = allow ? [...others, { rule: String(rule.id), saved_at: (rule.saved_at as number | null) ?? null, by: userId }] : others;
+  const said = definitionFor(rule);
+  const next = allow ? [...others, { rule: String(rule.id), saved_at: (rule.saved_at as number | null) ?? null, by: userId, ...(said ? { says: sayingOf(said) } : {}) }] : others;
   writeEntity('project', String(project.id), { rules_let_in: next }, {
     workspaceId: String(project.workspace_id), actorId: userId, hlc: serverClock.now(), system: true,
   });

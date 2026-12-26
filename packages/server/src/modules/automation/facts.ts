@@ -294,6 +294,10 @@ export function remember(definition: RuleDefinition, projectId: string | null, k
   };
 }
 
+/** What a rule says, as a mark: with all that is written down beside it, and whatever order its parts are stored in. */
+export const sayingOf = (definition: RuleDefinition): string => markOf(JSON.stringify(definition, (_key, value: unknown) => (
+  value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value)));
+
 /** Whether a template still goes where it went, with the words it had, when the rule was saved. */
 const asAgreed = (step: Extract<RuleStep, { do: 'file' }>): boolean => {
   const now = agreedOf(step.template);

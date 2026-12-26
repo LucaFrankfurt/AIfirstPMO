@@ -29,7 +29,7 @@ export interface ColumnRefs {
   repoint: (from: string, to: string, only?: string[]) => { changed: number; back: string[]; left: string[] };
   /** The rules that are on, to see which of them the deletion switches off. */
   running: () => string[];
-  /** On again, those of them that are still off for that reason. */
+  /** On again, those of them that are still off for that reason and miss nothing else. */
   resume: (ids: string[]) => void;
 }
 
@@ -38,8 +38,8 @@ interface Removal {
   to: string | null;
   /** Each card with what the move wrote over: since when it was in the column, and when it had been finished. */
   tasks: Record<string, [since: number | null, completed: number | null]>;
-  /** Those in the trash, which come back with the column they were in. */
-  trashed: string[];
+  /** Those in the trash, which come back with the column they were in, and where each has waited. */
+  trashed: Record<string, string>;
   /** Which of the project's two columns this was. */
   named: string[];
   rules: { to: string; back: string[] } | null;
@@ -71,6 +71,29 @@ function place(task: Row, stateId: string, opts: WriteOpts, [since, completed]: 
 }
 
 /**
+ * Where each card in the trash waits: with the others, if it could go there.
+ *
+ * It is on no board, so a column that asks for something cannot be a reason to
+ * refuse the deletion over it, and nobody could give it what it lacks. But it
+ * comes back with any edit, and is then in a column that would not have taken
+ * it, or that is not this person's to fill. Such a one goes where new tasks
+ * start, which takes a task whatever it lacks, or else to the first column that
+ * would have it.
+ */
+function shelve(trashed: Row[], columns: Row[], start: unknown, role: string | undefined): Record<string, string> {
+  if (!trashed.length) return {};
+  const open = columns.filter((column) => { try { mayMoveInto(String(column.id), role); return true; } catch { return false; } });
+  // Nowhere at all is a refusal, in the words of the one that was asked for.
+  if (!open.length) mayMoveInto(String(columns[0].id), role);
+  return Object.fromEntries(trashed.map((card) => {
+    const shelf = open.find((column) => column.id === start || !keptOut(String(column.id), asked(card)).length) ?? open[0];
+    return [String(card.id), String(shelf.id)];
+  }));
+}
+
+const asked = (row: Row): Task => ({ ...row, assignees: parseIds(row.assignees) }) as unknown as Task;
+
+/**
  * Delete it. `to` is where its cards go, and may be left out only where there
  * are none; `rulesTo` the column the rules use instead, and without one the
  * rules that need this one are switched off.
@@ -80,19 +103,20 @@ export function removeColumn(
 ): Removed {
   return tx(() => {
     const workspaceId = String(state.workspace_id);
-    const others = all<Row>(`SELECT * FROM states WHERE project_id = ? AND deleted_at IS NULL AND id <> ?`, state.project_id, state.id);
+    const others = all<Row>(`SELECT * FROM states WHERE project_id = ? AND deleted_at IS NULL AND id <> ? ORDER BY sort_order`, state.project_id, state.id);
     if (!others.length) throw badRequest('A project keeps at least one column');
     const target = others.find((row) => row.id === to);
     if (to && !target) throw badRequest('That column is not one of this project');
     const cards = all<Row>(`SELECT * FROM tasks WHERE state_id = ? AND deleted_at IS NULL`, state.id);
+    const role = get<Row>(
+      `SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ? AND deleted_at IS NULL`, workspaceId, userId,
+    )?.role as string | undefined;
     if (cards.length) {
       if (!target) throw badRequest(`Say where the ${cards.length} tasks of this column go: tasks_to`);
       // Asked of the person, and for every card or none: what one of them lacks
       // would otherwise get in with the others.
-      mayMoveInto(String(target.id), get<Row>(
-        `SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ? AND deleted_at IS NULL`, workspaceId, userId,
-      )?.role as string | undefined);
-      const lacking = cards.filter((row) => keptOut(String(target.id), { ...row, assignees: parseIds(row.assignees) } as unknown as Task).length);
+      mayMoveInto(String(target.id), role);
+      const lacking = cards.filter((row) => keptOut(String(target.id), asked(row)).length);
       if (lacking.length) {
         throw new HttpError(409, `“${target.name}” asks for something ${lacking.length} of these tasks do not have yet`, 'column_needs');
       }
@@ -104,19 +128,23 @@ export function removeColumn(
     const pointed = rulesTo ? refs.repoint(id, rulesTo) : null;
 
     const removal: Removal = {
-      state: id, to: target ? String(target.id) : null, tasks: {}, trashed: [], named: [],
+      state: id, to: target ? String(target.id) : null, tasks: {}, trashed: {}, named: [],
       rules: rulesTo && pointed ? { to: rulesTo, back: pointed.back } : null, paused: [],
     };
     for (const card of cards) {
       removal.tasks[String(card.id)] = [(card.state_since as number | null) ?? null, (card.completed_at as number | null) ?? null];
       place(card, String(target!.id), opts());
     }
-    if (target) {
-      // Straight to the row: the write path reads any write to a deleted one as bringing it back.
-      removal.trashed = all<Row>(`SELECT id FROM tasks WHERE state_id = ? AND deleted_at IS NOT NULL`, id).map((row) => String(row.id));
-      run(`UPDATE tasks SET state_id = ? WHERE state_id = ? AND deleted_at IS NOT NULL`, target.id, id);
-    }
     const project = get<Row>(`SELECT * FROM projects WHERE id = ?`, state.project_id)!;
+    if (target) {
+      const start = project.default_state_id === id ? target.id : project.default_state_id ?? others[0].id;
+      removal.trashed = shelve(
+        all<Row>(`SELECT * FROM tasks WHERE state_id = ? AND deleted_at IS NOT NULL`, id),
+        [target, ...others.filter((row) => row.id === start), ...others], start, role,
+      );
+      // Straight to the row: the write path reads any write to a deleted one as bringing it back.
+      for (const [card, shelf] of Object.entries(removal.trashed)) run(`UPDATE tasks SET state_id = ? WHERE id = ?`, shelf, card);
+    }
     removal.named = POINTERS.filter((field) => project[field] === id);
     if (removal.named.length) {
       writeEntity('project', String(project.id), Object.fromEntries(removal.named.map((field) => [field, removal.to])), opts());
@@ -165,8 +193,8 @@ export function undoRemoval(state: Row, userId: string, id: string, refs: Column
       else place(card, String(state.id), opts(), dates);
       back++;
     }
-    for (const taskId of trashed) {
-      const card = get<Row>(`SELECT * FROM tasks WHERE id = ? AND state_id = ?`, taskId, to);
+    for (const [taskId, shelf] of Object.entries(trashed)) {
+      const card = get<Row>(`SELECT * FROM tasks WHERE id = ? AND state_id = ?`, taskId, shelf);
       if (card?.deleted_at) run(`UPDATE tasks SET state_id = ? WHERE id = ?`, state.id, taskId);
       else if (card) place(card, String(state.id), opts());
     }

@@ -14,7 +14,7 @@
  * the name, the order, a deletion, and the flat columns an older client or a
  * script still writes.
  */
-import { definitionOf, isMissing, needsAdmin, problemsOf, type RuleDefinition } from '@kolibri/shared';
+import { definitionOf, isMissing, needsAdmin, problemsOf, type RuleDefinition, type RuleProblem } from '@kolibri/shared';
 import { all, get, run, type Row } from '../../../kernel/platform/db/index.ts';
 import { badRequest, forbidden, notFound } from '../../../kernel/platform/http.ts';
 import { uid } from '../../../kernel/platform/ids.ts';
@@ -78,6 +78,11 @@ export function guardDefinition(workspaceId: string, projectId: string | null, u
   }
 }
 
+/** What a rule names that is not there any more. Asked for nobody in particular: who may see it is another question. */
+export const missingIn = (rule: Row, definition: RuleDefinition): RuleProblem[] => problemsOf(definition, {
+  project: (rule.project_id as string | null) ?? null, admin: true, look: lookFor(String(rule.workspace_id), null),
+}).filter(isMissing);
+
 const inWorkspace = (projectId: string, workspaceId: string): boolean =>
   !!get(`SELECT 1 FROM projects WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL`, projectId, workspaceId);
 
@@ -131,8 +136,7 @@ export const ruleRules = {
       if (definition && needsAdmin(definition) && !isWorkspaceAdmin(workspaceId, opts.actorId)) {
         throw forbidden('Only an administrator can switch on a rule that uses another system');
       }
-      const missing = definition ? problemsOf(definition, { project: (existing.project_id as string | null) ?? null, admin: true, look: lookFor(workspaceId, null) })
-        .filter(isMissing) : [];
+      const missing = definition ? missingIn(existing, definition) : [];
       if (!definition || missing.length) throw Object.assign(badRequest('Something this rule needs has been deleted. Open it and choose something else.'), { details: { problems: missing } });
     }
     if (!says) return;

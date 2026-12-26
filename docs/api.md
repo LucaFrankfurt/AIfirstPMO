@@ -888,12 +888,15 @@ POST /api/states/:id/remove/:removal/undo                              → { tas
 `rules_to` from then on, the project's columns for new and for arriving work follow the tasks, and the column
 goes, all of it or nothing. Without `rules_to` the rules that need the column are switched off. A column
 with tasks in it and no `tasks_to` is a **400**. A `tasks_to` that asks for something one of them lacks is a **409**
-with the code `column_needs`, and one this person may not move work into a **403**.
+with the code `column_needs`, and one this person may not move work into a **403**. What lies in the trash goes
+along, and only where it could have been moved: a task the column would not take, or a column that is not this
+person's to fill, and it waits in the column for new work instead.
 
 Nobody moved those tasks. No rule runs for them, nobody is told, no webhook is called, and `updated_at` and
 `touched_at` stay as they are; each task's trail says where it went. `left` names the rules that are somebody else's
 to change. `undo` works for a day, once, for whoever deleted the column and for administrators, and puts back what
-is still as the deletion left it.
+is still as the deletion left it. A rule that says what it said before is let in again by the private projects that had let it in, and one
+that misses something else by now stays off and says what.
 
 ```
 GET  /api/workspaces/:ws/trash          what is waiting to go; ?days=N asks of an age

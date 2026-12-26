@@ -255,7 +255,8 @@ open and a project that does not exist are refused in the same words.
 A rule for every project runs in the projects that are open to the whole workspace. A private one lets a
 rule in by name, in its own settings, and anybody in the project may decide that: they are who it is
 private to. The yes is for the version they read. A rule that is changed afterwards needs a new one,
-because a harmless rule could otherwise become one that copies titles somewhere public.
+because a harmless rule could otherwise become one that copies titles somewhere public. One that says again,
+word for word, what they had read does not: a change that was taken back, an earlier version brought back.
 
 A project's own rules and buttons need no letting in. A button for every project does, like a rule:
 whoever presses it sees its name and not that it copies the title somewhere else since yesterday.

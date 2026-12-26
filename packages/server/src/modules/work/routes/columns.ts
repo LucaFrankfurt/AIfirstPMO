@@ -8,9 +8,9 @@
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
 import { forbidden, notFound, readJson, type Ctx, type Router } from '../../../kernel/platform/http.ts';
 import { requireAuth, requireWorkspace } from '../../../kernel/identity/auth.ts';
-import { serverClock } from '../../../kernel/write-path/bootstrap.ts';
-import { canSeeProject, writeEntity } from '../../../kernel/write-path/repo.ts';
+import { canSeeProject } from '../../../kernel/write-path/repo.ts';
 import { repoint } from '../../automation/repoint.ts';
+import { wakeRules } from '../../automation/save.ts';
 import { removeColumn, undoRemoval, type ColumnRefs } from '../columns.ts';
 
 const refsIn = (workspaceId: string, userId: string): ColumnRefs => ({
@@ -18,14 +18,7 @@ const refsIn = (workspaceId: string, userId: string): ColumnRefs => ({
   running: () => all<Row>(
     `SELECT id FROM automations WHERE workspace_id = ? AND enabled = 1 AND deleted_at IS NULL`, workspaceId,
   ).map((row) => String(row.id)),
-  resume: (ids) => {
-    for (const id of ids) {
-      if (!get(`SELECT 1 FROM automations WHERE id = ? AND deleted_at IS NULL AND enabled = 0 AND paused_reason LIKE 'gone:state:%'`, id)) continue;
-      writeEntity('automation', id, { enabled: 1, paused_reason: null }, {
-        workspaceId, actorId: userId, hlc: serverClock.now(), system: true,
-      });
-    }
-  },
+  resume: (ids) => wakeRules(workspaceId, userId, ids),
 });
 
 /** The column, for somebody who may change the project it is in. One that is deleted as well, for the way back. */
