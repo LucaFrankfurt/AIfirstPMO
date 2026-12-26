@@ -492,7 +492,7 @@ describe('a column, a label or a template that is about to go', () => {
     assert.deepEqual([...answer.back].sort(), [watches.id, view.id].sort(), 'what named both cannot be told apart afterwards');
     assert.deepEqual([definitionIn(watches.id).when, definitionIn(watches.id).if], [{ on: 'entered', states: [done] }, [{ state: [done] }]]);
     assert.deepEqual(definitionIn(both.id).when, { on: 'entered', states: [done] });
-    assert.equal(row('automations', watches.id).saved_by, ada.id, 'it goes on running on its author’s word');
+    assert.equal(row('automations', watches.id).saved_by, lin.id, 'whoever changes a rule takes it over, and is asked what they may');
     assert.deepEqual(JSON.parse(row('automations', byName.id).definition), JSON.parse(byName.definition), 'the one that goes by the name is not about this column');
     await api(ada, `/api/states/${review}`, undefined, 'DELETE');
     assert.deepEqual([row('automations', watches.id).enabled, row('automations', watches.id).paused_reason], [1, null]);
