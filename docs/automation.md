@@ -457,8 +457,8 @@ that. Whoever tries it counts as who did it.
 A task written in advance: title, description, priority, labels, people, an estimate, days until it is
 due, and a checklist. The checklist becomes lines to tick in the description, or real sub-tasks if the
 template asks for them, and then they belong to whoever the task goes to, who is told about the task and
-not about each of its parts. *Use* files one by hand,
-quick-add offers them, `apply_template` does it for an assistant, and a rule files one with *Create a
+not about each of its parts. *Use* files one by hand, and asks for the project where the template names
+none; quick-add offers them, `apply_template` does it for an assistant, and a rule files one with *Create a
 task from a template*: always the same code, so what you get from the button is what the rule makes.
 
 A rule files for the people it names, in one task or in one each, linked back to the task it is about.

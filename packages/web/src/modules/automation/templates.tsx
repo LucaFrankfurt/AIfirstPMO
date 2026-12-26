@@ -7,9 +7,10 @@
  */
 import { useState } from 'react';
 import {
-  labelApplies, PRIORITIES, TEMPLATE_KINDS, type Priority, type TemplateKind,
+  labelApplies, PRIORITIES, TEMPLATE_KINDS, type Priority, type Template, type TemplateKind,
 } from '@kolibri/shared';
 import { MarkdownEditor } from '../pages/Markdown';
+import { projectOf, projectsForTasks } from '../work/from-template';
 import { api } from '../../kernel/sync/api';
 import { byId, list, useQuery } from '../../kernel/sync/store';
 import { create, remove, update } from '../../kernel/sync/mutations';
@@ -23,6 +24,7 @@ import { Empty } from '../../kernel/design-system/ui/empty';
 import { EmojiPicker } from '../../kernel/design-system/ui/emoji-picker';
 import { Input, Select, Textarea, checkRow, formField, formRow } from '../../kernel/design-system/ui/field';
 import { Icon } from '../../kernel/design-system/ui/icon';
+import { MenuButton } from '../../kernel/design-system/ui/menu-button';
 import { SectionHeading } from '../../kernel/design-system/ui/section';
 import { Sheet, useDirty } from '../../kernel/design-system/ui/sheet';
 import { useConfirmUsed } from '../../kernel/design-system/ui/used-by';
@@ -68,7 +70,7 @@ export function Templates({ projectId }: { /** Only this project's and the works
               {template.subtasks?.length ? ` · ${t('tpl.subtaskCount', { count: template.subtasks.length })}` : ''}
             </span>
           </span>
-          {canWrite && <UseTemplateButton templateId={template.id} />}
+          {canWrite && <UseTemplateButton template={template} />}
           {mayEdit(template) && <Button variant="ghost" size="sm" onClick={() => setEditing(template.id)}>{t('action.edit')}</Button>}
         </div>
       ))}
@@ -90,29 +92,45 @@ export function Templates({ projectId }: { /** Only this project's and the works
   );
 }
 
-/** Files a real task from a template, the same way a rule would. */
-function UseTemplateButton({ templateId }: { templateId: string }) {
+/**
+ * Files a real task from a template, the same way a rule would.
+ *
+ * A template for the whole workspace belongs to no project and a task always
+ * does, so there the button asks which one before it files anything.
+ */
+function UseTemplateButton({ template }: { template: Template }) {
   const t = useT();
   const toast = useToast();
+  const { workspaceId } = useSession();
   const [busy, setBusy] = useState(false);
+  const home = useQuery(() => projectOf(template), [template]);
+  const projects = useQuery(() => projectsForTasks(workspaceId), [workspaceId]);
+  const use = async (projectId: string) => {
+    setBusy(true);
+    try {
+      const task = await api.applyTemplate(template.id, { project_id: projectId });
+      await pull();
+      toast(t('tpl.used', { identifier: task.identifier }));
+    } catch (error) {
+      toast(error instanceof Error ? error.message : t('common.somethingWentWrong'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (home) return <Button variant="ghost" size="sm" disabled={busy} onClick={() => void use(home)}>{t('tpl.use')}</Button>;
   return (
-    <Button variant="ghost" size="sm"
-      disabled={busy}
-      onClick={async () => {
-        setBusy(true);
-        try {
-          const task = await api.applyTemplate(templateId, {});
-          await pull();
-          toast(t('tpl.used', { identifier: task.identifier }));
-        } catch (error) {
-          toast(error instanceof Error ? error.message : t('common.somethingWentWrong'));
-        } finally {
-          setBusy(false);
-        }
-      }}
+    <MenuButton
+      variant="ghost" size="sm" disabled={busy} search={projects.length > 8} empty={t('quickAdd.needProject')}
+      items={projects.map((project) => ({
+        id: project.id,
+        section: t('tpl.useIn'),
+        label: `${project.icon ?? ''} ${project.name}`.trim(),
+        hint: project.key,
+        onSelect: () => void use(project.id),
+      }))}
     >
       {t('tpl.use')}
-    </Button>
+    </MenuButton>
   );
 }
 
@@ -133,7 +151,8 @@ export function TemplateEditor({
     name: existing?.name ?? '',
     kind: (existing?.kind ?? 'task') as TemplateKind,
     icon: existing?.icon ?? '',
-    project_id: (existing ? existing.project_id : projectId ?? projects[0]?.id ?? null) as string | null,
+    // Everywhere until somebody says otherwise, as with the rules and buttons beside it.
+    project_id: (existing ? existing.project_id : projectId ?? null) as string | null,
     title: existing?.title ?? '',
     description: existing?.description ?? '',
     priority: (existing?.priority ?? 'none') as Priority,

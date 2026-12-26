@@ -4332,6 +4332,7 @@ export const fr: Catalogue = {
   'tpl.dueInDays': 'Échéance dans (jours)',
   'tpl.dueInDaysHint': 'Comptés à partir du moment de la création. Laissez vide pour aucune échéance.',
   'tpl.use': 'Utiliser',
+  'tpl.useIn': 'Dans quel projet ?',
   'tpl.used': '{identifier} créée',
   'tpl.subtaskCount_one': '{count} étape',
   'tpl.subtaskCount_other': '{count} étapes',

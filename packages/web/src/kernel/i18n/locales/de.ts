@@ -4335,6 +4335,7 @@ export const de: Catalogue = {
   'tpl.dueInDays': 'Fällig in Tagen',
   'tpl.dueInDaysHint': 'Ab dem Anlegen gerechnet. Leer lassen für kein Fälligkeitsdatum.',
   'tpl.use': 'Nutzen',
+  'tpl.useIn': 'In welchem Projekt?',
   'tpl.used': '{identifier} angelegt',
   'tpl.subtaskCount_one': '{count} Schritt',
   'tpl.subtaskCount_other': '{count} Schritte',

@@ -4344,6 +4344,7 @@ export const en = {
   'tpl.dueInDays': 'Due in days',
   'tpl.dueInDaysHint': 'Counted from the moment it is created. Leave empty for no due date.',
   'tpl.use': 'Use',
+  'tpl.useIn': 'In which project?',
   'tpl.used': '{identifier} created',
   'tpl.subtaskCount_one': '{count} step',
   'tpl.subtaskCount_other': '{count} steps',
