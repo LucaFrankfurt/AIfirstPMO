@@ -6,6 +6,7 @@ import { relativeTime, shortDate } from '../../kernel/design-system/format';
 import { useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { list, useQuery, useRow } from '../../kernel/sync/store';
 import { createTask, update } from '../../kernel/sync/mutations';
+import { addressOf } from '../../kernel/sync/server';
 import { useCanWrite, useFeature, useMe, useMemberMap } from '../../kernel/identity/session';
 import { TaskReviewPanel } from '../ai-review/task-review';
 import { TaskDecisions } from '../decisions/decision-parts';
@@ -264,7 +265,7 @@ export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
               items={[
                 ...review.items,
                 { id: 'copy', label: t('action.copyLink'), icon: <Icon name="link" size={14} />, onSelect: () => {
-                  void navigator.clipboard?.writeText(`${location.origin}/t/${task.id}`);
+                  void navigator.clipboard?.writeText(addressOf(`/t/${task.id}`));
                   toast(t('common.copied'));
                 } },
                 { id: 'subscribe',

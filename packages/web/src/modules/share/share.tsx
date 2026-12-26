@@ -12,6 +12,7 @@ import { useT } from '../../kernel/i18n/i18n';
 import { list, useQuery } from '../../kernel/sync/store';
 import { create, remove, update } from '../../kernel/sync/mutations';
 import { pull } from '../../kernel/sync/sync';
+import { addressOf } from '../../kernel/sync/server';
 import { useSession } from '../../kernel/identity/session';
 import { Button } from '../../kernel/design-system/ui/button';
 import { Input } from '../../kernel/design-system/ui/field';
@@ -21,7 +22,7 @@ import { useToast } from '../../kernel/design-system/ui/toast';
 import { DateField } from '../../kernel/design-system/ui/date-field';
 
 export const shareUrl = (share: Share): string =>
-  share.token ? `${location.origin}/s/${share.token}` : '';
+  share.token ? addressOf(`/s/${share.token}`) : '';
 
 /** What this share points at, as an object the row can be matched against. */
 export interface ShareTarget {

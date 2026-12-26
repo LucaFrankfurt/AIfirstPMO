@@ -10,6 +10,7 @@ import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import type { HookResult, Webhook } from '@kolibri/shared';
 import { api } from '../../kernel/sync/api';
+import { addressOf } from '../../kernel/sync/server';
 import { pull } from '../../kernel/sync/sync';
 import { exactTime, relativeTime } from '../../kernel/design-system/format';
 import { useMinute } from '../../kernel/design-system/minute';
@@ -26,6 +27,12 @@ import type { CallAnswer } from '../../modules/automation/requests';
 import { arrivalWords } from './arrival';
 
 export interface HookSecret { secret: string; url: string | null }
+
+/**
+ * With its host. A server nobody has told its own address answers with a path
+ * alone, and what is copied here is entered somewhere that cannot complete it.
+ */
+export const whole = (found: HookSecret): HookSecret => ({ ...found, url: found.url && addressOf(found.url) });
 
 /* --------------------------------------------------------------------- key */
 
@@ -110,7 +117,7 @@ export function RenewAddress({ hook, onRenewed }: { hook: Webhook; onRenewed: (s
     const ask = inbound ? t('hooks.renewAsk', { name: hook.name || t('hooks.inUrl') }) : t('hooks.renewSecretAsk');
     if (!await confirm(ask, t(inbound ? 'hooks.renew' : 'hooks.renewSecret'))) return;
     void run(async () => {
-      const fresh = await api.post<HookSecret>(`/api/webhooks/${hook.id}/renew`, {});
+      const fresh = whole(await api.post<HookSecret>(`/api/webhooks/${hook.id}/renew`, {}));
       onRenewed(fresh);
       void navigator.clipboard?.writeText(fresh.url ?? fresh.secret);
       toast(t(inbound ? 'hooks.renewed' : 'hooks.renewedSecret'));
@@ -138,12 +145,16 @@ interface Arrival {
   answers: (CallAnswer & { rule: string | null; name: string | null; hidden: boolean; task?: NamedTask | null; created?: NamedTask | null })[];
 }
 
-/** Every call this address received lately, each with the rules that wait on it and what they made of it. */
+/** Drawn at a time. A busy hook has a fortnight of calls, and whoever looks wants the ones on top. */
+const AT_ONCE = 50;
+
+/** Every call this address received in the last fortnight, each with the rules that wait on it and what they made of it. */
 export function Calls({ hookId }: { hookId: string }) {
   useMinute(); // re-reads the ages below once a minute — `design-system/minute.ts`
   const t = useT();
   const [open, setOpen] = useState(false);
   const [calls, setCalls] = useState<Arrival[] | null>(null);
+  const [shown, setShown] = useState(AT_ONCE);
   const { run, busy } = useAction();
   const load = () => run(async () => setCalls((await api.get<{ calls: Arrival[] }>(`/api/webhooks/${hookId}/calls`)).calls));
   return (
@@ -160,7 +171,10 @@ export function Calls({ hookId }: { hookId: string }) {
       {open && calls && (
         <ul className="m-0 mt-1 max-h-96 list-none overflow-auto p-0">
           {!calls.length && <li className="text-caption text-muted">{t('hooks.callsEmpty')}</li>}
-          {calls.map((call) => <CallLine key={call.id} call={call} />)}
+          {calls.slice(0, shown).map((call) => <CallLine key={call.id} call={call} />)}
+          {calls.length > shown && (
+            <li className="pt-1.5"><Button variant="ghost" size="sm" onClick={() => setShown(shown + AT_ONCE)}>{t('common.more')}</Button></li>
+          )}
         </ul>
       )}
     </div>

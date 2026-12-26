@@ -11,7 +11,7 @@ import { definitionOf, fillText, mayEnter, planSteps, worksOffline, type Automat
 import { comment, moveTasksToProject, remove, updateTasks, vocabularyOf } from '../../kernel/sync/mutations';
 import { byId, list } from '../../kernel/sync/store';
 import { asButton, flush, pull } from '../../kernel/sync/sync';
-import { serverOrigin } from '../../kernel/sync/server';
+import { publicOrigin } from '../../kernel/sync/server';
 import { holds, namesOf, planContext, reaches } from './mirror';
 import { pressRule } from './requests';
 
@@ -114,7 +114,7 @@ function saying(step: RuleStep, definition: RuleDefinition, task: Task, me: stri
   const asked = definition.when.on === 'button' ? definition.when.ask ?? [] : [];
   return fillText(step.text, {
     identifier: task.identifier, title: task.title, project: names('project', task.project_id) ?? '', state: names('state', task.state_id ?? '') ?? '',
-    actor: names('user', me) ?? '', url: `${serverOrigin() || globalThis.location?.origin || ''}/t/${task.id}`,
+    actor: names('user', me) ?? '', url: `${publicOrigin()}/t/${task.id}`,
     ...Object.fromEntries(asked.map((question) => [question.id, question.kind === 'person' ? names('user', answers[question.id] ?? '') ?? '' : answers[question.id] ?? ''])),
   });
 }

@@ -25,14 +25,11 @@ import { currentLocale, useT } from '../../kernel/i18n/i18n';
 import { useFeature, useMembers, useRunsWorkspace } from '../../kernel/identity/session';
 import { api } from '../../kernel/sync/api';
 import { create, remove, update } from '../../kernel/sync/mutations';
-import { serverOrigin } from '../../kernel/sync/server';
+import { publicOrigin } from '../../kernel/sync/server';
 import { byId, list, useQuery } from '../../kernel/sync/store';
 
 const ASSISTANT_LABEL = { off: 'widgets.assistantOff', suggest: 'widgets.assistantSuggest', answer: 'widgets.assistantAnswer' } as const;
 const ASSISTANT_HINT = { off: 'widgets.assistantOffHint', suggest: 'widgets.assistantSuggestHint', answer: 'widgets.assistantAnswerHint' } as const;
-
-/** Where this instance answers, for the snippet: the packaged app knows it; a browser is on it. */
-const publicUrl = (): string => serverOrigin() || window.location.origin;
 
 const listOf = <T,>(value: unknown): T[] => (Array.isArray(value) ? value : []);
 
@@ -65,7 +62,7 @@ function WidgetCard({ widget, onEdit }: { widget: Widget; onEdit: () => void }) 
   const action = useAction();
   const { confirm, dialog } = useConfirm();
   const [secret, setSecret] = useState('');
-  const snippet = widgetSnippet(publicUrl(), widget.id, widget.identity, widget.color);
+  const snippet = widgetSnippet(publicOrigin(), widget.id, widget.identity, widget.color);
   const origins = listOf<string>(widget.origins);
 
   const copy = (text: string) => void navigator.clipboard.writeText(text).then(() => toast(t('widgets.copied')));
@@ -89,7 +86,7 @@ function WidgetCard({ widget, onEdit }: { widget: Widget; onEdit: () => void }) 
       <pre className="m-0 mb-2 whitespace-pre-wrap break-all rounded-sm bg-sunken p-3 mono font-mono text-label leading-[1.5]">{snippet}</pre>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" onClick={() => copy(snippet)}>{t('widgets.copySnippet')}</Button>
-        <Button size="sm" variant="ghost" onClick={() => window.open(`${publicUrl()}/w/${widget.id}`, '_blank', 'noopener')}>
+        <Button size="sm" variant="ghost" onClick={() => window.open(`${publicOrigin()}/w/${widget.id}`, '_blank', 'noopener')}>
           {t('widgets.preview')}
         </Button>
       </div>

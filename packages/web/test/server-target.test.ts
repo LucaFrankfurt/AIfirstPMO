@@ -9,13 +9,16 @@
  * sent.
  */
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { beforeEach, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { installBrowser } from './browser.ts';
 
 installBrowser();
 
 const {
-  authHeaders, clientHeaders, filePath, fileSrc, isKolibriConfig, isPackaged, needsServer, serverAddress, serverOrigin,
+  addressOf, authHeaders, clientHeaders, filePath, fileSrc, isKolibriConfig, isPackaged, needsServer, serverAddress, serverOrigin,
   serverUrl, sessionToken, useServer, useSessionToken, withFileSources, withoutFileSources,
 } = await import('../src/kernel/sync/server');
 
@@ -33,6 +36,24 @@ describe('in a browser, nothing changes', () => {
   it('sends no bearer and does not ask for a token', () => {
     assert.deepEqual(authHeaders(), {});
     assert.deepEqual(clientHeaders(), {});
+  });
+});
+
+describe('an address that leaves the app', () => {
+  it('is whole: the page’s own host in a browser, and the server’s in the packaged app', () => {
+    Object.defineProperty(globalThis, 'location', { value: new URL('http://kolibri.local:4000/settings'), configurable: true });
+    assert.equal(addressOf('/t/1?a=b'), 'http://kolibri.local:4000/t/1?a=b');
+    useServer('https://kolibri.example');
+    assert.equal(addressOf('/api/hooks/abc'), 'https://kolibri.example/api/hooks/abc');
+    assert.equal(addressOf('https://elsewhere.example/api/hooks/abc'), 'https://elsewhere.example/api/hooks/abc', 'one the server completed itself');
+  });
+
+  // `location.origin` is `https://localhost` on a phone, and reads right in every browser.
+  it('is built in one place, so that no screen puts the phone’s own host into a link', () => {
+    const src = fileURLToPath(new URL('../src/', import.meta.url));
+    const named = readdirSync(src, { recursive: true }).map(String)
+      .filter((file) => /\.tsx?$/.test(file) && readFileSync(join(src, file), 'utf8').includes('location.origin'));
+    assert.deepEqual(named.filter((file) => file !== join('kernel', 'sync', 'server.ts')), []);
   });
 });
 

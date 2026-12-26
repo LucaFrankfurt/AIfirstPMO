@@ -22,7 +22,7 @@ import { SectionHeading } from '../../kernel/design-system/ui/section';
 import { chipVariants } from '../../kernel/design-system/ui/chip';
 import { useMinute } from '../../kernel/design-system/minute';
 import { arrivalWords } from './arrival';
-import { Calls, HookKey, RenewAddress, type HookSecret } from './hook-parts';
+import { Calls, HookKey, RenewAddress, whole, type HookSecret } from './hook-parts';
 
 /**
  * The same section for two readers. Whoever runs the workspace sets hooks up;
@@ -200,7 +200,7 @@ function Hook({ hook, onRemove }: { hook: Webhook; onRemove: (id: string, name: 
           <Button size="sm"
             onClick={async () => {
               try {
-                const found = await api.get<{ secret: string; url: string | null }>(`/api/webhooks/${hook.id}/secret`);
+                const found = whole(await api.get<HookSecret>(`/api/webhooks/${hook.id}/secret`));
                 setSecret(found);
                 if (found.url) {
                   void navigator.clipboard?.writeText(found.url);

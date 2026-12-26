@@ -8,6 +8,7 @@ import { Sheet, useConfirm } from '../../../kernel/design-system/ui/sheet';
 import { failure, useAction, useToast } from '../../../kernel/design-system/ui/toast';
 import { GuideHint } from '../../guide/hint';
 import { api } from '../../../kernel/sync/api';
+import { addressOf, publicOrigin } from '../../../kernel/sync/server';
 import { relativeTime } from '../../../kernel/design-system/format';
 import { useFeature, useRunsWorkspace, useSeesMoney, useSession } from '../../../kernel/identity/session';
 import { AutomationSettings } from '../../automation/settings';
@@ -883,7 +884,7 @@ function Members() {
             onClick={() => void action.run(async () => {
               const invite = await api.createInvite(workspaceId, 'member');
               load();
-              await navigator.clipboard?.writeText(`${location.origin}/invite/${invite.code}`);
+              await navigator.clipboard?.writeText(addressOf(`/invite/${invite.code}`));
               toast(t('members.inviteCopied'));
             })}
           >
@@ -891,11 +892,11 @@ function Members() {
           </Button>
           {invites.map((invite) => (
             <div className="flex items-center gap-2" key={invite.id} style={{ padding: '6px 0', borderTop: '1px solid var(--line)' }}>
-              <code className="mono font-mono text-label flex-1 min-w-0 truncate">{location.origin}/invite/{invite.code}</code>
+              <code className="mono font-mono text-label flex-1 min-w-0 truncate">{addressOf(`/invite/${invite.code}`)}</code>
               <Chip>{t(roleKey(invite.role))}</Chip>
               <Button variant="ghost" size="iconSm" title={t('action.copyLink')}
                 onClick={() => {
-                  void navigator.clipboard?.writeText(`${location.origin}/invite/${invite.code}`);
+                  void navigator.clipboard?.writeText(addressOf(`/invite/${invite.code}`));
                   toast(t('members.copied'));
                 }}
               >
@@ -1027,7 +1028,7 @@ function ApiSettings() {
    * this server, and a client that speaks HTTP can simply call it.
    */
   const token = created ?? 'kol_your_token_here';
-  const snippet = `claude mcp add --transport http kolibri ${location.origin}/mcp \\
+  const snippet = `claude mcp add --transport http kolibri ${addressOf('/mcp')} \\
   --header "Authorization: Bearer ${token}"`;
 
   return (
@@ -1110,7 +1111,7 @@ function ApiSettings() {
           it signs in instead. Nothing to configure here — the address is the
           whole of it. */}
       <p className="text-muted text-label mt-3">
-        {t('api.onTheWeb', { url: location.origin })}
+        {t('api.onTheWeb', { url: publicOrigin() })}
       </p>
 
       <CalendarFeed />
