@@ -12,7 +12,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { parseTerms } from '@kolibri/shared';
-import { isGroup, menuMatches, menuSize, type Entry, type SearchableItem } from '../src/kernel/design-system/menu-search.ts';
+import { isGroup, menuMatches, menuSize, standingOn, stepFrom, type Entry, type SearchableItem } from '../src/kernel/design-system/menu-search.ts';
 
 const row = (id: string, label: string, hint?: string): SearchableItem => ({ id, label, hint });
 
@@ -95,5 +95,48 @@ describe('what a query leaves', () => {
     }];
     assert.deepEqual(menuMatches(people, parseTerms('jorg')).map((one) => one.id), ['u1']);
     assert.deepEqual(menuMatches(people, parseTerms('muller jorg')).map((one) => one.id), ['u1']);
+  });
+});
+
+/**
+ * The row the keyboard is on, above which the filter box keeps the focus.
+ *
+ * Typing a name and pressing Enter did nothing in every picker with a box, and
+ * the arrows never left it. The keys themselves are walked in a browser
+ * (`scripts/menus.mjs`, `scripts/smoke.mjs`); these are the two sums behind them.
+ */
+describe('the row Enter would choose', () => {
+  const PEOPLE = ['ada', 'grace', 'margaret'];
+
+  it('is none in a menu nobody has touched', () => {
+    assert.equal(standingOn(PEOPLE, null, false), -1);
+  });
+
+  it('is the first match as soon as something is typed', () => {
+    assert.equal(standingOn(PEOPLE, null, true), 0);
+    assert.equal(standingOn([], null, true), -1, 'and none when nothing matches');
+  });
+
+  it('is the one somebody moved to, and stays with its name when the list changes', () => {
+    assert.equal(standingOn(PEOPLE, 'grace', true), 1);
+    assert.equal(standingOn(['ada', 'alan', 'grace'], 'grace', false), 2);
+  });
+
+  it('falls back when that row is gone', () => {
+    assert.equal(standingOn(PEOPLE, 'alan', true), 0);
+    assert.equal(standingOn(PEOPLE, 'alan', false), -1);
+  });
+});
+
+describe('an arrow key', () => {
+  it('goes from the box into the rows and back', () => {
+    assert.equal(stepFrom(-1, 1, 3), 0);
+    assert.equal(stepFrom(0, -1, 3), -1);
+    assert.equal(stepFrom(-1, -1, 3), -1, 'there is nothing above the box');
+  });
+
+  it('stops at the last row, and has nowhere to go in an empty list', () => {
+    assert.equal(stepFrom(2, 1, 3), 2);
+    assert.equal(stepFrom(-1, 1, 0), -1);
   });
 });

@@ -116,6 +116,7 @@ export function labelItems(
           labels: on.includes(label.id) ? on.filter((id) => id !== label.id) : [...on, label.id],
         });
       },
+      keepOpen: true,
     })),
   };
 }

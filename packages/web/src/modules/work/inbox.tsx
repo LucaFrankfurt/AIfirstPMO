@@ -14,10 +14,12 @@ import { useOpenTask } from '../../kernel/design-system/navigation';
 import { Avatar } from '../../kernel/design-system/ui/avatar';
 import { Button } from '../../kernel/design-system/ui/button';
 import { Icon, type IconName } from '../../kernel/design-system/ui/icon';
-import { useMe, usePeople } from '../../kernel/identity/session';
+import { useToast } from '../../kernel/design-system/ui/toast';
+import { useMe, usePeople, useSession } from '../../kernel/identity/session';
 import { useT } from '../../kernel/i18n/i18n';
 import { markNotificationRead } from '../../kernel/sync/mutations';
 import { byId, list, useQuery } from '../../kernel/sync/store';
+import { finishFrom, finishedColumnFor } from './finish';
 
 /** Everything addressed to this person and not put away, newest first. */
 export function useInbox(): Notification[] {
@@ -86,6 +88,36 @@ function useFollow(): (notification: Notification, how?: { reply?: boolean }) =>
  */
 const withDays = (title: string): string => title.replace(/\b\d{4}-\d{2}-\d{2}\b/g, (day) => shortDate(day));
 
+/**
+ * "Finish task", on a notification about one that is still open.
+ *
+ * Quiet beside "Mark as read", because most of what lands here is read and put
+ * away. It names the column in the toast: a project can have more than one that
+ * counts as finished, and this picked one of them.
+ */
+function FinishTask({ notification }: { notification: Notification }) {
+  const t = useT();
+  const toast = useToast();
+  const { session } = useSession();
+  // The role in the workspace the task is in — the inbox holds all of them.
+  const role = session?.workspaces.find((workspace) => workspace.id === notification.workspace_id)?.role;
+  const column = useQuery(() => finishedColumnFor(notification, role), [notification.id, notification.task_id, role]);
+  if (!column) return null;
+  return (
+    <Button
+      size="sm" variant="ghost"
+      onClick={() => {
+        const task = byId('task', notification.task_id);
+        if (!task) return;
+        const undo = finishFrom(notification, task, column);
+        toast(t('inbox.finished', { task: task.identifier, state: column.name }), { label: t('action.undo'), run: undo });
+      }}
+    >
+      {t('inbox.finish')}
+    </Button>
+  );
+}
+
 export function InboxList({ items }: { items: Notification[] }) {
   useMinute(); // re-reads the ages below once a minute — `design-system/minute.ts`
   const t = useT();
@@ -112,15 +144,20 @@ export function InboxList({ items }: { items: Notification[] }) {
                 {notification.body && <span className="inbox-text">{excerpt(notification.body, 160)}</span>}
               </button>
               {!notification.read_at && (
-                <div className="mt-1.5 flex gap-1.5">
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
                   {ANSWERABLE.has(notification.kind) && (
                     <Button size="sm" onClick={() => follow(notification, { reply: true })}>
                       <Icon name="reply" size={13} /> {t('inbox.reply')}
                     </Button>
                   )}
-                  <Button size="sm" variant={ANSWERABLE.has(notification.kind) ? 'ghost' : 'secondary'} onClick={() => markNotificationRead(notification.id)}>
-                    <Icon name="check" size={13} /> {t('inbox.done')}
+                  <Button
+                    size="sm" variant={ANSWERABLE.has(notification.kind) ? 'ghost' : 'secondary'}
+                    title={t('inbox.markRead')} aria-label={t('inbox.markRead')}
+                    onClick={() => markNotificationRead(notification.id)}
+                  >
+                    <Icon name="check" size={13} /> {t('inbox.markReadShort')}
                   </Button>
+                  <FinishTask notification={notification} />
                 </div>
               )}
             </div>

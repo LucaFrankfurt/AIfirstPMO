@@ -53,6 +53,7 @@ export * from './kernel/search/query.ts';
 export * from './kernel/search/filters.ts';
 export * from './modules/work/quickadd.ts';
 export * from './modules/work/relocate.ts';
+export * from './modules/work/column.ts';
 export * from './modules/work/reactions.ts';
 export * from './modules/work/due.ts';
 export * from './modules/work/waits.ts';

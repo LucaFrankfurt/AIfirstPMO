@@ -144,10 +144,10 @@ export const fr: Catalogue = {
 
   /* -------------------------------------------------------- state groups */
   'group.backlog': 'À trier',
-  'group.unstarted': 'À faire',
+  'group.unstarted': 'Non commencé',
   'group.started': 'En cours',
   'group.completed': 'Terminé',
-  'group.cancelled': 'Annulé',
+  'group.cancelled': 'Abandonné',
 
   /* --------------------------------------------------------------- tasks */
   'task.title': 'Tâche',
@@ -2027,7 +2027,10 @@ export const fr: Catalogue = {
   'date.pickMonth': 'Choisir un mois',
   'date.thisMonth': 'Ce mois-ci',
   'inbox.reply': 'Répondre',
-  'inbox.done': 'Traité',
+  'inbox.markRead': 'Marquer comme lu',
+  'inbox.markReadShort': 'Marquer comme lu',
+  'inbox.finish': 'Terminer la tâche',
+  'inbox.finished': '{task} est terminée et se trouve dans « {state} »',
   'inbox.nothingNew': 'Rien de nouveau.',
   'inbox.new_one': '{count} nouveau',
   'inbox.new_other': '{count} nouveaux',
@@ -2053,7 +2056,7 @@ export const fr: Catalogue = {
   'inbox.title': 'Boîte de réception',
   'inbox.unread': 'Non lus',
   'inbox.all': 'Tous',
-  'inbox.markAllRead': 'Tout traiter',
+  'inbox.markAllRead': 'Tout marquer comme lu',
   'inbox.emptyTitle': 'Boîte vide',
   'inbox.emptyHint': 'Les mentions, les assignations et les commentaires sur votre travail arrivent ici.',
 
@@ -2098,6 +2101,8 @@ export const fr: Catalogue = {
   'search.commentGone': 'Ce commentaire n’est plus dans cet espace de travail',
   'search.messageGone': 'Ce message n’est plus dans cet espace de travail',
   /* ------------------------------------------------------------ projects */
+  'state.countsAs': 'Compte comme',
+  'state.countsAsHint': 'Ce pour quoi une colonne compte décide si le travail qui s’y trouve est encore ouvert. Le travail terminé ou abandonné quitte « Mon travail » et les totaux ouverts, ne déclenche plus de rappel d’échéance et ne bloque plus d’autre tâche.',
   'state.wipLimit': 'Limite',
   'state.moveUp': 'Monter',
   'state.moveDown': 'Descendre',
@@ -2432,9 +2437,9 @@ export const fr: Catalogue = {
   'board.moveColumnLeft': 'Vers la gauche',
   'board.moveColumnRight': 'Vers la droite',
   'project.addColumn': 'Ajouter une colonne',
-  'project.addColumnHint': 'Une colonne est un état. Glissez son en-tête pour la réordonner ; renommez-la ou supprimez-la depuis son menu, recolorez-la dans les réglages du projet.',
+  'project.addColumnHint': 'Une colonne est un état. Glissez son en-tête pour la réordonner ; renommez-la ou supprimez-la depuis son menu. Sa couleur et ce pour quoi elle compte sont dans les réglages du projet.',
+  'project.columnHolds': 'Le travail ici est',
   'project.newColumnPrompt': 'Nom de la colonne',
-  'project.newStateName': 'Nouvel état',
   'project.deleteStateConfirm': 'Supprimer l’état « {name} » ? Aucune tâche n’y figure.',
   'state.deleteTitle': 'Supprimer « {name} »',
   'state.deleteMove_one': 'Une tâche se trouve dans cette colonne. Elle passe dans',
@@ -3914,7 +3919,7 @@ export const fr: Catalogue = {
   'guide.node.projectRule': 'Public ou privé. Un projet privé est invisible à qui n’y est pas invité — dans l’API et dans la synchronisation, pas seulement dans l’interface.',
   'guide.node.state': 'État de flux',
   'guide.node.stateWhat': 'Une étape du flux, et une colonne du tableau. Nommez-les comme votre équipe le dit à voix haute.',
-  'guide.node.stateRule': 'Chaque état est dans un des cinq groupes — à trier, à faire, en cours, terminé, annulé — et c’est le groupe qui décide si une tâche compte comme finie.',
+  'guide.node.stateRule': 'Chaque état compte comme l’une de cinq choses — à trier, non commencé, en cours, terminé, abandonné — et c’est ce qui décide si le travail qui s’y trouve est encore ouvert.',
   'guide.node.label': 'Étiquette',
   'guide.node.labelWhat': 'Un marqueur libre avec une couleur, pour les découpages qui ne sont pas un flux : bogue, documentation, besoin de design.',
   'guide.node.labelRule': 'Une tâche peut porter autant d’étiquettes qu’elle veut. Une étiquette sans projet vaut pour tout l’espace de travail.',

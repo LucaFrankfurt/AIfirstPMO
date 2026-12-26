@@ -43,8 +43,8 @@ Where the work is. A project has:
 
 - **A key** — two to five letters. Every task in it is `KEY-1`, `KEY-2`, forever, and the number
   is never reused.
-- **Its own workflow states**, grouped into backlog, todo, in progress, done and cancelled. The
-  *names* are yours; the five groups are what the rest of the app reasons about, which is how
+- **Its own workflow states**, each counting as backlog, not started, in progress, finished or
+  dropped. The *names* are yours; those five are what the rest of the app reasons about, which is how
   "show me everything open" works across projects that call their columns different things.
 - **Its own labels**, its own custom fields, its own pages, its own cycles and modules.
 

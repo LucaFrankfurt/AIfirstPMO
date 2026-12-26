@@ -163,6 +163,7 @@ export function QuickAdd({ onClose, projectId: initialProject, cycleId }: { onCl
     selected: assignees.includes(member.id),
     icon: <Avatar user={member} size={20} />,
     onSelect: () => setAssignees((current) => (current.includes(member.id) ? current.filter((id) => id !== member.id) : [...current, member.id])),
+    keepOpen: true,
   }));
 
   return (

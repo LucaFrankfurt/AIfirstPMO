@@ -103,6 +103,11 @@ earns a new reminder; missing one does not earn a daily repeat of the same sente
 Notifications are ordinary synced rows, so the inbox works offline and marking something read on
 your phone marks it read on your laptop.
 
+**Mark as read** puts the notification away and touches nothing else. On a due-date reminder or an
+assignment whose task is still open there is a second button, **Finish task**: it moves the task to
+the project's first column that counts as finished and marks the notification read, and *Undo* takes
+both back.
+
 ## A summary instead of each one
 
 **Settings → Notifications → A summary instead of each one**: off, daily or weekly. It widens the

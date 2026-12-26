@@ -426,7 +426,7 @@ underneath.
 | | Built on | Why not by hand |
 |---|---|---|
 | `Sheet` | Radix Dialog | focus trap, focus restored to the opener, the rest of the page hidden from a screen reader, scroll position kept |
-| `MenuButton` | Radix DropdownMenu | arrow keys, Home/End, typeahead, `role=menu` with matching item roles, flipping when there is no room below |
+| `MenuButton` | Radix DropdownMenu | arrow keys, Home/End, typeahead, `role=menu` with matching item roles, flipping when there is no room below. A menu with a filter box is ours on top of that: the box keeps the focus, the first match is highlighted, Enter chooses it and the arrows walk the rows, told to a screen reader through `aria-activedescendant` |
 | `Tooltip` | Radix Tooltip | appears on keyboard focus, not only under a pointer |
 | `Button` | CVA | one focus ring, one disabled state, one height table |
 | `Input`/`Select`/`Textarea` | CVA | one focus treatment, and the 16px rule above |

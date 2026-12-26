@@ -137,10 +137,10 @@ export const de: Catalogue = {
 
   /* -------------------------------------------------------- state groups */
   'group.backlog': 'Backlog',
-  'group.unstarted': 'Zu erledigen',
+  'group.unstarted': 'Nicht begonnen',
   'group.started': 'In Arbeit',
-  'group.completed': 'Erledigt',
-  'group.cancelled': 'Abgebrochen',
+  'group.completed': 'Fertig',
+  'group.cancelled': 'Verworfen',
 
   /* --------------------------------------------------------------- tasks */
   'task.title': 'Aufgabe',
@@ -2024,7 +2024,10 @@ export const de: Catalogue = {
   'date.pickMonth': 'Monat wählen',
   'date.thisMonth': 'Dieser Monat',
   'inbox.reply': 'Antworten',
-  'inbox.done': 'Erledigt',
+  'inbox.markRead': 'Als gelesen markieren',
+  'inbox.markReadShort': 'Gelesen',
+  'inbox.finish': 'Aufgabe abschließen',
+  'inbox.finished': '{task} ist abgeschlossen und steht jetzt in „{state}“',
   'inbox.nothingNew': 'Nichts Neues.',
   'inbox.new_one': '{count} neu',
   'inbox.new_other': '{count} neu',
@@ -2050,7 +2053,7 @@ export const de: Catalogue = {
   'inbox.title': 'Posteingang',
   'inbox.unread': 'Ungelesen',
   'inbox.all': 'Alle',
-  'inbox.markAllRead': 'Alle erledigen',
+  'inbox.markAllRead': 'Alle als gelesen markieren',
   'inbox.emptyTitle': 'Posteingang leer',
   'inbox.emptyHint': 'Erwähnungen, Zuweisungen und Kommentare zu deiner Arbeit landen hier.',
 
@@ -2096,6 +2099,8 @@ export const de: Catalogue = {
   'search.messageGone': 'Diese Nachricht ist nicht mehr in diesem Workspace',
 
   /* ------------------------------------------------------------ projects */
+  'state.countsAs': 'Zählt als',
+  'state.countsAsHint': 'Als was eine Spalte zählt, entscheidet, ob die Arbeit darin noch offen ist. Fertiges und Verworfenes verschwindet aus „Meine Aufgaben“ und aus den offenen Zahlen, löst keine Erinnerung an Fristen mehr aus und blockiert keine andere Aufgabe.',
   'state.wipLimit': 'Limit',
   'state.moveUp': 'Nach oben',
   'state.moveDown': 'Nach unten',
@@ -2430,9 +2435,9 @@ export const de: Catalogue = {
   'board.moveColumnLeft': 'Nach links',
   'board.moveColumnRight': 'Nach rechts',
   'project.addColumn': 'Spalte hinzufügen',
-  'project.addColumnHint': 'Eine Spalte ist ein Status. Zum Sortieren am Kopf ziehen; umbenennen oder löschen über ihr Menü, umfärben in den Projekteinstellungen.',
+  'project.addColumnHint': 'Eine Spalte ist ein Status. Zum Sortieren am Kopf ziehen; umbenennen oder löschen über ihr Menü. Ihre Farbe und als was sie zählt, stellst du in den Projekteinstellungen ein.',
+  'project.columnHolds': 'Was hier liegt, ist',
   'project.newColumnPrompt': 'Name der Spalte',
-  'project.newStateName': 'Neuer Status',
   'project.deleteStateConfirm': 'Status „{name}“ löschen? Es steht keine Aufgabe darin.',
   'state.deleteTitle': '„{name}“ löschen',
   'state.deleteMove_one': 'In dieser Spalte steht eine Aufgabe. Sie kommt nach',
@@ -3917,7 +3922,7 @@ export const de: Catalogue = {
   'guide.node.projectRule': 'Öffentlich oder privat. Ein privates Projekt ist für Nichteingeladene unsichtbar — in der API und beim Abgleich, nicht nur in der Oberfläche.',
   'guide.node.state': 'Workflow-Zustand',
   'guide.node.stateWhat': 'Ein Schritt im Ablauf und eine Spalte auf dem Board. Nenn sie so, wie dein Team wirklich spricht.',
-  'guide.node.stateRule': 'Jeder Zustand gehört zu einer von fünf Gruppen — Backlog, Todo, In Arbeit, Erledigt, Abgebrochen — und die Gruppe entscheidet, ob eine Aufgabe als fertig zählt.',
+  'guide.node.stateRule': 'Jeder Zustand zählt als eins von fünf Dingen — Backlog, nicht begonnen, in Arbeit, fertig, verworfen — und das entscheidet, ob die Arbeit darin noch offen ist.',
   'guide.node.label': 'Label',
   'guide.node.labelWhat': 'Ein freies Schlagwort mit Farbe, für die Einteilungen, die kein Workflow sind: Bug, Doku, braucht Design.',
   'guide.node.labelRule': 'Eine Aufgabe darf beliebig viele Labels tragen. Ein Label ohne Projekt gilt im ganzen Workspace.',

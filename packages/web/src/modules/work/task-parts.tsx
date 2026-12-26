@@ -196,6 +196,8 @@ export function AssigneePicker({ task, compact }: { task: Task; compact?: boolea
     selected: assigned.has(user.id),
     icon: <Avatar user={user} size={20} />,
     onSelect: () => toggleAssignee(task, user.id),
+    // Two people on a task is one visit to the list, not two.
+    keepOpen: true,
   }));
   const people = (task.assignees ?? []).map((id) => members.find((m) => m.id === id)).filter(Boolean) as any[];
   return (
@@ -228,6 +230,7 @@ export function LabelPicker({ task }: { task: Task }) {
     selected: applied.has(label.id),
     icon: <span className={chipDot} style={{ background: label.color, width: 8, height: 8 }} />,
     onSelect: () => toggleLabel(task, label.id),
+    keepOpen: true,
   }));
   return (
     <MenuButton items={items} search variant="ghost" size="sm" title={t('task.labels')} empty={t('task.noLabelsYet')}>

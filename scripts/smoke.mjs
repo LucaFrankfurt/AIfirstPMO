@@ -65,7 +65,7 @@ const LABELS = {
     cancel: 'Cancel', confirmTitle: 'Are you sure?', moreActions: 'More actions', viewMenu: 'View', onCards: 'Show on cards', tasksTab: 'Tasks',
     modulesTab: 'Modules', newModule: 'New module',
     plannerWeeks: 'Weeks', plannerLimit: 'Comfortable at once',
-    assignees: 'Assignees', filterBox: 'Filter…',
+    assignees: 'Assignees', filterBox: 'Filter…', finishTask: 'Finish task', addColumn: 'Add column', rejected: 'Rejected',
     columnMenu: 'Column', moveLeft: 'Move left', moveRight: 'Move right',
     renameColumn: 'Rename', columnName: 'Column name', deleteColumn: 'Delete column',
     deleteAndMove: 'Move and delete', undo: 'Undo',
@@ -100,7 +100,7 @@ const LABELS = {
     cancel: 'Abbrechen', confirmTitle: 'Sicher?', moreActions: 'Weitere Aktionen', viewMenu: 'Ansicht', onCards: 'Auf Karten zeigen', tasksTab: 'Aufgaben',
     modulesTab: 'Module', newModule: 'Neues Modul',
     plannerWeeks: 'Wochen', plannerLimit: 'Gleichzeitig machbar',
-    assignees: 'Zuständig', filterBox: 'Filtern…',
+    assignees: 'Zuständig', filterBox: 'Filtern…', finishTask: 'Aufgabe abschließen', addColumn: 'Spalte hinzufügen', rejected: 'Abgelehnt',
     columnMenu: 'Spalte', moveLeft: 'Nach links', moveRight: 'Nach rechts',
     renameColumn: 'Umbenennen', columnName: 'Name der Spalte', deleteColumn: 'Spalte löschen',
     deleteAndMove: 'Verschieben und löschen', undo: 'Rückgängig',
@@ -135,7 +135,7 @@ const LABELS = {
     cancel: 'Annuler', confirmTitle: 'Confirmer ?', moreActions: 'Autres actions', viewMenu: 'Affichage', onCards: 'Afficher sur les cartes', tasksTab: 'Tâches',
     modulesTab: 'Modules', newModule: 'Nouveau module',
     plannerWeeks: 'Semaines', plannerLimit: 'Confortable à la fois',
-    assignees: 'Assignés', filterBox: 'Filtrer…',
+    assignees: 'Assignés', filterBox: 'Filtrer…', finishTask: 'Terminer la tâche', addColumn: 'Ajouter une colonne', rejected: 'Refusé',
     columnMenu: 'Colonne', moveLeft: 'Vers la gauche', moveRight: 'Vers la droite',
     renameColumn: 'Renommer', columnName: 'Nom de la colonne', deleteColumn: 'Supprimer la colonne',
     deleteAndMove: 'Déplacer et supprimer', undo: 'Annuler',
@@ -343,6 +343,52 @@ await step('today opens on the work, and each day counts its own rows', async ()
   if (says !== holds) throw new Error(`the line says ${says} new and the inbox holds ${holds}`);
   await page.goBack();
   await list.waitFor();
+});
+
+/**
+ * A reminder can finish the task it is about, and that can be taken back.
+ *
+ * The one button on it read "Done", and marked the notification read. Pressed
+ * under "is due tomorrow" it left the task open and took the only reminder
+ * away. The seeded reminders are what this presses on, so everything it does it
+ * undoes: the task goes back to its column and the reminder to unread.
+ */
+await step('a reminder finishes its task, and undo brings both back', async () => {
+  const server = (identifier) => page.evaluate(async (name) => {
+    const ws = localStorage.getItem('kolibri.workspace');
+    const get = async (path) => (await fetch(`/api/workspaces/${ws}/${path}`, { credentials: 'include' })).json();
+    const tasks = await get('tasks?limit=400');
+    const task = (tasks.tasks ?? tasks).find((one) => one.identifier === name);
+    const states = await get(`states?project_id=${task.project_id}`);
+    return { state: task.state_id, group: (states.states ?? states).find((one) => one.id === task.state_id)?.group_key };
+  }, identifier);
+  const settles = async (identifier, want) => {
+    for (let tries = 0; tries < 25; tries += 1) {
+      if (want(await server(identifier))) return true;
+      await page.waitForTimeout(300);
+    }
+    return false;
+  };
+
+  await page.goto(`${base}/inbox`, { waitUntil: 'networkidle' });
+  const rows = page.locator('.inbox-item').filter({ has: page.getByRole('button', { name: LABELS.finishTask }) });
+  await rows.first().waitFor({ timeout: 5000 });
+  const offered = await rows.count();
+  const said = await rows.first().locator('.inbox-title').innerText();
+  const identifier = said.match(/[A-Z]+-\d+/)[0];
+  const before = await server(identifier);
+
+  await rows.first().getByRole('button', { name: LABELS.finishTask }).click();
+  await page.waitForTimeout(400);
+  if (await rows.count() !== offered - 1) throw new Error(`${identifier} is still offered after being finished`);
+  if (!(await settles(identifier, (now) => now.group === 'completed'))) throw new Error(`${identifier} is not finished on the server`);
+
+  await page.locator(`.toast:has-text("${identifier}") button:has-text("${LABELS.undo}")`).click();
+  await page.waitForTimeout(400);
+  if (await rows.count() !== offered) throw new Error('undo did not bring the reminder back');
+  if (!(await settles(identifier, (now) => now.state === before.state))) throw new Error(`undo left ${identifier} finished`);
+  console.log(`     ${identifier}: finished from its reminder, and back`);
+  await page.goto(base, { waitUntil: 'networkidle' });
 });
 
 /**
@@ -1029,6 +1075,43 @@ await step('rename a column from its menu, delete one with cards, undo from the 
 });
 
 /**
+ * A new column asks what the work in it is, with the answer filled in.
+ *
+ * It asked for a name and filed every column under "not started", so whatever
+ * somebody put under "Rejected" went on being due and open. The name is the
+ * locale's own, because the guess is made from words in each of them; what it
+ * comes to is asked of the server. The column is deleted again at the end.
+ */
+await step('a column called "rejected" is not one of open work', async () => {
+  await page.locator('.board-add').getByRole('button', { name: LABELS.addColumn }).click();
+  const form = page.locator('.board-add form');
+  await form.locator('input').fill(LABELS.rejected);
+  const guess = await form.locator('select').inputValue();
+  if (guess !== 'cancelled') throw new Error(`"${LABELS.rejected}" is taken for "${guess}"`);
+  await form.locator('input').press('Enter');
+  await page.locator('.board-column header', { hasText: LABELS.rejected }).waitFor({ timeout: 5000 });
+  if (await form.locator('input').inputValue()) throw new Error('the form kept the name of the column it added');
+  await form.locator('input').press('Escape');
+
+  const stored = await page.evaluate(async (name) => {
+    const ws = localStorage.getItem('kolibri.workspace');
+    for (let tries = 0; tries < 25; tries += 1) {
+      const rows = await (await fetch(`/api/workspaces/${ws}/states`, { credentials: 'include' })).json();
+      const row = (rows.states ?? rows).find((one) => one.name === name);
+      if (row) {
+        await fetch(`/api/states/${row.id}`, { method: 'DELETE', credentials: 'include' });
+        return row.group_key;
+      }
+      await new Promise((resolve) => { setTimeout(resolve, 300); });
+    }
+    return null;
+  }, LABELS.rejected);
+  if (stored !== 'cancelled') throw new Error(`the server has it as "${stored}"`);
+  await page.locator('.board-column header', { hasText: LABELS.rejected }).waitFor({ state: 'detached', timeout: 8000 });
+  console.log(`     "${LABELS.rejected}" is a column of dropped work`);
+});
+
+/**
  * A card can be deleted from its own menu.
  *
  * The board had no way to delete at all, so a duplicate could only be
@@ -1131,6 +1214,62 @@ await step('a picker finds a name by its second word', async () => {
 
   await page.keyboard.press('Escape');
   await page.waitForTimeout(300);
+});
+
+/**
+ * Somebody is put on a task without the mouse being touched.
+ *
+ * The box took what was typed and handed Enter and the arrows to a menu that
+ * did nothing with them: a list narrowed to the one right person, and no key
+ * that chose her. Two people in one visit, because the menu used to shut after
+ * each; the second name is typed straight over the first, which is what the
+ * selected text is for. Everybody is put back the same way.
+ */
+await step('two people are assigned with the keyboard only', async () => {
+  const menu = page.locator(`.sheet button[title="${LABELS.assignees}"], .sheet button[aria-label="${LABELS.assignees}"]`).first();
+  const names = page.locator('[role=menuitem] span.flex-1');
+  // What a screen reader is told is what Enter is about to choose, so the row is
+  // read from there and not from what is painted.
+  const standingOn = () => page.evaluate(() => {
+    const row = document.getElementById(document.activeElement?.getAttribute('aria-activedescendant') ?? '');
+    return row && { name: row.querySelector('span.flex-1').textContent, ticked: row.hasAttribute('data-selected') };
+  });
+
+  await menu.focus();
+  await page.keyboard.press('Enter');
+  await names.first().waitFor({ timeout: 5000 });
+  const people = (await names.allInnerTexts()).slice(-2);
+  if (await standingOn()) throw new Error('a menu nobody has touched already stands on a row');
+
+  const toggle = async (name) => {
+    await page.keyboard.type(name);
+    await page.waitForTimeout(150);
+    const row = await standingOn();
+    if (row?.name !== name) throw new Error(`typing "${name}" stands on ${row?.name ?? 'nothing'}`);
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(250);
+    const after = await standingOn();
+    if (!after) throw new Error('the menu closed after one person');
+    if (after.ticked === row.ticked) throw new Error(`Enter on ${name} changed nothing`);
+  };
+  for (const name of people) await toggle(name);
+  for (const name of people) await toggle(name);
+
+  // Into the list with the arrows, and back out of it to the box.
+  await page.keyboard.press('Delete');
+  await page.keyboard.press('ArrowDown');
+  const first = await standingOn();
+  await page.keyboard.press('ArrowDown');
+  const second = await standingOn();
+  if (!first || !second || first.name === second.name) throw new Error('the arrows do not walk the list');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  if (await standingOn()) throw new Error('there is no way back from the list to the box');
+
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  if (!(await menu.evaluate((button) => button === document.activeElement))) throw new Error('Escape did not give the button its focus back');
+  console.log(`     ${people.join(' and ')}, on and off again`);
 });
 await page.screenshot({ path: `${shots}/3-task.png` });
 

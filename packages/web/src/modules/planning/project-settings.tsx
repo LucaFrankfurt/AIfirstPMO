@@ -11,6 +11,7 @@ import { useCanWrite, useMe, useMembers, useRunsWorkspace } from '../../kernel/i
 import { groupKey, roleKey, useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { CopyProjectSheet } from './copy-project';
 import { useDeleteState } from './delete-state';
+import { NewColumn } from './new-column';
 import { Button, buttonVariants } from '../../kernel/design-system/ui/button';
 import { cn } from '../../kernel/design-system/cn';
 import { Input, Select, checkRow, formField, formRow } from '../../kernel/design-system/ui/field';
@@ -71,6 +72,7 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
   const labels = useQuery(() => list('label', (l) => l.project_id === projectId), [projectId]);
   const [newLabel, setNewLabel] = useState('');
   const [copying, setCopying] = useState(false);
+  const [addingState, setAddingState] = useState(false);
 
   // A project cannot be its own parent, and the server refuses a longer loop —
   // this list only keeps the obvious case out of the menu.
@@ -257,6 +259,7 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
           <span className="flex-1 min-w-0" />
           {slots.hierarchyHint}
         </div>
+        <p className="text-label text-muted mb-2">{t('state.countsAsHint')}</p>
         {/* Above the list, not in each of its rows: once is enough to read, and
             the first greyed-out box is met before the end of the list is. */}
         {canWrite && !setsRoles && (
@@ -305,7 +308,7 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
             */}
             <div className={cn(formRow, 'mt-2')}>
               <div className={formField}>
-                <label htmlFor={`st-group-${state.id}`}>{t('view.groupState')}</label>
+                <label htmlFor={`st-group-${state.id}`}>{t('state.countsAs')}</label>
                 <Select id={`st-group-${state.id}`} value={state.group_key}
                   onChange={(event) => update('state', state.id, { group_key: event.target.value })}>
                   {STATE_GROUPS.map((group) => (
@@ -341,14 +344,15 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
         ))}
         <p className="text-label text-muted mt-1">{t('state.wipLimitHint')}</p>
         <p className="text-label text-muted mb-2">{t('state.allowedHint')}</p>
-        <Button size="sm" className="mt-1.5"
-          onClick={() => create('state', {
-            project_id: projectId, name: t('project.newStateName'), group_key: 'unstarted', color: '#64748b',
-            sort_order: orderKey(states[states.length - 1]?.sort_order ?? null, null),
-          })}
-        >
-          <Icon name="plus" size={14} /> {t('project.addState')}
-        </Button>
+        {addingState ? (
+          <div className="stack-card max-w-sm">
+            <NewColumn projectId={projectId} states={states} onClose={() => setAddingState(false)} />
+          </div>
+        ) : (
+          <Button size="sm" className="mt-1.5" onClick={() => setAddingState(true)}>
+            <Icon name="plus" size={14} /> {t('project.addState')}
+          </Button>
+        )}
 
         <SectionHeading>{t('field.settingsTitle')}</SectionHeading>
         {slots.fields}

@@ -6,7 +6,7 @@ import {
   PRIORITIES, readFieldValue, viewFilter,
 } from '@kolibri/shared';
 import { byId, list, useQuery } from '../../kernel/sync/store';
-import { byOrder, create, update } from '../../kernel/sync/mutations';
+import { byOrder, update } from '../../kernel/sync/mutations';
 import { currentLocale, priorityKey, useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { HORIZON_DAYS, shiftDay, shortDate, today } from '../../kernel/design-system/format';
 import { idFrom, isDrag, startDrag, STATE_DRAG, TASK_DRAG } from '../../kernel/design-system/drag';
@@ -32,6 +32,7 @@ import { navCount } from '../../kernel/design-system/ui/nav';
 import { Popover, PopoverContent, PopoverTrigger } from '../../kernel/design-system/ui/popover';
 import { GanttView } from '../planning/gantt';
 import { useDeleteState } from '../planning/delete-state';
+import { NewColumn } from '../planning/new-column';
 import { CARD_FACTS, toggleCardFact, useCardFacts, type CardFact } from './card-facts';
 import { Segmented, SegmentedItem } from '../../kernel/design-system/ui/segmented';
 import { DataTable, Td, Th, Tr, rowOpen, tableCell } from '../../kernel/design-system/ui/data-table';
@@ -561,8 +562,7 @@ export function BoardView({
   const canWrite = useCanWrite();
   /** One confirmation for the whole board, rather than one waiting in every card. */
   const removal = useDeleteTask();
-  /** `null` while the button is a button; a string while it is a field. */
-  const [draftColumn, setDraftColumn] = useState<string | null>(null);
+  const [addingColumn, setAddingColumn] = useState(false);
   /** The column whose name is being typed over, and what has been typed. */
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const deleteState = useDeleteState();
@@ -842,55 +842,18 @@ export function BoardView({
       */}
       {ownColumns && (
         <div className="board-column board-add">
-          {draftColumn === null ? (
-            <>
-              <button type="button" onClick={() => setDraftColumn('')}>
-                <Icon name="plus" size={14} /> {t('project.addColumn')}
-              </button>
-              <span className="text-muted text-label">{t('project.addColumnHint')}</span>
-            </>
-          ) : (
+          {addingColumn ? (
             // In place rather than a dialog. Adding three columns in a row is
             // the normal case the first time somebody sets a board up, and a
             // dialog that has to be dismissed between each one makes the third
             // feel like an argument.
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                const name = draftColumn.trim();
-                if (!name) { setDraftColumn(null); return; }
-                create('state', {
-                  project_id: projectId,
-                  name,
-                  group_key: 'unstarted',
-                  color: '#64748b',
-                  sort_order: orderKey(states[states.length - 1]?.sort_order ?? null, null),
-                });
-                setDraftColumn('');
-              }}
-            >
-              <Input
-                autoFocus
-                aria-label={t('project.addColumn')}
-                placeholder={t('project.newColumnPrompt')}
-                value={draftColumn}
-                onChange={(event) => setDraftColumn(event.target.value)}
-                onKeyDown={(event) => { if (event.key === 'Escape') setDraftColumn(null); }}
-              />
-              {/* Enter submits, and so does this. A form whose only way out is
-                  the Enter key is one nobody finds on a phone — and the source
-                  check in `forms.test.ts` says so before a person has to. */}
-              <div className="flex items-center gap-1.5">
-                <Button type="submit" size="sm" variant="primary" disabled={!draftColumn.trim()}>
-                  {t('action.add')}
-                </Button>
-                <Button type="button" size="sm" variant="ghost" onClick={() => setDraftColumn(null)}>
-                  {t('action.cancel')}
-                </Button>
-              </div>
-              <span className="text-muted text-label">{t('project.addColumnHint')}</span>
-            </form>
+            <NewColumn projectId={projectId} states={states} onClose={() => setAddingColumn(false)} />
+          ) : (
+            <button type="button" onClick={() => setAddingColumn(true)}>
+              <Icon name="plus" size={14} /> {t('project.addColumn')}
+            </button>
           )}
+          <span className="text-muted text-label">{t('project.addColumnHint')}</span>
         </div>
       )}
       {removal.dialog}

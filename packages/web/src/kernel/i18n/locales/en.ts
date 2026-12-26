@@ -138,10 +138,10 @@ export const en = {
 
   /* -------------------------------------------------------- state groups */
   'group.backlog': 'Backlog',
-  'group.unstarted': 'Todo',
+  'group.unstarted': 'Not started',
   'group.started': 'In progress',
-  'group.completed': 'Done',
-  'group.cancelled': 'Cancelled',
+  'group.completed': 'Finished',
+  'group.cancelled': 'Dropped',
 
   /* --------------------------------------------------------------- tasks */
   'task.title': 'Task',
@@ -2032,7 +2032,10 @@ export const en = {
   'date.pickMonth': 'Pick a month',
   'date.thisMonth': 'This month',
   'inbox.reply': 'Reply',
-  'inbox.done': 'Done',
+  'inbox.markRead': 'Mark as read',
+  'inbox.markReadShort': 'Mark as read',
+  'inbox.finish': 'Finish task',
+  'inbox.finished': '{task} is finished and now in “{state}”',
   'inbox.nothingNew': 'Nothing new.',
   'inbox.new_one': '{count} new',
   'inbox.new_other': '{count} new',
@@ -2058,7 +2061,7 @@ export const en = {
   'inbox.title': 'Inbox',
   'inbox.unread': 'Unread',
   'inbox.all': 'All',
-  'inbox.markAllRead': 'Clear all',
+  'inbox.markAllRead': 'Mark all as read',
   'inbox.emptyTitle': 'Inbox zero',
   'inbox.emptyHint': 'Mentions, assignments and comments on your work land here.',
 
@@ -2104,6 +2107,8 @@ export const en = {
   'search.messageGone': 'That message is not in this workspace any more',
 
   /* ------------------------------------------------------------ projects */
+  'state.countsAs': 'Counts as',
+  'state.countsAsHint': 'What a column counts as decides whether the work in it is still open. Finished and dropped work leaves My work and the open counts, gets no due reminders and no longer blocks other tasks.',
   'state.wipLimit': 'Limit',
   'state.moveUp': 'Move up',
   'state.moveDown': 'Move down',
@@ -2438,9 +2443,9 @@ export const en = {
   'board.deleteColumn': 'Delete column',
   'board.moveColumnLeft': 'Move left',
   'board.moveColumnRight': 'Move right',
-  'project.addColumnHint': 'A column is a state. Drag a header to reorder it; rename or delete it from its menu, recolour it in the project settings.',
+  'project.addColumnHint': 'A column is a state. Drag a header to reorder it; rename or delete it from its menu. Its colour, and what it counts as, are in the project settings.',
+  'project.columnHolds': 'Work here is',
   'project.newColumnPrompt': 'Column name',
-  'project.newStateName': 'New state',
   'project.deleteStateConfirm': 'Delete the state “{name}”? No task is in it.',
   'state.deleteTitle': 'Delete “{name}”',
   'state.deleteMove_one': 'One task is in this column. It moves to',
@@ -3837,7 +3842,7 @@ export const en = {
   'guide.collab.preference': 'your choice',
   'guide.collab.h1': 'Write comments in markdown; Cmd-Enter sends.',
   'guide.collab.h2': 'Mention people with an at sign — a first name, a display name or an email address all work.',
-  'guide.collab.h3': 'The inbox shows unread first; Mark all read clears it.',
+  'guide.collab.h3': 'The inbox shows unread first; Mark all as read clears it.',
   'guide.collab.h4': 'Settings, Notifications decides what is worth an email. Everything is in the inbox either way.',
   'guide.collab.h5': 'Write # to point at a project or a task — or just type WEB-42, which becomes a link on its own. Works in chat, in comments and on pages.',
   'guide.collab.h6': 'Enter continues a list — another bullet, the next number, another checkbox — and a second Enter ends it. Tab nests. A checkbox can be ticked in the preview and in a task description, without opening an editor.',
@@ -3925,7 +3930,7 @@ export const en = {
   'guide.node.projectRule': 'Public or private. A private project is invisible to everyone who is not invited to it — in the API and in sync, not just in the interface.',
   'guide.node.state': 'Workflow state',
   'guide.node.stateWhat': 'One step of the workflow, and one column on the board. Name them whatever your team says out loud.',
-  'guide.node.stateRule': 'Every state sits in one of five groups — backlog, todo, in progress, done, cancelled — and the group is what decides whether a task counts as finished.',
+  'guide.node.stateRule': 'Every state counts as one of five things — backlog, not started, in progress, finished, dropped — and that is what decides whether the work in it is still open.',
   'guide.node.label': 'Label',
   'guide.node.labelWhat': 'A free tag with a colour, for the cuts that are not a workflow: bug, documentation, needs design.',
   'guide.node.labelRule': 'A task can carry any number of labels. A label without a project applies across the whole workspace.',

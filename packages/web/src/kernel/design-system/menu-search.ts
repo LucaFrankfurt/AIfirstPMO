@@ -71,3 +71,27 @@ export function menuMatches<I extends SearchableItem>(
 /** How many rows a menu offers in all, drawers counted. Used by its own tests. */
 export const menuSize = <I>(entries: readonly Entry<I>[]): number =>
   entries.reduce((count, entry) => count + (isGroup(entry) ? entry.items.length : 1), 0);
+
+/* ------------------------------------------------------- the filter's row */
+
+/**
+ * Which row Enter would choose, or -1 for none.
+ *
+ * `at` is the row somebody moved to, by arrow or by pointer. Typing stands on
+ * the first match without anybody asking, because "type a name, press Enter" is
+ * how every such box is used; an untouched menu stands on nothing, so Enter
+ * right after opening one changes nothing.
+ *
+ * By id rather than by position: a list can gain a row while its menu is open —
+ * another device adds a label — and the highlight belongs to the name that was
+ * highlighted, not to the third line.
+ */
+export function standingOn(ids: readonly string[], at: string | null, typed: boolean): number {
+  const found = at === null ? -1 : ids.indexOf(at);
+  if (found >= 0) return found;
+  return typed && ids.length ? 0 : -1;
+}
+
+/** Where an arrow key goes from there. -1 is the box above the rows; neither end wraps. */
+export const stepFrom = (index: number, by: 1 | -1, count: number): number =>
+  Math.max(-1, Math.min(count - 1, index + by));
