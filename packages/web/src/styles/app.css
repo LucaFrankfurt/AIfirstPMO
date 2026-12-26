@@ -3478,6 +3478,7 @@ mark.anchor.active { background: color-mix(in srgb, var(--accent) 18%, transpare
 .rule-dot.ok { background: var(--ok); }
 .rule-dot.bad { background: var(--danger); }
 .rule-dot.part { background: var(--warn); }
+.rule-text { margin: 6px 0; padding-block: 2px; padding-inline-start: 10px; border-inline-start: 2px solid var(--line-strong); font-size: var(--text-body); overflow-wrap: anywhere; white-space: pre-line; }
 .rule-sample { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
 .rule-sample-list { max-height: 300px; margin: 0 0 6px; padding: 0; overflow: auto; border-bottom: 1px solid var(--line); list-style: none; }
 .rule-sample-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-top: 1px solid var(--line); font-size: var(--text-label); }

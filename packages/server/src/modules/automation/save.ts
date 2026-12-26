@@ -28,6 +28,8 @@ import { carried, columnIn, isOpen, labelIn, lookFor, lookup, remember, spellFor
 import { guardDefinition, mayEditRule, onWordOf, roleOf } from './rules/automation.ts';
 
 export interface RuleInput {
+  /** For trying: the rule this is a draft of, whose tasks taken once are then remembered. */
+  id?: string | null;
   name: string;
   project_id: string | null;
   definition: RuleDefinition;
@@ -140,6 +142,10 @@ export function tryRule(workspaceId: string, userId: string, input: RuleInput, t
     saved_by: userId, saved_at: null, saved_role: roleOf(workspaceId, userId), enabled: 1, seq: 0,
     definition: JSON.stringify(definition),
   };
+  // Tried under its own name where it has one and whoever tries it could save
+  // it: "only once for each task" is a promise about what the rule has done.
+  const saved = input.id ? get<Row>(`SELECT * FROM automations WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL`, input.id, workspaceId) : undefined;
+  const own: Row = saved && mayEditRule(saved, userId) ? { ...row, id: saved.id } : row;
   const { when } = definition;
   if (when.on === 'call' && body !== undefined) {
     const hook = get<Row>(`SELECT * FROM webhooks WHERE id = ? AND workspace_id = ?`, when.hook, workspaceId);
@@ -167,10 +173,10 @@ export function tryRule(workspaceId: string, userId: string, input: RuleInput, t
   // yet. Tried as if it had been, and said beside the answer.
   const asks = !row.project_id && !isOpen(task.project_id);
   const outcome = takenBack(() => {
-    if (asks) run(`UPDATE projects SET rules_let_in = ? WHERE id = ?`, JSON.stringify([{ rule: row.id, saved_at: null }]), task.project_id);
+    if (asks) run(`UPDATE projects SET rules_let_in = ? WHERE id = ?`, JSON.stringify([{ rule: own.id, saved_at: null }]), task.project_id);
     const days = found?.find((entry) => entry.task.id === taskId)?.days;
-    return runRule({ row, definition }, { on: when.on, subject: task, ...(clock ? { days: days ?? 0 } : {}) }, {
-      actorId: clock ? '' : userId, chain: newChain(), by: 'person', button: when.on === 'button', answers,
+    return runRule({ row: own, definition }, { on: when.on, subject: task, ...(clock ? { days: days ?? 0 } : {}) }, {
+      actorId: clock ? '' : userId, chain: newChain(), by: 'person', button: when.on === 'button', answers, trying: true,
     });
   });
   return { checks, outcome, present: already, ...(asks ? { asks: true } : {}) };

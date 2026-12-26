@@ -12,6 +12,8 @@ import { api } from '../../kernel/sync/api';
 import { flush, pull } from '../../kernel/sync/sync';
 
 export interface RuleDraft {
+  /** For trying it: the rule this is a draft of. */
+  id?: string;
   name: string;
   project_id: string | null;
   definition: RuleDefinition;
@@ -54,6 +56,14 @@ export interface Run {
   created_at: number;
 }
 
+/** What a step would write, with its names filled in: a message, a comment, what is sent, or a task's title and its description. */
+export interface RunText {
+  index: number;
+  do: 'tell' | 'comment' | 'task' | 'send';
+  text: string;
+  more?: string;
+}
+
 /** What one rule made of a call: the reasons of a run, and a few of its own. See `automation/calls.ts` on the server. */
 export interface CallAnswer {
   skipped: string;
@@ -61,11 +71,13 @@ export interface CallAnswer {
   /** For `cut`: entries of the list nobody looked at. */
   left?: number;
   detail?: RunDetail;
+  /** Only while a rule is tried. */
+  texts?: RunText[];
 }
 
 export interface Tried {
   checks: { filter: RuleCondition; ok: boolean }[][];
-  outcome: { skipped: string; detail: RunDetail } | null;
+  outcome: { skipped: string; detail: RunDetail; texts?: RunText[] } | null;
   present: { count: number; tasks: { id: string; identifier: string; title: string }[] } | null;
   /** The task is in a private project that has not let this rule in. */
   asks?: boolean;

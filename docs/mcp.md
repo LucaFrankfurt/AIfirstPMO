@@ -316,7 +316,7 @@ always called it. `billing` still works and is documented as the older spelling.
 | `list_rules` | the rules and buttons a workspace built: what each says as a sentence, in the language the app says it to the token's owner, whether it is on, why it is paused when nobody switched it off, and the last thing that went wrong. With a `project`, what runs there: its own and the ones for every project |
 | `get_rule` | one rule in full: its definition, what the ids in it are called, its last runs with what each did or why it did nothing, and the `saved_at` that `update_rule` asks for |
 | `rule_vocabulary` | every trigger, condition and step a rule can have here, each with an example and what it means, which steps may follow which trigger, and the `{names}` a text may use |
-| `test_rule` | what a rule or button would do to one task, condition by condition and step by step. It is run for real and taken back, so nothing changes; a read-only token may ask |
+| `test_rule` | what a rule or button would do to one task, condition by condition and step by step, with the texts it would write. It is run for real and taken back, so nothing changes; a read-only token may ask |
 | `list_time` | logged time, narrowed by task, project, date range or `mine`, with the total |
 | `list_members` | people with role and open task count |
 | `list_labels` | labels with the count of open tasks carrying each; `project` narrows to that project's own plus the workspace-wide ones |

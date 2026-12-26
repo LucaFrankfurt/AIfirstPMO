@@ -97,9 +97,9 @@ export function registerRuleRoutes(router: Router): void {
   router.post('/api/workspaces/:ws/rules/try', async (ctx: Ctx) => {
     const auth = requireAuth(ctx);
     requireWorkspace(ctx, ctx.params.ws, 'member');
-    const body = await readJson<{ name?: string; project_id?: string | null; definition: RuleDefinition; task_id?: string | null; answers?: unknown; body?: unknown }>(ctx);
+    const body = await readJson<{ id?: string | null; name?: string; project_id?: string | null; definition: RuleDefinition; task_id?: string | null; answers?: unknown; body?: unknown }>(ctx);
     return tryRule(ctx.params.ws, auth.userId, {
-      name: String(body.name ?? ''), project_id: body.project_id ?? null, definition: body.definition,
+      id: body.id ? String(body.id) : null, name: String(body.name ?? ''), project_id: body.project_id ?? null, definition: body.definition,
     }, body.task_id ?? null, strings(body.answers), body.body);
   });
 

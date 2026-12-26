@@ -252,7 +252,7 @@ export function RuleEditor({ ruleId, seed, switchOn, onClose, onDelete }: {
         <div className="rule-said" aria-live="polite">
           <Sentence definition={definition} name={draft.name || t(button ? 'rule.newButton' : 'rule.new')} />
         </div>
-        {when.on === 'call' ? <TryCall draft={toSave} disabled={found.length > 0} /> : task && <TryIt draft={toSave} disabled={found.length > 0} />}
+        {when.on === 'call' ? <TryCall draft={toSave} disabled={found.length > 0} /> : task && <TryIt draft={{ ...toSave, id: ruleId }} disabled={found.length > 0} />}
       </div>
     </Sheet>
   );

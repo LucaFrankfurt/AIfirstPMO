@@ -15,7 +15,7 @@ import { MenuButton } from '../../kernel/design-system/ui/menu-button';
 import { failure } from '../../kernel/design-system/ui/toast';
 import { namesOf, recentTasks } from './mirror';
 import { answered, deeds, reasons, tone } from './outcome';
-import { tryOnCall, tryRule, type RuleDraft, type Tried } from './requests';
+import { tryOnCall, tryRule, type RuleDraft, type RunText, type Tried } from './requests';
 import { useLastCall } from './samples';
 
 /** The dot beside what did not happen: never the green one, which is for what did. */
@@ -83,10 +83,23 @@ export function TryIt({ draft, disabled }: { draft: RuleDraft; disabled: boolean
               {outcome.skipped === 'conditions' && <li className="rule-check text-soft"><i className="rule-dot off" />{t('rule.wouldNotRun')}</li>}
             </ul>
           )}
+          <Texts texts={outcome?.texts} />
         </div>
       )}
     </div>
   );
+}
+
+/** The words it would write, as whoever gets them reads them: `{days}` and `{body.…}` say nothing until they are filled in. */
+function Texts({ texts }: { texts: RunText[] | undefined }) {
+  const { t } = useI18n();
+  return texts?.map((entry, index) => (
+    <blockquote className="rule-text" key={index}>
+      <span className="block text-label text-muted">{t(`rule.try.${entry.do}`)}</span>
+      <span className="block">{entry.text}</span>
+      {entry.more && <span className="mt-1 line-clamp-6 block text-soft">{entry.more}</span>}
+    </blockquote>
+  ));
 }
 
 /** The same for a rule another system sets off: on the last call that came, entry by entry. */
@@ -118,9 +131,10 @@ export function TryCall({ draft, disabled }: { draft: RuleDraft; disabled: boole
             {result.calls?.map((answer, index) => (
               <li className="rule-check" key={index}>
                 <i className={`rule-dot ${tone(answer.skipped, answer.detail)}`} />
-                <span className="min-w-0">
+                <span className="min-w-0 flex-1">
                   {answer.title && <span className="block font-medium">{answer.title}</span>}
                   <span className={answer.skipped ? 'text-soft' : undefined}>{answered(answer, names, locale, t)}</span>
+                  <Texts texts={answer.texts} />
                 </span>
               </li>
             ))}

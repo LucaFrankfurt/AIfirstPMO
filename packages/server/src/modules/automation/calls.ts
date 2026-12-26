@@ -24,7 +24,7 @@ import {
 import { all, get, type Row } from '../../kernel/platform/db/index.ts';
 import { translatorFor } from '../../kernel/i18n/i18n.ts';
 import { tasksNamed } from '../work/named.ts';
-import { definitionFor, mayFinish, newChain, reaches, rulesOf, runRule, type Chain, type Outcome, type Rule, type RunContext } from './engine.ts';
+import { definitionFor, mayFinish, newChain, reaches, rulesOf, runRule, type Chain, type Outcome, type Rule, type RunContext, type RunText } from './engine.ts';
 import { mark, marked, unmark, type RunDetail, type SkipReason } from './log.ts';
 
 /** A pull or merge request, in the same words whoever hosts it. */
@@ -51,6 +51,8 @@ export interface Call {
    * key can tell, so only those hear it.
    */
   repeat?: boolean;
+  /** Set by "Try it", which also shows what would be written. */
+  trying?: boolean;
 }
 
 /** One rule's answer to one call, or to one task or entry in it. */
@@ -73,6 +75,8 @@ export interface CallResult {
   /** The task it was about, and the one it filed. */
   task?: string | null;
   created?: string | null;
+  /** Only while a rule is tried. */
+  texts?: RunText[];
 }
 
 type Waiting<On extends RuleWhen['on']> = Extract<RuleWhen, { on: On }>;
@@ -108,7 +112,7 @@ export function hearCall(call: Call): CallResult[] {
 export function tryCall(rule: Rule, hook: Row, body: unknown): (CallResult & { title: string | null })[] {
   const { when } = rule.definition;
   if (when.on !== 'call') return [];
-  return hearPlain(rule, when, { hook, body, chain: newChain() }, teller(rule.row)).map((answer) => ({
+  return hearPlain(rule, when, { hook, body, chain: newChain(), trying: true }, teller(rule.row)).map((answer) => ({
     ...answer, title: (get<Row>(`SELECT title FROM tasks WHERE id = ?`, answer.created ?? answer.task ?? '')?.title as string | undefined) ?? null,
   }));
 }
@@ -117,12 +121,12 @@ type Say = (skipped: CallResult['skipped'], more?: Partial<CallResult>) => CallR
 const teller = (row: Row): Say => (skipped, more) => ({ rule: String(row.id), name: String(row.name), skipped, ...more });
 
 const ran = (say: Say, outcome: Outcome, task: Row | undefined): CallResult =>
-  say(outcome.skipped, { detail: outcome.detail, task: task?.id ? String(task.id) : null, created: outcome.createdTaskId });
+  say(outcome.skipped, { detail: outcome.detail, task: task?.id ? String(task.id) : null, created: outcome.createdTaskId, ...(outcome.texts ? { texts: outcome.texts } : {}) });
 
 /** Nobody here did it, and what a rule writes says that. Each run has the allowance one change has. */
 function context(call: Call, vars: Record<string, string>, more: Partial<RunContext> = {}): RunContext {
   call.chain.writes = 0;
-  return { actorId: '', chain: call.chain, by: 'system', vars, ...more };
+  return { actorId: '', chain: call.chain, by: 'system', vars, trying: call.trying, ...more };
 }
 
 const scopeOf = (hook: Row) => ({ workspaceId: String(hook.workspace_id), projectId: (hook.project_id as string | null) ?? null });

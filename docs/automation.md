@@ -390,6 +390,11 @@ called that.
 run for real in a transaction that is always taken back, so it cannot disagree with what the rule does
 later. Nothing that waits for a commit leaves: no message, no call.
 
+The words are shown as they would go out, with every name filled in: a message, a comment, a new task with its
+description, what is sent. The log keeps what a rule did and not what it wrote. A rule that is there already
+is tried as itself, so one that runs only once for each task says when it has had this one. Whoever tries it
+counts as who did it.
+
 ## Templates
 
 A task written in advance: title, description, priority, labels, people, an estimate, days until it is

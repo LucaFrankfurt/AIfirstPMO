@@ -320,13 +320,14 @@ export const ruleTools: ToolDef[] = [
         };
       }
       const tried = saying(definition, name, names, ctx, () => tryRule(
-        workspaceId, userId, { name, project_id: projectId, definition }, task ? String(task.id) : null, answersFor(definition, args.answers, workspaceId, false),
+        workspaceId, userId, { id: saved ? String(saved.id) : null, name, project_id: projectId, definition }, task ? String(task.id) : null, answersFor(definition, args.answers, workspaceId, false),
       ));
       return {
         says: sentence(definition, name, names, ctx),
         ...(task ? { task: task.identifier, supposing: sayRule(definition, name, names, locale).when } : {}),
         ...(tried.checks.length ? { conditions: tried.checks.map((group) => group.map(({ filter, ok }) => ({ says: sayFilters(filter, names, locale).join(', '), holds: ok }))) } : {}),
         ...(tried.outcome ? { would: outcomeView(tried.outcome.skipped, tried.outcome.detail, definition, told) } : {}),
+        ...(tried.outcome?.texts ? { would_write: tried.outcome.texts.map(({ index, text, more }) => ({ step: index + 1, text, ...(more ? { description: more } : {}) })) } : {}),
         ...(tried.present ? { fits_already: { tasks: tried.present.count, first: tried.present.tasks.map((entry) => `${entry.identifier} ${entry.title}`) } } : {}),
         nothing_was_changed: true,
       };

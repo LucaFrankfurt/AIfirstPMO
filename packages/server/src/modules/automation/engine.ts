@@ -423,6 +423,8 @@ export interface RunContext {
   known?: { task: Row; mine: readonly string[] };
   /** Set when the thing is over. That happens once, and is said however much was said before. */
   ending?: boolean;
+  /** Set by "Try it": also say what was written, word for word. */
+  trying?: boolean;
 }
 
 /** Steps that file something, and so could answer themselves. */
@@ -550,6 +552,16 @@ export interface Outcome {
   skipped: SkipReason;
   detail: RunDetail;
   createdTaskId: string | null;
+  /** While a rule is tried: the texts with their names filled in. Beside the detail, because the log keeps that and not what was in a message. */
+  texts?: RunText[];
+}
+
+/** What a step wrote: the message, the comment, what is sent, or a task's title with its description under it. */
+export interface RunText {
+  index: number;
+  do: 'tell' | 'comment' | 'task' | 'send';
+  text: string;
+  more?: string;
 }
 
 /** On whose behalf the steps are written: the rule's own, or the person who pressed a button. */
@@ -578,6 +590,10 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
   const opts = writing(context, workspaceId);
   const detail: RunDetail = {};
   const filed: string[] = [];
+  const texts: RunText[] = [];
+  const show = (index: number, kind: RunText['do'], text: unknown, more?: unknown): void => {
+    if (context.trying && text) texts.push({ index, do: kind, text: String(text), ...(more ? { more: String(more) } : {}) });
+  };
 
   return withCause(cause, () => {
     let task = subject;
@@ -604,7 +620,7 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
       // task itself does. So it is brought first, and the column asked again.
       const parts = plan.skipped.some((entry) => entry.needs?.includes('subtasks')) && rest.find(({ step }) => step.do === 'finish_subtasks');
       if (parts) {
-        const why = doStep(parts.step);
+        const why = doStep(parts.step, parts.index);
         if (why) skipped.push({ index: parts.index, why });
         plan = planned();
         rest = plan.rest.filter(({ index }) => index !== parts.index);
@@ -662,7 +678,7 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
     });
 
     for (const { index, step } of rest) {
-      const why = doStep(step);
+      const why = doStep(step, index);
       if (why) skipped.push({ index, why });
     }
     if (skipped.length) detail.skipped = skipped.map((entry) => ({ ...entry, index: context.numbers?.[entry.index] ?? entry.index }));
@@ -672,15 +688,16 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
     const reason: SkipReason = did ? ''
       : skipped.length && skipped.every((entry) => entry.why === 'nobody') ? 'no-recipients'
         : skipped.some((entry) => entry.why === 'no_template') ? 'no-template' : 'nothing';
-    return { skipped: reason, detail, createdTaskId: filed[0] ?? null };
+    return { skipped: reason, detail, createdTaskId: filed[0] ?? null, ...(texts.length ? { texts } : {}) };
 
-    function doStep(step: RuleStep): string | null {
+    function doStep(step: RuleStep, index: number): string | null {
       const home = (task.project_id as string | null) ?? (row.project_id as string | null) ?? null;
       switch (step.do) {
         case 'tell': {
           const readers = people(step.who, home, true).filter((id) => (about === 'task' ? canSeeTask(id, String(task.id))
             : about === 'page' ? canSeePage(id, String(task.id)) : event.seenBy?.(id) ?? true));
           if (!readers.length) return 'nobody';
+          show(index, 'tell', text(step.text));
           const told: string[] = [];
           for (const userId of readers) {
             // Somebody's own "off" comes before what the project decided.
@@ -705,9 +722,10 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
             ...(cause.door === 'rule' ? { rule_name: String(row.name) } : {}),
           }, opts());
           detail.commented = true;
+          show(index, 'comment', text(step.text));
           return null;
         case 'finish_subtasks': return finishSubtasks();
-        case 'file': return fileTemplate(step);
+        case 'file': return fileTemplate(step, index);
         case 'task': {
           if (known) {
             // Only what this call has something to say about: "acknowledged" often
@@ -730,6 +748,7 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
           }, opts()).row;
           if (about === 'task') relate(made, 'relates_to');
           filed.push(String(made.id));
+          show(index, 'task', made.title, text(step.body));
           return null;
         }
         case 'send': {
@@ -743,6 +762,7 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
           };
           if (!senders.some((send) => send(String(step.hook), payload))) return 'no_connection';
           detail.sent = [...(detail.sent ?? []), String(step.hook)];
+          show(index, 'send', payload.text);
           return null;
         }
         // An edit of a task, asked of something that is not one. The save
@@ -773,7 +793,7 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
       writeEntity('relation', uid(), { workspace_id: workspaceId, task_id: made.id, related_task_id: task.id, kind }, opts());
     }
 
-    function fileTemplate(step: Extract<RuleStep, { do: 'file' }>): string | null {
+    function fileTemplate(step: Extract<RuleStep, { do: 'file' }>, index: number): string | null {
       const template = get<Row>(`SELECT * FROM templates WHERE id = ? AND deleted_at IS NULL`, step.template);
       if (!template) return 'no_template';
       const target = (template.target_project_id as string | null) ?? null;
@@ -800,6 +820,8 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
           ...(context.button ? {} : { ruleId: String(row.id) }), spend: () => spend(chain),
         });
         if (step.link && about === 'task') relate(made, step.link);
+        // Once, also where everybody gets one of their own: they all say the same.
+        if (!texts.some((entry) => entry.index === index)) show(index, 'task', made.title, made.description);
         filed.push(String(made.id));
       }
       return null;
