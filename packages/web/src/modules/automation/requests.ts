@@ -99,7 +99,8 @@ export async function adoptRules(workspaceId: string): Promise<void> {
 }
 
 export const letIns = (projectId: string): Promise<{ rule: Automation; let_in: boolean }[]> => api.get(`/api/projects/${projectId}/let-in`);
-export async function setLetIn(projectId: string, ruleId: string, allow: boolean): Promise<void> {
-  await api.post(`/api/projects/${projectId}/let-in`, { rule_id: ruleId, allow });
+/** `read` is the version that was on the screen: a rule saved since is refused, not let in unread. */
+export async function setLetIn(projectId: string, rule: Automation, allow: boolean): Promise<void> {
+  await api.post(`/api/projects/${projectId}/let-in`, { rule_id: rule.id, allow, saved_at: rule.saved_at ?? null });
   await pull();
 }

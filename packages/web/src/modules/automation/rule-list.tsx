@@ -68,7 +68,9 @@ export function RuleRows({ rules, scoped }: { rules: Automation[]; /** Say which
               <button
                 className={`auto-switch${rule.enabled ? ' on' : ''}`} type="button" role="switch" aria-checked={!!rule.enabled}
                 aria-label={t('rule.switch', { name: rule.name })} disabled={!editable}
-                onClick={() => update('automation', rule.id, { enabled: rule.enabled ? 0 : 1 })}
+                // Something it needs is gone: switching it on would be refused, so its builder opens and says what.
+                onClick={() => (!rule.enabled && rule.paused_reason?.startsWith('gone:') ? openRule({ ruleId: rule.id })
+                  : update('automation', rule.id, { enabled: rule.enabled ? 0 : 1 }))}
               >
                 <i />
               </button>

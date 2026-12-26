@@ -34,14 +34,23 @@ function split(filters: Filters): { key: string; filter: Filters }[] {
   return out;
 }
 
+/**
+ * Whether every question in it can still be asked.
+ *
+ * A saved view drops a filter on a field that has been deleted, because it
+ * would otherwise silently hide everything. A rule must not: "archive it, only
+ * if the customer is ACME" without its condition archives every task there is.
+ */
+const askable = (filters: Filters, at: ViewLookup): boolean => Object.keys(filters.field ?? {}).every((id) => !!at.kindOf(id));
+
 /** Every condition of one `Filters`, answered separately. */
 export function checkFilters(task: Task, filters: Filters, at: ViewLookup): Checked[] {
-  return split(filters).map(({ key, filter }) => ({ key, filter, ok: viewFilter(filter, at)(task) }));
+  return split(filters).map(({ key, filter }) => ({ key, filter, ok: askable(filter, at) && viewFilter(filter, at)(task) }));
 }
 
 /** Whether any of the rule's conditions holds. None at all is "always". */
 export const meetsAny = (task: Task, conditions: Filters[], at: ViewLookup): boolean =>
-  !conditions.length || conditions.some((filters) => viewFilter(filters, at)(task));
+  !conditions.length || conditions.some((filters) => askable(filters, at) && viewFilter(filters, at)(task));
 
 /**
  * Ids that stand for their names, spelt out for one project.

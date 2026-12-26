@@ -11,7 +11,7 @@ import { all, get, limitOf, type Row } from '../../../kernel/platform/db/index.t
 import { badRequest, flag, forbidden, notFound, readJson, type Ctx, type Router } from '../../../kernel/platform/http.ts';
 import { hasRole, requireAuth, requireWorkspace, type Auth } from '../../../kernel/identity/auth.ts';
 import { canSeeProject, canSeeTask, isWorkspaceAdmin, serialize, type Cause } from '../../../kernel/write-path/repo.ts';
-import { definitionFor, reaches } from '../engine.ts';
+import { reaches } from '../engine.ts';
 import { runsFor } from '../log.ts';
 import { mayEditRule, versionsOf } from '../rules/automation.ts';
 import { adoptRules, pressButton, restoreVersion, saveRule, setLetIn, tryRule, type RuleInput } from '../save.ts';
@@ -34,6 +34,9 @@ const ruleRow = (id: string): Row => {
   return row;
 };
 
+/** Tasks one press may take. The app asks again for the rest. */
+const MAX_PRESSED = 100;
+
 const strings = (value: unknown): Record<string, string> => Object.fromEntries(
   Object.entries(value && typeof value === 'object' ? value : {}).map(([key, entry]) => [key, String(entry ?? '').slice(0, 2000)]),
 );
@@ -43,7 +46,8 @@ export function registerRuleRoutes(router: Router): void {
   router.get('/api/automations/:id/runs', (ctx: Ctx) => {
     const auth = requireAuth(ctx);
     const rule = ruleRow(ctx.params.id);
-    requireWorkspace(ctx, String(rule.workspace_id));
+    // Members, like the list of every rule's: what ran on whose work is not a guest's to read.
+    requireWorkspace(ctx, String(rule.workspace_id), 'member');
     if (rule.project_id && !canSeeProject(auth.userId, String(rule.project_id))) throw forbidden('That project is private');
     return runsFor(auth.userId, {
       workspaceId: String(rule.workspace_id), ruleId: String(rule.id), limit: limitOf(ctx.query.get('limit'), 25, 500),
@@ -106,8 +110,9 @@ export function registerRuleRoutes(router: Router): void {
     if (rule.deleted_at || !Number(rule.enabled)) throw badRequest('That button is switched off');
     if (rule.project_id && !canSeeProject(auth.userId, String(rule.project_id))) throw forbidden('That project is private');
     const body = await readJson<{ task_ids?: string[]; answers?: unknown }>(ctx);
-    const ids = Array.isArray(body.task_ids) ? body.task_ids.map(String).slice(0, 100) : [];
+    const ids = Array.isArray(body.task_ids) ? body.task_ids.map(String) : [];
     if (!ids.length) throw badRequest('Name the tasks to press it on');
+    if (ids.length > MAX_PRESSED) throw badRequest(`At most ${MAX_PRESSED} tasks at once`);
     return { results: pressButton(rule, auth.userId, ids, strings(body.answers)) };
   });
 
@@ -117,7 +122,7 @@ export function registerRuleRoutes(router: Router): void {
     const rule = ruleRow(ctx.params.id);
     requireWorkspace(ctx, String(rule.workspace_id), 'member');
     if (!mayEditRule(rule, auth.userId)) throw forbidden('You may not change this rule');
-    return versionsOf(ctx.params.id);
+    return versionsOf(ctx.params.id, auth.userId);
   });
 
   /** Put it back the way it was, deleted or not. */
@@ -153,18 +158,17 @@ export function registerRuleRoutes(router: Router): void {
     const project = projectFor(ctx, auth);
     return all<Row>(
       `SELECT * FROM automations WHERE workspace_id = ? AND project_id IS NULL AND deleted_at IS NULL ORDER BY sort_order, created_at`, project.workspace_id,
-    ).filter((rule) => definitionFor(rule)?.when.on !== 'button')
-      .map((rule) => ({ rule: serialize('automation', rule), let_in: reaches(rule, String(project.id)) }));
+    ).map((rule) => ({ rule: serialize('automation', rule), let_in: reaches(rule, String(project.id)) }));
   });
 
   router.post('/api/projects/:id/let-in', async (ctx: Ctx) => {
     const auth = requireAuth(ctx);
     const project = projectFor(ctx, auth);
     writer(ctx, String(project.workspace_id));
-    const body = await readJson<{ rule_id?: string; allow?: boolean }>(ctx);
+    const body = await readJson<{ rule_id?: string; allow?: boolean; saved_at?: number | null }>(ctx);
     const rule = ruleRow(String(body.rule_id ?? ''));
     if (rule.workspace_id !== project.workspace_id || rule.project_id || rule.deleted_at) throw notFound('Rule not found');
-    setLetIn(project, rule, body.allow === true, auth.userId);
+    setLetIn(project, rule, body.allow === true, auth.userId, body.saved_at);
     return { rule_id: rule.id, let_in: body.allow === true };
   });
 

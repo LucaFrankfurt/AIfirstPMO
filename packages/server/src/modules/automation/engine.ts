@@ -30,13 +30,13 @@ import { translatorFor } from '../../kernel/i18n/i18n.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 import { serverClock } from '../../kernel/write-path/bootstrap.ts';
 import {
-  canSeePage, canSeeTask, displayName, onWrite, parseIds, withCause, writeEntity, type WriteOpts,
+  canSeePage, canSeeProject, canSeeTask, displayName, onWrite, parseIds, withCause, writeEntity, type WriteOpts,
 } from '../../kernel/write-path/repo.ts';
 import { createNotification } from '../notifications/notify.ts';
 import { guardTaskFields, mayMoveInto } from '../work/rules/work.ts';
 import { eventsOf, type RuleEvent } from './events.ts';
-import { lookup, planContextFor, spellFor, taskOf } from './facts.ts';
-import { mark, marked, record, type RunDetail, type SkipReason } from './log.ts';
+import { isOpen, lookup, planContextFor, spellFor, taskOf } from './facts.ts';
+import { amend, mark, marked, record, type RunDetail, type SkipReason } from './log.ts';
 import { resolveRecipients } from './recipients.ts';
 import { instantiateTemplate, taskVars } from './templates.ts';
 
@@ -71,16 +71,31 @@ interface Rule {
   definition: RuleDefinition;
 }
 
-/** Definitions by row and version of it: read once, not once a write. */
-const read = new Map<string, { seq: number; definition: RuleDefinition | null }>();
+/**
+ * Definitions by what they say: read once, not once a write.
+ *
+ * By the text itself and not by the row and its version. A version number that
+ * was given out inside a save that is then rolled back is given out again, and
+ * the next good save was read as the bad one before it.
+ */
+const read = new Map<string, RuleDefinition | null>();
+const READ_MAX = 500;
 
 export function definitionFor(row: Row): RuleDefinition | null {
-  const known = read.get(String(row.id));
-  if (known && known.seq === Number(row.seq)) return known.definition;
+  const text = row.definition ? String(row.definition) : JSON.stringify(FLAT.map((field) => row[field] ?? null));
+  const known = read.get(text);
+  if (known !== undefined) return known;
   const definition = definitionOf(row);
-  read.set(String(row.id), { seq: Number(row.seq), definition });
+  if (read.size >= READ_MAX) read.clear();
+  read.set(text, definition);
   return definition;
 }
+
+/** The columns a rule was before definitions, and the only ones that say what it does. */
+export const FLAT = [
+  'trigger_kind', 'trigger_state_id', 'trigger_days', 'trigger_group', 'action_kind', 'action_patch', 'template_id',
+  'recipients', 'fan_out', 'exclude_actor', 'link_kind', 'apply_to_generated', 'once',
+] as const;
 
 /** The rules that are on, in the order the list shows them. Buttons are pressed, not triggered. */
 export function rulesOf(workspaceId: string): Rule[] {
@@ -111,6 +126,27 @@ export function reaches(rule: Row, projectId: string | null | undefined): boolea
   if (project.visibility === 'public') return true;
   return letIn(project).some((entry) => entry.rule === rule.id && entry.saved_at === (rule.saved_at ?? null));
 }
+
+/**
+ * Whether a rule may touch something that is in this project now.
+ *
+ * Asked again of whatever a rule finds on its way: a task the rule before it
+ * has carried off, a sub-task that lives somewhere else. Its own project and
+ * the open ones, and a private one only where that lets it in.
+ */
+export const within = (rule: Row, projectId: unknown): boolean =>
+  !projectId || rule.project_id === projectId || isOpen(projectId) || (!rule.project_id && reaches(rule, String(projectId)));
+
+/**
+ * What whoever saved the rule last may do.
+ *
+ * As they are now where they are still here, and as they were when they saved
+ * it once they are not: somebody who has left takes no rule with them, and
+ * somebody who is no longer an administrator leaves none behind.
+ */
+const authorRole = (rule: Row): string | null => (get<Row>(
+  `SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ? AND deleted_at IS NULL`, rule.workspace_id, rule.saved_by ?? '',
+)?.role ?? rule.saved_role ?? null) as string | null;
 
 export interface LetIn { rule: string; saved_at: number | null; by?: string }
 
@@ -162,7 +198,7 @@ export function hearWrite(entity: EntityName, row: Row, before: Row | undefined,
   if (opts.op === 'delete' || row.deleted_at) return;
   if (opts.cause && DEAF.has(opts.cause.door)) return;
   if (entity !== 'task' && entity !== 'comment' && entity !== 'page') return;
-  if (entity === 'task' && before) pressedInApp(row, before, changed, opts);
+  pressedInApp(entity, row, before, changed, opts);
   const rules = rulesOf(String(row.workspace_id));
   if (!rules.length) return;
   const events = eventsOf(entity, row, before, changed, opts);
@@ -180,12 +216,19 @@ const STAMPS = new Set(['sort_order', 'state_since', 'touched_at', 'completed_at
  * nothing here runs; without a line the button would look as if nobody ever
  * used it. One run through the server says so itself, and brings its chain.
  */
-function pressedInApp(row: Row, before: Row, changed: Record<string, unknown>, opts: WriteOpts): void {
+function pressedInApp(entity: EntityName, row: Row, before: Row | undefined, changed: Record<string, unknown>, opts: WriteOpts): void {
   if (opts.cause?.door !== 'button' || !opts.cause.ref || opts.cause.chain) return;
+  const about = entity === 'task' && before ? row : entity === 'comment' && !before ? get<Row>(`SELECT * FROM tasks WHERE id = ?`, row.task_id) : undefined;
+  if (!about) return;
+  const detail: RunDetail = entity === 'comment' ? { commented: true } : {
+    changed: Object.keys(changed).filter((field) => !STAMPS.has(field)).map((field) => ({ field, from: before![field] ?? null, to: row[field] ?? null })),
+  };
+  // A press that changes a task and comments on it arrives as two edits, one
+  // right after the other. It is one press, and one line.
+  if (amend({ ruleId: opts.cause.ref, taskId: String(about.id), actorId: opts.actorId, within: 5_000 }, detail)) return;
   record({
-    rule: { id: opts.cause.ref, workspace_id: row.workspace_id }, taskId: String(row.id), projectId: String(row.project_id),
-    actorId: opts.actorId, skipped: '',
-    detail: { changed: Object.keys(changed).filter((field) => !STAMPS.has(field)).map((field) => ({ field, from: before[field] ?? null, to: row[field] ?? null })) },
+    rule: { id: opts.cause.ref, workspace_id: about.workspace_id }, taskId: String(about.id), projectId: String(about.project_id),
+    actorId: opts.actorId, skipped: '', detail,
   });
 }
 
@@ -196,10 +239,27 @@ export function hearEvents(rules: Rule[], events: RuleEvent[], actorId: string, 
   for (const rule of rules) {
     // One write is one thing that happened, however many ways a rule could
     // have heard of it.
-    const event = events.find((candidate) => hears(rule, candidate) && reaches(rule.row, candidate.subject.project_id as string | null));
+    const event = listening(rule, actorId, chain, () =>
+      events.find((candidate) => hears(rule, candidate) && reaches(rule.row, candidate.subject.project_id as string | null)));
     if (!event) continue;
     if (event.on === 'page_edited') wait(rule.row, event.subject, actorId);
     else runRule(rule, event, { actorId, chain, hand });
+  }
+}
+
+/**
+ * Asking a rule whether something is for it, without letting it answer for
+ * everybody. A rule nobody can read is that rule's problem: the change that
+ * was being made goes on, and whoever wrote the rule is told.
+ */
+export function listening<T>(rule: Rule, actorId: string, chain: Chain, ask: () => T): T | undefined {
+  try {
+    return ask();
+  } catch (error) {
+    const detail = { error: error instanceof Error ? error.message : String(error) };
+    record({ rule: rule.row, actorId, chainId: chain.id, projectId: (rule.row.project_id as string | null) ?? null, skipped: 'broken', detail });
+    failed(rule.row, detail.error);
+    return undefined;
   }
 }
 
@@ -271,10 +331,15 @@ export function runRule(rule: Rule, event: RuleEvent, context: RunContext): Outc
   if (about === 'task' && event.subject.rule_id && !options.filed && files(definition)) return nothing('generated-task');
   if (options.once && marked(String(row.id), `once:${id}`)) return nothing('already-run');
 
+  // What the rules set off by this one did is taken back with it, and so is the
+  // memory of it: a task a failed rule had moved has not been moved.
+  const before = { ran: new Set(chain.ran), moved: new Set(chain.moved) };
   try {
     const outcome = savepoint(() => {
-      // Read again: the rule before this one may have changed it.
+      // Read again: the rule before this one may have changed it, or taken it
+      // somewhere this one may not go.
       const subject = about === 'task' ? get<Row>(`SELECT * FROM tasks WHERE id = ?`, id) ?? event.subject : event.subject;
+      if (about === 'task' && !context.button && !within(row, subject.project_id)) return { skipped: 'left', detail: {}, createdTaskId: null } satisfies Outcome;
       if (about === 'task' && definition.if.length) {
         const missed = missedBy(rule, subject, actorId);
         if (missed) {
@@ -296,6 +361,8 @@ export function runRule(rule: Rule, event: RuleEvent, context: RunContext): Outc
     return outcome;
   } catch (error) {
     const limit = error instanceof LimitReached;
+    chain.ran = before.ran.add(key);
+    chain.moved = before.moved;
     const detail = { error: error instanceof Error ? error.message : String(error) };
     record({ ...where, skipped: limit ? 'limit' : 'failed', detail });
     // A person who may not do what their button does is not a rule that broke.
@@ -353,7 +420,7 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
       const patch: Record<string, unknown> = { ...plan.patch, ...(plan.project ? { project_id: plan.project.id } : {}) };
       if (Object.keys(patch).length) {
         guardTaskFields(patch);
-        if (patch.state_id && cause.door === 'rule') mayMoveInto(String(patch.state_id), row.saved_role as string | null);
+        if (patch.state_id && cause.door === 'rule') mayMoveInto(String(patch.state_id), authorRole(row));
         detail.changed = Object.entries(patch).map(([field, to]) => ({ field, from: valueOf(subject, field), to }));
         // Before the write, because the write is where the next rule hears of it.
         if (patch.state_id || patch.project_id) chain.moved.add(String(subject.id));
@@ -368,7 +435,7 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
       ...(about === 'task' ? taskVars(task, project, actorName, state, event.days ?? 0) : {}),
       ...(about === 'page' ? { title: String(task.title ?? ''), project: String(project?.name ?? ''), actor: actorName, url: `${env.publicUrl || ''}/pages/${task.id}` } : {}),
       ...(context.vars ?? {}),
-      ...named(definition, answers),
+      ...named(workspaceId, definition, answers),
     };
     const text = (value: string | undefined): string => fillText(value ?? '', vars, context.body).trim();
     const people = (who: Parameters<typeof resolveRecipients>[0], projectId: string | null, telling = false): string[] => resolveRecipients(who, {
@@ -459,15 +526,22 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
     function fileTemplate(step: Extract<RuleStep, { do: 'file' }>): string | null {
       const template = get<Row>(`SELECT * FROM templates WHERE id = ? AND deleted_at IS NULL`, step.template);
       if (!template) return 'no_template';
-      const projectId = String(template.target_project_id ?? task.project_id ?? row.project_id ?? '');
+      const target = (template.target_project_id as string | null) ?? null;
+      const projectId = String(target ?? task.project_id ?? row.project_id ?? '');
       if (!projectId) return 'no_project';
+      // The template is its own author's to change, and the rule was read — and
+      // let in, where that was needed — as filing where the template filed then.
+      // A rule from before that was written down keeps to itself what is private.
+      const agreed = step.target !== undefined ? step.target === target : !target || isOpen(target) && isOpen(task.project_id ?? row.project_id);
+      if (!agreed) return 'template_moved';
       const takers = people(step.who, projectId);
       // A ticket nobody is on is a ticket nobody reads.
       if (!takers.length) return 'nobody';
       for (const assignees of step.each ? takers.map((id) => [id]) : [takers]) {
-        opts();
         const made = instantiateTemplate(template, {
-          workspaceId, actorId: context.actorId || String(row.saved_by ?? 'system'), projectId, assignees, vars, ruleId: String(row.id),
+          workspaceId, actorId: context.actorId || String(row.saved_by ?? 'system'), projectId, assignees, vars,
+          // A button is somebody's own doing: with their rights, under their name.
+          ...(context.button ? {} : { ruleId: String(row.id) }), spend: () => spend(chain),
         });
         if (step.link && about === 'task') relate(made, step.link);
         filed.push(String(made.id));
@@ -478,9 +552,9 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
     function finishSubtasks(): string | null {
       const open = all<Row>(
         `SELECT t.* FROM tasks t LEFT JOIN states s ON s.id = t.state_id
-          WHERE t.parent_id = ? AND t.deleted_at IS NULL AND (s.group_key IS NULL OR s.group_key NOT IN ('completed', 'cancelled'))`,
+          WHERE t.parent_id = ? AND t.deleted_at IS NULL AND t.archived = 0 AND (s.group_key IS NULL OR s.group_key NOT IN ('completed', 'cancelled'))`,
         task.id,
-      );
+      ).filter((child) => (context.button ? canSeeProject(context.actorId, String(child.project_id)) : within(row, child.project_id)));
       if (!open.length) return 'already';
       const changes = detail.changed ?? [];
       for (const child of open) {
@@ -488,7 +562,7 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
           `SELECT id FROM states WHERE project_id = ? AND group_key = 'completed' AND deleted_at IS NULL ORDER BY sort_order LIMIT 1`, child.project_id,
         );
         if (!done) continue;
-        if (cause.door === 'rule') mayMoveInto(String(done.id), row.saved_role as string | null);
+        if (cause.door === 'rule') mayMoveInto(String(done.id), authorRole(row));
         chain.moved.add(String(child.id));
         writeEntity('task', String(child.id), { state_id: done.id }, opts());
         changes.push({ field: `subtask:${child.id}`, from: child.state_id, to: done.id });
@@ -500,13 +574,16 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
 }
 
 /** What a button was told, as words a text can use. */
-function named(definition: RuleDefinition, answers: Record<string, string> | undefined): Record<string, string> {
+function named(workspaceId: string, definition: RuleDefinition, answers: Record<string, string> | undefined): Record<string, string> {
   if (definition.when.on !== 'button' || !answers) return {};
   return Object.fromEntries((definition.when.ask ?? []).map((question) => {
     const answer = answers[question.id] ?? '';
-    return [question.id, question.kind === 'person' && answer ? displayName(answer) : answer];
+    return [question.id, question.kind === 'person' && answer ? (isMember(workspaceId, answer) ? displayName(answer) : '') : answer];
   }));
 }
+
+const isMember = (workspaceId: string, userId: string): boolean =>
+  !!get(`SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ? AND deleted_at IS NULL`, workspaceId, userId);
 
 const LISTS = new Set(['assignees', 'labels']);
 const valueOf = (row: Row, field: string): unknown => (LISTS.has(field) ? parseIds(row[field]) : row[field] ?? null);
@@ -576,10 +653,19 @@ export type OwnerNews = 'notify.ruleStopped' | 'notify.ruleFailed' | 'notify.rul
 
 export function tellOwners(row: Row, what: OwnerNews, body: string): void {
   const workspaceId = String(row.workspace_id);
-  const present = get(`SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ? AND deleted_at IS NULL`, workspaceId, row.saved_by ?? row.created_by ?? '');
-  const owners = present ? [String(row.saved_by ?? row.created_by)] : all<Row>(
+  // Only somebody who may still open the project it is about: its author, once
+  // they are out of it, and an administrator who never was in it, would learn
+  // from this what the rule is called and what it could not do.
+  const may = (userId: unknown): userId is string => !!userId && isMember(workspaceId, String(userId))
+    && (!row.project_id || canSeeProject(String(userId), String(row.project_id)));
+  const everybody = (sql: string, ...params: unknown[]) => all<Row>(sql, ...params).map((member) => String(member.user_id)).filter(may);
+  const [author, lead] = [row.saved_by ?? row.created_by, row.project_id && get<Row>(`SELECT lead_id FROM projects WHERE id = ?`, row.project_id)?.lead_id];
+  let owners = may(author) ? [String(author)] : everybody(
     `SELECT user_id FROM workspace_members WHERE workspace_id = ? AND role IN ('owner', 'admin') AND deleted_at IS NULL`, workspaceId,
-  ).map((member) => String(member.user_id));
+  );
+  if (!owners.length && row.project_id) {
+    owners = may(lead) ? [String(lead)] : everybody(`SELECT user_id FROM project_members WHERE project_id = ? AND deleted_at IS NULL`, row.project_id);
+  }
   for (const userId of owners) {
     createNotification({ workspaceId, userId, kind: 'rule_problem', title: translatorFor(userId)(what, { name: String(row.name) }), body, projectId: row.project_id ?? null });
   }

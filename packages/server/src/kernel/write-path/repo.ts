@@ -147,6 +147,11 @@ export function serializeFor(entity: EntityName, row: Row | undefined, userId: s
   if (out && own && out[own.owner] !== userId && !Number(out[own.shared])) {
     for (const field of own.fields) out[field] = isJsonField(entity, field) ? {} : '';
   }
+  // A project this reader may not open is not named to them by a row that points
+  // into it — the registry's `opensProject`.
+  for (const field of (ENTITIES[entity] as { opensProject?: readonly string[] }).opensProject ?? []) {
+    if (out?.[field] && !canSeeProject(userId, String(out[field]))) out[field] = null;
+  }
   // An address that is a credential reaches the people who may set one up, and
   // everybody else as the host it leads to — the registry's `addressForAdmins`.
   const address = (ENTITIES[entity] as { addressForAdmins?: { field: string; quotedIn: readonly string[] } }).addressForAdmins;

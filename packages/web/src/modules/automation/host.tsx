@@ -35,7 +35,8 @@ export function RuleHost() {
     try {
       const done = await press(rule, definition, tasks, me, answers);
       if (done.left.length) announceLeaving(done.left);
-      if (done.error) toast(done.error);
+      if (done.shut) toast(t('rule.press.shut', { column: done.shut }));
+      else if (done.error) toast(done.error);
       else if (!done.count) toast(t('rule.press.nothing', { name: rule.name }));
       else toast(tasks.length === 1 ? t('rule.press.doneOne', { name: rule.name, task: tasks[0].identifier }) : t('rule.press.done', { name: rule.name, count: done.count }), done.undo && { label: t('action.undo'), run: done.undo });
     } catch (error) {

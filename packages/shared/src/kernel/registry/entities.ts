@@ -119,6 +119,12 @@ export interface EntityDef {
    */
   addressForAdmins?: { field: string; quotedIn: readonly string[] };
   /**
+   * Fields holding a project the row points into rather than belongs to. Sent
+   * empty to whoever may not open that project: that it exists is already more
+   * than they were told.
+   */
+  opensProject?: readonly string[];
+  /**
    * Writable by a guest, who may otherwise write nothing at all.
    *
    * Only for a row that is **entirely about the person writing it** and is not
@@ -827,6 +833,8 @@ export const ENTITIES = {
     ],
     serverOnly: ['created_by'],
     json: ['labels', 'assignees', 'subtasks'],
+    /** A template for everybody may file into a project that is not everybody's. */
+    opensProject: ['target_project_id'],
   },
   automation: {
     table: 'automations',

@@ -12,14 +12,14 @@
 import {
   RULE_FIELDS, RULE_MOMENTS, type RuleDefinition, type RuleStep, type RuleWhen,
 } from '../../kernel/registry/rules.ts';
-import type { ID, Recipient } from '../../kernel/registry/types.ts';
+import type { Filters, ID, Recipient } from '../../kernel/registry/types.ts';
 import { refsOf, type RefKind } from './refs.ts';
 import { ACTIONS, actionSpec, allows, triggerSpec, unknownPlaceholders } from './vocabulary.ts';
 
 export type ProblemCode =
   | 'unknown' | 'no_steps' | 'too_many' | 'state_needed' | 'days_needed' | 'field_needed' | 'hook_needed' | 'moment_needed'
   | 'question_label' | 'pair' | 'admin' | 'people_needed' | 'person_needed' | 'text_needed' | 'template_needed'
-  | 'title_needed' | 'project_needed' | 'nothing' | 'placeholder' | 'answer' | 'gone' | 'foreign';
+  | 'title_needed' | 'project_needed' | 'nothing' | 'placeholder' | 'answer' | 'gone' | 'foreign' | 'condition_open' | 'private';
 
 export interface RuleProblem {
   code: ProblemCode;
@@ -36,9 +36,10 @@ export interface RuleFacts {
   admin: boolean;
   /**
    * What an id points at. `gone` for something deleted, undefined for
-   * something that was never here or is not this person's to name.
+   * something that was never here or is not this person's to name. `hidden`
+   * for one in a private project.
    */
-  look?: (kind: RefKind, id: ID) => { gone?: boolean; project?: ID | null } | undefined;
+  look?: (kind: RefKind, id: ID) => { gone?: boolean; project?: ID | null; hidden?: boolean } | undefined;
 }
 
 export const MAX_STEPS = 10;
@@ -141,24 +142,46 @@ function stepProblems(step: RuleStep, when: RuleWhen, at: number, facts: RuleFac
   return out;
 }
 
+/**
+ * Whether a condition is there with nothing chosen on it.
+ *
+ * Left out, it would be the worst of the three things that could happen: "only
+ * if its label is …" with the label forgotten becomes a rule for every task,
+ * and nobody finds out until it has run.
+ */
+export const unfinished = (conditions: Filters[]): boolean => conditions.some((filters) => {
+  const entries = Object.entries(filters).filter(([, value]) => value !== undefined);
+  return !entries.length || entries.some(([key, value]) => {
+    if (key === 'not' || key === 'field') {
+      const lists = Object.values((value ?? {}) as Record<string, unknown[] | undefined>);
+      return !lists.length || lists.some((list) => !list?.length);
+    }
+    return Array.isArray(value) ? !value.length : key === 'text' && !String(value).trim();
+  });
+});
+
 export function problemsOf(definition: RuleDefinition, facts: RuleFacts): RuleProblem[] {
   const out = whenProblems(definition.when, facts);
   if (!definition.then.length) out.push({ code: 'no_steps', at: 'when' });
   if (definition.then.length > MAX_STEPS) out.push({ code: 'too_many', at: 'when', what: 'then' });
   if (definition.if.length > MAX_CONDITIONS) out.push({ code: 'too_many', at: 'if' });
+  if (unfinished(definition.if)) out.push({ code: 'condition_open', at: 'if' });
   definition.then.forEach((step, index) => out.push(...stepProblems(step, definition.when, index, facts)));
-  if (facts.look) out.push(...goneFrom(definition, facts.look));
+  if (facts.look) out.push(...goneFrom(definition, facts.look, facts.project));
   return out;
 }
 
 /** What a definition names that is no longer there, and where. */
-function goneFrom(definition: RuleDefinition, look: NonNullable<RuleFacts['look']>): RuleProblem[] {
+function goneFrom(definition: RuleDefinition, look: NonNullable<RuleFacts['look']>, project: ID | null): RuleProblem[] {
   const out: RuleProblem[] = [];
   const check = (part: RuleDefinition, at: RuleProblem['at']) => {
     for (const { kind, id } of refsOf(part)) {
       const found = look(kind, id);
       if (!found) out.push({ code: 'foreign', at, what: kind, id });
       else if (found.gone) out.push({ code: 'gone', at, what: kind, id });
+      // Everybody in the workspace is sent a rule for every project, so naming
+      // something private in one tells everybody that it is there.
+      else if (!project && found.hidden) out.push({ code: 'private', at, what: kind, id });
     }
   };
   const empty = { ...definition, if: [], then: [] };

@@ -12,6 +12,7 @@
  * replacing "would quietly strip what somebody had put there". A person is
  * added now too; replacing is its own choice in the editor.
  */
+import { readShape } from './shape.ts';
 import { RULE_VERSION, type RuleDefinition, type RuleStep, type RuleWhen } from '../../kernel/registry/rules.ts';
 import type { ID, Priority, Recipient, RelationKind, StateGroup } from '../../kernel/registry/types.ts';
 
@@ -85,6 +86,5 @@ export function fromLegacy(row: RuleRow): RuleDefinition | null {
 export function definitionOf(row: RuleRow): RuleDefinition | null {
   const stored = parsed<RuleDefinition | null>(row.definition, null);
   if (!stored) return fromLegacy(row);
-  if (stored.v !== RULE_VERSION || !stored.when || !Array.isArray(stored.then)) return null;
-  return { ...stored, if: Array.isArray(stored.if) ? stored.if : [] };
+  return stored.v === RULE_VERSION ? readShape(stored, false).definition ?? null : null;
 }

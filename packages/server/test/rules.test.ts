@@ -232,11 +232,11 @@ describe('who may write a rule', () => {
     ];
     for (const [what, where, definition] of tries) {
       const { status } = await raw(lin, `/api/workspaces/${ws}/rules`, { name: 'x', project_id: where.id, definition: { v: 1, if: [], ...definition } });
-      assert.ok(status === 400 || status === 403, `${what}: ${status}`);
+      assert.ok([400, 403, 404].includes(status), `${what}: ${status}`);
     }
     // And the flat columns an old client writes are asked the same.
     const old = await raw(lin, `/api/workspaces/${ws}/automations`, { name: 'x', project_id: secret.id, trigger_kind: 'task_created', action_kind: 'set_fields', action_patch: { priority: 'low' } });
-    assert.equal(old.status, 403);
+    assert.equal(old.status, 404);
     assert.equal((await raw(ada, `/api/workspaces/${ws}/automations`, { name: 'x', trigger_kind: 'no_such', action_kind: 'explode' })).status, 400);
   });
 
@@ -261,14 +261,15 @@ describe('a rule for the whole workspace', () => {
     assert.equal((await task(open)).priority, 'low');
     assert.equal((await task(secret)).priority, 'none');
 
-    assert.equal((await raw(lin, `/api/projects/${secret.id}/let-in`, { rule_id: made.id, allow: true })).status, 404, 'not for somebody outside to say');
-    await api(ada, `/api/projects/${secret.id}/let-in`, { rule_id: made.id, allow: true });
+    assert.equal((await raw(lin, `/api/projects/${secret.id}/let-in`, { rule_id: made.id, allow: true, saved_at: made.saved_at })).status, 404, 'not for somebody outside to say');
+    await api(ada, `/api/projects/${secret.id}/let-in`, { rule_id: made.id, allow: true, saved_at: made.saved_at });
     assert.equal((await task(secret)).priority, 'low');
 
     await api(lin, `/api/rules/${made.id}`, { name: 'Changed', project_id: null, base: made.saved_at, definition: { ...definition, then: [{ do: 'priority', to: 'high' }] } }, 'PUT');
     assert.equal((await task(secret)).priority, 'none', 'what was let in was the rule as somebody had read it');
-    const pulled = await api(lin, `/api/sync/pull?workspace_id=${ws}&since=0`).catch(() => null);
-    assert.ok(!JSON.stringify(pulled ?? {}).includes(secret.id), 'and nobody outside learns the project exists');
+    const pulled = await api(lin, `/api/sync/pull?workspace=${ws}&since=0&knows=rules`);
+    assert.ok(pulled.changes.automation.some((entry: any) => entry.id === made.id), 'Lin is sent the rule');
+    assert.ok(!JSON.stringify(pulled).includes(secret.id), 'and nobody outside learns the project exists');
   });
 
   it('means the column and the label by name, in every project', async () => {
@@ -291,7 +292,7 @@ describe('the log', () => {
   it('shows a reader only work they may open', async () => {
     const secret = await project({ visibility: 'private' });
     const made = await rule(null, { when: { on: 'created' }, then: [{ do: 'priority', to: 'low' }] });
-    await api(ada, `/api/projects/${secret.id}/let-in`, { rule_id: made.id, allow: true });
+    await api(ada, `/api/projects/${secret.id}/let-in`, { rule_id: made.id, allow: true, saved_at: made.saved_at });
     await task(secret, { title: 'Terminate the contract' });
     for (const path of [`/api/automations/${made.id}/runs`, `/api/workspaces/${ws}/rule-runs`]) {
       assert.ok(JSON.stringify(await api(ada, path)).includes('Terminate'));

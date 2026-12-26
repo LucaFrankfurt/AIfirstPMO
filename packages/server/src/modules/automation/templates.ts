@@ -11,7 +11,7 @@ import { env } from '../../kernel/platform/env.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 import { todayFor } from '../../kernel/i18n/i18n.ts';
 import { serverClock } from '../../kernel/write-path/bootstrap.ts';
-import { parseIds, writeEntity, type WriteOpts } from '../../kernel/write-path/repo.ts';
+import { canSeeProject, parseIds, writeEntity, type WriteOpts } from '../../kernel/write-path/repo.ts';
 
 /** Values a text can refer to when it is about a task. Unknown names are left alone. */
 export function taskVars(task: Row, project: Row | undefined, actorName: string, state: Row | undefined, days = 0): Record<string, string> {
@@ -35,6 +35,8 @@ export interface InstantiateOptions {
   vars?: Record<string, string>;
   /** The rule that files it. Written as the server then, on the rule's own authority. */
   ruleId?: string;
+  /** Called before each row is written, so a chain of rules counts a template's parts as well. */
+  spend?: () => void;
 }
 
 /**
@@ -47,7 +49,7 @@ export interface InstantiateOptions {
  */
 export function instantiateTemplate(template: Row, options: InstantiateOptions): Row {
   const vars = options.vars ?? {};
-  const opts = (): WriteOpts => ({
+  const opts = (): WriteOpts => (options.spend?.(), {
     workspaceId: options.workspaceId,
     actorId: options.actorId,
     hlc: serverClock.now(),
@@ -61,7 +63,10 @@ export function instantiateTemplate(template: Row, options: InstantiateOptions):
   const ticks = asTasks || !lines.length ? '' : lines.map((line) => `- [ ] ${line}`).join('\n');
   // "Always assigned on top of whatever a rule resolves" — said by the type,
   // and until now true only of a template used by hand.
-  const people = [...new Set([...(options.assignees ?? []), ...parseIds(template.assignees)])];
+  // Nobody is given work they cannot open: a template is written once and used
+  // in projects its people were never in.
+  const people = [...new Set([...(options.assignees ?? []), ...parseIds(template.assignees)])]
+    .filter((id) => canSeeProject(id, options.projectId));
   const dueDays = template.due_in_days == null ? null : Number(template.due_in_days);
 
   const { row } = writeEntity('task', uid(), {

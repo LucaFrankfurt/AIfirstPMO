@@ -23,16 +23,3 @@ export function tidy(conditions: Filters[]): Filters[] {
     return next as Filters;
   }).filter((filters) => Object.keys(filters).length);
 }
-
-/**
- * Whether a line is there with nothing chosen on it.
- *
- * Saving without it would be the worst of the three things that could happen:
- * "only if its label is …" with the label forgotten becomes a rule for every
- * task, and nobody finds out until it has run.
- */
-export const unfinished = (conditions: Filters[]): boolean => conditions.some((filters) =>
-  Object.entries(filters).some(([key, value]) => {
-    if (key === 'not' || key === 'field') return Object.values((value ?? {}) as Lists).some((list) => !list?.length);
-    return Array.isArray(value) ? !value.length : key === 'text' && !String(value).trim();
-  }));

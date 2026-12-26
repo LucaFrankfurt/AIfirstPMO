@@ -16,13 +16,13 @@
  */
 import { definitionOf, problemsOf, type RuleDefinition } from '@kolibri/shared';
 import { all, get, run, type Row } from '../../../kernel/platform/db/index.ts';
-import { badRequest, forbidden } from '../../../kernel/platform/http.ts';
+import { badRequest, forbidden, notFound } from '../../../kernel/platform/http.ts';
 import { uid } from '../../../kernel/platform/ids.ts';
 import { canSeeProject, isWorkspaceAdmin, type EntityRule, type WriteOpts } from '../../../kernel/write-path/repo.ts';
 import { guardTaskFields, mayMoveInto } from '../../work/rules/work.ts';
 import { settle } from '../clock.ts';
-import { definitionFor } from '../engine.ts';
-import { lookFor } from '../facts.ts';
+import { definitionFor, FLAT } from '../engine.ts';
+import { columnIn, isOpen, lookFor } from '../facts.ts';
 
 export const roleOf = (workspaceId: string, userId: string): string | null => (get<Row>(
   `SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ? AND deleted_at IS NULL`, workspaceId, userId,
@@ -46,25 +46,29 @@ export function mayEditRule(row: Row, userId: string): boolean {
 export function guardDefinition(workspaceId: string, projectId: string | null, userId: string, definition: RuleDefinition): void {
   const role = roleOf(workspaceId, userId);
   if (!role || role === 'guest') throw forbidden('Rules are for members of the workspace');
-  if (projectId && !canSeeProject(userId, projectId)) throw forbidden('That project is private');
+  // Never the reason: "that project is private" says that there is one.
+  if (projectId && !(inWorkspace(projectId, workspaceId) && canSeeProject(userId, projectId))) throw notFound('Project not found');
   const problems = problemsOf(definition, { project: projectId, admin: role === 'owner' || role === 'admin', look: lookFor(workspaceId, userId) });
   if (problems.length) throw Object.assign(badRequest('This rule cannot work as it is'), { details: { problems } });
   for (const step of definition.then) {
-    if (step.do === 'move' && step.state) mayMoveInto(step.state, role);
+    // The column it really is: an id picked in one project stands for its name
+    // in this one, where the same name may be for administrators only.
+    if (step.do === 'move' && step.state) {
+      const home = step.project ?? projectId;
+      mayMoveInto((home && columnIn(home, step.state, definition.names)) || step.state, role);
+    }
     // A value no task can hold is refused here, not each time the rule runs.
     if (step.do === 'set') guardTaskFields({ ...step.patch });
     if (step.do === 'file') {
       const target = get<Row>(`SELECT target_project_id FROM templates WHERE id = ?`, step.template)?.target_project_id;
-      if (target && !canSeeProject(userId, String(target))) throw forbidden('That template files into a project you cannot open');
+      // Neither where it files nor that there is such a project.
+      if (target && (!canSeeProject(userId, String(target)) || (!projectId && !isOpen(target)))) throw badRequest('That template cannot be used in this rule');
     }
   }
 }
 
-/** The columns a rule was before definitions, and the only ones that say what it does. */
-const FLAT = [
-  'trigger_kind', 'trigger_state_id', 'trigger_days', 'trigger_group', 'action_kind', 'action_patch', 'template_id',
-  'recipients', 'fan_out', 'exclude_actor', 'link_kind', 'apply_to_generated', 'once',
-] as const;
+const inWorkspace = (projectId: string, workspaceId: string): boolean =>
+  !!get(`SELECT 1 FROM projects WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL`, projectId, workspaceId);
 
 const touches = (values: Record<string, unknown>, fields: readonly string[], existing: Row | undefined): boolean =>
   fields.some((field) => values[field] !== undefined && String(values[field] ?? '') !== String(existing?.[field] ?? ''));
@@ -81,6 +85,8 @@ export const ruleRules = {
       for (const project of [existing?.project_id, values.project_id, values.target_project_id]) {
         if (project && !canSeeProject(opts.actorId, String(project))) throw forbidden('That project is private');
       }
+      // Where it files is part of whose it is: rewriting its text is writing into that project.
+      if (existing?.target_project_id && !canSeeProject(opts.actorId, String(existing.target_project_id))) throw forbidden('You may not change this template');
       if (existing && !existing.project_id && existing.created_by !== opts.actorId && !isWorkspaceAdmin(workspaceId, opts.actorId)) {
         throw forbidden('A template for the whole workspace is changed by whoever wrote it or an administrator');
       }
@@ -92,6 +98,15 @@ export const ruleRules = {
     }
     if (opts.op === 'delete') return;
     const says = !existing || touches(values, [...FLAT, 'project_id'], existing);
+    // Switched back on: something it needs may be gone, and that is why it was
+    // off. Asked for nobody in particular, since being off changed nothing
+    // about who wrote it or what they may do.
+    if (!says && existing && Number(values.enabled) === 1 && !Number(existing.enabled)) {
+      const definition = definitionFor(existing);
+      const missing = definition ? problemsOf(definition, { project: (existing.project_id as string | null) ?? null, admin: true, look: lookFor(workspaceId, null) })
+        .filter((problem) => problem.code === 'gone' || problem.code === 'foreign') : [];
+      if (!definition || missing.length) throw Object.assign(badRequest('Something this rule needs has been deleted. Open it and choose something else.'), { details: { problems: missing } });
+    }
     if (!says) return;
     if (existing?.definition && touches(values, FLAT, existing)) {
       throw badRequest('This rule was made in a newer version of Kolibri. Update the app to change it.');
@@ -110,11 +125,9 @@ export const ruleRules = {
     if (!existing || touches(values, [...FLAT, 'project_id'], existing)) {
       stamp('saved_by', opts.actorId);
       stamp('saved_at', Date.now());
-      values.saved_role = roleOf(opts.workspaceId, opts.actorId);
     }
     if (Number(values.enabled ?? 0) === 1 && (!existing || !Number(existing.enabled))) {
       stamp('paused_reason', null);
-      values.failures = 0;
     }
   },
 
@@ -128,9 +141,15 @@ export const ruleRules = {
               : null;
     if (!what) return;
     keepVersion(row, what, opts);
+    // Two columns no client is sent and the registry therefore does not know:
+    // written beside the row, because a write that names them drops them.
+    if (what === 'saved') run(`UPDATE automations SET saved_role = ? WHERE id = ?`, roleOf(String(row.workspace_id), String(row.saved_by ?? opts.actorId)), row.id);
+    if (what !== 'off' && what !== 'deleted') run(`UPDATE automations SET failures = 0 WHERE id = ?`, row.id);
     // Switched on without a word about the tasks it already matches: from now
     // on, then. The editor asks, and marks nothing when somebody says "these too".
-    if (!opts.system && Number(row.enabled) && !row.deleted_at) {
+    // Not for a new name: that is the same rule, still working through what it was given.
+    const from = what === 'on' || what === 'restored' || !before || touches(changed, FLAT, before);
+    if (!opts.system && from && Number(row.enabled) && !row.deleted_at) {
       const definition = definitionFor(row);
       if (definition) settle(row, definition.when);
     }
@@ -148,6 +167,8 @@ function keepVersion(row: Row, what: string, opts: WriteOpts): void {
   );
 }
 
-export const versionsOf = (ruleId: string): Row[] => all<Row>(
+/** Without the versions from a project this reader cannot open: a rule that has moved out brings its past with it. */
+export const versionsOf = (ruleId: string, readerId: string): Row[] => all<Row>(
   `SELECT id, what, actor_id, via, snapshot, created_at FROM rule_versions WHERE rule_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 100`, ruleId,
-).map((row) => ({ ...row, snapshot: JSON.parse(String(row.snapshot)) }));
+).map((row): Row => ({ ...row, snapshot: JSON.parse(String(row.snapshot)) }))
+  .filter(({ snapshot }) => !(snapshot as Row).project_id || canSeeProject(readerId, String((snapshot as Row).project_id)));

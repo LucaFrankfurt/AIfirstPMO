@@ -360,6 +360,21 @@ function settleProjectMove(
 }
 
 /**
+ * Whether a sub-task may be taken along.
+ *
+ * One from where the parent was, always. One from somewhere else only where
+ * whoever is moving can see it — and a rule sees what everybody sees, because
+ * the person who happened to set it off did not ask for any of this.
+ */
+function mayDrag(child: Row, from: string, opts: WriteOpts): boolean {
+  const project = String(child.project_id);
+  if (project === from) return true;
+  return opts.cause?.door === 'rule' || opts.system
+    ? !!get(`SELECT 1 FROM projects WHERE id = ? AND visibility = 'public'`, project)
+    : canSeeProject(opts.actorId, project);
+}
+
+/**
  * The sub-tasks of a task that moved, which go where their parent went.
  *
  * A sub-task is not filed on its own: it is part of the piece of work above
@@ -377,13 +392,20 @@ function settleProjectMove(
  * looped from two offline devices terminate rather than spin; `descendants` in
  * `@kolibri/shared` is the same walk over a list, and the client calls that.
  *
+ * Except a part that was kept in another, private project: somebody put it
+ * there, and whoever moves the parent may not even know that it exists. It
+ * stays, still under its parent, and nobody is shown it by this. `mayDrag`.
+ *
  * Not `system`, because this *is* a change somebody made and each child's own
  * history should say so. `silent` for the reason the project cascade is: the
  * parent's own write publishes last, and one nudge is enough for a client to
  * pull the lot.
  */
-function followParent(task: Row, opts: WriteOpts): void {
+function followParent(task: Row, from: string, opts: WriteOpts): void {
   const destination = String(task.project_id);
+  // One task was moved, and that is the news. Its parts coming along is what
+  // moving it means: ten sub-tasks are not ten arrivals to a rule or an inbox.
+  const cause = { door: 'cascade' as const, ref: String(task.id), name: String(task.identifier ?? '') };
   const seen = new Set<string>([String(task.id)]);
   const queue = [String(task.id)];
 
@@ -393,8 +415,8 @@ function followParent(task: Row, opts: WriteOpts): void {
       if (seen.has(id)) continue;
       seen.add(id);
       queue.push(id);
-      if (String(child.project_id) === destination) continue;
-      writeEntity('task', id, { project_id: destination }, { ...opts, op: 'upsert', silent: true });
+      if (String(child.project_id) === destination || !mayDrag(child, from, opts)) continue;
+      writeEntity('task', id, { project_id: destination }, { ...opts, op: 'upsert', silent: true, cause });
     }
   }
 }
@@ -867,7 +889,7 @@ export const workRules = {
     // A sub-task is filed where its parent is filed. The transition, not the
     // state, for the same reason the project cascade below reads `before`.
     if (entity === 'task' && before && !row.deleted_at && row.project_id !== before.project_id) {
-      followParent(row, opts);
+      followParent(row, String(before?.project_id ?? row.project_id), opts);
       carryFieldAnswers(row, opts);
     }
     if (entity === 'task' && before) {

@@ -43,12 +43,12 @@ export function ProjectRules({ projectId }: { projectId: string }) {
       <p className="mt-0 text-label text-muted">{t('rule.buttonsHint')}</p>
       {buttons.length > 0 && <RuleRows rules={buttons} />}
 
-      {wide.rules.length > 0 && (project.visibility === 'private'
+      {wide.rules.length + wide.buttons.length > 0 && (project.visibility === 'private'
         ? <LetIn projectId={projectId} />
         : (
           <>
             <h4 className="rule-head">{t('rule.alsoHere')}</h4>
-            <RuleRows rules={wide.rules} />
+            <RuleRows rules={[...wide.rules, ...wide.buttons]} />
           </>
         ))}
       <Channels projectId={projectId} chosen={project.rule_channels ?? null} disabled={!canWrite} />
@@ -95,7 +95,7 @@ function LetIn({ projectId }: { projectId: string }) {
           <label className={checkRow} key={rule.id}>
             <input
               type="checkbox" checked={allowed} disabled={busy || !canWrite}
-              onChange={(event) => { const allow = event.target.checked; void run(async () => { await setLetIn(projectId, rule.id, allow); again(); }); }}
+              onChange={(event) => { const allow = event.target.checked; void run(async () => { await setLetIn(projectId, rule, allow).finally(again); }); }}
             />
             <span className="min-w-0">
               <span className="block">{rule.name}</span>

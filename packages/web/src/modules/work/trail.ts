@@ -110,7 +110,8 @@ export function trailLine(entry: Activity, people: Map<string, User>, t: Transla
     case 'recurrence': return { who: t('task.via.schedule'), person: null, icon: 'refresh', said };
     case 'cascade': return {
       who: t('task.via.schedule'), person: null, icon: 'calendar',
-      said: cause ? t('task.activityBecause', { said, blocker: cause }) : said,
+      // Filed elsewhere with the task it is part of, or later because of the one it waits for.
+      said: !cause ? said : entry.field === 'project_id' ? t('task.activityAlong', { said, task: cause }) : t('task.activityBecause', { said, blocker: cause }),
     };
     default: return { who: name, person, icon: 'users', said };
   }

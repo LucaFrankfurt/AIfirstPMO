@@ -27,7 +27,7 @@ import { Problems } from './parts';
 import { saveRule, tryRule, type RuleDraft } from './requests';
 import { Sentence } from './sentence';
 import { Steps } from './steps';
-import { tidy, unfinished } from './tidy';
+import { tidy } from './tidy';
 import { TryIt } from './try-it';
 import { When } from './when';
 
@@ -70,9 +70,10 @@ export function RuleEditor({ ruleId, seed, onClose, onDelete }: {
     setRefused([]);
     setDraft((now) => ({ ...now, definition: { ...now.definition, ...patch } }));
   };
-  const found = useMemo(() => problemsOf(definition, { project: draft.project_id, admin, look }), [definition, draft.project_id, admin]);
+  // Asked of the draft as it stands: a line with nothing chosen is a question
+  // still open, and the sentence below reads the rule without it.
+  const found = useMemo(() => problemsOf(draft.definition, { project: draft.project_id, admin, look }), [draft.definition, draft.project_id, admin]);
   const problems = asked ? (found.length ? found : refused) : [];
-  const open = unfinished(draft.definition.if);
   const task = triggerSpec(when.on)?.subject === 'task';
   const button = when.on === 'button';
 
@@ -91,7 +92,7 @@ export function RuleEditor({ ruleId, seed, onClose, onDelete }: {
 
   const save = async () => {
     setAsked(true);
-    if (found.length || open || !toSave.name || busy) return;
+    if (found.length || !toSave.name || busy) return;
     setBusy(true);
     try {
       await saveRule(workspaceId, ruleId ?? null, { ...toSave, include_present: include || undefined });
@@ -164,7 +165,6 @@ export function RuleEditor({ ruleId, seed, onClose, onDelete }: {
           <h4 className="rule-head">{t('rule.onlyIf')} <span className="font-normal">{t('rule.optional')}</span></h4>
           <Conditions value={draft.definition.if} projectId={draft.project_id} onChange={(next) => change({ if: next })} />
           <Problems problems={problems.filter((problem) => problem.at === 'if')} />
-          {asked && open && <p role="alert" className="mb-0 mt-1.5 text-label text-danger">{t('rule.problem.condition_open')}</p>}
         </section>
       )}
 
@@ -209,7 +209,7 @@ function Option({ field, definition, onChange }: { field: 'once' | 'skip_actor' 
 function usePresent(workspaceId: string, draft: RuleDraft, broken: boolean): { count: number } | null {
   const spec = triggerSpec(draft.definition.when.on);
   const clock = !!spec?.clock && spec.subject === 'task';
-  const key = clock && !broken ? JSON.stringify([draft.project_id, draft.definition.when]) : '';
+  const key = clock && !broken ? JSON.stringify([draft.project_id, draft.definition.when, draft.definition.if]) : '';
   const [present, setPresent] = useState<{ key: string; count: number } | null>(null);
   useEffect(() => {
     if (!key) return undefined;

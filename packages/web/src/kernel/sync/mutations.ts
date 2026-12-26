@@ -209,8 +209,13 @@ export interface Moved {
  * everything again — the nearest column, the labels with a counterpart — and
  * arrive somewhere near where it began. So what each row held is kept, and
  * written. A row that has gone on to a third project since is left there.
+ *
+ * `also` is what else changes about a task on the way, for a caller that does
+ * more than move it: one change to the task and one line to undo, rather than a
+ * stop in the column a move alone would have chosen — which rules and people
+ * would have been told about.
  */
-export function moveTasksToProject(taskIds: string[], projectId: string): Moved {
+export function moveTasksToProject(taskIds: string[], projectId: string, also?: (task: Task) => Partial<Task> | undefined): Moved {
   const nothing: Moved = { ids: [], left: [], undo: () => undefined };
   const destination = byId('project', projectId);
   if (!destination || destination.archived || destination.is_container) return nothing;
@@ -250,7 +255,8 @@ export function moveTasksToProject(taskIds: string[], projectId: string): Moved 
   const top = list('task', (row) => row.project_id === projectId).sort(byOrder)[0]?.sort_order ?? null;
   let previous: string | null = null;
 
-  const before = new Map(moving.map((row) => [row.id, filingOf(row)]));
+  const more = new Map(moving.map((row) => [row.id, (taskIds.includes(row.id) && also?.(row)) || {}]));
+  const before = new Map(moving.map((row) => [row.id, { ...heldOf(row, more.get(row.id)!), ...filingOf(row) }]));
   const carried = new Map<string, Carried>();
   const left: LeftBehind[] = [];
   for (const row of moving) {
@@ -259,6 +265,7 @@ export function moveTasksToProject(taskIds: string[], projectId: string): Moved 
     left.push(leftBehind(row, from(row.project_id), to));
     update('task', row.id, {
       ...relocate(row, from(row.project_id), to),
+      ...more.get(row.id),
       project_id: projectId,
       sort_order: previous,
     });

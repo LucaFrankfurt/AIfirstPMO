@@ -18,18 +18,11 @@
  */
 import { addDays, type RuleWhen } from '@kolibri/shared';
 import { all, get, run, type Row } from '../../kernel/platform/db/index.ts';
-import { todayFor } from '../../kernel/i18n/i18n.ts';
-import { parseIds } from '../../kernel/write-path/repo.ts';
-import { definitionFor, missedBy, newChain, reaches, rulesOf, runRule } from './engine.ts';
+import { definitionFor, listening, missedBy, newChain, reaches, rulesOf, runRule } from './engine.ts';
 import type { RuleEvent } from './events.ts';
-import { spellFor } from './facts.ts';
+import { dayOfTask, spellFor } from './facts.ts';
 import { mark, marked } from './log.ts';
-
 const DAY = 86_400_000;
-
-/** A task's calendar is its first assignee's, else its creator's, else the server's. */
-export const dayOfTask = (task: Row, at: number): string =>
-  todayFor(parseIds(task.assignees)[0] ?? (task.created_by as string | null), at);
 
 /** Tasks one rule may take in one pass. The rest wait for the next, an hour later. */
 export const PER_SWEEP = 100;
@@ -44,9 +37,9 @@ interface Due {
 const OPEN = `t.deleted_at IS NULL AND t.archived = 0 AND t.completed_at IS NULL
   AND EXISTS (SELECT 1 FROM states s WHERE s.id = t.state_id AND s.group_key NOT IN ('completed', 'cancelled'))`;
 
-/** The tasks a clock's trigger is about right now, whether or not it has handled them. */
-export function matching(rule: Row, when: RuleWhen, now = Date.now()): Due[] {
-  const scope = `t.workspace_id = ?1 AND (?2 IS NULL OR t.project_id = ?2)`;
+/** The tasks a clock's trigger is about right now, whether or not it has handled them. Or whether one of them still is. */
+export function matching(rule: Row, when: RuleWhen, now = Date.now(), only: string | null = null): Due[] {
+  const scope = `t.workspace_id = ?1 AND (?2 IS NULL OR t.project_id = ?2) AND (?4 IS NULL OR t.id = ?4)`;
   const names = definitionFor(rule)?.names;
   const found = ((): Due[] => {
     switch (when.on) {
@@ -55,7 +48,7 @@ export function matching(rule: Row, when: RuleWhen, now = Date.now()): Due[] {
         const latest = addDays(new Date(now).toISOString().slice(0, 10), 1 - when.days);
         return all<Row>(
           `SELECT t.* FROM tasks t WHERE ${scope} AND ${OPEN} AND t.due_date IS NOT NULL AND t.due_date <> '' AND t.due_date <= ?3 ORDER BY t.due_date`,
-          rule.workspace_id, rule.project_id, latest,
+          rule.workspace_id, rule.project_id, latest, only,
         ).flatMap((task) => {
           const due = String(task.due_date);
           const today = dayOfTask(task, now);
@@ -68,7 +61,7 @@ export function matching(rule: Row, when: RuleWhen, now = Date.now()): Due[] {
       case 'waiting': return all<Row>(
         `SELECT t.*, s.group_key FROM tasks t JOIN states s ON s.id = t.state_id
           WHERE ${scope} AND t.deleted_at IS NULL AND t.archived = 0 AND t.state_since IS NOT NULL AND t.state_since <= ?3 ORDER BY t.state_since`,
-        rule.workspace_id, rule.project_id, now - when.days * DAY,
+        rule.workspace_id, rule.project_id, now - when.days * DAY, only,
       ).flatMap((task) => {
         const states = when.states?.length
           ? rule.project_id ? when.states : spellFor(String(task.project_id), { state: when.states }, names).state ?? []
@@ -78,7 +71,7 @@ export function matching(rule: Row, when: RuleWhen, now = Date.now()): Due[] {
       });
       case 'quiet': return all<Row>(
         `SELECT t.* FROM tasks t WHERE ${scope} AND ${OPEN} AND COALESCE(t.touched_at, t.created_at) <= ?3 ORDER BY t.touched_at`,
-        rule.workspace_id, rule.project_id, now - when.days * DAY,
+        rule.workspace_id, rule.project_id, now - when.days * DAY, only,
       ).map((task) => {
         const since = Number(task.touched_at ?? task.created_at);
         return { task, mark: `quiet:${task.id}:${since}`, days: Math.floor((now - since) / DAY) };
@@ -89,9 +82,15 @@ export function matching(rule: Row, when: RuleWhen, now = Date.now()): Due[] {
   return found.filter(({ task }) => reaches(rule, String(task.project_id)));
 }
 
-/** What of it is still to be done. */
+/**
+ * What of it is still to be done.
+ *
+ * The ones its conditions do not want are left out here, before anything is
+ * counted: they are never marked, because they may be wanted tomorrow, and a
+ * hundred of them once filled every pass and kept the rule from the rest.
+ */
 export const pending = (rule: Row, when: RuleWhen, now = Date.now()): Due[] =>
-  matching(rule, when, now).filter((due) => !marked(String(rule.id), due.mark));
+  present(rule, when, now).filter((due) => !marked(String(rule.id), due.mark));
 
 /** The ones the rule would take today: matching, and its conditions hold as well. */
 export function present(rule: Row, when: RuleWhen, now = Date.now()): Due[] {
@@ -121,7 +120,11 @@ export function runClock(now = Date.now()): number {
     for (const rule of rulesOf(String(workspaceId))) {
       const { when } = rule.definition;
       if (when.on !== 'due' && when.on !== 'waiting' && when.on !== 'quiet') continue;
-      for (const due of pending(rule.row, when, now).slice(0, PER_SWEEP)) {
+      const chain = newChain();
+      for (const found of listening(rule, '', chain, () => pending(rule.row, when, now).slice(0, PER_SWEEP)) ?? []) {
+        // Looked at once more: the one before it may have finished this one.
+        const [due] = matching(rule.row, when, now, String(found.task.id));
+        if (!due || due.mark !== found.mark) continue;
         const event: RuleEvent = { on: when.on, subject: due.task, days: due.days };
         const outcome = runRule(rule, event, { actorId: '', chain: newChain() });
         // A condition that does not hold today may tomorrow. Everything else is

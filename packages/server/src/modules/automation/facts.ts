@@ -12,7 +12,7 @@ import {
 } from '@kolibri/shared';
 import { all, get, type Row } from '../../kernel/platform/db/index.ts';
 import { todayFor } from '../../kernel/i18n/i18n.ts';
-import { canSeeProject, serialize } from '../../kernel/write-path/repo.ts';
+import { canSeeProject, parseIds, serialize } from '../../kernel/write-path/repo.ts';
 import { vocabularyOf } from '../work/rules/work.ts';
 import { resolveRecipients } from './recipients.ts';
 
@@ -60,10 +60,17 @@ export function lookup(whose: string, now = Date.now()): ViewLookup {
 
 /** What an id was called: its row's name, or the name the rule remembers it by. */
 function nameOf(table: 'states' | 'labels', id: string, names: Record<string, string> | undefined): string | undefined {
-  return (get<Row>(`SELECT name FROM ${table} WHERE id = ?`, id)?.name as string | undefined) ?? names?.[id];
+  return names?.[id] ?? (get<Row>(`SELECT name FROM ${table} WHERE id = ?`, id)?.name as string | undefined);
 }
 
-/** The column an id means in this project: itself where it belongs there, otherwise the one called the same. */
+/**
+ * The column an id means in this project: itself where it belongs there,
+ * otherwise the one called the same.
+ *
+ * Called what it was when the rule was saved, before what it is called now. A
+ * rule for every project is its author's, and whoever renames one column of
+ * one project would otherwise have rewritten it for all the others.
+ */
 export function columnIn(projectId: string, stateId: string, names?: Record<string, string>): string | null {
   const own = get<Row>(`SELECT id FROM states WHERE id = ? AND project_id = ? AND deleted_at IS NULL`, stateId, projectId);
   if (own) return String(own.id);
@@ -95,6 +102,10 @@ export const spellFor = (projectId: string, filters: Filters, names?: Record<str
   const here = kind === 'state' ? columnIn(projectId, id, names) : labelIn(projectId, id, names);
   return here ? [here] : [];
 });
+
+/** A task's calendar is its first assignee's, else its creator's, else the server's. */
+export const dayOfTask = (task: Row, at = Date.now()): string =>
+  todayFor(parseIds(task.assignees)[0] ?? (task.created_by as string | null), at);
 
 /* ------------------------------------------------------------ for the plan */
 
@@ -133,8 +144,11 @@ export function planContext(facts: PlanFacts): PlanContext {
 /** `planContext` for one task: what it wears once it is filed elsewhere depends on what it wears now. */
 export function planContextFor(row: Row, facts: PlanFacts): PlanContext {
   const context = planContext(facts);
+  // "In three days" from the day it is for whoever has the task, where a clock
+  // asked and nobody is there to have a day of their own.
+  if (!facts.actorId) context.today = dayOfTask(row, facts.now);
   context.landing = (project): Scoped | null => {
-    const target = get<Row>(`SELECT id, is_container FROM projects WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL`, project, row.workspace_id);
+    const target = get<Row>(`SELECT id, is_container FROM projects WHERE id = ? AND workspace_id = ? AND archived = 0 AND deleted_at IS NULL`, project, row.workspace_id);
     if (!target || Number(target.is_container ?? 0) || !facts.mayFile(project)) return null;
     const task = taskOf(row);
     return relocate(
@@ -145,6 +159,10 @@ export function planContextFor(row: Row, facts: PlanFacts): PlanContext {
   return context;
 }
 
+/** Whether everybody in the workspace may open this project. */
+export const isOpen = (projectId: unknown): boolean =>
+  !!get(`SELECT 1 FROM projects WHERE id = ? AND visibility = 'public'`, projectId);
+
 /* ------------------------------------------------------- what an id points at */
 
 const TABLES: Record<RefKind, string> = {
@@ -154,10 +172,10 @@ const TABLES: Record<RefKind, string> = {
 
 /**
  * What an id points at, for somebody who may be asking about work that is not
- * theirs to see. Undefined for a row of another workspace and for one in a
+ * theirs to see, or for nobody in particular. Undefined for a row of another workspace and for one in a
  * project they cannot open — both are "never heard of it".
  */
-export function lookFor(workspaceId: string, userId: string): (kind: RefKind, id: string) => { gone?: boolean; project?: string | null } | undefined {
+export function lookFor(workspaceId: string, userId: string | null): (kind: RefKind, id: string) => { gone?: boolean; project?: string | null; hidden?: boolean } | undefined {
   return (kind, id) => {
     if (kind === 'user') {
       const member = get<Row>(`SELECT deleted_at FROM workspace_members WHERE workspace_id = ? AND user_id = ? ORDER BY deleted_at IS NOT NULL LIMIT 1`, workspaceId, id);
@@ -166,8 +184,8 @@ export function lookFor(workspaceId: string, userId: string): (kind: RefKind, id
     const row = get<Row>(`SELECT * FROM ${TABLES[kind]} WHERE id = ? AND workspace_id = ?`, id, workspaceId);
     if (!row) return undefined;
     const project = kind === 'project' ? String(row.id) : (row.project_id as string | null) ?? null;
-    if (project && !canSeeProject(userId, project)) return undefined;
-    return { gone: row.deleted_at != null || (kind === 'template' && !!row.archived), project };
+    if (project && userId !== null && !canSeeProject(userId, project)) return undefined;
+    return { gone: row.deleted_at != null || (kind === 'template' && !!row.archived), project, hidden: !!project && !isOpen(project) };
   };
 }
 

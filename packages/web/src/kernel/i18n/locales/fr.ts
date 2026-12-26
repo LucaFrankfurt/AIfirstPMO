@@ -4362,6 +4362,13 @@ export const fr: Catalogue = {
   'rule.press.you': 'vous',
 
   'rule.press.doneOne': '{name} : {task}',
+
+  'rule.press.shut': 'Vous ne pouvez rien déplacer vers {column}. Rien n’a été modifié.',
+  'rule.problem.private': 'Une règle pour tous les projets est lisible par tous : elle ne peut rien nommer d’un projet privé.',
+  'rule.skip.template_moved': 'le modèle va maintenant dans un autre projet : ouvrez la règle et enregistrez-la à nouveau',
+  'rule.why.left': 'une autre règle avait déjà emmené la tâche ailleurs',
+  'rule.why.not-found': 'cette tâche n’existe plus, ou le bouton n’est pas pour elle',
+  'task.activityAlong': '{said}, avec {task}',
   'rule.column.entered': 'Quand une tâche arrive ici…',
   'rule.column.waiting': 'Quand une tâche attend ici…',
   'rule.sameProject': 'Dans le même projet',

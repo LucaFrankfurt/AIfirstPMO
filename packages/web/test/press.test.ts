@@ -16,8 +16,8 @@ const { applyChanges, byId, list, reset } = await import('../src/kernel/sync/sto
 const { buttonsFor, press } = await import('../src/modules/automation/press');
 const { STARTERS, startFrom } = await import('../src/modules/automation/starters');
 const { translate } = await import('../src/kernel/i18n/i18n');
-const { problemsOf } = await import('@kolibri/shared');
-const { tidy, unfinished } = await import('../src/modules/automation/tidy');
+const { problemsOf, unfinished } = await import('@kolibri/shared');
+const { tidy } = await import('../src/modules/automation/tidy');
 const { look } = await import('../src/modules/automation/mirror');
 
 const t = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate('en', key, vars);

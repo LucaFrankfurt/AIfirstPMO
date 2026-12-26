@@ -7,19 +7,19 @@
  * Only a button that does something this device cannot — file a template, tell
  * somebody, send something on — is handed to the server whole.
  */
-import { definitionOf, fillText, planSteps, worksOffline, type Automation, type RuleDefinition, type RuleStep, type Task } from '@kolibri/shared';
+import { definitionOf, fillText, mayEnter, planSteps, worksOffline, type Automation, type RuleDefinition, type RuleStep, type Task } from '@kolibri/shared';
 import { comment, moveTasksToProject, remove, updateTasks, vocabularyOf } from '../../kernel/sync/mutations';
 import { byId, list } from '../../kernel/sync/store';
-import { asButton, pull } from '../../kernel/sync/sync';
+import { asButton, flush, pull } from '../../kernel/sync/sync';
 import { serverOrigin } from '../../kernel/sync/server';
-import { holds, namesOf, planContext } from './mirror';
+import { holds, namesOf, planContext, reaches } from './mirror';
 import { pressRule } from './requests';
 
 /** The buttons every one of these tasks offers, in the order somebody gave them. */
 export function buttonsFor(tasks: Task[]): { rule: Automation; definition: RuleDefinition }[] {
   if (!tasks.length) return [];
   const out: { rule: Automation; definition: RuleDefinition }[] = [];
-  for (const rule of list('automation', (row) => !!row.enabled && tasks.every((task) => !row.project_id || row.project_id === task.project_id))) {
+  for (const rule of list('automation', (row) => !!row.enabled && tasks.every((task) => reaches(row, task.project_id)))) {
     const definition = definitionOf(rule);
     if (definition?.when.on === 'button' && tasks.every((task) => holds(rule, definition, task))) out.push({ rule, definition });
   }
@@ -35,6 +35,8 @@ export interface Pressed {
   undo?: () => void;
   /** What stopped it, in the server's words. */
   error?: string;
+  /** The column this person may not move work into, which stopped all of it. */
+  shut?: string;
 }
 
 /**
@@ -53,24 +55,40 @@ function finishedWith(was: Task, now: Task | undefined): boolean {
 const LANDED = ['state_id', 'labels', 'cycle_id', 'module_id'] as const;
 
 function pressHere(rule: Automation, definition: RuleDefinition, tasks: Task[], me: string, answers: Record<string, string>): Pressed {
+  const plans = tasks.map((task) => {
+    const plan = planSteps(definition.then, task, planContext(definition, task, me, answers, vocabularyOf));
+    // What it ends on. A move decides four fields, and a step after it may have
+    // put one of them back to what it was — which a difference does not show.
+    const final: Partial<Task> = {
+      ...(plan.project ? Object.fromEntries(LANDED.map((field) => [field, plan.patch[field] ?? task[field] ?? null])) : {}), ...plan.patch,
+    };
+    return { task, plan, final };
+  });
+
+  // Asked before anything is done, because the server does all of a button or
+  // nothing: a comment that says "Finished" must not go out beside a move that
+  // is refused.
+  const role = list('member', (row) => row.user_id === me)[0]?.role;
+  for (const { task, final } of plans) {
+    const column = final.state_id && final.state_id !== task.state_id ? byId('state', final.state_id) : undefined;
+    if (column && !mayEnter(column.allowed_roles, role)) return { count: 0, left: [], shut: column.name };
+  }
+
   const undos: (() => void)[] = [];
   const touched = new Set<string>();
   const left = new Set<string>();
   asButton(rule.id, () => {
-    const plans = tasks.map((task) => ({ task, plan: planSteps(definition.then, task, planContext(definition, task, me, answers, vocabularyOf)) }));
-    const byProject = new Map<string, Task[]>();
-    for (const { task, plan } of plans) if (plan.project) byProject.set(plan.project.id, [...(byProject.get(plan.project.id) ?? []), task]);
+    const ends = new Map(plans.map(({ task, final }) => [task.id, final]));
+    const byProject = new Map<string, string[]>();
+    for (const { task, plan } of plans) if (plan.project) byProject.set(plan.project.id, [...(byProject.get(plan.project.id) ?? []), task.id]);
     for (const [project, moving] of byProject) {
-      const moved = moveTasksToProject(moving.map((task) => task.id), project);
+      // One change of the task, move and all: see `moveTasksToProject`.
+      const moved = moveTasksToProject(moving, project, (task) => ends.get(task.id));
       for (const id of moved.ids) left.add(id);
       undos.push(moved.undo);
     }
-    const final = new Map(plans.map(({ task, plan }) => [task.id, {
-      ...(plan.project ? Object.fromEntries(LANDED.map((field) => [field, plan.patch[field] ?? task[field] ?? null])) : {}),
-      ...plan.patch,
-    }]));
-    const changed = updateTasks(tasks.map((task) => byId('task', task.id) ?? task), (task) => final.get(task.id) ?? {});
-    undos.push(changed.undo);
+    const staying = plans.filter(({ plan }) => !plan.project).map(({ task }) => byId('task', task.id) ?? task);
+    undos.push(updateTasks(staying, (task) => (ends.get(task.id) ?? {}) as Record<string, unknown>).undo);
     for (const { task, plan } of plans) {
       if (plan.project || Object.keys(plan.patch).length) touched.add(task.id);
       for (const { step } of plan.rest) {
@@ -98,10 +116,22 @@ function saying(step: RuleStep, definition: RuleDefinition, task: Task, me: stri
   });
 }
 
-export async function press(rule: Automation, definition: RuleDefinition, tasks: Task[], me: string, answers: Record<string, string>): Promise<Pressed> {
+/** Tasks one press may name on the server; the rest go with the next. */
+const AT_ONCE = 100;
+
+export async function press(rule: Automation, definition: RuleDefinition, asked: Task[], me: string, answers: Record<string, string>): Promise<Pressed> {
+  // As they are now. A question may have stood open for minutes, and what a
+  // colleague changed in the meantime is not this button's to take back.
+  const tasks = asked.map((task) => byId('task', task.id)).filter((task): task is Task => !!task)
+    .filter((task) => reaches(rule, task.project_id));
   if (worksOffline(definition)) return pressHere(rule, definition, tasks, me, answers);
-  const { results } = await pressRule(rule.id, tasks.map((task) => task.id), answers);
+  // What is still on its way first: the task may have been made a moment ago.
+  await flush();
   const before = new Map(tasks.map((task) => [task.id, { ...task }]));
+  const results: Awaited<ReturnType<typeof pressRule>>['results'] = [];
+  for (let at = 0; at < tasks.length; at += AT_ONCE) {
+    results.push(...(await pressRule(rule.id, tasks.slice(at, at + AT_ONCE).map((task) => task.id), answers)).results);
+  }
   await pull();
   const failed = results.find((result) => result.outcome.skipped === 'failed' || result.outcome.skipped === 'limit');
   return {

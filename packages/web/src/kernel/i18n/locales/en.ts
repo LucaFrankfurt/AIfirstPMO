@@ -4375,6 +4375,13 @@ export const en = {
   'rule.press.you': 'you',
 
   'rule.press.doneOne': '{name}: {task}',
+
+  'rule.press.shut': 'You may not move work into {column}. Nothing was changed.',
+  'rule.problem.private': 'Everybody can read a rule for every project, so it cannot name anything from a private one.',
+  'rule.skip.template_moved': 'the template now goes into another project: open the rule and save it again',
+  'rule.why.left': 'another rule had already taken the task somewhere else',
+  'rule.why.not-found': 'that task is not there any more, or the button is not for it',
+  'task.activityAlong': '{said}, along with {task}',
   'rule.column.entered': 'When a task lands here …',
   'rule.column.waiting': 'When a task waits here …',
   'rule.sameProject': 'In the same project',

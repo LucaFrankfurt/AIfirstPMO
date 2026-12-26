@@ -3,6 +3,7 @@ import {
   ENTITIES,
   GENERIC_SUBJECTS,
   PRODUCT_LINK_KINDS,
+  definitionOf,
   entityDef,
   isCrossWorkspace,
   isGuestWritable,
@@ -710,11 +711,18 @@ export function registerSyncRoutes(router: Router): void {
   });
 }
 
-/** The button a queued change came from, by the name it has now. One that is not there is not a reason to lose the change. */
-function pressed(button: unknown, workspaceId: string): { cause?: Cause } {
+/**
+ * The button a queued change came from, by the name it has now.
+ *
+ * Only a button, and only one this person can see: the history and the rule's
+ * log would otherwise say whatever a device tells them to. One that is not
+ * there is not a reason to lose the change, which is somebody's own.
+ */
+function pressed(button: unknown, workspaceId: string, actorId: string): { cause?: Cause } {
   if (typeof button !== 'string') return {};
-  const rule = get<Row>(`SELECT id, name FROM automations WHERE id = ? AND workspace_id = ?`, button, workspaceId);
-  return rule ? { cause: { door: 'button', ref: String(rule.id), name: String(rule.name) } } : {};
+  const rule = get<Row>(`SELECT * FROM automations WHERE id = ? AND workspace_id = ?`, button, workspaceId);
+  const own = rule && definitionOf(rule)?.when.on === 'button' && (!rule.project_id || canSeeProject(actorId, String(rule.project_id)));
+  return own ? { cause: { door: 'button', ref: String(rule.id), name: String(rule.name) } } : {};
 }
 
 export function applyMutation(mutation: Mutation, workspaceId: string, actorId: string, clientId?: string): Row | null {
@@ -755,7 +763,7 @@ export function applyMutation(mutation: Mutation, workspaceId: string, actorId: 
       hlc,
       op: mutation.op === 'delete' ? 'delete' : 'upsert',
       origin: clientId,
-      ...pressed(mutation.button, workspaceId),
+      ...pressed(mutation.button, workspaceId, actorId),
     });
 
     // What the server settled goes back as it is, past `serializeFor` — so a

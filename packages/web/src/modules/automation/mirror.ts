@@ -28,10 +28,14 @@ export const namesOf = (definition?: RuleDefinition | null): NameOf => (kind, id
 };
 
 /** For `problemsOf`: whether an id points at something, and whether that is gone. */
-export function look(kind: RefKind, id: string): { gone?: boolean } | undefined {
-  const row = tables[TABLE[kind]].get(id) as { deleted_at?: number | null; archived?: number } | undefined;
+export function look(kind: RefKind, id: string): { gone?: boolean; hidden?: boolean } | undefined {
+  const row = tables[TABLE[kind]].get(id) as { deleted_at?: number | null; archived?: number; project_id?: string | null } | undefined;
   if (!row) return undefined;
-  return { gone: !!row.deleted_at || (kind === 'template' && !!row.archived) };
+  const project = kind === 'project' ? id : row.project_id;
+  return {
+    gone: !!row.deleted_at || (kind === 'template' && !!row.archived),
+    hidden: !!project && tables.project.get(project)?.visibility === 'private',
+  };
 }
 
 export const readRule = (row: Automation): RuleDefinition | null => definitionOf(row);
@@ -68,7 +72,8 @@ export function labelsFor(projectId: string | null): Label[] {
 function columnIn(projectId: string, stateId: string, names: RuleDefinition['names']): string | null {
   const known = tables.state.get(stateId);
   if (known && !known.deleted_at && known.project_id === projectId) return stateId;
-  const name = known?.name ?? names?.[stateId];
+  // What it was called when the rule was saved comes first: see `nameOf` in the server's `facts.ts`.
+  const name = names?.[stateId] ?? known?.name;
   return (name && columnsOf(projectId).find((row) => sameName(row.name, name))?.id) || null;
 }
 
@@ -79,7 +84,7 @@ const labelsIn = (projectId: string): Label[] => list('label', (row) => wears(ro
 function labelIn(projectId: string, labelId: string, names: RuleDefinition['names']): string | null {
   const known = tables.label.get(labelId);
   if (known && !known.deleted_at && wears(known, projectId)) return labelId;
-  const name = known?.name ?? names?.[labelId];
+  const name = names?.[labelId] ?? known?.name;
   return (name && labelsIn(projectId).find((row) => sameName(row.name, name))?.id) || null;
 }
 
@@ -89,6 +94,18 @@ const spellFor = (projectId: string, filters: Filters, names: RuleDefinition['na
   const here = kind === 'state' ? columnIn(projectId, id, names) : labelIn(projectId, id, names);
   return here ? [here] : [];
 });
+
+/**
+ * Whether a rule belongs on work in this project: its own, or every project's
+ * — and a private one only where somebody in it let this version in. `reaches`
+ * on the server.
+ */
+export function reaches(rule: Automation, projectId: string): boolean {
+  if (rule.project_id) return rule.project_id === projectId;
+  const project = byId('project', projectId);
+  return !!project && (project.visibility !== 'private'
+    || (project.rules_let_in ?? []).some((entry) => entry.rule === rule.id && entry.saved_at === (rule.saved_at ?? null)));
+}
 
 /** Whether a rule's conditions hold for this task, on this device. */
 export function holds(rule: Automation, definition: RuleDefinition, task: Task): boolean {
