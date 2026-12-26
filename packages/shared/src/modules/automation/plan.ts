@@ -22,8 +22,12 @@ export interface PlanContext {
   people: (who: Recipient[], task: Task) => ID[];
   /** The day it runs, as a due date counts it. */
   today: ISODate;
-  /** What the task is wearing once it is filed in this project; null where it may not go. */
-  landing: (project: ID) => Scoped | null;
+  /**
+   * What the task is wearing once it is filed in this project; null where it
+   * may not go. Asked with the task as the steps before have left it: the
+   * label one of them has just added goes along like any other.
+   */
+  landing: (project: ID, task: Task) => Scoped | null;
   /** The column this id means in this project: itself, or the one called the same. */
   column: (project: ID, state: ID) => ID | null;
   /** The first column of this kind in this project, in the order the board shows them. */
@@ -131,7 +135,7 @@ function walk(steps: readonly RuleStep[], task: Task, at: PlanContext): Plan {
       case 'move': {
         const project = step.project || now.project_id;
         const elsewhere = project !== now.project_id;
-        const landing = elsewhere ? at.landing(project) : null;
+        const landing = elsewhere ? at.landing(project, now) : null;
         if (elsewhere && !landing) return skip(index, 'no_access');
         const state = step.state ? at.column(project, step.state) : step.group ? at.first(project, step.group) : landing?.state_id ?? null;
         if (!state) return skip(index, 'no_column');

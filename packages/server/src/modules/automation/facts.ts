@@ -145,21 +145,25 @@ export function planContext(facts: PlanFacts): PlanContext {
   };
 }
 
-/** `planContext` for one task: what it wears once it is filed elsewhere depends on what it wears now. */
+/** `planContext` for one task: what it wears once it is filed elsewhere depends on where it is now. */
 export function planContextFor(row: Row, facts: PlanFacts): PlanContext {
   const context = planContext(facts);
   // "In three days" from the day it is for whoever has the task, where a clock
   // asked and nobody is there to have a day of their own.
   if (!facts.actorId) context.today = dayOfTask(row, facts.now);
-  context.landing = (project): Scoped | null => {
+  context.landing = (project, task): Scoped | null => {
     const target = get<Row>(`SELECT id, is_container FROM projects WHERE id = ? AND workspace_id = ? AND archived = 0 AND deleted_at IS NULL`, project, row.workspace_id);
     if (!target || Number(target.is_container ?? 0) || !facts.mayFile(project)) return null;
-    const task = taskOf(row);
     return relocate(
       { state_id: task.state_id, labels: task.labels, cycle_id: task.cycle_id, module_id: task.module_id },
       vocabularyOf(task.project_id), vocabularyOf(project), followsParent(task.parent_id, project),
     );
   };
+  // A reviewer who cannot open the project it goes to does not come along (see
+  // `settleProjectMove`), so a column that asks for one is not given this one.
+  const { missing } = context;
+  context.missing = (task) => missing!(task.project_id === row.project_id || !task.reviewer_id || canSeeProject(task.reviewer_id, task.project_id)
+    ? task : { ...task, reviewer_id: null });
   return context;
 }
 

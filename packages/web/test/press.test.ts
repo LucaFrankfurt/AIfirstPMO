@@ -100,6 +100,31 @@ describe('pressing one', () => {
   });
 });
 
+describe('a move to another project', () => {
+  it('takes along what the steps before it did to the task', async () => {
+    applyChanges({
+      label: [row({ id: 'l-bug-here', project_id: 'ideas', name: 'Bug' })],
+      automation: [button('Accept', [{ do: 'label_prefix' }, { do: 'label', remove: ['l-idea'] }, { do: 'move', project: 'app' }])],
+    } as never);
+    const { rule, definition } = buttonsFor([one('1')])[0];
+    await press(rule, definition, [one('1')], 'ada', {});
+    assert.deepEqual([one('1').title, one('1').project_id, one('1').labels], ['Till is slow', 'app', ['l-bug']]);
+  });
+
+  it('does not count a reviewer who is not on the project it goes to', async () => {
+    applyChanges({
+      project: [project('app', { visibility: 'private' })],
+      projectMember: [row({ id: 'pm-ada', project_id: 'app', user_id: 'ada' })],
+      state: [{ ...state('a-look', 'app', 'Checked', 'started', 'D'), needs: ['reviewer'], needs_mode: 'refuse' }],
+      task: [task('1', { reviewer_id: 'lin' }), task('2', { reviewer_id: 'ada' })],
+      automation: [button('Check', [{ do: 'move', project: 'app', state: 'a-look' }])],
+    } as never);
+    const { rule, definition } = buttonsFor([one('1')])[0];
+    const done = await press(rule, definition, [one('1'), one('2')], 'ada', {});
+    assert.deepEqual([one('1').project_id, one('2').project_id, done.needs], ['ideas', 'app', ['reviewer']]);
+  });
+});
+
 describe('the rules to start from', () => {
   it('can be saved as they come, or say what is left to choose', () => {
     for (const starter of STARTERS) {

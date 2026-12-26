@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { ada, api, lin, patch, place, project, read, rule, runs, task, template, type Project } from './rules-kit.ts';
+import { ada, all, api, lin, patch, place, project, read, rule, runs, task, template, told, type Project } from './rules-kit.ts';
 
 const comment = (id: string, who = ada) => api(who, `/api/workspaces/${place.ws}/comments`, { task_id: id, body: 'go' });
 const press = (id: string, taskIds: string[]) => api(ada, `/api/rules/${id}/press`, { task_ids: taskIds });
@@ -12,6 +12,7 @@ const blocks = (blocker: string, waiting: string) =>
   api(ada, `/api/workspaces/${place.ws}/relations`, { task_id: blocker, related_task_id: waiting, kind: 'blocks' });
 const column = async (p: Project, name: string): Promise<string> =>
   (await api(ada, `/api/workspaces/${place.ws}/states`, { project_id: p.id, name, group_key: 'started' })).id;
+const label = (p: Project, name: string): string => Object.entries(p.labels).find(([known]) => known.toLowerCase() === name)![1];
 
 describe('one change that is news to several tasks', () => {
   it('sets a rule off for each task that was waiting for it', async () => {
@@ -149,5 +150,36 @@ describe('a rule that finishes the sub-tasks', () => {
     await patch(blocker.id, { state_id: p.states.Done });
     assert.deepEqual([read(part.id).state_id, read(other.id).state_id], [p.states['In Progress'], p.states.Done]);
     assert.equal(runs(made.id).find((run) => run.task_id === parent.id)?.skipped, '');
+  });
+});
+
+describe('the steps before a move to another project', () => {
+  it('are still done after it: a word in the title that became a label', async () => {
+    const [ideas, app] = [await project(), await project()];
+    await rule(ideas, { when: { on: 'commented' }, then: [{ do: 'label_prefix' }, { do: 'move', project: app.id }] });
+    const mine = await task(ideas, { title: '[Bug] Till is slow' });
+    await comment(mine.id);
+    const now = read(mine.id);
+    assert.deepEqual([now.project_id, now.title, JSON.parse(now.labels)], [app.id, 'Till is slow', [label(app, 'bug')]]);
+  });
+
+  it('and a label that was put on it, or taken off', async () => {
+    const [ideas, app] = [await project(), await project()];
+    await rule(ideas, { when: { on: 'commented' }, then: [{ do: 'label', add: [label(ideas, 'bug')], remove: [label(ideas, 'feature')] }, { do: 'move', project: app.id }] });
+    const mine = await task(ideas, { labels: [label(ideas, 'feature')] });
+    await comment(mine.id);
+    assert.deepEqual(JSON.parse(read(mine.id).labels), [label(app, 'bug')]);
+  });
+
+  it('do not count a reviewer who cannot open the project it goes to', async () => {
+    const [from, to] = [await project(), await project({ visibility: 'private' })];
+    await api(ada, `/api/states/${to.states['In Progress']}`, { needs: ['reviewer'], needs_mode: 'refuse' }, 'PATCH');
+    const made = await rule(from, { when: { on: 'commented' }, then: [{ do: 'move', project: to.id, state: to.states['In Progress'] }] });
+    const [strange, known] = [await task(from, { reviewer_id: lin.id }), await task(from, { reviewer_id: ada.id })];
+    for (const one of [strange, known]) await comment(one.id);
+    assert.deepEqual([strange, known].map((one) => read(one.id).project_id), [from.id, to.id]);
+    assert.deepEqual(runs(made.id)[0].detail.skipped, [{ index: 0, why: 'needs', needs: ['reviewer'] }]);
+    assert.equal(told(lin, 'rule_problem').length, 0, 'which is no failure of the rule');
+    assert.equal(all(`SELECT 1 FROM tasks WHERE project_id = ? AND reviewer_id IS NULL`, to.id).length, 0);
   });
 });

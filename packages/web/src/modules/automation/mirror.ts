@@ -154,6 +154,15 @@ export function holds(rule: Automation, definition: RuleDefinition, task: Task):
 
 /* ----------------------------------------------------------------- planning */
 
+/** Whether somebody here may open this project, as far as a device knows: a member of the workspace, and in a private project one of its own. */
+function insiders(projectId: string): (userId: string) => boolean {
+  const members = new Set(list('member').map((row) => row.user_id));
+  const inside = byId('project', projectId)?.visibility === 'private'
+    ? new Set(list('projectMember', (row) => row.project_id === projectId).map((row) => row.user_id))
+    : null;
+  return (userId) => members.has(userId) && (!inside || inside.has(userId));
+}
+
 /** Who the selectors come to. The server drops anybody who may not open the project; a device knows only the members of the workspace. */
 function people(who: Recipient[], task: Task, me: string, skipActor: boolean, answers: Record<string, string>): string[] {
   const out: string[] = [];
@@ -175,12 +184,8 @@ function people(who: Recipient[], task: Task, me: string, skipActor: boolean, an
     }
   }
   const asked = who.some((entry) => entry.kind === 'actor' || entry.kind === 'answer');
-  const project = byId('project', task.project_id);
-  const members = new Set(list('member').map((row) => row.user_id));
-  const inside = project?.visibility === 'private'
-    ? new Set(list('projectMember', (row) => row.project_id === project.id).map((row) => row.user_id))
-    : null;
-  return out.filter((id) => members.has(id) && (!inside || inside.has(id)) && (asked || !skipActor || id !== me));
+  const may = insiders(task.project_id);
+  return out.filter((id) => may(id) && (asked || !skipActor || id !== me));
 }
 
 export function planContext(
@@ -197,13 +202,16 @@ export function planContext(
     label: (project, label) => labelIn(project, label, names),
     missing: (now) => {
       const state = byId('state', now.state_id);
-      return refuses(state) ? missingFor(state, now, needLookup(finishing)) : [];
+      if (!refuses(state)) return [];
+      // The server lets go of a reviewer who is not on the project the task goes to.
+      const kept = now.project_id === task.project_id || !now.reviewer_id || insiders(now.project_id)(now.reviewer_id) ? now : { ...now, reviewer_id: null };
+      return missingFor(state, kept, needLookup(finishing));
     },
     labelNamed: (project, word) => labelsIn(project).find((row) => sameName(row.name, word))?.id ?? null,
-    landing: (project): Scoped | null => {
+    landing: (project, now): Scoped | null => {
       const target = byId('project', project);
       if (!target || target.is_container || target.archived) return null;
-      return relocate(task, vocabulary(task.project_id), vocabulary(project), followsParent(task, project));
+      return relocate(now, vocabulary(now.project_id), vocabulary(project), followsParent(now, project));
     },
   };
 }
