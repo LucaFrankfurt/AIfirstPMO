@@ -312,6 +312,29 @@ describe('an alert', () => {
     assert.deepEqual(tasksOf(p).map((row) => read(row.id).state), ['Done', 'Backlog'], 'down again is a new thing');
   });
 
+  it('is filed without the path of a field it came without, and says so only where a line has words of its own', async () => {
+    const p = await project();
+    const hook = await incoming();
+    const made = await rule(p, {
+      when: { on: 'call', hook: hook.id, key: 'alerts.0.fingerprint' },
+      then: [
+        { do: 'task', title: '{body.alerts.0.labels.alertname} {body.alerts.0.labels.host}', body: '{body.alerts.0.annotations.summary}\n\nSeverity: {body.alerts.0.labels.severity}\n\n{body.alerts.0.generatorURL}' },
+        { do: 'tell', who: [{ kind: 'user', ref: ada.id }], text: '{body.alerts.0.annotations.summary}' },
+      ],
+    }, { name: 'One task per alert' });
+    await send(hook, grafana(alert('whole', 'firing', { labels: { alertname: 'Disk', host: 'db-1', severity: 'low' } })));
+    await send(hook, grafana(alert('bare', 'firing', { labels: { alertname: 'Disk' }, annotations: { summary: '' }, generatorURL: undefined })));
+    await send(hook, grafana({ status: 'firing', fingerprint: 'nothing' }));
+    assert.deepEqual(tasksOf(p).map((row) => [row.title, row.description]), [
+      ['Disk db-1', 'p95 above 2 s\n\nSeverity: low\n\nhttps://grafana.example/alerting/1'],
+      ['Disk', 'Severity: not given'],
+      ['One task per alert', 'Severity: not given'],
+    ]);
+    const told = all<any>(`SELECT title FROM notifications WHERE user_id = ? AND kind = 'rule' ORDER BY rowid DESC LIMIT 3`, ada.id);
+    assert.deepEqual(told.map((row) => row.title).reverse(), ['p95 above 2 s', 'not given', 'not given']);
+    assert.deepEqual(runs(made.id).map((entry) => entry.skipped), ['', '', '']);
+  });
+
   it('is one task for each alert of a call, and each ends by itself', async () => {
     const p = await project();
     const hook = await incoming();

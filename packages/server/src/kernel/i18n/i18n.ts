@@ -57,6 +57,8 @@ const en = {
   'rule.callOver': '“{hook}” reported that this is over.',
   // In a button's text, for a question somebody left open.
   'rule.unanswered': 'not said',
+  // The same for a field another system left out of its call.
+  'rule.notGiven': 'not given',
   'notify.overdue': '{identifier} {title} was due {date}',
   'notify.intake': 'Somebody reported something from outside',
   // The head of a task made from a mail, over the message itself.
@@ -376,6 +378,7 @@ const de: Catalogue = {
   'notify.rulesAsk': 'Regeln für alle Projekte laufen in „{project}“ erst wieder, wenn sie dort jemand erlaubt',
   'rule.callOver': '„{hook}“ hat gemeldet, dass es vorbei ist.',
   'rule.unanswered': 'offen',
+  'rule.notGiven': 'nicht angegeben',
   'notify.overdue': '{identifier} {title} war am {date} fällig',
   'notify.intake': 'Jemand von außerhalb hat etwas gemeldet',
   'mailTask.from': 'Von',
@@ -678,6 +681,7 @@ const fr: Catalogue = {
   'notify.rulesAsk': 'Les règles pour tous les projets ne s’exécutent plus dans « {project} » sans l’accord de quelqu’un du projet',
   'rule.callOver': '« {hook} » a signalé que c’est terminé.',
   'rule.unanswered': 'non précisé',
+  'rule.notGiven': 'non renseigné',
   'notify.overdue': '{identifier} {title} était à rendre le {date}',
   'notify.intake': 'Quelqu’un de l’extérieur a signalé quelque chose',
   'mailTask.from': 'De',

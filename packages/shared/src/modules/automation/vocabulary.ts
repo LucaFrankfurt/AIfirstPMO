@@ -215,10 +215,30 @@ export const fillText = (text: string, vars: Record<string, string>, body?: unkn
     return match;
   });
 
-/** The names in a text this call has nothing for. */
+/**
+ * The same for a call, whose sender may leave a field out: an alert without a
+ * summary is still an alert. A line that has something to say of its own says
+ * `unsaid` there, and one that was only to hold the field is left out. The
+ * path itself, as it stands in the rule, is nothing to put in front of a reader.
+ */
+export function fillCall(text: string, vars: Record<string, string>, body: unknown, unsaid: string): string {
+  let short = false;
+  const lines = String(text ?? '').split('\n').flatMap((line) => {
+    const missing = unfilled(line, vars, body).filter((name) => name.startsWith('body.'));
+    if (!missing.length) return [fillText(line, vars, body)];
+    short = true;
+    const without = (word: string) => fillText(line, { ...vars, ...Object.fromEntries(missing.map((name) => [name, word])) }, body);
+    if (!/[\p{L}\p{N}]/u.test(without(''))) return [];
+    // Of nothing but fields, it is a list of what is known.
+    return [line.replace(PLACEHOLDER, '').trim() ? without(unsaid) : without('').replace(/\s+/g, ' ')];
+  });
+  return short ? lines.join('\n').replace(/\n{3,}/g, '\n\n') : lines.join('\n');
+}
+
+/** The names in a text this call has nothing for. A field that came empty is nothing too. */
 export const unfilled = (text: string, vars: Record<string, string>, body?: unknown): string[] =>
   [...text.matchAll(PLACEHOLDER)].map((match) => match[1])
-    .filter((name) => !(name in vars) && !(name.startsWith('body.') && valueAt(body, name.slice(5)) !== undefined));
+    .filter((name) => !(name in vars) && !(name.startsWith('body.') && valueAt(body, name.slice(5))?.trim()));
 
 /** Names in a text nothing will ever fill. */
 export function unknownPlaceholders(text: string, when: RuleWhen): string[] {

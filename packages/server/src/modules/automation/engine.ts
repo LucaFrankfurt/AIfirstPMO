@@ -25,7 +25,7 @@
  *   What it did says so: in the task's history, in the message, in the webhook.
  */
 import {
-  DEFAULT_RULE_CHANNELS, SENT_BACK, actionSpec, checkFilters, definitionOf, fillText, insteadOf, leaves, meeting, meetsAny, planSteps, sayClosed, sayDay, subjectOf, unfilled,
+  DEFAULT_RULE_CHANNELS, SENT_BACK, actionSpec, checkFilters, definitionOf, fillCall, fillText, insteadOf, leaves, meeting, meetsAny, planSteps, sayClosed, sayDay, subjectOf, unfilled,
   type EntityName, type Filters, type Plan, type RuleCondition, type RuleDefinition, type RuleMaker, type RuleStep, type StateGroup, type Task,
 } from '@kolibri/shared';
 import { all, get, run, savepoint, tx, type Row } from '../../kernel/platform/db/index.ts';
@@ -703,7 +703,9 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
         : context.by === 'system' ? t('notify.viaApi', { name: actorName }) : actorName;
       return t('notify.ruleBy', { rule, name });
     };
-    const text = (value: string | undefined): string => fillText(value ?? '', vars, context.body).trim();
+    /** For a field a call did not bring, in the language of whoever wrote the text around it. */
+    const unsaid = context.body === undefined ? '' : translatorFor(row.saved_by ?? row.created_by)('rule.notGiven');
+    const text = (value: string | undefined): string => (unsaid ? fillCall(value ?? '', vars, context.body, unsaid) : fillText(value ?? '', vars)).trim();
     /** The same where names are read: a comment, a description. */
     const prose = (value: string | undefined): string => quote(workspaceId, text(value), fillText(value ?? '', own));
     const people = (who: Parameters<typeof resolveRecipients>[0], projectId: string | null, telling = false): string[] => resolveRecipients(who, {
@@ -733,7 +735,9 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
           const readers = people(step.who, home, true).filter((id) => (about === 'task' ? canSeeTask(id, String(task.id))
             : about === 'page' ? canSeePage(id, String(task.id)) : event.seenBy?.(id) ?? true));
           if (!readers.length) return 'nobody';
-          show(index, 'tell', text(step.text));
+          // Nothing is left of a text that was one field of the call, and the call came without it.
+          const message = text(step.text) || unsaid;
+          show(index, 'tell', message);
           const told: string[] = [];
           for (const userId of readers) {
             // Somebody's own "off" comes before what the project decided.
@@ -741,7 +745,7 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
             if (own === 'off') continue;
             told.push(userId);
             createNotification({
-              workspaceId, userId, kind: 'rule', title: text(step.text).slice(0, 300), body: signed(userId),
+              workspaceId, userId, kind: 'rule', title: message.slice(0, 300), body: signed(userId),
               taskId: about === 'task' ? String(task.id) : null, pageId: about === 'page' ? String(task.id) : null,
               // What has a place of its own opens there; the rest opens its project.
               link: about === 'none' ? event.link ?? null : null,
@@ -753,13 +757,13 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
         }
         case 'comment':
           writeEntity('comment', uid(), {
-            workspace_id: workspaceId, task_id: task.id, body: prose(step.text),
+            workspace_id: workspaceId, task_id: task.id, body: prose(step.text) || unsaid,
             author_id: context.actorId || row.saved_by || null,
             // Everybody who reads the task reads this. Out of a private project it is a rule's, and not which one's.
             ...(cause.door === 'rule' ? { rule_name: row.project_id && row.project_id !== task.project_id && !isOpen(row.project_id) ? '' : String(row.name) } : {}),
           }, opts());
           detail.commented = true;
-          show(index, 'comment', text(step.text));
+          show(index, 'comment', text(step.text) || unsaid);
           return null;
         case 'finish_subtasks': return finishSubtasks();
         case 'file': return fileTemplate(step, index);
