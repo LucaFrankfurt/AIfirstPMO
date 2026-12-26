@@ -10,7 +10,7 @@ import {
 } from '@kolibri/shared';
 import { now } from './clock';
 import { applyChanges, byId, list, patchLocal, tables, together } from './store';
-import { currentWorkspace, enqueue, keepRow } from './sync';
+import { currentWorkspace, enqueue, keepRow, retract } from './sync';
 
 export function update(entity: EntityName, id: string, patch: Record<string, unknown>): void {
   write(entity, id, patch, entity === 'task' ? touched(id, patch) : {});
@@ -471,6 +471,11 @@ export function comment(
     anchor,
     suggestion,
   });
+}
+
+/** Take back what an act of one's own has just said, together with that act. Where it is still in the queue, nobody ever hears of it. */
+export function unsay(commentId: string): void {
+  if (!retract('comment', commentId)) remove('comment', commentId);
 }
 
 /* ------------------------------------------------------------ notifications */

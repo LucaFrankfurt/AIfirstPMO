@@ -4613,7 +4613,7 @@ export const de: Catalogue = {
   'rule.press.needed': 'Hier fehlt eine Antwort.',
   'rule.press.offline': 'Keine Verbindung. Was diese Knöpfe an der Aufgabe ändern, passiert jetzt. Nachrichten, neue Aufgaben und Aufrufe gehen raus, sobald es wieder eine gibt.',
   'rule.press.later': 'Was eine Verbindung braucht, folgt, sobald es eine gibt',
-  'rule.press.out': 'Die Aufgabe ist wieder wie vorher. Die Nachricht oder die neue Aufgabe war schon unterwegs.',
+  'rule.press.out': 'Die Aufgabe ist wieder wie vorher. Die Nachricht oder die neue Aufgabe ist vielleicht schon unterwegs.',
   'rule.press.short': 'Nicht erledigt: {what}',
   'rule.press.shortOn_one': 'Bei {count} Aufgabe nicht erledigt: {what}',
   'rule.press.shortOn_other': 'Bei {count} Aufgaben nicht erledigt: {what}',

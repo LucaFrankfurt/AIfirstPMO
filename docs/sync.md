@@ -208,7 +208,9 @@ to, and when the button has been changed or switched off since. Whether the butt
 the first edit of the press arrives, before it is written, because the press itself may take the task out of what
 the button is for. Nothing the device says takes the place of that. The app sends the same id with a press it
 hands over directly, so one whose answer was lost on the way can be queued without being done twice.
-An edit a press waits for is not coalesced away. See [`automation.md`](automation.md#buttons).
+An edit a press waits for is not coalesced away. An undo takes the press out of the queue first and then
+writes the way back, so the edit is folded into that and the server never hears of it; a comment said with
+the button goes the same way while it has not left. See [`automation.md`](automation.md#buttons).
 
 ## Failure handling
 

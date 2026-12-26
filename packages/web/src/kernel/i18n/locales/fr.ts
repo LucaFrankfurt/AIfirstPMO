@@ -4610,7 +4610,7 @@ export const fr: Catalogue = {
   'rule.press.needed': 'Une réponse est nécessaire.',
   'rule.press.offline': 'Pas de connexion. Ce que ces boutons changent sur la tâche se fait maintenant ; les messages, nouvelles tâches et appels partiront dès qu’il y en aura une.',
   'rule.press.later': 'Ce qui demande une connexion suivra dès qu’il y en aura une',
-  'rule.press.out': 'La tâche est comme avant. Le message ou la nouvelle tâche était déjà parti.',
+  'rule.press.out': 'La tâche est comme avant. Le message ou la nouvelle tâche est peut-être déjà parti.',
   'rule.press.short': 'Pas fait : {what}',
   'rule.press.shortOn_one': 'Pas fait sur {count} tâche : {what}',
   'rule.press.shortOn_other': 'Pas fait sur {count} tâches : {what}',

@@ -365,13 +365,42 @@ export function enqueuePress(id: string, ruleId: string, press: QueuedPress): vo
   scheduleFlush();
 }
 
-/** Take presses out of the queue again. False when one of them has left, or may just be leaving. */
+/** The changes a push has on the wire right now, whose answer is still to come. */
+const leaving = new Set<string>();
+
+/**
+ * Take presses out of the queue again. False when one of them has left, or may just be leaving.
+ *
+ * Asked of the entries and not of whether anything is being sent: a flight ends
+ * with the pull behind it, and that one may hang for minutes over something else.
+ */
 export function withdraw(ids: readonly string[]): boolean {
+  if (!ids.length) return true;
   const waiting = outbox.filter((mutation) => ids.includes(mutation.id));
   outbox = outbox.filter((mutation) => !waiting.includes(mutation));
   void idb.removeMany(idb.OUTBOX, waiting.map((mutation) => mutation.id));
   setStatus({ pending: outbox.length });
-  return waiting.length === ids.length && flushing?.generation !== generation;
+  return waiting.length === ids.length && !ids.some((id) => leaving.has(id));
+}
+
+/**
+ * Take back a row this device has made and no server has heard of: it goes,
+ * and with it the changes that would have made it. False when any of it has
+ * left, and then it is deleted like every other.
+ *
+ * A row that is made and deleted in one push is a row all the same. A comment
+ * said with a button, both taken back on the train, was a notice on somebody's
+ * phone about words nobody can read any more.
+ */
+export function retract(entity: EntityName, entityId: string): boolean {
+  const own = outbox.filter((mutation) => mutation.entity === entity && mutation.entityId === entityId);
+  // Only what makes a row says its id: without it here, that part has left.
+  if (own[0]?.patch.id !== entityId || own.some(({ id }) => leaving.has(id))) return false;
+  withdraw(own.map(({ id }) => id));
+  forgetLocal(entity, entityId);
+  notifyStore();
+  void idb.remove(entity, entityId);
+  return true;
 }
 
 /** What has been queued and not written to disk yet: one change, or the lot of one act. */
@@ -493,8 +522,10 @@ async function push(): Promise<void> {
   const mine = generation;
   const db = idb.currentMirror();
   const { batch, bytes } = nextBatch();
+  for (const { id } of batch) leaving.add(id);
+  const answered = () => { for (const { id } of batch) leaving.delete(id); };
   try {
-    const response = await api.post<PushResponse>('/api/sync/push', { workspaceId, clientId, mutations: batch }, bounded());
+    const response = await api.post<PushResponse>('/api/sync/push', { workspaceId, clientId, mutations: batch }, bounded()).finally(answered);
     const failing = response.rejected.filter((r) => (r.status ?? 0) >= 500);
     const declined = response.rejected.filter((r) => !failing.includes(r));
     // Kept before it leaves the outbox, so a reload in between loses nothing.

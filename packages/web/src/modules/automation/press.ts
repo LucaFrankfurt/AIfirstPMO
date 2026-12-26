@@ -15,7 +15,7 @@ import {
 } from '@kolibri/shared';
 import { currentLocale, translate } from '../../kernel/i18n/i18n';
 import { isOffline } from '../../kernel/sync/api';
-import { comment, moveTasksToProject, remove, updateTasks, vocabularyOf } from '../../kernel/sync/mutations';
+import { comment, moveTasksToProject, unsay, updateTasks, vocabularyOf } from '../../kernel/sync/mutations';
 import { byId, list } from '../../kernel/sync/store';
 import { asButton, connected, enqueuePress, flush, pull, withdraw } from '../../kernel/sync/sync';
 import { publicOrigin } from '../../kernel/sync/server';
@@ -45,7 +45,7 @@ export interface Pressed {
   shortOn: number;
   /** Something is still to be done by the server, once there is a connection. */
   later?: boolean;
-  /** Absent for what cannot be taken back: a message is out. False when a part of it had left already. */
+  /** Absent for what cannot be taken back: a message is out. False when a part of it has left, or may have. */
   undo?: () => boolean;
   /** What stopped it, in the server's words. */
   error?: string;
@@ -168,7 +168,7 @@ function pressHere(rule: Automation, definition: RuleDefinition, tasks: Task[], 
         if (!said) continue;
         touched.add(task.id);
         const id = comment({ task_id: task.id }, said, me);
-        undos.push(() => remove('comment', id));
+        undos.push(() => unsay(id));
       }
     }
   }, short);
@@ -191,8 +191,12 @@ function pressHere(rule: Automation, definition: RuleDefinition, tasks: Task[], 
     count: touched.size, left: [...left], ...shortfall([...short.values()]),
     ...(queued.length ? { later: true } : {}),
     undo: () => {
+      // What waits for the edits goes first. The queue keeps an edit something
+      // waits for, so the server would hear of a move that was taken back, and
+      // every rule about it would run.
+      const back = withdraw(queued);
       for (const undo of undos.reverse()) undo();
-      return !queued.length || withdraw(queued);
+      return back && (!parted || parted.sure);
     },
   };
 }

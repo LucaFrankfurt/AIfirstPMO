@@ -145,7 +145,9 @@ describe('the two answers', () => {
     undo();
     assert.equal(at('asked').state_id, 'web/In Review');
     assert.deepEqual(list('comment'), []);
-    assert.deepEqual((await queued()).map((one) => one.button), [undefined, undefined], 'and taking it back is not another answer');
+    assert.deepEqual((await queued()).map((one) => [one.entity, one.button]), [['task', undefined]], 'and taking it back is not another answer');
+    const left = (await idb.readAll(idb.OUTBOX)) as Mutation[];
+    assert.ok(!left.some((one) => one.entityId === said.id), 'nor is anybody told of a sentence that never left');
   });
 
   it('send back takes the name off where nothing else says that something waits', () => {

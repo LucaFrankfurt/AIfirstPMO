@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import type { Mutation, RuleDefinition, RuleStep, Task } from '@kolibri/shared';
-import { installBrowser, net } from './browser.ts';
+import { installBrowser, net, settle } from './browser.ts';
 
 installBrowser();
 
@@ -16,6 +16,8 @@ installBrowser();
 let line: 'up' | 'down' | 'lost' = 'up';
 const pushed: Mutation[] = [];
 const asked: { path: string; body: any }[] = [];
+/** A pull that hangs until this is over. */
+let tunnel: Promise<void> | null = null;
 globalThis.fetch = (async (input: any, init: RequestInit = {}) => {
   const path = String(input?.url ?? input).replace(/^https?:\/\/[^/]+/, '').split('?')[0];
   if (line === 'down') throw new TypeError('Failed to fetch');
@@ -23,6 +25,7 @@ globalThis.fetch = (async (input: any, init: RequestInit = {}) => {
   asked.push({ path, body });
   if (body.mutations) pushed.push(...body.mutations);
   if (line === 'lost' && path.endsWith('/press')) throw new TypeError('Failed to fetch');
+  if (path === '/api/sync/pull') await tunnel;
   const answer = path === '/api/sync/pull' ? { changes: {}, cursor: 1, hasMore: false, now: Date.now(), reset: false }
     : path === '/api/sync/push' ? { accepted: body.mutations.map((one: any) => one.id), rejected: [], patched: {}, cursor: 1 }
       : { results: (body.task_ids ?? []).map((task_id: string) => ({ task_id, outcome: { skipped: '', detail: {} } })) };
@@ -102,18 +105,53 @@ describe('a button that tells somebody, without a connection', () => {
 
   it('can be taken back for as long as it has not left', async () => {
     const pressIt = button(REJECT);
-    line = 'down';
+    net.online = false;
     const done = await pressIt();
     await flush();
     assert.equal(done.undo!(), true);
     assert.equal(one().state_id, 's');
     assert.ok((await heard()).every((entry) => !entry.press));
 
-    line = 'down';
+    net.online = false;
     const again = await pressIt();
     await heard();
     assert.equal(again.undo!(), false, 'the message is out, and that is said');
     assert.equal(one().state_id, 's');
+  });
+
+  it('taken back in time, is a move the server never hears of', async () => {
+    const pressIt = button(REJECT);
+    net.online = false;
+    (await pressIt()).undo!();
+    assert.equal(list('comment').length, 0);
+    const sent = await heard();
+    assert.deepEqual(sent.map((entry) => entry.entity), ['task'], 'and what was said with it is a comment nobody is told of');
+    assert.equal(sent[0].patch.state_id, 's');
+  });
+
+  it('may be out when the answer to it got lost, and an undo says so', async () => {
+    const pressIt = button(REJECT);
+    line = 'lost';
+    const done = await pressIt();
+    line = 'down';
+    assert.equal(done.undo!(), false);
+    assert.equal(one().state_id, 's');
+  });
+
+  it('has not left while it is something else that is being answered', async () => {
+    const pressIt = button(REJECT);
+    let out!: () => void;
+    tunnel = new Promise<void>((resolve) => { out = resolve; });
+    updateTasks([one()], { priority: 'high' });
+    const flight = flush();
+    while (!asked.some((entry) => entry.path === '/api/sync/pull')) await settle(1);
+    net.online = false;
+    const done = await pressIt();
+    assert.equal(done.undo!(), true);
+    tunnel = null;
+    out();
+    await flight;
+    assert.ok((await heard()).every((entry) => !entry.press));
   });
 
   it('counts among what is waiting', async () => {

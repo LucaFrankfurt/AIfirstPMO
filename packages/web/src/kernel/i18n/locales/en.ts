@@ -4621,7 +4621,7 @@ export const en = {
   'rule.press.needed': 'This needs an answer.',
   'rule.press.offline': 'No connection. What these buttons change on the task happens now; messages, new tasks and calls go out once there is one.',
   'rule.press.later': 'What needs a connection follows as soon as there is one',
-  'rule.press.out': 'The task is back as it was. The message or the new task had already gone out.',
+  'rule.press.out': 'The task is back as it was. The message or the new task may already have gone out.',
   'rule.press.short': 'Not done: {what}',
   'rule.press.shortOn_one': 'Not done on {count} task: {what}',
   'rule.press.shortOn_other': 'Not done on {count} tasks: {what}',

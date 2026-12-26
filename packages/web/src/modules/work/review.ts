@@ -11,7 +11,7 @@
 import {
   approvedInto, isReviewColumn, mayEnter, SENT_BACK, sentBackInto, waitsForReview, type State, type Task, type User,
 } from '@kolibri/shared';
-import { comment, remove, updateTasks } from '../../kernel/sync/mutations';
+import { comment, unsay, updateTasks } from '../../kernel/sync/mutations';
 import { byId, list, useQuery } from '../../kernel/sync/store';
 import { asButton } from '../../kernel/sync/sync';
 
@@ -104,5 +104,5 @@ export function sendBack(task: Task, column: State, sentence: string, me: string
     said = comment({ task_id: task.id }, sentence.trim(), me);
     undo = updateTasks([task], { state_id: column.id, ...(inReview(task) ? {} : { reviewer_id: null }) }).undo;
   });
-  return () => { undo(); remove('comment', said); };
+  return () => { undo(); unsay(said); };
 }
