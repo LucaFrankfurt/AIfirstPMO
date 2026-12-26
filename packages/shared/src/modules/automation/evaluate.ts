@@ -10,6 +10,7 @@
  * filter language refuses on purpose, kept outside it.
  */
 import { fold } from '../../kernel/search/terms.ts';
+import type { RuleCondition, RuleMaker } from '../../kernel/registry/rules.ts';
 import type { Filters, ID, Task } from '../../kernel/registry/types.ts';
 import { readFieldValue } from '../work/fields.ts';
 import { viewFilter, type ViewLookup } from '../work/view-filter.ts';
@@ -18,12 +19,12 @@ import { viewFilter, type ViewLookup } from '../work/view-filter.ts';
 export interface Checked {
   key: string;
   /** The condition on its own, for whoever puts it into words. */
-  filter: Filters;
+  filter: RuleCondition;
   ok: boolean;
 }
 
-function split(filters: Filters): { key: string; filter: Filters }[] {
-  const out: { key: string; filter: Filters }[] = [];
+function split(filters: RuleCondition): { key: string; filter: RuleCondition }[] {
+  const out: { key: string; filter: RuleCondition }[] = [];
   const has = (value: unknown): boolean => value !== undefined && value !== null && value !== '' && (!Array.isArray(value) || value.length > 0);
   for (const [key, value] of Object.entries(filters)) {
     if (key === 'not') {
@@ -44,9 +45,15 @@ function split(filters: Filters): { key: string; filter: Filters }[] {
  */
 const askable = (filters: Filters, at: ViewLookup): boolean => Object.keys(filters.field ?? {}).every((id) => !!at.kindOf(id));
 
-/** Every condition of one `Filters`, answered separately. */
-export function checkFilters(task: Task, filters: Filters, at: ViewLookup): Checked[] {
-  return split(filters).map(({ key, filter }) => ({ key, filter, ok: askable(filter, at) && viewFilter(filter, at)(task) }));
+/**
+ * Whether the change was made by one of those a condition names. Where nobody
+ * can say who made it, nobody named did: "I do not know" is not "yes".
+ */
+const madeBy = ({ by }: RuleCondition, maker: RuleMaker | undefined): boolean => !by || (!!maker && by.includes(maker));
+
+/** Every condition of one alternative, answered separately. `maker` is who made the change that set the rule off. */
+export function checkFilters(task: Task, filters: RuleCondition, at: ViewLookup, maker?: RuleMaker): Checked[] {
+  return split(filters).map(({ key, filter }) => ({ key, filter, ok: madeBy(filter, maker) && askable(filter, at) && viewFilter(filter, at)(task) }));
 }
 
 /**
@@ -86,13 +93,13 @@ export function insteadOf(task: Task, filter: Filters, at: ViewLookup): Filters 
 }
 
 /** Whether any of a rule's conditions holds, as a question to ask of many tasks. None at all is "always". */
-export function meeting(conditions: Filters[], at: ViewLookup): (task: Task) => boolean {
+export function meeting(conditions: RuleCondition[], at: ViewLookup, maker?: RuleMaker): (task: Task) => boolean {
   if (!conditions.length) return () => true;
-  const asked = conditions.filter((filters) => askable(filters, at)).map((filters) => viewFilter(filters, at));
+  const asked = conditions.filter((filters) => madeBy(filters, maker) && askable(filters, at)).map((filters) => viewFilter(filters, at));
   return (task) => asked.some((holds) => holds(task));
 }
 
-export const meetsAny = (task: Task, conditions: Filters[], at: ViewLookup): boolean => meeting(conditions, at)(task);
+export const meetsAny = (task: Task, conditions: RuleCondition[], at: ViewLookup, maker?: RuleMaker): boolean => meeting(conditions, at, maker)(task);
 
 /**
  * Ids that stand for their names, spelt out for one project.
@@ -102,10 +109,10 @@ export const meetsAny = (task: Task, conditions: Filters[], at: ViewLookup): boo
  * answers with every id this project knows by that name; an id with no
  * namesake stays as it is and matches nothing here, which is right.
  */
-export function widen(filters: Filters, alike: (kind: 'state' | 'label', id: ID) => ID[]): Filters {
+export function widen<T extends Filters>(filters: T, alike: (kind: 'state' | 'label', id: ID) => ID[]): T {
   const spell = (kind: 'state' | 'label', ids: ID[] | undefined): ID[] | undefined =>
     ids && [...new Set(ids.flatMap((id) => (id === '' ? [id] : [id, ...alike(kind, id)])))];
-  const out: Filters = { ...filters };
+  const out: T = { ...filters };
   if (filters.state) out.state = spell('state', filters.state);
   if (filters.label) out.label = spell('label', filters.label);
   if (filters.not) {

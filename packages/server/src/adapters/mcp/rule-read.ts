@@ -13,7 +13,7 @@
  * ten.
  */
 import {
-  ASSIGN_HOW, PRIORITIES, RECIPIENT_KINDS, RELATION_KINDS, remapFilters, remapRule, RULE_VERSION, sameName, STATE_GROUPS, subjectOf, WORKSPACE_ROLES,
+  ASSIGN_HOW, PRIORITIES, RECIPIENT_KINDS, RELATION_KINDS, remapFilters, remapRule, RULE_MAKERS, RULE_VERSION, sameName, STATE_GROUPS, subjectOf, WORKSPACE_ROLES,
   type Filters, type ID, type Recipient, type RefKind, type RuleDefinition, type RuleStep, type RuleWhen,
 } from '@kolibri/shared';
 import { all, type Row } from '../../kernel/platform/db/index.ts';
@@ -170,10 +170,11 @@ function readIf(read: Reader, given: unknown, at: Place): Filters[] {
     read.strangers('if', raw, IF);
     const half = (from: Loose): Loose => {
       const out: Loose = { ...from };
-      for (const key of ['state', 'group', 'priority', 'assignee', 'label', 'cycle', 'module', 'reviewer', 'project', 'created_by']) if (out[key] !== undefined) out[key] = many(out[key]);
+      for (const key of ['by', 'state', 'group', 'priority', 'assignee', 'label', 'cycle', 'module', 'reviewer', 'project', 'created_by']) if (out[key] !== undefined) out[key] = many(out[key]);
       if (out.group) out.group = american(out.group);
       read.oneOf('if', 'the kind of column', out.group, STATE_GROUPS);
       read.oneOf('if', 'the priority', out.priority, PRIORITIES);
+      read.oneOf('if', 'who made the change', out.by, RULE_MAKERS);
       return out;
     };
     const filters = half(raw);

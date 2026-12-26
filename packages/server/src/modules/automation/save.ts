@@ -13,7 +13,7 @@
  */
 import {
   bare, definitionOf, isMissing, orderKey, readShape, refsOf, remapFilters, remapRule, checkFilters, respell,
-  type EntityName, type Filters, type QueuedPress, type RefKind, type Remap, type RuleDefinition, type RuleProblem,
+  type EntityName, type Filters, type QueuedPress, type RefKind, type Remap, type RuleCondition, type RuleDefinition, type RuleMaker, type RuleProblem,
 } from '@kolibri/shared';
 import { all, get, run, tx, type Row } from '../../kernel/platform/db/index.ts';
 import { badRequest, forbidden, HttpError, notFound } from '../../kernel/platform/http.ts';
@@ -111,7 +111,7 @@ export function saveRule(workspaceId: string, userId: string, id: string | null,
 
 export interface Tried {
   /** Each condition, and whether this task meets it; one list per alternative. */
-  checks: { filter: Filters; ok: boolean }[][];
+  checks: { filter: RuleCondition; ok: boolean }[][];
   outcome: Outcome | null;
   /** For a clock's trigger: how many tasks match today, and the first few. */
   present: { count: number; tasks: { id: string; identifier: string; title: string }[] } | null;
@@ -158,8 +158,9 @@ export function tryRule(workspaceId: string, userId: string, input: RuleInput, t
   const task = get<Row>(`SELECT * FROM tasks WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL`, taskId, workspaceId);
   if (!task || !canSeeTask(userId, taskId)) throw notFound('Task not found');
   const at = lookup(userId);
+  // Tried as if whoever tries it had made the change: that is what they see on the screen beside it.
   const checks = definition.if.map((filters) => checkFilters(
-    taskOf(task), row.project_id ? filters : spellFor(String(task.project_id), filters), at,
+    taskOf(task), row.project_id ? filters : spellFor(String(task.project_id), filters), at, clock ? undefined : 'person',
   ).map(({ filter, ok }) => ({ filter, ok })));
 
   // A private project lets a version of a rule in, and this one is not a version
@@ -169,7 +170,7 @@ export function tryRule(workspaceId: string, userId: string, input: RuleInput, t
     if (asks) run(`UPDATE projects SET rules_let_in = ? WHERE id = ?`, JSON.stringify([{ rule: row.id, saved_at: null }]), task.project_id);
     const days = found?.find((entry) => entry.task.id === taskId)?.days;
     return runRule({ row, definition }, { on: when.on, subject: task, ...(clock ? { days: days ?? 0 } : {}) }, {
-      actorId: clock ? '' : userId, chain: newChain(), button: when.on === 'button', answers,
+      actorId: clock ? '' : userId, chain: newChain(), by: 'person', button: when.on === 'button', answers,
     });
   });
   return { checks, outcome, present: already, ...(asks ? { asks: true } : {}) };
@@ -204,8 +205,8 @@ function takenBack<T>(fn: () => T): T {
  */
 export function pressButton(
   rule: Row, userId: string, taskIds: string[], answers: Record<string, string>,
-  /** False when an assistant pressed it under this person's name, who then has not seen it happen. */
-  hand = true,
+  /** Who really pressed, where a program did it under this person's name, who then has not seen it happen. */
+  by: RuleMaker = 'person',
   /**
    * `id` is the app's own name for this press, under which it is done once
    * however often it arrives. `steps` are the ones to do, where the app has
@@ -242,7 +243,7 @@ export function pressButton(
       // the first task says nothing about what is done to the second.
       return {
         task_id: id,
-        outcome: runRule({ row: rule, definition }, { on: 'button', subject: task }, { actorId: userId, chain: newChain(), hand, button: true, answers, numbers: steps, finished }),
+        outcome: runRule({ row: rule, definition }, { on: 'button', subject: task }, { actorId: userId, chain: newChain(), by, button: true, answers, numbers: steps, finished }),
       };
     });
   });
@@ -278,7 +279,7 @@ export function finishPress(ruleId: string, workspaceId: string, userId: string,
     throw new HttpError(409, 'Somebody changed the button before the rest of it could be done', 'press_changed');
   }
   const answers = Object.fromEntries(Object.entries(press.answers ?? {}).map(([key, answer]) => [key, String(answer ?? '').slice(0, 2000)]));
-  const [{ outcome }] = pressButton(rule, userId, [String(press.task_id)], answers, true, { steps });
+  const [{ outcome }] = pressButton(rule, userId, [String(press.task_id)], answers, 'person', { steps });
   if (outcome.skipped === 'not-found') throw notFound('Task not found');
   if (outcome.detail.error) throw new HttpError(409, outcome.detail.error);
 }

@@ -113,7 +113,7 @@ export function registerRuleRoutes(router: Router): void {
     if (!ids.length) throw badRequest('Name the tasks to press it on');
     if (ids.length > MAX_PRESSED) throw badRequest(`At most ${MAX_PRESSED} tasks at once`);
     const id = typeof body.id === 'string' && /^[\w-]{8,64}$/.test(body.id) ? body.id : undefined;
-    return { results: pressButton(rule, auth.userId, ids, strings(body.answers), true, { id }) };
+    return { results: pressButton(rule, auth.userId, ids, strings(body.answers), auth.tokenId ? 'system' : 'person', { id }) };
   });
 
   /** What the rule said before, and who changed it. */

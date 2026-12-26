@@ -80,6 +80,12 @@ say "urgent, and nobody on it" mean one thing. Inside one alternative everything
 be several alternatives, and any one of them is enough. Leave it out and the rule counts for every task.
 What such a filter can ask is in [query.md](./query.md).
 
+One question a list of tasks has no use for and a rule does: **who did it**. A person, an assistant, a rule,
+or another system, which is an API token, a webhook, a form or a visitor. An assistant and a script work
+under somebody's name and still count as what they are. A button counts as whoever pressed it, and a
+repeating task that comes round counts as a rule. It can be asked wherever somebody's change to a task sets
+the rule off, also when that change was to the task in the way; not of the clock and not of a button.
+
 Conditions are asked of a task, so a rule about a page or another area's moment has none; which calls a
 rule is for is said in its *when*.
 

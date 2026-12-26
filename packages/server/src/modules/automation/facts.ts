@@ -98,7 +98,7 @@ export function labelIn(projectId: string, labelId: string, names?: Record<strin
  * beside the whole workspace's, where the others of that name were merged and
  * it stayed out, and its tasks wear its own.
  */
-export const spellFor = (projectId: string, filters: Filters, names?: Record<string, string>): Filters => widen(filters, (kind, id) => {
+export const spellFor = <T extends Filters>(projectId: string, filters: T, names?: Record<string, string>): T => widen(filters, (kind, id) => {
   const column = kind === 'state' ? columnIn(projectId, id, names) : null;
   if (kind === 'state') return column ? [column] : [];
   const name = nameOf('labels', id, names);

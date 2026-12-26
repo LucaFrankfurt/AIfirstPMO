@@ -10,16 +10,16 @@
  * languages and by an assistant.
  */
 import {
-  RULE_FIELDS, RULE_MOMENTS, type RuleDefinition, type RuleStep, type RuleWhen,
+  RULE_FIELDS, RULE_MOMENTS, type RuleCondition, type RuleDefinition, type RuleStep, type RuleWhen,
 } from '../../kernel/registry/rules.ts';
-import type { Filters, ID, Recipient } from '../../kernel/registry/types.ts';
+import type { ID, Recipient } from '../../kernel/registry/types.ts';
 import { refsOf, type RefKind } from './refs.ts';
 import { ACTIONS, actionSpec, allows, leaves, subjectOf, triggerSpec, unknownPlaceholders } from './vocabulary.ts';
 
 export type ProblemCode =
   | 'unknown' | 'no_steps' | 'too_many' | 'state_needed' | 'days_needed' | 'field_needed' | 'hook_needed' | 'moment_needed'
   | 'question_label' | 'pair' | 'admin' | 'people_needed' | 'person_needed' | 'text_needed' | 'template_needed'
-  | 'title_needed' | 'project_needed' | 'outside' | 'nothing' | 'placeholder' | 'answer' | 'gone' | 'foreign' | 'elsewhere' | 'condition_open' | 'conditions_task' | 'private' | 'key_needed';
+  | 'title_needed' | 'project_needed' | 'outside' | 'nothing' | 'placeholder' | 'answer' | 'gone' | 'foreign' | 'elsewhere' | 'condition_open' | 'conditions_task' | 'conditions_by' | 'private' | 'key_needed';
 
 export interface RuleProblem {
   code: ProblemCode;
@@ -165,7 +165,7 @@ function stepProblems(step: RuleStep, when: RuleWhen, at: number, facts: RuleFac
  * if its label is …" with the label forgotten becomes a rule for every task,
  * and nobody finds out until it has run.
  */
-export const unfinished = (conditions: Filters[]): boolean => conditions.some((filters) => {
+export const unfinished = (conditions: RuleCondition[]): boolean => conditions.some((filters) => {
   const entries = Object.entries(filters).filter(([, value]) => value !== undefined);
   return !entries.length || entries.some(([key, value]) => {
     if (key === 'not' || key === 'field') {
@@ -184,6 +184,7 @@ export function problemsOf(definition: RuleDefinition, facts: RuleFacts): RulePr
   if (unfinished(definition.if)) out.push({ code: 'condition_open', at: 'if' });
   // Conditions are a task list's filters. Of a page or a call nobody would ask them, and the rule would run on every one.
   if (definition.if.length && subjectOf(definition.when) !== 'task') out.push({ code: 'conditions_task', at: 'if' });
+  if (definition.if.some((condition) => condition.by) && !triggerSpec(definition.when.on)?.made) out.push({ code: 'conditions_by', at: 'if' });
   definition.then.forEach((step, index) => out.push(...stepProblems(step, definition.when, index, facts)));
   if (facts.look) out.push(...goneFrom(definition, facts.look, facts.project));
   return out;

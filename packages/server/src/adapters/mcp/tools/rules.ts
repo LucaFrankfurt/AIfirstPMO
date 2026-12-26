@@ -418,7 +418,7 @@ export const ruleTools: ToolDef[] = [
       const said = answersFor(definition, args.answers, workspaceId, true);
       return {
         button: rule.name,
-        results: pressButton(rule, userId, tasks.map((task) => String(task.id)), said, false).map(({ outcome }: { outcome: Outcome }, index) => ({
+        results: pressButton(rule, userId, tasks.map((task) => String(task.id)), said, 'assistant').map(({ outcome }: { outcome: Outcome }, index) => ({
           task: get<Row>(`SELECT identifier FROM tasks WHERE id = ?`, tasks[index].id)?.identifier ?? tasks[index].identifier,
           ...outcomeView(outcome.skipped, outcome.detail, definition, told),
         })),

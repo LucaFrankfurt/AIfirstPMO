@@ -6,8 +6,8 @@
  * twice. Within a box every line has to hold; any one of the boxes is enough.
  */
 import {
-  FIELD_ANSWERED, FIELD_EMPTY, fieldChoices, PRIORITIES, STATE_GROUPS, MAX_CONDITIONS,
-  type Field, type Filters, type ID,
+  FIELD_ANSWERED, FIELD_EMPTY, fieldChoices, PRIORITIES, RULE_MAKERS, STATE_GROUPS, MAX_CONDITIONS,
+  type Field, type ID, type RuleCondition,
 } from '@kolibri/shared';
 import { list, useQuery } from '../../kernel/sync/store';
 import { useMembers } from '../../kernel/identity/session';
@@ -21,7 +21,10 @@ import { useFields } from '../work/fields';
 import { columnsFor, labelsFor, namesOf } from './mirror';
 import { DaysInput, Things } from './parts';
 
-const LISTS = ['state', 'group', 'priority', 'assignee', 'label', 'cycle', 'module', 'created_by', 'reviewer', 'project'] as const;
+/** What a view stores, and who made the change: the one thing only a rule can ask. */
+type Filters = RuleCondition;
+
+const LISTS = ['state', 'group', 'priority', 'assignee', 'label', 'cycle', 'module', 'created_by', 'reviewer', 'project', 'by'] as const;
 type ListKey = (typeof LISTS)[number];
 /** The ones that can be asked the other way round. */
 const NEGATED = new Set<ListKey>(['state', 'group', 'priority', 'assignee', 'label', 'cycle', 'module', 'reviewer', 'project']);
@@ -32,7 +35,13 @@ const FRESH: Record<SingleKey, Filters> = {
   due: { due: 'overdue' }, blocked: { blocked: true }, in_review: { in_review: true }, subtasks: { subtasks: 'none' }, waiting: { waiting: 3 }, quiet: { quiet: 14 }, text: { text: '' },
 };
 
-export function Conditions({ value, projectId, onChange }: { value: Filters[]; projectId: string | null; onChange: (value: Filters[]) => void }) {
+export function Conditions({ value, projectId, made, onChange }: {
+  value: Filters[];
+  projectId: string | null;
+  /** Whether what sets the rule off is somebody's change, so there is a "who did it" to ask. */
+  made: boolean;
+  onChange: (value: Filters[]) => void;
+}) {
   const t = useT();
   const change = (index: number, filters: Filters) => {
     const empty = !lines(filters).length;
@@ -43,12 +52,12 @@ export function Conditions({ value, projectId, onChange }: { value: Filters[]; p
       {value.map((filters, index) => (
         <div key={index}>
           {index > 0 && <p className="rule-or">{t('rule.or')}</p>}
-          <Box filters={filters} projectId={projectId} onChange={(next) => change(index, next)} />
+          <Box filters={filters} projectId={projectId} made={made} onChange={(next) => change(index, next)} />
         </div>
       ))}
-      {!value.length && <Add filters={{}} projectId={projectId} label={t('rule.addCondition')} onAdd={(next) => onChange([next])} />}
+      {!value.length && <Add filters={{}} projectId={projectId} made={made} label={t('rule.addCondition')} onAdd={(next) => onChange([next])} />}
       {value.length > 0 && value.length < MAX_CONDITIONS && (
-        <Add filters={{}} projectId={projectId} label={t('rule.addAlternative')} onAdd={(next) => onChange([...value, next])} />
+        <Add filters={{}} projectId={projectId} made={made} label={t('rule.addAlternative')} onAdd={(next) => onChange([...value, next])} />
       )}
     </>
   );
@@ -68,7 +77,7 @@ function lines(filters: Filters): Line[] {
   });
 }
 
-function Box({ filters, projectId, onChange }: { filters: Filters; projectId: string | null; onChange: (filters: Filters) => void }) {
+function Box({ filters, projectId, made, onChange }: { filters: Filters; projectId: string | null; made: boolean; onChange: (filters: Filters) => void }) {
   const t = useT();
   return (
     <div className="rule-box">
@@ -83,7 +92,7 @@ function Box({ filters, projectId, onChange }: { filters: Filters; projectId: st
           </Button>
         </div>
       ))}
-      <Add filters={filters} projectId={projectId} label={t('rule.andCondition')} onAdd={(next) => onChange({ ...filters, ...next, ...(next.field ? { field: { ...filters.field, ...next.field } } : {}) })} />
+      <Add filters={filters} projectId={projectId} made={made} label={t('rule.andCondition')} onAdd={(next) => onChange({ ...filters, ...next, ...(next.field ? { field: { ...filters.field, ...next.field } } : {}) })} />
     </div>
   );
 }
@@ -103,11 +112,11 @@ function without(filters: Filters, line: Line): Filters {
 }
 
 /** The menu of what can still be asked. */
-function Add({ filters, projectId, label, onAdd }: { filters: Filters; projectId: string | null; label: string; onAdd: (filters: Filters) => void }) {
+function Add({ filters, projectId, made, label, onAdd }: { filters: Filters; projectId: string | null; made: boolean; label: string; onAdd: (filters: Filters) => void }) {
   const t = useT();
   const fields = useFields(projectId ?? undefined);
   const items: MenuEntry[] = [
-    ...LISTS.filter((key) => !filters[key] && !filters.not?.[key as 'state'] && !(key === 'project' && projectId) && !(key === 'module' && !projectId))
+    ...LISTS.filter((key) => !filters[key] && !filters.not?.[key as 'state'] && !(key === 'project' && projectId) && !(key === 'module' && !projectId) && !(key === 'by' && !made))
       .map((key) => ({ id: key, label: t(`rule.if.${key}` as TranslationKey), onSelect: () => onAdd({ [key]: [] }) })),
     ...SINGLES.filter((key) => filters[key] === undefined)
       .map((key) => ({ id: key, label: t(`rule.if.${key}` as TranslationKey), onSelect: () => onAdd(FRESH[key]) })),
@@ -178,6 +187,7 @@ function useOptions(key: ListKey, projectId: string | null): { id: string; label
     case 'cycle': return [none, ...named(cycles)];
     case 'module': return [none, ...named(modules)];
     case 'project': return named(projects);
+    case 'by': return RULE_MAKERS.map((maker) => ({ id: maker, label: t(`rule.by.${maker}`) }));
     default: return [];
   }
 }

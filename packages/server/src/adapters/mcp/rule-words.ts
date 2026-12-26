@@ -11,8 +11,8 @@
  */
 import {
   actionsFor, ASSIGN_HOW, MAX_CONDITIONS, MAX_DAYS, MAX_STEPS, MOMENTS, placeholdersFor, RECIPIENT_KINDS, RELATION_KINDS,
-  RULE_FIELDS, RULE_VERSION, sayFilters, sayRule, sayStep, sayValues, STATE_GROUPS, triggerSpec, TRIGGERS, ACTIONS, PRIORITIES,
-  type Filters, type NameOf, type ProblemCode, type RecipientKind, type RefKind, type RuleAction, type RuleDefinition, type RuleOptions,
+  RULE_FIELDS, RULE_MAKERS, RULE_VERSION, sayFilters, sayRule, sayStep, sayValues, STATE_GROUPS, triggerSpec, TRIGGERS, ACTIONS, PRIORITIES,
+  type NameOf, type ProblemCode, type RecipientKind, type RefKind, type RuleAction, type RuleCondition, type RuleDefinition, type RuleOptions,
   type RuleProblem, type RuleStep, type RuleTrigger, type RuleWhen, type StepSkip,
 } from '@kolibri/shared';
 import { all, get, type Row } from '../../kernel/platform/db/index.ts';
@@ -91,8 +91,9 @@ export const STEP: { readonly [K in RuleAction]: { example: Extract<RuleStep, { 
   set: { example: { do: 'set', patch: { priority: 'high' } }, fields: { patch: 'From an older rule. Read, never written new' } },
 };
 
-/** The conditions: the task list's own filters. */
-export const IF: Fields<Filters, never> = {
+/** The conditions: the task list's own filters, and who made the change. */
+export const IF: Fields<RuleCondition, never> = {
+  by: `Who made the change: ${RULE_MAKERS.join(', ')}. An assistant and an API token count as what they are and not as whose name they use. Only after a change to a task: ${TRIGGERS.filter((spec) => spec.made).map((spec) => spec.on).join(', ')}`,
   state: columns,
   group: groups,
   priority: `Any of: ${PRIORITIES.join(', ')}`,
@@ -194,6 +195,7 @@ const PROBLEM: { readonly [K in ProblemCode]: (problem: RuleProblem, definition:
   unknown: (problem) => `“${problem.what}” is nothing a rule can say. rule_vocabulary lists what is`,
   no_steps: () => 'it does nothing yet: `then` needs at least one step',
   condition_open: () => 'a condition has nothing in it. Say what it should be, or leave it out: an empty one would fit every task',
+  conditions_by: (_problem, definition) => `“${definition.when.on}” is nobody’s change to a task, so \`by\` has nothing to ask. Leave it out`,
   conditions_task: () => 'conditions ask about a task, and what sets this rule off is not about one. Leave `if` out',
   private: (problem) => `a rule for every project is read by everybody, so it cannot name a ${problem.what} of a private project`,
   too_many: () => `too much for one rule: at most ${MAX_STEPS} steps, ${MAX_CONDITIONS} alternatives and three questions`,
@@ -306,8 +308,8 @@ export function outcomeView(skipped: string, detail: RunDetail | null | undefine
     did: skipped === '' ? 'something' : 'nothing',
     ...(skipped ? { why: whyNot(skipped) } : {}),
     ...(detail?.missed?.length ? {
-      not_met: (detail.missed as Filters[]).map((filters, index) => {
-        const had = detail.had?.[index] as Filters | null | undefined;
+      not_met: (detail.missed as RuleCondition[]).map((filters, index) => {
+        const had = detail.had?.[index] as RuleCondition | null | undefined;
         return `${sayFilters(filters, names, locale).join(', ')}${had ? ` (here: ${sayValues(had, names, locale)})` : ''}`;
       }),
     } : {}),

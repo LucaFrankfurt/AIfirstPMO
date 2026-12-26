@@ -228,7 +228,7 @@ export function RuleEditor({ ruleId, seed, switchOn, onClose, onDelete }: {
         {task && (
           <section aria-label={t('rule.onlyIf')} data-part="if">
             <h4 className="rule-head">{t('rule.onlyIf')} <span className="font-normal">{t('rule.optional')}</span></h4>
-            <Conditions value={draft.definition.if} projectId={draft.project_id} onChange={(next) => change({ if: next })} />
+            <Conditions value={draft.definition.if} projectId={draft.project_id} made={!!triggerSpec(when.on)?.made} onChange={(next) => change({ if: next })} />
             <Problems problems={problems.filter((problem) => problem.at === 'if')} />
           </section>
         )}

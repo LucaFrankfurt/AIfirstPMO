@@ -7,7 +7,7 @@
  * server: it is one thought, checked as one, and never merged with somebody
  * else's half — see `save.ts` over there.
  */
-import type { Automation, Filters, RuleDefinition } from '@kolibri/shared';
+import type { Automation, RuleCondition, RuleDefinition } from '@kolibri/shared';
 import { api } from '../../kernel/sync/api';
 import { flush, pull } from '../../kernel/sync/sync';
 
@@ -27,9 +27,9 @@ export interface RunDetail {
   commented?: boolean;
   sent?: string[];
   skipped?: { index: number; why: string; needs?: string[] }[];
-  missed?: Filters[];
+  missed?: RuleCondition[];
   /** What the task had instead, for each of them. Not in a line from before that was kept. */
-  had?: (Filters | null)[];
+  had?: (RuleCondition | null)[];
   /** How often it had run in ten minutes, when it was stopped for that. */
   often?: number;
   /** Which alert or order a call was about, by the value of its key. */
@@ -64,7 +64,7 @@ export interface CallAnswer {
 }
 
 export interface Tried {
-  checks: { filter: Filters; ok: boolean }[][];
+  checks: { filter: RuleCondition; ok: boolean }[][];
   outcome: { skipped: string; detail: RunDetail } | null;
   present: { count: number; tasks: { id: string; identifier: string; title: string }[] } | null;
   /** The task is in a private project that has not let this rule in. */

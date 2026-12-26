@@ -10,7 +10,7 @@
  * when nothing has to be bent around the join. `oneLine` is for the places
  * that have room for one line.
  */
-import type { CallMatch, RuleDefinition, RuleStep, RuleWhen } from '../../kernel/registry/rules.ts';
+import type { CallMatch, RuleCondition, RuleDefinition, RuleStep, RuleWhen } from '../../kernel/registry/rules.ts';
 import type { Filters, ID, Recipient } from '../../kernel/registry/types.ts';
 import { FIELD_ANSWERED, FIELD_EMPTY } from '../work/fields.ts';
 import type { RefKind } from './refs.ts';
@@ -134,8 +134,10 @@ class Speaker {
     return this.join(groups.map((group) => this.say(`group.${group as 'started'}`)), 'join.or');
   }
 
-  conditions(filters: Filters): string[] {
+  conditions(filters: RuleCondition): string[] {
     const out: string[] = [];
+    // First, because it finishes what the sentence has just said: "when a task is created, only if a person did it".
+    if (filters.by?.length) out.push(this.say('if.by', { x: this.join(filters.by.map((maker) => this.say(`by.${maker}`)), 'join.or') }));
     // A list whose only answer is `''` asks for the empty case, which has words of its own.
     const listed = (ids: readonly string[] | undefined, kind: RefKind, key: PhraseKey, none: PhraseKey) => {
       const named = (ids ?? []).filter(Boolean);
@@ -272,7 +274,7 @@ export function sayRule(definition: RuleDefinition, name: string, names: NameOf,
 }
 
 /** The conditions of one filter on their own, for a line of "Try it". */
-export const sayFilters = (filters: Filters, names: NameOf, locale = 'en'): string[] => new Speaker(locale, names).conditions(filters);
+export const sayFilters = (filters: RuleCondition, names: NameOf, locale = 'en'): string[] => new Speaker(locale, names).conditions(filters);
 
 /** What a task had where a condition asked for something else: the values alone, for "only if … (here: low)". */
 export const sayValues = (filters: Filters, names: NameOf, locale = 'en'): string => new Speaker(locale, names).values(filters);

@@ -15,11 +15,11 @@
  * makes one step fail with a reason in the log instead of the rule vanish.
  */
 import {
-  ASSIGN_HOW, RULE_FIELDS, RULE_MOMENTS, RULE_VERSION,
-  type CallMatch, type RuleDefinition, type RuleQuestion, type RuleStep, type RuleWhen,
+  ASSIGN_HOW, RULE_FIELDS, RULE_MAKERS, RULE_MOMENTS, RULE_VERSION,
+  type CallMatch, type RuleCondition, type RuleDefinition, type RuleQuestion, type RuleStep, type RuleWhen,
 } from '../../kernel/registry/rules.ts';
 import {
-  PRIORITIES, RECIPIENT_KINDS, RELATION_KINDS, STATE_GROUPS, WORKSPACE_ROLES, type Filters, type Recipient,
+  PRIORITIES, RECIPIENT_KINDS, RELATION_KINDS, STATE_GROUPS, WORKSPACE_ROLES, type Recipient,
 } from '../../kernel/registry/basics.ts';
 
 /** Thrown inside, never past `readShape`: the path of the first thing that is not what it should be. */
@@ -112,7 +112,7 @@ class Reader {
    * the rule: "only if its colour is blue", read by a version that knows no
    * colour, is a rule for every task there is.
    */
-  filters = (value: unknown, at: string): Filters => {
+  condition = (value: unknown, at: string): RuleCondition => {
     const bag = this.bag(value, at);
     const out: Bag = {};
     for (const [key, entry] of Object.entries(bag)) {
@@ -125,14 +125,15 @@ class Reader {
           if (!LISTS.has(name) || name === 'created_by') throw new Wrong(`${where}.${name}`);
           return [name, this.idList(name, ids, `${where}.${name}`)];
         }));
-      } else if (key === 'text') out[key] = this.text(entry, where);
+      } else if (key === 'by') out[key] = this.list(entry, where, (one, there) => this.word(one, RULE_MAKERS, there));
+      else if (key === 'text') out[key] = this.text(entry, where);
       else if (key === 'due') out[key] = this.word(entry, ['overdue', 'today', 'week', 'none'], where);
       else if (key === 'subtasks') out[key] = this.word(entry, ['open', 'none'], where);
       else if (key === 'quiet' || key === 'waiting') out[key] = this.whole(entry, where);
       else if ((key === 'blocked' || key === 'in_review') && typeof entry === 'boolean') out[key] = entry;
       else throw new Wrong(where);
     }
-    return out as Filters;
+    return out as RuleCondition;
   };
   private idList(key: string, value: unknown, at: string): string[] {
     return this.list(value, at, (entry, where) => (key === 'priority' ? this.word(entry, PRIORITIES, where)
@@ -195,7 +196,7 @@ class Reader {
     return clean({
       v: RULE_VERSION,
       when: this.when(bag.when),
-      if: bag.if == null ? [] : this.list(bag.if, 'if', this.filters),
+      if: bag.if == null ? [] : this.list(bag.if, 'if', this.condition),
       then: this.list(bag.then, 'then', this.step),
       options: options ? clean({ once: options.once ? true : undefined, skip_actor: options.skip_actor ? true : undefined, filed: options.filed ? true : options.filed === false ? false : undefined }) : undefined,
       names: bag.names == null ? undefined : this.record(bag.names, 'names', (entry, at) => this.text(entry, at)),

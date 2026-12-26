@@ -7,9 +7,9 @@
  * whichever door the change came through — and a new trigger is an entry here
  * and one in the vocabulary.
  */
-import { isDoneGroup, isSentBack, RULE_FIELDS, waitOf, type EntityName, type RuleField, type RuleTrigger, type StateGroup } from '@kolibri/shared';
+import { isDoneGroup, isSentBack, RULE_FIELDS, waitOf, type EntityName, type RuleField, type RuleMaker, type RuleTrigger, type StateGroup } from '@kolibri/shared';
 import { all, get, type Row } from '../../kernel/platform/db/index.ts';
-import { parseIds, type WriteOpts } from '../../kernel/write-path/repo.ts';
+import { parseIds, type Door, type WriteOpts } from '../../kernel/write-path/repo.ts';
 import { hasOpenSubtasks, isBlocked } from './facts.ts';
 
 export interface RuleEvent {
@@ -32,6 +32,19 @@ export interface RuleEvent {
   /** A call's: the value that says which thing it is about, where it names no task. */
   about?: string;
 }
+
+/**
+ * Who a change was made by, for a condition that asks.
+ *
+ * The door says, not the actor: an assistant and an API token both write under
+ * somebody's name. A repeating task that comes round is Kolibri's own doing,
+ * like a rule's.
+ */
+const MAKER: Record<Door, RuleMaker> = {
+  person: 'person', button: 'person', import: 'person', assistant: 'assistant', rule: 'rule', recurrence: 'rule', cascade: 'rule',
+  api: 'system', hook: 'system', form: 'system', visitor: 'system',
+};
+export const makerOf = (door: Door | undefined): RuleMaker => MAKER[door ?? 'person'];
 
 const taskRow = (id: unknown): Row | undefined => get<Row>(`SELECT * FROM tasks WHERE id = ? AND deleted_at IS NULL`, id);
 const stateRow = (id: unknown): Row | undefined => (id ? get<Row>(`SELECT * FROM states WHERE id = ?`, id) : undefined);

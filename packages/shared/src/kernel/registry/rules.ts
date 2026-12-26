@@ -143,6 +143,22 @@ export const RULE_ACTIONS = [
   'comment', 'tell', 'file', 'task', 'send', 'set',
 ] as const satisfies readonly RuleAction[];
 
+/**
+ * Who made a change, for a condition: somebody at a screen, an assistant
+ * working under somebody's name, one of the rules, or another system.
+ */
+export const RULE_MAKERS = ['person', 'assistant', 'rule', 'system'] as const;
+export type RuleMaker = (typeof RULE_MAKERS)[number];
+
+/**
+ * One alternative of *only if*: a view's filters, and what a view has no
+ * question for. A list of tasks is asked about the tasks as they are; a rule is
+ * asked at the moment one changes, and so may also ask who changed it.
+ */
+export interface RuleCondition extends Filters {
+  by?: RuleMaker[];
+}
+
 export interface RuleOptions {
   /** At most once for any one task, whatever happens to it. */
   once?: boolean;
@@ -160,7 +176,7 @@ export interface RuleDefinition {
   v: typeof RULE_VERSION;
   when: RuleWhen;
   /** Any one of these is enough. Empty means always. */
-  if: Filters[];
+  if: RuleCondition[];
   then: RuleStep[];
   options?: RuleOptions;
   /**

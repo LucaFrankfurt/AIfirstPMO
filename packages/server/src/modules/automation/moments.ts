@@ -14,6 +14,7 @@ import { localeOf } from '../../kernel/i18n/i18n.ts';
 import type { Moment } from '../../kernel/write-path/moments.ts';
 import { displayName } from '../../kernel/write-path/repo.ts';
 import { newChain, reaches, rulesOf, runRule, settling, type Chain } from './engine.ts';
+import { makerOf } from './events.ts';
 
 /**
  * Whether this rule may hear of it.
@@ -38,7 +39,6 @@ export function hearMoment(moment: RuleMoment, what: Moment): void {
     definition.when.on === 'moment' && definition.when.moment === moment && mayHear(row, what));
   if (!waiting.length) return;
 
-  const door = what.cause?.door ?? 'person';
   // A form, a chat window and a mailbox take whatever anybody sends them, as
   // often as they send it. So a rule waiting for one is counted like a rule
   // waiting for a call; see `tooOften`.
@@ -50,7 +50,7 @@ export function hearMoment(moment: RuleMoment, what: Moment): void {
         // One that belongs to no project is worked on in the rule's own.
         subject: { ...what.subject, project_id: what.projectId ?? (what.projects?.includes(rule.row.project_id) ? rule.row.project_id : null) },
       }, {
-        actorId: what.actorId, chain, hand: door === 'person' || door === 'button',
+        actorId: what.actorId, chain, by: makerOf(what.cause?.door),
         vars: {
           title: what.title,
           url: `${env.publicUrl || ''}${what.url}`,

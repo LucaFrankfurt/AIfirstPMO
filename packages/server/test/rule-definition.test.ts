@@ -181,12 +181,15 @@ describe('a rule in words', () => {
     assert.equal(oneLine(sayRule(rule({ on: 'entered', states: ['s1'] }, [{ do: 'move', project: 'p1', state: 's2' }]), 'x', names, 'de'), 'de'),
       'Wenn eine Aufgabe nach In Review kommt: nach Kolibri, Backlog verschieben.');
     assert.deepEqual(sayRule(rule({ on: 'entered', states: ['nope'] }, [{ do: 'archive' }]), 'x', names).when, 'a task enters a deleted column');
-    const only = (locale: string, filters: Filters) => sayRule(rule({ on: 'created' }, [{ do: 'archive' }], [filters]), 'x', names, locale).only[0];
+    const only = (locale: string, filters: RuleDefinition['if'][number]) => sayRule(rule({ on: 'created' }, [{ do: 'archive' }], [filters]), 'x', names, locale).only[0];
     assert.deepEqual(only('en', { reviewer: ['', 'u1'] }), ['nobody is asked to review it or Ada is asked to review it']);
     assert.deepEqual(only('de', { reviewer: [''], not: { reviewer: ['u1'] } }), ['niemand sie prüfen soll', 'Ada sie nicht prüfen soll']);
     assert.deepEqual(only('fr', { not: { reviewer: [''] } }), ['quelqu’un doit la relire']);
     assert.deepEqual(only('en', { in_review: true }), ['it is in a review column']);
     assert.deepEqual(only('de', { in_review: false }), ['sie in keiner Spalte zur Prüfung steht']);
+    assert.deepEqual(only('en', { priority: ['high'], by: ['person'] }), ['a person did it', 'its priority is high']);
+    assert.deepEqual(only('de', { by: ['person', 'assistant'] }), ['ein Mensch oder ein Assistent es getan hat']);
+    assert.deepEqual(only('fr', { by: ['rule', 'system'] }), ['une règle ou un autre système l’a fait']);
   });
 
   /** Every shape a rule can have while somebody is writing it, and with everything it names gone. */
@@ -307,11 +310,12 @@ describe('what arrives as a rule', () => {
     { do: 'comment', text: 'x' }, { do: 'tell', who: [{ kind: 'user', ref: 'u1' }], text: 'x' }, { do: 'file', template: 't1', who: [], each: true, link: '', target: null },
     { do: 'task', project: 'p1', title: 'x', body: 'y', who: [] }, { do: 'send', hook: 'h1', text: 'x' }, { do: 'set', patch: { estimate: 3 } },
   ];
-  // Every question a view can ask. One that is added to `Filters` and not to
-  // the door below would be refused, which is the better of the two mistakes.
+  // Every question a view can ask, and the one only a rule can. One that is
+  // added to `Filters` and not to the door below would be refused, which is the
+  // better of the two mistakes.
   const filters: Required<Omit<RuleDefinition['if'][number], never>> = {
     state: ['s1'], group: ['started'], priority: ['low'], assignee: [''], label: ['l1'], cycle: ['c'], module: ['m'], project: ['p1'], created_by: ['u1'], reviewer: ['u1'],
-    field: { f1: ['*'] }, text: 'till', due: 'overdue', blocked: false, in_review: false, quiet: 14, waiting: 3, subtasks: 'none',
+    field: { f1: ['*'] }, text: 'till', due: 'overdue', blocked: false, in_review: false, quiet: 14, waiting: 3, subtasks: 'none', by: ['person', 'system'],
     not: { state: ['s1'], group: ['started'], priority: ['low'], assignee: ['u1'], label: ['l1'], cycle: ['c'], module: ['m'], project: ['p1'], reviewer: ['u1'] },
   };
 
@@ -338,7 +342,7 @@ describe('what arrives as a rule', () => {
       [{ ...base, when: { on: 'changed', field: 'priority', to: 'urgent' } }, 'when.to'], [{ ...base, when: { on: 'entered', groups: { length: 1 } } }, 'when.groups'],
       [{ ...base, when: { on: 'entered', states: [1] } }, 'when.states.0'], [{ ...base, when: { on: 'due', days: '3' } }, 'when.days'],
       [{ ...base, if: {} }, 'if'], [{ ...base, if: [{ label: 'x' }] }, 'if.0.label'], [{ ...base, if: [{ colour: ['blue'] }] }, 'if.0.colour'],
-      [{ ...base, if: [{ not: { due: ['today'] } }] }, 'if.0.not.due'], [{ ...base, if: [{ blocked: 'yes' }] }, 'if.0.blocked'], [{ ...base, if: [{ in_review: 'yes' }] }, 'if.0.in_review'],
+      [{ ...base, if: [{ not: { due: ['today'] } }] }, 'if.0.not.due'], [{ ...base, if: [{ blocked: 'yes' }] }, 'if.0.blocked'], [{ ...base, if: [{ in_review: 'yes' }] }, 'if.0.in_review'], [{ ...base, if: [{ by: 'person' }] }, 'if.0.by'],
       [{ ...base, then: 'archive' }, 'then'], [{ ...base, then: [{ do: 'fly' }] }, 'then.0.do'], [{ ...base, then: [{ do: 'tell', who: 'me', text: 'x' }] }, 'then.0.who'],
       [{ ...base, then: [{ do: 'set', patch: [] }] }, 'then.0.patch'], [{ ...base, then: [{ do: 'move', group: ['backlog'] }] }, 'then.0.group'],
     ];
@@ -347,6 +351,7 @@ describe('what arrives as a rule', () => {
     const word = { ...base, then: [{ do: 'priority', to: 'banana' }] };
     assert.equal(readShape(word, true).wrong, 'then.0.to');
     assert.ok(readShape(word, false).definition);
+    assert.equal(readShape({ ...base, if: [{ by: ['robot'] }] }, true).wrong, 'if.0.by.0');
   });
 });
 

@@ -122,7 +122,7 @@ const ran = (say: Say, outcome: Outcome, task: Row | undefined): CallResult =>
 /** Nobody here did it, and what a rule writes says that. Each run has the allowance one change has. */
 function context(call: Call, vars: Record<string, string>, more: Partial<RunContext> = {}): RunContext {
   call.chain.writes = 0;
-  return { actorId: '', chain: call.chain, hand: false, vars, ...more };
+  return { actorId: '', chain: call.chain, by: 'system', vars, ...more };
 }
 
 const scopeOf = (hook: Row) => ({ workspaceId: String(hook.workspace_id), projectId: (hook.project_id as string | null) ?? null });

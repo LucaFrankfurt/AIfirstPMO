@@ -35,19 +35,21 @@ export interface TriggerSpec {
   clock?: boolean;
   /** Needs an administrator, because it lets something outside in. */
   admin?: boolean;
+  /** Somebody's change to a task, so a condition may ask whose. Nobody makes a day pass, and a button is always pressed. */
+  made?: boolean;
 }
 
 export const TRIGGERS: readonly TriggerSpec[] = [
-  { on: 'entered', group: 'status', subject: 'task', trust: 'member' },
-  { on: 'sent_back', group: 'status', subject: 'task', trust: 'member' },
-  { on: 'changed', group: 'status', subject: 'task', trust: 'member' },
-  { on: 'assigned', group: 'people', subject: 'task', trust: 'member' },
-  { on: 'unassigned', group: 'people', subject: 'task', trust: 'member' },
-  { on: 'commented', group: 'people', subject: 'task', trust: 'member' },
-  { on: 'created', group: 'arrival', subject: 'task', trust: 'member' },
-  { on: 'arrived', group: 'arrival', subject: 'task', trust: 'member' },
-  { on: 'unblocked', group: 'neighbours', subject: 'task', trust: 'member' },
-  { on: 'subtasks_done', group: 'neighbours', subject: 'task', trust: 'member' },
+  { on: 'entered', group: 'status', subject: 'task', trust: 'member', made: true },
+  { on: 'sent_back', group: 'status', subject: 'task', trust: 'member', made: true },
+  { on: 'changed', group: 'status', subject: 'task', trust: 'member', made: true },
+  { on: 'assigned', group: 'people', subject: 'task', trust: 'member', made: true },
+  { on: 'unassigned', group: 'people', subject: 'task', trust: 'member', made: true },
+  { on: 'commented', group: 'people', subject: 'task', trust: 'member', made: true },
+  { on: 'created', group: 'arrival', subject: 'task', trust: 'member', made: true },
+  { on: 'arrived', group: 'arrival', subject: 'task', trust: 'member', made: true },
+  { on: 'unblocked', group: 'neighbours', subject: 'task', trust: 'member', made: true },
+  { on: 'subtasks_done', group: 'neighbours', subject: 'task', trust: 'member', made: true },
   { on: 'waiting', group: 'time', subject: 'task', trust: 'member', clock: true },
   { on: 'quiet', group: 'time', subject: 'task', trust: 'member', clock: true },
   { on: 'due', group: 'time', subject: 'task', trust: 'member', clock: true },

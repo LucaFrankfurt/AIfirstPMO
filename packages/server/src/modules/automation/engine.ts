@@ -26,7 +26,7 @@
  */
 import {
   DEFAULT_RULE_CHANNELS, actionSpec, checkFilters, definitionOf, fillText, insteadOf, leaves, meeting, meetsAny, planSteps, subjectOf, unfilled,
-  type EntityName, type Filters, type Plan, type RuleDefinition, type RuleStep, type StateGroup, type Task,
+  type EntityName, type Filters, type Plan, type RuleCondition, type RuleDefinition, type RuleMaker, type RuleStep, type StateGroup, type Task,
 } from '@kolibri/shared';
 import { all, get, run, savepoint, type Row } from '../../kernel/platform/db/index.ts';
 import { env } from '../../kernel/platform/env.ts';
@@ -34,11 +34,11 @@ import { translatorFor } from '../../kernel/i18n/i18n.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 import { serverClock } from '../../kernel/write-path/bootstrap.ts';
 import {
-  canSeePage, canSeeProject, canSeeTask, displayName, onWrite, parseIds, quote, withCause, writeEntity, type WriteOpts,
+  canSeePage, canSeeProject, canSeeTask, displayName, onWrite, parseIds, quote, withCause, writeEntity, type Door, type WriteOpts,
 } from '../../kernel/write-path/repo.ts';
 import { createNotification } from '../notifications/notify.ts';
 import { guardTaskFields, keptOut, mayMoveInto } from '../work/rules/work.ts';
-import { eventsOf, type RuleEvent } from './events.ts';
+import { eventsOf, makerOf, type RuleEvent } from './events.ts';
 import { leadsTo, isOpen, lookup, planContextFor, spellFor, taskOf, wordsOf } from './facts.ts';
 import { amend, mark, marked, record, type RunDetail, type SkipReason } from './log.ts';
 import { resolveRecipients } from './recipients.ts';
@@ -270,7 +270,7 @@ function hears(rule: Rule, event: RuleEvent): boolean {
   }
 }
 
-const spelt = (rule: Rule, projectId: string, filters: Filters): Filters =>
+const spelt = <T extends Filters>(rule: Rule, projectId: string, filters: T): T =>
   (rule.row.project_id ? filters : spellFor(projectId, filters, rule.definition.names));
 
 /* ---------------------------------------------------------------- hearing */
@@ -292,7 +292,7 @@ export function hearWrite(entity: EntityName, row: Row, before: Row | undefined,
   const events = eventsOf(entity, row, before, changed, opts);
   if (!events.length) return;
   const chain = (opts.cause?.chain as Chain | undefined) ?? newChain();
-  const hear = () => hearEvents(rules, events, opts.actorId, chain, byHand(opts));
+  const hear = () => hearEvents(rules, events, opts.actorId, chain, makerOf(opts.cause?.door));
   if (chain.waiting) chain.waiting.push(hear);
   else hear();
 }
@@ -325,15 +325,12 @@ function pressedInApp(entity: EntityName, row: Row, before: Row | undefined, cha
   });
 }
 
-/** Whether whoever is named as the actor did this with their own hands. */
-const byHand = (opts: WriteOpts): boolean => !opts.cause || opts.cause.door === 'person' || opts.cause.door === 'button';
-
-export function hearEvents(rules: Rule[], events: RuleEvent[], actorId: string, chain: Chain, hand = true): void {
+export function hearEvents(rules: Rule[], events: RuleEvent[], actorId: string, chain: Chain, by: RuleMaker = 'person'): void {
   settling(chain, () => {
     for (const rule of rules) {
       for (const event of listening(rule, actorId, chain, () => heardBy(rule, events)) ?? []) {
         if (event.on === 'page_edited') wait(rule.row, event.subject, actorId);
-        else runRule(rule, event, { actorId, chain, hand });
+        else runRule(rule, event, { actorId, chain, by });
       }
     }
   });
@@ -392,8 +389,8 @@ function wait(rule: Row, subject: Row, actorId: string): void {
 export interface RunContext {
   actorId: string;
   chain: Chain;
-  /** False when a program acted under the actor's name, who then has not seen it. */
-  hand?: boolean;
+  /** Who made the change. Anything but a person acted under the actor's name, who then has not seen it. Unset for a clock. */
+  by?: RuleMaker;
   /** What a service sent, for `{body.…}`. */
   body?: unknown;
   /** What a text can name beside the task's own. */
@@ -424,13 +421,13 @@ export interface RunContext {
 const files = (definition: RuleDefinition): boolean => definition.then.some((step) => step.do === 'file' || step.do === 'task');
 
 /** The conditions this task does not meet, or null when it meets enough of them. */
-function missedBy({ row, definition }: Rule, task: Row, actorId: string): Filters[] | null {
+function missedBy({ row, definition }: Rule, task: Row, actorId: string, by: RuleMaker | undefined): RuleCondition[] | null {
   if (!definition.if.length) return null;
   const at = lookup(actorId || String(task.created_by ?? ''));
   const conditions = definition.if.map((filters) => spelt({ row, definition }, String(task.project_id), filters));
   const read = taskOf(task);
-  return meetsAny(read, conditions, at) ? null
-    : conditions.flatMap((filters) => checkFilters(read, filters, at).filter((entry) => !entry.ok).map((entry) => entry.filter));
+  return meetsAny(read, conditions, at, by) ? null
+    : conditions.flatMap((filters) => checkFilters(read, filters, at, by).filter((entry) => !entry.ok).map((entry) => entry.filter));
 }
 
 /**
@@ -501,7 +498,7 @@ function runOne(rule: Rule, event: RuleEvent, context: RunContext): Outcome {
       const at = about === 'task' ? subject.project_id : context.known?.task.project_id;
       if (at && !context.button && !within(row, at)) return { skipped: 'left', detail: {}, createdTaskId: null } satisfies Outcome;
       if (about === 'task' && definition.if.length) {
-        const missed = missedBy(rule, subject, actorId);
+        const missed = missedBy(rule, subject, actorId, context.by);
         if (missed) {
           const [read, asked] = [taskOf(subject), lookup(actorId || String(subject.created_by ?? ''))];
           return { skipped: 'conditions', detail: { missed, had: missed.map((filters) => insteadOf(read, filters, asked)) }, createdTaskId: null } satisfies Outcome;
@@ -558,6 +555,9 @@ function writing(context: RunContext, workspaceId: string): () => WriteOpts {
   };
 }
 
+/** The door a pressed button's changes come through: its own, or the one of the program that pressed it for somebody. */
+const BUTTON: Record<RuleMaker, Door> = { person: 'button', rule: 'button', assistant: 'assistant', system: 'api' };
+
 /** Carry the steps out, in order. */
 export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunContext, answers?: Record<string, string>): Outcome {
   const { row, definition } = rule;
@@ -565,7 +565,7 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
   const { chain } = context;
   const workspaceId = String(row.workspace_id);
   const cause = context.button
-    ? { door: 'button' as const, ref: String(row.id), name: String(row.name), chain }
+    ? { door: BUTTON[context.by ?? 'person'], ref: String(row.id), name: String(row.name), chain }
     : { door: 'rule' as const, ref: String(row.id), name: String(row.name), chain };
   const opts = writing(context, workspaceId);
   const detail: RunDetail = {};
@@ -639,7 +639,7 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
     const people = (who: Parameters<typeof resolveRecipients>[0], projectId: string | null, telling = false): string[] => resolveRecipients(who, {
       workspaceId, task: about === 'task' ? task : undefined, project, actorId: context.actorId,
       // Told is not given: whoever's assistant did it has not seen it happen.
-      excludeActor: !!definition.options?.skip_actor && (!telling || context.hand !== false),
+      excludeActor: !!definition.options?.skip_actor && (!telling || !context.by || context.by === 'person'),
       targetProjectId: projectId, answers,
     });
 
