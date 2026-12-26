@@ -11,11 +11,12 @@ import { announceLeaving } from '../../kernel/design-system/extras';
 import { Button } from '../../kernel/design-system/ui/button';
 import { DateField } from '../../kernel/design-system/ui/date-field';
 import { Input, formField } from '../../kernel/design-system/ui/field';
+import { meant, type Typed } from './meant';
 import { PickPerson } from './pick-person';
 import { Sheet, useConfirm } from '../../kernel/design-system/ui/sheet';
 import { failure, useToast } from '../../kernel/design-system/ui/toast';
-import { sayNeeds } from '../planning/needs';
 import { onRuleRequest, type RuleRequest } from './host-events';
+import { pressSaid } from './outcome';
 import { press } from './press';
 import { taskRuns } from './requests';
 
@@ -37,14 +38,11 @@ export function RuleHost() {
     try {
       const done = await press(rule, definition, tasks, me, answers);
       if (done.left.length) announceLeaving(done.left);
-      if (done.shut) toast(t('rule.press.shut', { column: done.shut }));
-      else if (done.error) toast(done.error);
-      else {
-        const kept = done.needs?.length ? t('rule.press.kept', { what: sayNeeds(done.needs, t, locale) }) : '';
-        const said = !done.count ? (kept ? '' : t('rule.press.nothing', { name: rule.name }))
-          : tasks.length === 1 ? t('rule.press.doneOne', { name: rule.name, task: tasks[0].identifier }) : t('rule.press.done', { name: rule.name, count: done.count });
-        toast([said, kept].filter(Boolean).join('. '), done.count && done.undo ? { label: t('action.undo'), run: done.undo } : undefined);
-      }
+      const undo = done.count ? done.undo : undefined;
+      toast(pressSaid({ name: rule.name, definition }, done, tasks, locale, t), undo && {
+        label: t('action.undo'),
+        run: () => { if (!undo()) toast(t('rule.press.out')); },
+      });
     } catch (error) {
       toast(failure(error, t));
     }
@@ -68,7 +66,7 @@ export function RuleHost() {
     <>
       {request?.open === 'editor' && (
         <Suspense fallback={null}><RuleEditor
-          key={round} ruleId={request.ruleId} seed={request.seed} onClose={close}
+          key={round} ruleId={request.ruleId} seed={request.seed} switchOn={request.switchOn} onClose={close}
           onDelete={async (id, name) => {
             if (!(await confirm(t('rule.deleteConfirm', { name })))) return;
             remove('automation', id);
@@ -113,13 +111,17 @@ function Questions({ rule, tasks, onClose, onAnswer }: {
   const definition = definitionOf(rule)!;
   const ask = definition.when.on === 'button' ? definition.when.ask ?? [] : [];
   const [answers, setAnswers] = useState<Record<string, string>>({});
+  /** What stands in the box above each list of people, and who of them it leaves. */
+  const [typed, setTyped] = useState<Record<string, Typed>>({});
   const [asked, setAsked] = useState(false);
-  const missing = ask.filter((question) => question.required && !answers[question.id]?.trim());
+  const now = meant(answers, typed);
+  const missing = ask.filter((question) => question.required && !now.answers[question.id]?.trim());
   /** Somebody chosen with Enter: that is the whole answer where there is nothing after it. */
   const chosen = (question: RuleQuestion, value: string) => {
     const next = { ...answers, [question.id]: value };
     setAnswers(next);
     const after = ask[ask.indexOf(question) + 1];
+    setTyped({ ...typed, [question.id]: { text: '', ids: [] } });
     if (after) document.getElementById(`rule-ask-${after.id}`)?.focus();
     else if (!ask.some((one) => one.required && !next[one.id]?.trim())) onAnswer(definition, next);
   };
@@ -127,12 +129,13 @@ function Questions({ rule, tasks, onClose, onAnswer }: {
     <Sheet
       title={`${definition.when.on === 'button' && definition.when.icon ? `${definition.when.icon} ` : ''}${rule.name}`}
       onClose={onClose}
+      dirty={Object.values(answers).some((answer) => answer.trim()) || Object.values(typed).some(({ text }) => text.trim())}
     >
       {/* A form, so Enter in a field is the press it looks like. */}
       <form onSubmit={(event) => {
         event.preventDefault();
         setAsked(true);
-        if (!missing.length) onAnswer(definition, answers);
+        if (!missing.length && !now.unclear.length) onAnswer(definition, now.answers);
       }}>
         <p className="mt-0 text-label text-soft">
           {tasks.length === 1 ? `${tasks[0].identifier} ${tasks[0].title}` : t('rule.press.tasks', { count: tasks.length })}
@@ -140,8 +143,13 @@ function Questions({ rule, tasks, onClose, onAnswer }: {
         {ask.map((question, index) => (
           <div className={formField} key={question.id}>
             <label htmlFor={`rule-ask-${question.id}`}>{question.label}{question.required ? '' : ` ${t('rule.optional')}`}</label>
-            <Answer question={question} first={index === 0} value={answers[question.id] ?? ''} onChange={(value) => setAnswers({ ...answers, [question.id]: value })} onEnter={(value) => chosen(question, value)} />
-            {asked && missing.includes(question) && <p role="alert" className="m-0 text-label text-danger">{t('rule.press.needed')}</p>}
+            <Answer
+              question={question} first={index === 0} value={answers[question.id] ?? ''} onChange={(value) => setAnswers({ ...answers, [question.id]: value })}
+              onTyped={(value) => setTyped((before) => ({ ...before, [question.id]: value }))} onEnter={(value) => chosen(question, value)}
+            />
+            {asked && (now.unclear.includes(question.id) || missing.includes(question)) && (
+              <p role="alert" className="m-0 text-label text-danger">{t(now.unclear.includes(question.id) ? 'rule.press.who' : 'rule.press.needed')}</p>
+            )}
           </div>
         ))}
         <div className="mt-4 flex justify-end gap-2">
@@ -153,11 +161,11 @@ function Questions({ rule, tasks, onClose, onAnswer }: {
   );
 }
 
-function Answer({ question, first, value, onChange, onEnter }: {
-  question: RuleQuestion; first: boolean; value: string; onChange: (value: string) => void; onEnter: (value: string) => void;
+function Answer({ question, first, value, onChange, onTyped, onEnter }: {
+  question: RuleQuestion; first: boolean; value: string; onChange: (value: string) => void; onTyped: (typed: Typed) => void; onEnter: (value: string) => void;
 }) {
   const id = `rule-ask-${question.id}`;
   if (question.kind === 'date') return <DateField id={id} value={value || null} onChange={(next) => onChange(next ?? '')} />;
-  if (question.kind === 'person') return <PickPerson id={id} label={question.label} first={first} value={value} onChange={onChange} onEnter={onEnter} />;
+  if (question.kind === 'person') return <PickPerson id={id} label={question.label} first={first} value={value} onChange={onChange} onTyped={onTyped} onEnter={onEnter} />;
   return <Input id={id} autoFocus={first} value={value} onChange={(event) => onChange(event.target.value)} />;
 }

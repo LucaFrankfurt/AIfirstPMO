@@ -2,6 +2,7 @@
 import { RULE_VERSION, worksOffline } from '@kolibri/shared';
 import { provideExtras } from '../../kernel/design-system/extras';
 import { currentLocale, translate } from '../../kernel/i18n/i18n';
+import { connected } from '../../kernel/sync/sync';
 import { askToPress, openRule, showRuns } from './host-events';
 import { buttonsFor } from './press';
 
@@ -13,8 +14,8 @@ export function installRuleExtras(): void {
       label: rule.name,
       icon: definition.when.on === 'button' ? definition.when.icon : undefined,
       run: () => askToPress(rule, tasks),
-      // Said on the button rather than after it: what it does needs the server.
-      ...(!navigator.onLine && !worksOffline(definition) ? { unavailable: t('rule.press.offline') } : {}),
+      // Said beside the button and before it is pressed: part of what it does needs the server.
+      ...(!connected() && !worksOffline(definition) ? { later: t('rule.press.offline') } : {}),
     })),
     about: (task) => [{ id: 'rule-runs', label: t('rule.log.onTask'), run: () => showRuns(task) }],
     forColumn: (state) => [

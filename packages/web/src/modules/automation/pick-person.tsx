@@ -14,9 +14,18 @@ import { cn } from '../../kernel/design-system/cn';
 import { Avatar } from '../../kernel/design-system/ui/avatar';
 import { Input } from '../../kernel/design-system/ui/field';
 import { Icon } from '../../kernel/design-system/ui/icon';
+import type { Typed } from './meant';
 
-export function PickPerson({ id, label, first, value, onChange, onEnter }: {
+/** One row of the list, and what is around all of them, in pixels: `h-9` and `p-1` with the line above. */
+const ROW = 36;
+const AROUND = 9;
+/** `max-h-52`. */
+const MOST = 208;
+
+export function PickPerson({ id, label, first, value, onChange, onTyped, onEnter }: {
   id: string; label: string; first: boolean; value: string; onChange: (id: string) => void;
+  /** Said as somebody types, because a name typed and not taken is an answer too, to whoever submits. */
+  onTyped: (typed: Typed) => void;
   /** Enter on a name: chosen, and on to whatever comes next. */
   onEnter: (id: string) => void;
 }) {
@@ -25,10 +34,12 @@ export function PickPerson({ id, label, first, value, onChange, onEnter }: {
   const members = useMembers();
   const [query, setQuery] = useState('');
   // Oneself first: "who takes it" is answered with "I do" more often than with any other name.
-  const people = useMemo(() => {
-    const terms = parseTerms(query);
+  const found = (text: string) => {
+    const terms = parseTerms(text);
     return [...members].sort((a, b) => Number(b.id === me) - Number(a.id === me)).filter((member) => !terms.length || matchesTerms(member.name, terms));
-  }, [members, me, query]);
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const people = useMemo(() => found(query), [members, me, query]);
   const [at, setAt] = useState(-1);
   const active = query.trim() && at < 0 ? 0 : at;
   const move = (by: number) => setAt((now) => Math.max(0, Math.min(people.length - 1, (now < 0 && by > 0 ? -1 : now) + by)));
@@ -38,14 +49,23 @@ export function PickPerson({ id, label, first, value, onChange, onEnter }: {
         id={id} autoFocus={first} role="combobox" autoComplete="off" className="border-transparent"
         aria-expanded="true" aria-controls={`${id}-list`} aria-activedescendant={people[active] ? `${id}-${people[active].id}` : undefined}
         placeholder={t('rule.press.find')} value={query}
-        onChange={(event) => { setQuery(event.target.value); setAt(-1); }}
+        onChange={(event) => {
+          const text = event.target.value;
+          setQuery(text);
+          setAt(-1);
+          onTyped({ text, ids: found(text).map((member) => member.id) });
+        }}
         onKeyDown={(event) => {
           if (event.key === 'ArrowDown') { event.preventDefault(); move(1); }
           if (event.key === 'ArrowUp') { event.preventDefault(); move(-1); }
           if (event.key === 'Enter' && people[active]) { event.preventDefault(); onEnter(people[active].id); }
         }}
       />
-      <div id={`${id}-list`} role="listbox" aria-label={label} className="max-h-52 overflow-auto border-t border-line p-1">
+      {/* As high as it opened, however few are left: the sheet is centred, and a list that shrank moved the box out from under the typing. */}
+      <div
+        id={`${id}-list`} role="listbox" aria-label={label} className="max-h-52 overflow-auto border-t border-line p-1"
+        style={{ minHeight: Math.min(MOST, members.length * ROW + AROUND) }}
+      >
         {people.map((member, index) => (
           // Out of the tab order: the box above is where the keyboard is, and it says which one is meant.
           <button

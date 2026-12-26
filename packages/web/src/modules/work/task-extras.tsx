@@ -23,12 +23,13 @@ export function TaskExtras({ tasks, show, className }: { tasks: Task[]; /** How 
   // One more than fits is shown rather than hidden behind a button as wide as itself.
   const front = extras.length <= show + 1 ? extras : extras.slice(0, show);
   const rest = extras.slice(front.length);
+  // Once for all of them, and in words: a title on the button is nothing a phone can show.
+  const later = extras.find((extra) => extra.later)?.later;
   return (
     <div className={cn('flex flex-wrap items-center gap-1.5', className)}>
       {front.map((extra) => (
         <Button
-          key={extra.id} variant="secondary" size="sm" disabled={!!extra.unavailable}
-          title={extra.unavailable} onClick={extra.run}
+          key={extra.id} variant="secondary" size="sm" onClick={extra.run}
         >
           {extra.icon && <span aria-hidden="true">{extra.icon}</span>} {extra.label}
         </Button>
@@ -36,10 +37,15 @@ export function TaskExtras({ tasks, show, className }: { tasks: Task[]; /** How 
       {rest.length > 0 && (
         <MenuButton
           variant="secondary" size="sm" label={t('task.moreButtons')}
-          items={rest.map((extra) => ({ id: extra.id, label: extra.icon ? `${extra.icon} ${extra.label}` : extra.label, hint: extra.unavailable, onSelect: extra.unavailable ? undefined : extra.run }))}
+          items={rest.map((extra) => ({ id: extra.id, label: extra.icon ? `${extra.icon} ${extra.label}` : extra.label, onSelect: extra.run }))}
         >
           <Icon name="dots" size={15} />
         </MenuButton>
+      )}
+      {later && (
+        <p role="status" className="m-0 flex basis-full items-start gap-1.5 text-label text-soft">
+          <Icon name="offline" size={13} className="mt-0.5 flex-none text-warn" /> <span className="min-w-0">{later}</span>
+        </p>
       )}
     </div>
   );

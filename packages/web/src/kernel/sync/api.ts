@@ -48,6 +48,9 @@ const BY_CODE: Partial<Record<string, TranslationKey>> = {
   filed_at_start: 'error.filedAtStart',
   address_refused: 'error.addressRefused',
   answered_meanwhile: 'error.answeredMeanwhile',
+  press_off: 'error.pressOff',
+  press_changed: 'error.pressChanged',
+  press_refused: 'error.pressRefused',
 };
 
 /** What a failed request says in the reader's language; the server writes English, so an English reader gets its words. */

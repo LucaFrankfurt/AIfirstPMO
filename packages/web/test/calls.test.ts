@@ -54,7 +54,7 @@ describe('what a rule made of a call', () => {
 
   it('names the field that did not fit, and what stood there', () => {
     const say = (was: string | null) => answered({ skipped: 'match', missed: { path: 'status', is: ['down'], was } }, names, 'en', en);
-    assert.equal(say('up'), 'did not fit: status is “up”');
+    assert.equal(say('up'), 'did not fit: status is “up”, not “down”');
     assert.equal(say(null), 'did not fit: there is no status in it');
     assert.match(answered({ skipped: 'limit', detail: { often: 10 } }, names, 'en', en), /10 times in ten minutes/);
   });

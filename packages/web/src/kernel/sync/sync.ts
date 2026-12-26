@@ -8,7 +8,7 @@
  */
 import {
   Clock, COLLECTIONS, ENTITY_NAMES,
-  type ChangeSet, type EntityName, type Mutation, type PullResponse, type PushResponse,
+  type ChangeSet, type EntityName, type Mutation, type PullResponse, type PushResponse, type QueuedPress, type StepShort,
 } from '@kolibri/shared';
 import { api, ApiError, refusalText } from './api';
 import { now } from './clock';
@@ -47,6 +47,9 @@ function setStatus(patch: Partial<SyncStatus>): void {
 }
 
 export const getStatus = (): SyncStatus => status;
+
+/** Whether there is a server to ask something of right now, as far as this device knows. */
+export const connected = (): boolean => navigator.onLine && status.state !== 'offline';
 
 /**
  * Whether this row is still waiting for the network.
@@ -334,13 +337,41 @@ async function persist(changes: ChangeSet, db = idb.currentMirror()): Promise<vo
 
 /* -------------------------------------------------------------------- push */
 
-/** The button whose changes are being queued right now. */
-let pressing: string | null = null;
+/** The button whose changes are being queued right now, and what it has queued so far. */
+let pressing: { id: string; made: Mutation[]; short?: ReadonlyMap<string, StepShort[]> } | null = null;
 
-/** Everything `work` changes is the button's doing, and the history will say so: a rule's id, or `SENT_BACK`. */
-export function asButton(id: string, work: () => void): void {
-  pressing = id;
+/**
+ * Everything `work` changes is the button's doing, and the history will say so: a rule's id, or `SENT_BACK`.
+ * `short` is what it did not do, by task, for the button's log. Answers with what was queued.
+ */
+export function asButton(id: string, work: () => void, short?: ReadonlyMap<string, StepShort[]>): readonly Mutation[] {
+  const mine = pressing = { id, made: [] as Mutation[], short };
   try { together(work); } finally { pressing = null; }
+  return mine.made;
+}
+
+/**
+ * The part of a button only the server can do, queued behind its edits.
+ *
+ * One entry for each task, sent like any other change, so everything that is
+ * true of those holds here: it survives a reload, it waits for the edits before
+ * it, and however often it is sent the server carries it out once.
+ */
+export function enqueuePress(id: string, ruleId: string, press: QueuedPress): void {
+  const mutation: Mutation = { id, entity: 'automation', entityId: ruleId, op: 'upsert', patch: {}, hlc: clock.now(), press };
+  outbox.push(mutation);
+  setStatus({ pending: outbox.length });
+  void idb.putMany([{ store: idb.OUTBOX, values: [mutation] }]);
+  scheduleFlush();
+}
+
+/** Take presses out of the queue again. False when one of them has left, or may just be leaving. */
+export function withdraw(ids: readonly string[]): boolean {
+  const waiting = outbox.filter((mutation) => ids.includes(mutation.id));
+  outbox = outbox.filter((mutation) => !waiting.includes(mutation));
+  void idb.removeMany(idb.OUTBOX, waiting.map((mutation) => mutation.id));
+  setStatus({ pending: outbox.length });
+  return waiting.length === ids.length && flushing?.generation !== generation;
 }
 
 /** What has been queued and not written to disk yet: one change, or the lot of one act. */
@@ -373,6 +404,7 @@ const sayQueued = (): void => {
 export function enqueue(
   entity: EntityName, entityId: string, patch: Record<string, unknown>, op: 'upsert' | 'delete' = 'upsert', row?: Record<string, unknown>,
 ): void {
+  const short = pressing?.short?.get(entity === 'task' ? entityId : String(patch.task_id ?? ''));
   const mutation: Mutation = {
     id: crypto.randomUUID(),
     entity,
@@ -380,8 +412,10 @@ export function enqueue(
     op,
     patch,
     hlc: clock.now(),
-    ...(pressing ? { button: pressing } : {}),
+    ...(pressing ? { button: pressing.id } : {}),
+    ...(short?.length ? { short } : {}),
   };
+  pressing?.made.push(mutation);
   const replaced = op === 'upsert' ? supersededBy(mutation) : [];
   if (replaced.length) outbox = outbox.filter((queued) => !replaced.includes(queued));
   outbox.push(mutation);
@@ -400,13 +434,16 @@ export function enqueue(
  * column that asks for somebody, and then it was to be somebody else. With the
  * first of the three dropped, the server was asked for the move before anybody
  * was on the task.
+ * A press stays, which changes no field at all, and so does what a press waits
+ * for: it asks after those edits by their ids.
  */
 function supersededBy(next: Mutation): Mutation[] {
   const keys = new Set(Object.keys(next.patch));
   const same = outbox.filter((queued) => queued.entity === next.entity && queued.entityId === next.entityId);
   const known = !!tables[next.entity].get(next.entityId)?.seq;
+  const awaited = new Set(outbox.flatMap((queued) => queued.press?.after ?? []));
   const stays = same.findLastIndex((queued, i) =>
-    queued.op !== 'upsert' || (!known && i === 0) || Object.keys(queued.patch).some((key) => !keys.has(key)));
+    queued.op !== 'upsert' || !!queued.press || awaited.has(queued.id) || (!known && i === 0) || Object.keys(queued.patch).some((key) => !keys.has(key)));
   return same.slice(stays + 1);
 }
 

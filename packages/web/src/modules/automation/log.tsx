@@ -46,7 +46,7 @@ export function Runs({ runs, named }: { runs: Run[]; named?: boolean }) {
         const about = run.hidden ? t('rule.log.hidden') : [run.task_identifier, run.task_title ?? run.page_title].filter(Boolean).join(' ') || run.detail?.about || t('rule.log.nothing');
         return (
           <li className="rule-run" key={run.id}>
-            <i className={`rule-dot ${tone(run.skipped)}`} role="img" aria-label={t(`rule.tone.${tone(run.skipped)}`)} />
+            <i className={`rule-dot ${tone(run.skipped, run.detail)}`} role="img" aria-label={t(`rule.tone.${tone(run.skipped, run.detail)}`)} />
             <span className="min-w-0 flex-1">
               {/* Wrapped, not cut: on a phone the rule's name alone used to fill the line. */}
               <span className="block break-words text-body">

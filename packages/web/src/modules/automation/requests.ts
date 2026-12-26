@@ -28,6 +28,8 @@ export interface RunDetail {
   sent?: string[];
   skipped?: { index: number; why: string; needs?: string[] }[];
   missed?: Filters[];
+  /** What the task had instead, for each of them. Not in a line from before that was kept. */
+  had?: (Filters | null)[];
   /** How often it had run in ten minutes, when it was stopped for that. */
   often?: number;
   /** Which alert or order a call was about, by the value of its key. */
@@ -96,8 +98,9 @@ export const tryRule = (workspaceId: string, draft: RuleDraft, taskId?: string, 
 export const tryOnCall = (workspaceId: string, draft: RuleDraft, body: unknown): Promise<Tried> =>
   api.post(`/api/workspaces/${workspaceId}/rules/try`, { ...draft, body });
 
-export const pressRule = (id: string, taskIds: string[], answers: Record<string, string>): Promise<{ results: { task_id: string; outcome: { skipped: string; detail: RunDetail } }[] }> =>
-  api.post(`/api/rules/${id}/press`, { task_ids: taskIds, answers });
+/** `press` is this press by name: sent again under it, nothing is done a second time. */
+export const pressRule = (id: string, taskIds: string[], answers: Record<string, string>, press: string): Promise<{ results: { task_id: string; outcome: { skipped: string; detail: RunDetail } }[] }> =>
+  api.post(`/api/rules/${id}/press`, { task_ids: taskIds, answers, id: press });
 
 export const ruleRuns = (id: string): Promise<Run[]> => api.get(`/api/automations/${id}/runs`);
 export const workspaceRuns = (workspaceId: string, problems = false): Promise<Run[]> =>

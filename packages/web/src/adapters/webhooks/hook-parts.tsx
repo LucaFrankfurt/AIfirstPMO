@@ -200,7 +200,7 @@ function CallLine({ call }: { call: Arrival }) {
         const about = answer.task ?? answer.created;
         return (
           <span className="rule-check compact" key={index}>
-            <i className={`rule-dot ${tone(answer.skipped)}`} role="img" aria-label={t(`rule.tone.${tone(answer.skipped)}`)} />
+            <i className={`rule-dot ${tone(answer.skipped, answer.detail)}`} role="img" aria-label={t(`rule.tone.${tone(answer.skipped, answer.detail)}`)} />
             <span className="min-w-0 break-words">
               <span className="font-medium">{answer.hidden ? t('rule.log.hidden') : answer.name}</span>
               {!answer.hidden && about && <> · <Link className="underline underline-offset-2" to={`/t/${about.id}`}>{about.identifier} {about.title}</Link></>}

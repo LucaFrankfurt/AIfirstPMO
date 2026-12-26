@@ -7,8 +7,10 @@
  * `automation`, which leans on `work` — so `work` cannot ask it. This is the
  * shape they meet in; the wiring hands it over.
  */
+import { useSyncExternalStore } from 'react';
 import type { State, Task } from '@kolibri/shared';
 import { useQuery } from '../sync/store';
+import { connected, subscribeSync } from '../sync/sync';
 
 export interface Extra {
   id: string;
@@ -16,8 +18,8 @@ export interface Extra {
   /** An emoji somebody chose, or nothing. */
   icon?: string;
   run: () => void;
-  /** Why it cannot be pressed right now, in the reader's words. */
-  unavailable?: string;
+  /** Without a connection only a part of it happens now. What becomes of the rest, in the reader's words. */
+  later?: string;
 }
 
 export interface Extras {
@@ -35,9 +37,11 @@ export function provideExtras(own: Extras): void {
   extras = own;
 }
 
-/** Read from the mirror, so a button somebody just built is there without a reload. */
-export const useTaskExtras = (tasks: Task[]): Extra[] =>
-  useQuery(() => (tasks.length ? extras?.forTasks(tasks) ?? [] : []), [tasks]);
+/** Read from the mirror, so a button somebody just built is there without a reload; and again when the connection comes or goes. */
+export function useTaskExtras(tasks: Task[]): Extra[] {
+  const online = useSyncExternalStore(subscribeSync, connected, connected);
+  return useQuery(() => (tasks.length ? extras?.forTasks(tasks) ?? [] : []), [tasks, online]);
+}
 
 /** Not a hook either, for the same reason: it is asked while a menu is being put together. */
 export const extrasAbout = (task: Task): Extra[] => extras?.about(task) ?? [];

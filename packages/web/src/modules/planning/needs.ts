@@ -31,13 +31,13 @@ export interface Gate {
   state?: State;
 }
 
-/** The two questions a task cannot answer about itself, worked out when first asked. */
-export function needLookup(): NeedLookup {
+/** The two questions a task cannot answer about itself, worked out when first asked. `finishing`: what one change is finishing beside it. */
+export function needLookup(finishing?: ReadonlySet<string>): NeedLookup {
   let blocked: Set<string> | null = null;
   let parents: Set<string> | null = null;
   return {
-    blocked: (taskId) => (blocked ??= blockedTasks()).has(taskId),
-    openSubtasks: (taskId) => (parents ??= parentsOfOpen()).has(taskId),
+    blocked: (taskId) => (blocked ??= blockedTasks(finishing)).has(taskId),
+    openSubtasks: (taskId) => (parents ??= parentsOfOpen(finishing)).has(taskId),
   };
 }
 

@@ -7,7 +7,8 @@
  */
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
-import type { RuleDefinition, RuleStep, RuleWhen, Task } from '@kolibri/shared';
+import type { Automation, RuleDefinition, RuleStep, RuleWhen, Task } from '@kolibri/shared';
+import type { Pressed } from '../src/modules/automation/press';
 import { installBrowser } from './browser.ts';
 
 installBrowser();
@@ -18,7 +19,8 @@ const { STARTERS, startFrom } = await import('../src/modules/automation/starters
 const { translate } = await import('../src/kernel/i18n/i18n');
 const { problemsOf, unfinished } = await import('@kolibri/shared');
 const { tidy } = await import('../src/modules/automation/tidy');
-const { look } = await import('../src/modules/automation/mirror');
+const { look, projectsWithout } = await import('../src/modules/automation/mirror');
+const { pressSaid, tone } = await import('../src/modules/automation/outcome');
 
 const t = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate('en', key, vars);
 const row = (over: Record<string, unknown>) => ({ workspace_id: 'w', created_at: 1, updated_at: 1, seq: 1, sort_order: 'V', ...over });
@@ -104,9 +106,107 @@ describe('the rules to start from', () => {
       const seed = startFrom(starter, 'ideas', t);
       const problems = problemsOf(seed.definition, { project: 'ideas', admin: true, look }).map((problem) => problem.code);
       // No column for planned work here, and no address to listen on.
-      const open: Record<string, string[]> = { pick: ['nothing'], merged: ['hook_needed', 'nothing'], alert: ['hook_needed'] };
+      // Where accepted ideas go is somebody's to say, however much work there is in the other project.
+      const open: Record<string, string[]> = { accept: ['project_needed'], pick: ['nothing'], merged: ['hook_needed', 'nothing'], alert: ['hook_needed'] };
       assert.deepEqual(problems, open[starter.id] ?? [], starter.id);
     }
+  });
+
+  const built = (id: string, project: string | null) => startFrom(STARTERS.find((entry) => entry.id === id)!, project, t).definition;
+  const pressed = (definition: RuleDefinition, answers: Record<string, string>, id = '1') => {
+    applyChanges({ automation: [button('it', definition.then, { definition, project_id: null })] } as never);
+    return press(byId('automation', 'it') as Automation, definition, [one(id)], 'ada', answers);
+  };
+
+  it('take an accepted idea to the backlog of the project somebody chooses, whichever column it was in', async () => {
+    const definition = built('accept', 'ideas');
+    definition.then = definition.then.map((step) => (step.do === 'move' ? { ...step, project: 'app' } : step));
+    applyChanges({ task: [task('1', { state_id: 'i-look' })] } as never);
+    await pressed(definition, { who: 'lin' });
+    assert.deepEqual([one('1').project_id, one('1').state_id, one('1').assignees], ['app', 'a-back', ['lin']]);
+  });
+
+  it('write a whole sentence when somebody defers with only a day, only a reason, or neither', async () => {
+    const said: string[] = [];
+    for (const answers of [{ reason: 'No budget' }, { until: '2027-03-01' }, {}] as Record<string, string>[]) {
+      await pressed(built('defer', 'ideas'), answers);
+      said.push(...list('comment').map((entry) => String(entry.body)));
+      applyChanges({ comment: list('comment').map((entry) => ({ ...entry, deleted_at: 9 })) } as never);
+    }
+    assert.deepEqual(said, ['Deferred. Until: not said. Why: No budget', 'Deferred. Until: 2027-03-01. Why: not said', 'Deferred. Until: not said. Why: not said']);
+  });
+
+  it('name the kind of column for every project, because the next one calls its own something else', async () => {
+    applyChanges({ state: [state('a-no', 'app', 'Abgebrochen', 'cancelled', 'D')] } as never);
+    for (const id of ['defer', 'reject', 'pick', 'merged']) {
+      const move = built(id, null).then.find((step) => step.do === 'move')!;
+      assert.ok('group' in move && move.group && !move.state, id);
+    }
+    for (const [id, column] of [['1', 'i-no'], ['3', 'a-no']]) {
+      const done = await pressed(built('reject', null), { reason: 'no budget' }, id);
+      assert.deepEqual([one(id).state_id, done.short], [column, []]);
+    }
+  });
+});
+
+describe('a button whose step comes to nothing', () => {
+  const said = (done: Pressed, definition: RuleDefinition, count = 1) =>
+    pressSaid({ name: 'Reject', definition }, done, Array.from({ length: count }, (_, at) => ({ identifier: `IDEA-${at + 1}` })), 'en', t as never);
+  const give = (then: RuleStep[]) => {
+    applyChanges({ automation: [button('Reject', then, { project_id: null })] } as never);
+    const rule = byId('automation', 'Reject') as Automation;
+    return { rule, definition: rule.definition as RuleDefinition };
+  };
+
+  it('says so, and which one, instead of looking like a success', async () => {
+    // Picked in "ideas"; the task is in "app", which has no column of that name.
+    const { rule, definition } = give([{ do: 'move', state: 'i-no' }, { do: 'comment', text: 'Rejected' }]);
+    const done = await press(rule, definition, [one('3')], 'ada', {});
+    assert.deepEqual([done.count, done.shortOn, one('3').state_id], [1, 1, 'a-review']);
+    assert.equal(said(done, definition), 'Reject: IDEA-1. Not done: “Move it”, no such column in this project');
+    assert.equal(said({ ...done, count: 3, shortOn: 2 }, definition, 3), 'Reject: 3 tasks. Not done on 2 tasks: “Move it”, no such column in this project');
+  });
+
+  it('does not mention what was so already, or a title without a word in brackets', async () => {
+    const { rule, definition } = give([{ do: 'priority', to: 'none' }, { do: 'label_prefix' }, { do: 'comment', text: 'Seen' }]);
+    const done = await press(rule, definition, [one('3')], 'ada', {});
+    assert.deepEqual(done.short, []);
+    assert.equal(said(done, definition), 'Reject: IDEA-1');
+  });
+
+  it('does nothing at all when the task would go where this person cannot put it', async () => {
+    const { rule, definition } = give([{ do: 'move', project: 'secret' }, { do: 'comment', text: 'Handed over' }]);
+    const done = await press(rule, definition, [one('1')], 'lin', {});
+    assert.deepEqual([done.count, done.closed, one('1').project_id, list('comment').length], [0, true, 'ideas', 0]);
+    assert.match(said(done, definition), /Nothing was changed/);
+  });
+
+  it('is told apart in the log from one that did all of it', () => {
+    const skipped = (why: string) => ({ commented: true, skipped: [{ index: 0, why }] });
+    assert.deepEqual([tone('', { commented: true }), tone('', skipped('already')), tone('', skipped('no_column')), tone('nothing', skipped('no_column')), tone('failed')], ['ok', 'ok', 'part', 'off', 'bad']);
+  });
+
+  it('is said while the rule is being written: which projects have no such column', () => {
+    applyChanges({ project: [project('secret', { visibility: 'private' })] } as never);
+    const names = (definition: Partial<RuleDefinition>, step: Extract<RuleStep, { do: 'move' }>) => projectsWithout({ when: { on: 'created' }, if: [], ...definition }, step).map((entry) => entry.name);
+    assert.deepEqual(names({}, { do: 'move', state: 'i-no' }), ['app']);
+    assert.deepEqual(names({}, { do: 'move', state: 'i-look' }), [], 'called the same but for the capital');
+    assert.deepEqual(names({}, { do: 'move', group: 'backlog' }), []);
+    assert.deepEqual(names({ when: { on: 'entered', states: ['i-new'] } }, { do: 'move', state: 'i-no' }), [], 'never set off there');
+    assert.deepEqual(names({ if: [{ not: { project: ['app'] } }] }, { do: 'move', state: 'i-no' }), [], 'left out by name');
+  });
+});
+
+describe('a parent and its last part, pressed together', () => {
+  it('are both finished, whichever was ticked first', async () => {
+    applyChanges({
+      state: [row({ id: 'i-done', project_id: 'ideas', name: 'Done', group_key: 'completed', sort_order: 'D', needs: ['subtasks'], needs_mode: 'refuse' })],
+      task: [task('2', { parent_id: '1' })],
+      automation: [button('Done', [{ do: 'move', state: 'i-done' }])],
+    } as never);
+    const { rule, definition } = buttonsFor([one('1'), one('2')])[0];
+    const done = await press(rule, definition, [one('1'), one('2')], 'ada', {});
+    assert.deepEqual([one('1').state_id, one('2').state_id, done.count, done.short], ['i-done', 'i-done', 2, []]);
   });
 });
 

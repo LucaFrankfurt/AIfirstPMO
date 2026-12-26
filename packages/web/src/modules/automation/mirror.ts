@@ -9,8 +9,8 @@
 import {
   missingFor, refuses,
   definitionOf, isDoneGroup, labelApplies, meetsAny, relocate, respell, sameName, widen,
-  type Automation, type Filters, type Label, type NameOf, type PlanContext, type ProjectVocabulary, type Recipient, type RefKind,
-  type RuleDefinition, type RuleFacts, type Scoped, type State, type Task,
+  type Automation, type Filters, type Label, type NameOf, type PlanContext, type Project, type ProjectVocabulary, type Recipient, type RefKind,
+  type RuleDefinition, type RuleFacts, type Scoped, type State, type StateGroup, type Task,
 } from '@kolibri/shared';
 import { byId, list, tables } from '../../kernel/sync/store';
 import { byOrder, followsParent } from '../../kernel/sync/mutations';
@@ -70,7 +70,8 @@ export function labelsFor(projectId: string | null): Label[] {
   return seen.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-function columnIn(projectId: string, stateId: string, names: RuleDefinition['names']): string | null {
+/** The column an id means in this project: itself, or the one called the same. `columnIn` on the server. */
+export function columnIn(projectId: string, stateId: string, names?: RuleDefinition['names']): string | null {
   const known = tables.state.get(stateId);
   if (known && !known.deleted_at && known.project_id === projectId) return stateId;
   // What it was called when the rule was saved comes first: see `nameOf` in the server's `facts.ts`.
@@ -78,11 +79,15 @@ function columnIn(projectId: string, stateId: string, names: RuleDefinition['nam
   return (name && columnsOf(projectId).find((row) => sameName(row.name, name))?.id) || null;
 }
 
+/** The first column of a kind in this project. `firstColumn` on the server. */
+export const firstColumn = (projectId: string, group: StateGroup): string | null =>
+  columnsOf(projectId).find((row) => row.group_key === group)?.id ?? null;
+
 /** A project's own labels before the workspace's, as the server reads them. */
 const labelsIn = (projectId: string): Label[] => list('label', (row) => wears(row, projectId))
   .sort((a, b) => Number(!a.project_id) - Number(!b.project_id) || a.name.localeCompare(b.name));
 
-function labelIn(projectId: string, labelId: string, names: RuleDefinition['names']): string | null {
+export function labelIn(projectId: string, labelId: string, names?: RuleDefinition['names']): string | null {
   const known = tables.label.get(labelId);
   if (known && !known.deleted_at && wears(known, projectId)) return labelId;
   const name = names?.[labelId] ?? known?.name;
@@ -100,6 +105,24 @@ export const inScope = (definition: RuleDefinition, projectId: string | null): R
   const name = definition.names?.[id] ?? tables[kind].get(id)?.name;
   return (kind === 'state' ? columnsFor(null) : labelsFor(null)).find((row) => sameName(row.name, name))?.id ?? null;
 });
+
+/**
+ * The projects a rule for all of them would run in and find no such column to
+ * move the task to.
+ *
+ * Projects name their columns in the language of whoever made them, so "Done"
+ * is soon beside "Erledigt". The step comes to nothing there while the comment
+ * beside it is written, and from the list it looks as if the rule ran here too.
+ */
+export function projectsWithout({ when, if: conditions }: Pick<RuleDefinition, 'when' | 'if'>, step: { state?: string | null; group?: StateGroup }): Project[] {
+  if (!step.state && !step.group) return [];
+  return list('project', (row) => !row.archived && !row.is_container && row.visibility !== 'private')
+    // Where it is never set off, nothing is missing.
+    .filter((row) => (when.on !== 'entered' && when.on !== 'waiting') || !when.states?.length || when.states.some((id) => columnIn(row.id, id)))
+    .filter((row) => !conditions.length || conditions.some((filters) => (!filters.project?.length || filters.project.includes(row.id)) && !filters.not?.project?.includes(row.id)))
+    .filter((row) => !(step.state ? columnIn(row.id, step.state) : firstColumn(row.id, step.group!)))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
 
 /* ----------------------------------------------------------------- matching */
 
@@ -160,16 +183,21 @@ function people(who: Recipient[], task: Task, me: string, skipActor: boolean, an
   return out.filter((id) => members.has(id) && (!inside || inside.has(id)) && (asked || !skipActor || id !== me));
 }
 
-export function planContext(definition: RuleDefinition, task: Task, me: string, answers: Record<string, string>, vocabulary: (projectId: string) => ProjectVocabulary): PlanContext {
+export function planContext(
+  definition: RuleDefinition, task: Task, me: string, answers: Record<string, string>, vocabulary: (projectId: string) => ProjectVocabulary,
+  /** What the same press finishes beside this one. */
+  finishing?: ReadonlySet<string>,
+): PlanContext {
   const { names } = definition;
   return {
     today: today(),
     people: (who, now) => people(who, now, me, !!definition.options?.skip_actor, answers),
     column: (project, state) => columnIn(project, state, names),
+    first: firstColumn,
     label: (project, label) => labelIn(project, label, names),
     missing: (now) => {
       const state = byId('state', now.state_id);
-      return refuses(state) ? missingFor(state, now, needLookup()) : [];
+      return refuses(state) ? missingFor(state, now, needLookup(finishing)) : [];
     },
     labelNamed: (project, word) => labelsIn(project).find((row) => sameName(row.name, word))?.id ?? null,
     landing: (project): Scoped | null => {
