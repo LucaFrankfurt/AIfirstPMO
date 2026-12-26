@@ -119,6 +119,24 @@ export function remapRule(definition: RuleDefinition, remap: Remap): Remapped<Ru
   return { value: { ...definition, when, if: conditions, then }, lost };
 }
 
+/**
+ * A definition with the columns and labels one project has for the ones it
+ * names; null for a rule for every project.
+ *
+ * `here` answers with that project's own, or null where it has none. What has
+ * none stays as it is, and `problemsOf` says so. A step that moves the task to
+ * another project names a column of that one and is spelt for it.
+ */
+export function respell(definition: RuleDefinition, project: ID | null, here: (kind: 'state' | 'label', id: ID, project: ID | null) => ID | null): RuleDefinition {
+  const at = (home: ID | null): Remap => (kind, id) => (kind === 'state' || kind === 'label' ? here(kind, id, home) ?? id : id);
+  const { value } = remapRule(definition, at(project));
+  return {
+    ...value,
+    then: definition.then.map((step, index) => (step.do === 'move' && step.project
+      ? remapRule({ ...definition, if: [], then: [step] }, at(step.project)).value.then[0] : value.then[index])),
+  };
+}
+
 /** Everything a definition points at. */
 export function refsOf(definition: RuleDefinition): { kind: RefKind; id: ID }[] {
   const seen = new Map<string, { kind: RefKind; id: ID }>();

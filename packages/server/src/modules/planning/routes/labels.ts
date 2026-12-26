@@ -13,11 +13,7 @@ import { labelGroups, lastMerge, mergeLabels, undoMerge, type LabelRefs } from '
 const refsIn = (workspaceId: string): LabelRefs => ({
   // The one label says what the ten said, so whoever let a rule in still does.
   replace: (to, opts) => replaceRefs(workspaceId, (kind, id) => (kind === 'label' ? to(id) : id), opts, { same: true }),
-  putBack: (changes, label, own, opts) => {
-    putRefsBack(workspaceId, changes, (row) => (kind, id) => (
-      kind === 'label' && id === label ? own((row.project_id as string | null) ?? null) : id
-    ), opts);
-  },
+  putBack: (changes, apart, opts) => { putRefsBack(workspaceId, changes, apart, opts); },
   names: (label) => namesRef(workspaceId, 'label', label),
 });
 

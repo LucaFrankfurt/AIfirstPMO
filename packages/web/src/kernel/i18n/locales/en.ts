@@ -4779,6 +4779,7 @@ export const en = {
   'rule.problem.answer': 'It uses an answer the button does not ask for.',
   'rule.problem.gone': 'It names {what}.',
   'rule.problem.foreign': 'It names {what}.',
+  'rule.problem.elsewhere': '“{name}” is not in this project. Choose something else.',
 
   'rule.problem.condition_open': 'One condition has nothing chosen yet. Choose something, or remove the line.',
 

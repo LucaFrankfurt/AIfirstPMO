@@ -384,8 +384,10 @@ function seedReviewRule(workspaceId: string, project: Row, actorId: string, stat
   const about = (row: Row): boolean => {
     const definition = definitionOf(row);
     if (!definition || definition.when.on !== 'entered' || !definition.then.some((step) => step.do === 'file')) return false;
+    // By the name it goes by, which is the one it was saved with: whoever has
+    // called that column something else since has changed one project.
     return (definition.when.states ?? []).some((id) => sameName(
-      (get<Row>(`SELECT name FROM states WHERE id = ?`, id)?.name as string | undefined) ?? definition.names?.[id], column,
+      definition.names?.[id] ?? (get<Row>(`SELECT name FROM states WHERE id = ?`, id)?.name as string | undefined), column,
     ));
   };
   const rules = all<Row>(`SELECT * FROM automations WHERE workspace_id = ?`, workspaceId).filter(about);

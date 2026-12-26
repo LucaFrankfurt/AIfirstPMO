@@ -34,8 +34,8 @@ export interface RefChange {
 /** Everything that names a label and is not a task or a page, handed in by whoever may read it. */
 export interface LabelRefs {
   replace: (to: (label: string) => string, opts: QuietWrite) => RefChange[];
-  /** The way it was; or, where somebody has changed it since, only the label put back. */
-  putBack: (changes: RefChange[], label: string, own: (projectId: string | null) => string, opts: QuietWrite) => void;
+  /** The way it was; or, where somebody has changed or written it since, only the label put back. */
+  putBack: (changes: RefChange[], apart: { label: string; own: (projectId: string) => string; parts: string[]; open: string[]; made: boolean }, opts: QuietWrite) => void;
   names: (label: string) => boolean;
 }
 type QuietWrite = Omit<WriteOpts, 'hlc' | 'workspaceId'>;
@@ -275,8 +275,7 @@ export function undoMerge(workspaceId: string, userId: string, id: string, refs:
         back.set(from, label);
         labels++;
       }
-      const own = (projectId: string | null): string => (projectId
-        && [...back].find(([, label]) => label.project_id === projectId)?.[0]) || one.into;
+      const own = (projectId: string): string => [...back].find(([, label]) => label.project_id === projectId)?.[0] ?? one.into;
       const fits = (label: string, projectId: unknown): boolean => {
         const its = back.get(label);
         return label === one.into ? !one.made : !!its && (!its.project_id || its.project_id === projectId);
@@ -287,11 +286,18 @@ export function undoMerge(workspaceId: string, userId: string, id: string, refs:
           const before = one[table][String(wearer.id)];
           if (!now.includes(one.into) || (!before && !one.made)) continue;
           const had = (before ?? []).filter((label) => fits(label, wearer.project_id));
-          const next = [...new Set(now.flatMap((label) => (label !== one.into ? [label] : had.length ? had : [own(wearer.project_id as string | null)])))];
+          const next = [...new Set(now.flatMap((label) => (label !== one.into ? [label] : had.length ? had : [own(String(wearer.project_id ?? ''))])))];
           if (next.join() !== now.join()) wear(entity, table, wearer, next, opts());
         }
       }
-      refs.putBack(one.refs, one.into, own, quiet);
+      const worn = WEARERS.some(([, table]) => wearers(table, workspaceId).some((wearer) => !wearer.deleted_at && parseIds(wearer.labels).includes(one.into)));
+      // What is about no project in particular asks after all of them, but never
+      // names one of a private project to people who cannot open it.
+      const known = [...back].filter(([, label]) => !label.project_id
+        || get(`SELECT 1 FROM projects WHERE id = ? AND visibility = 'public'`, label.project_id)).map(([from]) => from);
+      refs.putBack(one.refs, {
+        label: one.into, own, parts: [...back.keys()], open: worn || !known.length ? [one.into, ...known] : known, made: one.made,
+      }, quiet);
 
       const kept = get<Row>(`SELECT * FROM labels WHERE id = ? AND deleted_at IS NULL`, one.into);
       if (!kept) continue;
@@ -301,7 +307,6 @@ export function undoMerge(workspaceId: string, userId: string, id: string, refs:
         if (still.length) writeEntity('label', one.into, Object.fromEntries(still), { ...opts(), silent: false });
         continue;
       }
-      const worn = WEARERS.some(([, table]) => wearers(table, workspaceId).some((wearer) => !wearer.deleted_at && parseIds(wearer.labels).includes(one.into)));
       if (worn || refs.names(one.into)) left.push(String(kept.name));
       else deleteEntity('label', one.into, { ...opts(), silent: false });
     }

@@ -8,7 +8,7 @@
  */
 import {
   fieldValueId, HORIZON_DAYS, addDays, isReviewColumn, refsOf, relocate, sameName, widen,
-  type FieldKind, type Filters, type NameOf, type PlanContext, type Recipient, type RefKind, type RuleDefinition, type RuleStep, type Scoped, type StateGroup, type Task, type ViewLookup,
+  type FieldKind, type Filters, type NameOf, type PlanContext, type Recipient, type RefKind, type RuleDefinition, type RuleFacts, type RuleStep, type Scoped, type StateGroup, type Task, type ViewLookup,
 } from '@kolibri/shared';
 import { createHash } from 'node:crypto';
 import { all, get, type Row } from '../../kernel/platform/db/index.ts';
@@ -86,10 +86,18 @@ export function labelIn(projectId: string, labelId: string, names?: Record<strin
   return twin ? String(twin.id) : null;
 }
 
-/** A workspace rule's conditions, with the ids that mean the same in this project. */
+/**
+ * A workspace rule's conditions, with the ids that mean the same in this project.
+ *
+ * Every label of that name and not only the first: a project can have its own
+ * beside the whole workspace's, where the others of that name were merged and
+ * it stayed out, and its tasks wear its own.
+ */
 export const spellFor = (projectId: string, filters: Filters, names?: Record<string, string>): Filters => widen(filters, (kind, id) => {
-  const here = kind === 'state' ? columnIn(projectId, id, names) : labelIn(projectId, id, names);
-  return here ? [here] : [];
+  const column = kind === 'state' ? columnIn(projectId, id, names) : null;
+  if (kind === 'state') return column ? [column] : [];
+  const name = nameOf('labels', id, names);
+  return labelsOf(projectId).filter((row) => row.id === id || sameName(String(row.name), name)).map((row) => String(row.id));
 });
 
 /** A task's calendar is its first assignee's, else its creator's, else the server's. */
@@ -161,12 +169,24 @@ export const TABLES: Record<RefKind, string> = {
 };
 
 /**
+ * Whether the workspace has a column or a label called this, other than the
+ * one that went. Asked for somebody, only where they may look: the name of a
+ * private project's column is not theirs to guess at.
+ */
+export const stillNamed = (workspaceId: string, kind: 'state' | 'label', name: string, except: string, userId: string | null = null): boolean =>
+  !!name && all<Row>(`SELECT name, project_id FROM ${TABLES[kind]} WHERE workspace_id = ? AND deleted_at IS NULL AND id <> ?`, workspaceId, except)
+    .some((row) => sameName(String(row.name), name) && (userId === null || canSeeProject(userId, row.project_id as string | null)));
+
+/**
  * What an id points at, for somebody who may be asking about work that is not
  * theirs to see, or for nobody in particular. Undefined for a row of another workspace and for one in a
  * project they cannot open — both are "never heard of it".
+ *
+ * With what the rule remembers a column or label was called: whether one of
+ * that name is still there, also once the row itself has left the trash.
  */
-export function lookFor(workspaceId: string, userId: string | null): (kind: RefKind, id: string) => { gone?: boolean; project?: string | null; hidden?: boolean } | undefined {
-  return (kind, id) => {
+export function lookFor(workspaceId: string, userId: string | null): NonNullable<RuleFacts['look']> {
+  const seen = (kind: RefKind, id: string): { gone?: boolean; project?: string | null; hidden?: boolean } | undefined => {
     if (kind === 'user') {
       const member = get<Row>(`SELECT deleted_at FROM workspace_members WHERE workspace_id = ? AND user_id = ? ORDER BY deleted_at IS NOT NULL LIMIT 1`, workspaceId, id);
       return member ? { gone: member.deleted_at != null } : undefined;
@@ -177,8 +197,12 @@ export function lookFor(workspaceId: string, userId: string | null): (kind: RefK
     if (project && userId !== null && !canSeeProject(userId, project)) return undefined;
     return { gone: row.deleted_at != null || (kind === 'template' && !!row.archived), project, hidden: !!project && !isOpen(project) };
   };
+  return (kind, id, name) => {
+    const found = seen(kind, id);
+    if ((found && !found.gone) || !name || (kind !== 'state' && kind !== 'label') || !stillNamed(workspaceId, kind, name, id, userId)) return found;
+    return { ...found, gone: true, named: true };
+  };
 }
-
 
 /**
  * What an id is called, for one reader: a sentence about a rule is read by
@@ -222,14 +246,17 @@ export const leadsTo = (hook: string): string | null => {
  * lead today, for the day one is changed.
  *
  * Without the names of anything private that is not this rule's own: everybody
- * who reads the rule reads them.
+ * who reads the rule reads them. `known` is what was written down before: one
+ * that has gone since is still called that.
  */
-export function remember(definition: RuleDefinition, projectId: string | null): RuleDefinition {
+export function remember(definition: RuleDefinition, projectId: string | null, known: Record<string, string> = {}): RuleDefinition {
   const names: Record<string, string> = {};
   for (const { kind, id } of refsOf(definition)) {
-    const table = kind === 'state' ? 'states' : kind === 'label' ? 'labels' : null;
-    const row = table && get<Row>(`SELECT name, project_id FROM ${table} WHERE id = ?`, id);
-    if (row?.name && (!row.project_id || row.project_id === projectId || isOpen(row.project_id))) names[id] = String(row.name);
+    if (kind !== 'state' && kind !== 'label') continue;
+    const row = get<Row>(`SELECT name, project_id, deleted_at FROM ${TABLES[kind]} WHERE id = ?`, id);
+    const readable = row?.name && (!row.project_id || row.project_id === projectId || isOpen(row.project_id));
+    const name = (row && !row.deleted_at ? undefined : known[id]) ?? (readable ? String(row.name) : undefined);
+    if (name) names[id] = name;
   }
   return {
     ...definition,

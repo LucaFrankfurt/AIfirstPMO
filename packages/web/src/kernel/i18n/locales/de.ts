@@ -4771,6 +4771,7 @@ export const de: Catalogue = {
   'rule.problem.answer': 'Er nutzt eine Antwort, nach der der Knopf nicht fragt.',
   'rule.problem.gone': 'Hier steht {what}.',
   'rule.problem.foreign': 'Hier steht {what}.',
+  'rule.problem.elsewhere': '„{name}“ gibt es in diesem Projekt nicht. Wähle etwas anderes.',
 
   'rule.problem.condition_open': 'Bei einer Bedingung ist noch nichts gewählt. Wähle etwas aus oder entferne die Zeile.',
 

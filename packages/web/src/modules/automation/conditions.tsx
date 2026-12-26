@@ -18,7 +18,7 @@ import { MenuButton, type MenuEntry } from '../../kernel/design-system/ui/menu-b
 import { Input, Select } from '../../kernel/design-system/ui/field';
 import { useCycles, useModules } from '../work/task-parts';
 import { useFields } from '../work/fields';
-import { columnsFor, labelsFor } from './mirror';
+import { columnsFor, labelsFor, namesOf } from './mirror';
 import { Things } from './parts';
 
 const LISTS = ['state', 'group', 'priority', 'assignee', 'label', 'cycle', 'module', 'created_by', 'reviewer', 'project'] as const;
@@ -147,7 +147,10 @@ function ListLine({ line, filters, projectId, onChange }: {
           </Select>
         )
         : <span className="text-soft">{t('rule.is')}</span>}
-      <Things ids={ids} options={options} onChange={(next) => onChange(put(next, not))} label={t('rule.choose')} missing={t('rule.goneThing')} />
+      <Things
+        ids={ids} options={options} onChange={(next) => onChange(put(next, not))} label={t('rule.choose')}
+        missing={(id) => ((key === 'state' || key === 'label') && namesOf()(key, id)) || t('rule.goneThing')}
+      />
     </>
   );
 }

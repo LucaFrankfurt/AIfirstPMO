@@ -217,6 +217,7 @@ const PROBLEM: { readonly [K in ProblemCode]: (problem: RuleProblem, definition:
   answer: () => 'it uses an answer the button does not ask for: `ask` needs a question of the kind person with that id',
   gone: (problem) => `the ${kindOf(problem.what)} it names has been deleted (${problem.id})`,
   foreign: (problem) => `there is no ${kindOf(problem.what)} “${problem.id}”`,
+  elsewhere: (problem) => `the ${kindOf(problem.what)} it names (${problem.id}) belongs to another project than the one this is about`,
 };
 
 /** What each kind of thing is called to somebody who reads the app. */

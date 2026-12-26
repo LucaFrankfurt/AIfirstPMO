@@ -317,9 +317,16 @@ When something a rule needs is deleted, a column, a label, a template, the dialo
 the rules and offers another one to use instead. Without an answer the rule is switched off, says why in
 the list, and whoever saved it is told. It is not pointed at another column on its own account: that
 would be a rule nobody wrote. Merging labels of the same name rewrites the rules that use them and runs
-none of them. Deleting a column runs none either, for the tasks that go to another one: with a connection
-the tasks, the rules and the column are one request. Without one the tasks are moved one by one like any
-other, rules can run for them, and the dialog says so.
+none of them. Taking the merge back rewrites them again, the ones changed or written since included.
+Deleting a column runs none either, for the tasks that go to another one: with a connection the tasks,
+the rules and the column are one request. Without one the tasks are moved one by one like any other, rules
+can run for them, and the dialog says so.
+
+A column and a label belong to a project, and a rule for one project is refused with another's: no task
+there is ever in that column. When *Applies to* is changed in the editor they go along by name, and what the
+other project does not have is said beside the step. In a rule for every project they stand for their names,
+so it goes on when the project they were picked in is deleted, as long as another one has a column or label
+called that.
 
 ## Trying one
 
@@ -348,7 +355,8 @@ task's reviewer: where somebody is, they are asked on the task itself. It is swi
 rule nobody uses, and it cannot fire until somebody moves a task into review. On a one-person workspace
 it does nothing at all, correctly, and the log explains it.
 
-It goes by the column's name, so a project made later needs none of its own; a private project gets one,
+It goes by the name the column had when the rule was saved, so a project made later needs none of its own,
+also when the first project calls that column something else by then. A private project gets one,
 because a rule for every project stays out of it. Deleted, it is not brought back. A workspace from
 before has one such rule per project, and administrators find a note above the list that offers to
 replace the ones that say the same with a single one. The preview names the projects where nothing like

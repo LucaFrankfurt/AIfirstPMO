@@ -12,7 +12,7 @@
  * that did not come along, arrives switched off and says why.
  */
 import {
-  bare, definitionOf, nameKey, refsOf, remapRule, type RefKind, type Remap, type RuleDefinition, type RuleProblem,
+  bare, definitionOf, isMissing, nameKey, refsOf, remapRule, type RefKind, type Remap, type RuleDefinition, type RuleProblem,
 } from '@kolibri/shared';
 import { all, get, type Row } from '../../kernel/platform/db/index.ts';
 import { HttpError } from '../../kernel/platform/http.ts';
@@ -119,21 +119,27 @@ function thereAlready(rows: readonly Record<string, unknown>[], { workspaceId, p
 }
 
 /** As the row keeps it, and as the rules screen reads it. */
-const reasonOf = (missing: Omit<LeftOff, 'rule'>): string =>
+export const reasonOf = (missing: Omit<LeftOff, 'rule'>): string =>
   (missing.kind === 'rights' || missing.kind === 'incomplete' ? missing.kind : `gone:${missing.kind}:${missing.name}`);
 
-/** Why this person could not have saved this rule here, or null where they could. */
-function refusal(into: Carrying, definition: RuleDefinition, called: (kind: RefKind, id: string) => string): Omit<LeftOff, 'rule'> | null {
+/** What keeps this person from saving this rule here: the refusal, and the problems it names where it is about the rule. */
+export function refused(workspaceId: string, projectId: string | null, userId: string, definition: RuleDefinition): { error: HttpError; problems: RuleProblem[] } | null {
   try {
-    guardDefinition(into.workspaceId, into.projectId, into.userId, definition);
+    guardDefinition(workspaceId, projectId, userId, definition);
     return null;
   } catch (error) {
     if (!(error instanceof HttpError)) throw error;
-    const problems = ((error as { details?: { problems?: RuleProblem[] } }).details?.problems) ?? [];
-    const gone = problems.find((problem) => problem.code === 'gone' || problem.code === 'foreign');
-    if (gone) return { kind: gone.what as RefKind, name: called(gone.what as RefKind, String(gone.id)) };
-    return { kind: !problems.length || problems.some((problem) => problem.code === 'admin') ? 'rights' : 'incomplete', name: '' };
+    return { error, problems: ((error as { details?: { problems?: RuleProblem[] } }).details?.problems) ?? [] };
   }
+}
+
+/** Why this person could not have saved this rule here, or null where they could. */
+function refusal(into: Carrying, definition: RuleDefinition, called: (kind: RefKind, id: string) => string): Omit<LeftOff, 'rule'> | null {
+  const no = refused(into.workspaceId, into.projectId, into.userId, definition);
+  if (!no) return null;
+  const gone = no.problems.find(isMissing);
+  if (gone) return { kind: gone.what as RefKind, name: called(gone.what as RefKind, String(gone.id)) };
+  return { kind: !no.problems.length || no.problems.some((problem) => problem.code === 'admin') ? 'rights' : 'incomplete', name: '' };
 }
 
 /** What its columns and labels are called: here, or where it came from. */

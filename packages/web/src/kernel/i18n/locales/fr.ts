@@ -4768,6 +4768,7 @@ export const fr: Catalogue = {
   'rule.problem.answer': 'Elle utilise une réponse que le bouton ne demande pas.',
   'rule.problem.gone': 'Il y a ici {what}.',
   'rule.problem.foreign': 'Il y a ici {what}.',
+  'rule.problem.elsewhere': '« {name} » n’existe pas dans ce projet. Choisissez autre chose.',
 
   'rule.problem.condition_open': 'Une condition n’a encore aucun choix. Choisissez une valeur ou supprimez la ligne.',
 

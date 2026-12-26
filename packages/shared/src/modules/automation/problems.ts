@@ -19,7 +19,7 @@ import { ACTIONS, actionSpec, allows, subjectOf, triggerSpec, unknownPlaceholder
 export type ProblemCode =
   | 'unknown' | 'no_steps' | 'too_many' | 'state_needed' | 'days_needed' | 'field_needed' | 'hook_needed' | 'moment_needed'
   | 'question_label' | 'pair' | 'admin' | 'people_needed' | 'person_needed' | 'text_needed' | 'template_needed'
-  | 'title_needed' | 'project_needed' | 'nothing' | 'placeholder' | 'answer' | 'gone' | 'foreign' | 'condition_open' | 'conditions_task' | 'private' | 'key_needed';
+  | 'title_needed' | 'project_needed' | 'nothing' | 'placeholder' | 'answer' | 'gone' | 'foreign' | 'elsewhere' | 'condition_open' | 'conditions_task' | 'private' | 'key_needed';
 
 export interface RuleProblem {
   code: ProblemCode;
@@ -38,9 +38,17 @@ export interface RuleFacts {
    * What an id points at. `gone` for something deleted, undefined for
    * something that was never here or is not this person's to name. `hidden`
    * for one in a private project.
+   *
+   * `name` is what the rule remembers it was called. `named` says that a column
+   * or label called that is still there, which is what a rule for every project
+   * goes by.
    */
-  look?: (kind: RefKind, id: ID) => { gone?: boolean; project?: ID | null; hidden?: boolean } | undefined;
+  look?: (kind: RefKind, id: ID, name?: string) => { gone?: boolean; project?: ID | null; hidden?: boolean; named?: boolean } | undefined;
 }
+
+/** What it names is not there for it: deleted, never heard of, or in another project. */
+export const isMissing = (problem: RuleProblem): boolean =>
+  problem.code === 'gone' || problem.code === 'foreign' || problem.code === 'elsewhere';
 
 export const MAX_STEPS = 10;
 export const MAX_CONDITIONS = 8;
@@ -176,23 +184,39 @@ export function problemsOf(definition: RuleDefinition, facts: RuleFacts): RulePr
   return out;
 }
 
-/** What a definition names that is no longer there, and where. */
+/**
+ * What a definition names that is not there, or not where the rule is.
+ *
+ * A column and a label belong to a project. In a rule for one project they are
+ * its own: with another's it is saved without a word and never runs, because
+ * no task there is ever in that column. In a rule for every project they stand
+ * for their names, and the one they were picked from may go.
+ */
 function goneFrom(definition: RuleDefinition, look: NonNullable<RuleFacts['look']>, project: ID | null): RuleProblem[] {
   const out: RuleProblem[] = [];
-  const check = (part: RuleDefinition, at: RuleProblem['at']) => {
+  /** `homes` are the projects a column or label may be from; none where any will do. */
+  const check = (part: RuleDefinition, at: RuleProblem['at'], homes: ID[]) => {
     for (const { kind, id } of refsOf(part)) {
-      const found = look(kind, id);
-      if (!found) out.push({ code: 'foreign', at, what: kind, id });
-      else if (found.gone) out.push({ code: 'gone', at, what: kind, id });
+      const worded = kind === 'state' || kind === 'label';
+      const found = look(kind, id, definition.names?.[id]);
+      if (!found || found.gone) {
+        if (!worded || homes.length || !found?.named) out.push({ code: found ? 'gone' : 'foreign', at, what: kind, id });
+      } else if (worded && homes.length && found.project && !homes.includes(found.project)) out.push({ code: 'elsewhere', at, what: kind, id });
       // Everybody in the workspace is sent a rule for every project, so naming
       // something private in one tells everybody that it is there.
       else if (!project && found.hidden) out.push({ code: 'private', at, what: kind, id });
     }
   };
   const empty = { ...definition, if: [], then: [] };
-  check(empty, 'when');
-  check({ ...empty, when: { on: 'created' }, if: definition.if }, 'if');
-  definition.then.forEach((step, index) => check({ ...empty, when: { on: 'created' }, then: [step] }, index));
+  const own = project ? [project] : [];
+  // Once a step has moved the task to another project, the ones after it are about a task there.
+  const visited = definition.then.flatMap((step) => (step.do === 'move' && step.project ? [step.project] : []));
+  check(empty, 'when', own);
+  check({ ...empty, when: { on: 'created' }, if: definition.if }, 'if', own);
+  definition.then.forEach((step, index) => check(
+    { ...empty, when: { on: 'created' }, then: [step] }, index,
+    step.do === 'move' && step.project ? [step.project] : project ? [project, ...visited] : [],
+  ));
   return out;
 }
 

@@ -14,7 +14,7 @@
  * the name, the order, a deletion, and the flat columns an older client or a
  * script still writes.
  */
-import { definitionOf, problemsOf, type RuleDefinition } from '@kolibri/shared';
+import { definitionOf, isMissing, problemsOf, type RuleDefinition } from '@kolibri/shared';
 import { all, get, run, type Row } from '../../../kernel/platform/db/index.ts';
 import { badRequest, forbidden, notFound } from '../../../kernel/platform/http.ts';
 import { uid } from '../../../kernel/platform/ids.ts';
@@ -116,7 +116,7 @@ export const ruleRules = {
     if (!says && existing && Number(values.enabled) === 1 && !Number(existing.enabled)) {
       const definition = definitionFor(existing);
       const missing = definition ? problemsOf(definition, { project: (existing.project_id as string | null) ?? null, admin: true, look: lookFor(workspaceId, null) })
-        .filter((problem) => problem.code === 'gone' || problem.code === 'foreign') : [];
+        .filter(isMissing) : [];
       if (!definition || missing.length) throw Object.assign(badRequest('Something this rule needs has been deleted. Open it and choose something else.'), { details: { problems: missing } });
     }
     if (!says) return;

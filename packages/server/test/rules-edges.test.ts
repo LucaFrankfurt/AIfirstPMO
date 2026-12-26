@@ -304,6 +304,18 @@ describe('odd ends', () => {
     const fired = (id: string) => runs(triage.id).filter((entry) => entry.task_id === id && entry.skipped === '').length;
     assert.deepEqual([fired(here.id), fired(there.id), runs(button.id).filter((entry) => entry.task_id === here.id).length], [0, 0, 1], 'triage after a press in the app, after one on the server, and lines in the button’s log for the one press in the app');
   });
+  it('a rule that is tried files what it files once it is saved', async () => {
+    const [secret, open] = [await project({ visibility: 'private' }), await project()];
+    const follow = await template({ project_id: secret.id, target_project_id: open.id, title: 'Follow-up' });
+    const definition = { when: { on: 'commented' }, then: [{ do: 'file', template: follow.id, who: [{ kind: 'user', ref: ada.id }] }] };
+    const mine = await task(secret);
+    const { outcome } = await api(ada, `/api/workspaces/${place.ws}/rules/try`, { ...input(secret, definition), task_id: mine.id });
+    const made = await rule(secret, definition);
+    await api(ada, `/api/workspaces/${place.ws}/comments`, { task_id: mine.id, body: 'go' });
+    const [ran] = runs(made.id);
+    assert.deepEqual([outcome.skipped, outcome.detail.filed?.length], [ran.skipped, ran.detail.filed?.length]);
+    assert.equal(ran.detail.filed.length, 1);
+  });
   it('E30 a button pressed on more tasks than it takes says so', async () => {
     const p = await project();
     const made = await rule(p, { when: { on: 'button' }, then: low });

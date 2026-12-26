@@ -12,7 +12,7 @@
  * finding that something it needs has gone.
  */
 import {
-  bare, definitionOf, orderKey, readShape, refsOf, remapFilters, remapRule, checkFilters, sameName,
+  bare, definitionOf, orderKey, readShape, refsOf, remapFilters, remapRule, checkFilters,
   type EntityName, type Filters, type RefKind, type Remap, type RuleDefinition,
 } from '@kolibri/shared';
 import { all, get, run, tx, type Row } from '../../kernel/platform/db/index.ts';
@@ -23,7 +23,7 @@ import { canSeeProject, canSeeTask, onWrite, serialize, writeEntity, type Cause,
 import { tryCall } from './calls.ts';
 import { present, settle, settleWork } from './clock.ts';
 import { definitionFor, letIn, newChain, reaches, runRule, tellOwners, type LetIn, type Outcome } from './engine.ts';
-import { carried, isOpen, lookFor, lookup, remember, spellFor, taskOf } from './facts.ts';
+import { carried, isOpen, lookFor, lookup, remember, spellFor, stillNamed, taskOf } from './facts.ts';
 import { guardDefinition, mayEditRule, roleOf } from './rules/automation.ts';
 
 export interface RuleInput {
@@ -37,13 +37,18 @@ export interface RuleInput {
   include_present?: boolean;
 }
 
-/** A definition as somebody else's JSON, read into one or refused. */
-export function readDefinition(raw: unknown): RuleDefinition {
+/**
+ * A definition as somebody else's JSON, read into one or refused, with what
+ * the server writes beside it as it is today.
+ *
+ * The names that came with it are asked only about what is gone: a rule for
+ * every project goes on by the name of a column that nothing else remembers.
+ */
+export function readDefinition(raw: unknown, projectId: string | null, known?: Record<string, string>): RuleDefinition {
   if (JSON.stringify(raw ?? null).length > 40_000) throw badRequest('That rule is too long');
   const { definition, wrong } = readShape(raw, true);
   if (!definition) throw badRequest(`This is not a rule: look at ${wrong}`);
-  // Without the parts that are the server's to write.
-  return bare(definition);
+  return remember(bare(definition), projectId, { ...known, ...definition.names });
 }
 
 export function saveRule(workspaceId: string, userId: string, id: string | null, input: RuleInput, cause?: Cause): Row {
@@ -59,7 +64,9 @@ export function saveRule(workspaceId: string, userId: string, id: string | null,
       });
     }
     const projectId = input.project_id || null;
-    const definition = readDefinition(input.definition);
+    // What it had written down was for the readers of the project it was in.
+    const known = existing && (!existing.project_id || existing.project_id === projectId) ? definitionFor(existing)?.names : undefined;
+    const definition = readDefinition(input.definition, projectId, known);
     guardDefinition(workspaceId, projectId, userId, definition);
 
     // What an assistant writes waits for a person to read it. Decided here and
@@ -75,7 +82,7 @@ export function saveRule(workspaceId: string, userId: string, id: string | null,
       project_id: projectId,
       name: String(input.name ?? '').trim().slice(0, 120) || 'Rule',
       enabled,
-      definition: remember(definition, projectId),
+      definition,
       // A kind older engines and older apps do not know, and so leave alone.
       trigger_kind: 'definition',
       saved_by: userId,
@@ -122,7 +129,9 @@ class Back extends Error {}
  * for a commit ever leaves: no message, no call, no live nudge.
  */
 export function tryRule(workspaceId: string, userId: string, input: RuleInput, taskId: string | null, answers?: Record<string, string>, body?: unknown): Tried {
-  const definition = readDefinition(input.definition);
+  // As it would be stored, down to where its templates go: a preview that left
+  // that out said "files nothing" about a rule that files.
+  const definition = readDefinition(input.definition, input.project_id || null);
   guardDefinition(workspaceId, input.project_id || null, userId, definition);
   const row: Row = {
     id: `try:${uid()}`, workspace_id: workspaceId, project_id: input.project_id || null, name: input.name || 'Rule',
@@ -247,7 +256,6 @@ function noticeGone(entity: EntityName, row: Row, before: Row | undefined): void
   if (!kind || !row.deleted_at || before?.deleted_at) return;
   const workspaceId = String(row.workspace_id);
   const look = lookFor(workspaceId, null);
-  const names = (what: RefKind): Row[] => all<Row>(`SELECT id, name FROM ${what === 'state' ? 'states' : 'labels'} WHERE workspace_id = ? AND deleted_at IS NULL`, workspaceId);
   for (const rule of all<Row>(`SELECT * FROM automations WHERE workspace_id = ? AND enabled = 1 AND deleted_at IS NULL`, workspaceId)) {
     if (entity === 'project' && rule.project_id === row.id) continue;
     const definition = definitionFor(rule);
@@ -255,8 +263,7 @@ function noticeGone(entity: EntityName, row: Row, before: Row | undefined): void
       if (!(ref.kind === kind && ref.id === row.id) && !(entity === 'project' && ref.kind !== 'user' && look(ref.kind, ref.id)?.project === row.id)) return false;
       // In a rule for every project the id stands for a name, and another project may still have it.
       if (rule.project_id || (ref.kind !== 'state' && ref.kind !== 'label')) return true;
-      const name = calledOf(definition, ref.kind, ref.id);
-      return !names(ref.kind).some((other) => other.id !== ref.id && sameName(String(other.name), name));
+      return !stillNamed(workspaceId, ref.kind, calledOf(definition, ref.kind, ref.id), ref.id);
     });
     if (!definition || !lost) continue;
     // Everybody who reads the rule reads why it stopped. What was never written
@@ -291,25 +298,27 @@ export interface RefChange {
   after: unknown;
 }
 
+type Holder = RefChange['entity'];
+
+/** What one of them holds, with its ids replaced. */
+const swapIn = (entity: Holder, value: unknown, remap: Remap): unknown => (
+  entity === 'automation' ? remapRule(value as RuleDefinition, remap).value
+    : entity === 'view' ? remapFilters(value as Filters, remap).value
+      : [...new Set((value as unknown[]).map((id) => remap('label', String(id)) ?? id))]
+);
+
 /** Every rule, button, saved view and template of a workspace, with the part of it that holds ids. */
-function holders(workspaceId: string): { entity: RefChange['entity']; row: Row; value: unknown; swap: (remap: Remap) => unknown }[] {
+function holders(workspaceId: string): { entity: Holder; row: Row; value: unknown }[] {
   const read = (raw: unknown): unknown => { try { return JSON.parse(String(raw)); } catch { return null; } };
   const live = (table: string) => all<Row>(`SELECT * FROM ${table} WHERE workspace_id = ? AND deleted_at IS NULL`, workspaceId);
+  const held = (entity: Holder, table: string, part: (row: Row) => unknown) => live(table).flatMap((row) => {
+    const value = part(row);
+    return value ? [{ entity, row, value }] : [];
+  });
   return [
-    ...live('automations').flatMap((row) => {
-      const definition = definitionOf(row);
-      return definition ? [{ entity: 'automation' as const, row, value: definition, swap: (remap: Remap) => remapRule(definition, remap).value }] : [];
-    }),
-    ...live('views').flatMap((row) => {
-      const filters = read(row.filters) as Filters | null;
-      return filters ? [{ entity: 'view' as const, row, value: filters, swap: (remap: Remap) => remapFilters(filters, remap).value }] : [];
-    }),
-    ...live('templates').flatMap((row) => {
-      const labels = read(row.labels);
-      return Array.isArray(labels)
-        ? [{ entity: 'template' as const, row, value: labels, swap: (remap: Remap) => [...new Set(labels.map((id) => remap('label', String(id)) ?? id))] }]
-        : [];
-    }),
+    ...held('automation', 'automations', definitionOf),
+    ...held('view', 'views', (row) => read(row.filters)),
+    ...held('template', 'templates', (row) => { const labels = read(row.labels); return Array.isArray(labels) ? labels : null; }),
   ];
 }
 
@@ -343,8 +352,8 @@ export function replaceRefs(
   { same = false, by, only }: { same?: boolean; by?: string; only?: (entity: RefChange['entity'], row: Row, after: unknown) => boolean } = {},
 ): RefChange[] {
   const changes: RefChange[] = [];
-  for (const { entity, row, value, swap } of holders(workspaceId)) {
-    const swapped = swap((kind, id) => remap(kind, id) ?? id);
+  for (const { entity, row, value } of holders(workspaceId)) {
+    const swapped = swapIn(entity, value, (kind, id) => remap(kind, id) ?? id);
     if (alike(swapped, value)) continue;
     const after = entity === 'automation'
       ? carried(value as RuleDefinition, swapped as RuleDefinition, (row.project_id as string | null) ?? null, same) : swapped;
@@ -355,23 +364,48 @@ export function replaceRefs(
   return changes;
 }
 
+/** Everything of one kind that one of them names. */
+function idsIn(entity: Holder, value: unknown, kind: RefKind): string[] {
+  const ids: string[] = [];
+  swapIn(entity, value, (at, id) => { if (at === kind) ids.push(id); return id; });
+  return ids;
+}
+
+/** One label that was made of several, taken apart again. */
+export interface Apart {
+  label: string;
+  /** This project's own part of it, or the label itself where it had none. */
+  own: (projectId: string) => string;
+  /** All its parts. */
+  parts: readonly string[];
+  /** What everybody may read of them: for something new that is about no project in particular. */
+  open: readonly string[];
+  /** Whether the merge made it. What has been written since then can mean nothing else by it. */
+  made: boolean;
+}
+
 /**
  * The way back. A row that still says what the change made of it says what it
- * said before; in one somebody has edited since, only the id is swapped again,
- * for whatever `own` names in that row's project.
+ * said before. In one somebody has edited since, or written since, only the
+ * label is swapped again: for the project's own, and in one that is about no
+ * project for what it had named. A rule goes by the name and needs one of them;
+ * a view finds a label by its id and needs them all.
  */
-export function putRefsBack(workspaceId: string, changes: RefChange[], remapIn: (row: Row) => Remap, opts: RefWrite): number {
+export function putRefsBack(workspaceId: string, changes: RefChange[], { label, own, parts, open, made }: Apart, opts: RefWrite): number {
   const known = new Map(changes.map((change) => [`${change.entity}:${change.id}`, change]));
   let put = 0;
-  for (const { entity, row, value, swap } of holders(workspaceId)) {
+  for (const { entity, row, value } of holders(workspaceId)) {
     const change = known.get(`${entity}:${row.id}`);
-    if (!change) continue;
+    if ((!change && !made) || !idsIn(entity, value, 'label').includes(label)) continue;
     const said = entity === 'automation' ? (definition: unknown) => bare(definition as RuleDefinition) : (held: unknown) => held;
     const swapped = () => {
-      const next = swap(remapIn(row));
-      return entity === 'automation' ? carried(value as RuleDefinition, next as RuleDefinition, (row.project_id as string | null) ?? null) : next;
+      const had = change ? idsIn(entity, change.before, 'label').filter((id) => id === label || parts.includes(id)) : [];
+      const to = row.project_id ? [own(String(row.project_id))] : had.length ? had : entity === 'view' ? open : [label];
+      if (entity === 'view' && to.length) return spread(value as Filters, label, to);
+      const next = swapIn(entity, value, (kind, id) => (kind === 'label' && id === label ? to[0] ?? id : id));
+      return entity === 'automation' ? carried(value as RuleDefinition, next as RuleDefinition, (row.project_id as string | null) ?? null, true) : next;
     };
-    const next = alike(said(value), said(change.after)) ? change.before : swapped();
+    const next = change && alike(said(value), said(change.after)) ? change.before : swapped();
     if (alike(said(next), said(value))) continue;
     writeRef(entity, row, next, opts, true);
     put++;
@@ -379,12 +413,18 @@ export function putRefsBack(workspaceId: string, changes: RefChange[], remapIn: 
   return put;
 }
 
+/** A view's labels, with several in the place of one. */
+function spread(filters: Filters, label: string, to: readonly string[]): Filters {
+  const each = (ids: string[] | undefined) => ids && [...new Set(ids.flatMap((id) => (id === label ? to : [id])))];
+  return {
+    ...filters, ...(filters.label ? { label: each(filters.label) } : {}),
+    ...(filters.not?.label ? { not: { ...filters.not, label: each(filters.not.label) } } : {}),
+  };
+}
+
 /** Whether anything at all still names this. */
-export const namesRef = (workspaceId: string, kind: RefKind, id: string): boolean => holders(workspaceId).some(({ swap }) => {
-  let found = false;
-  swap((at, one) => { found ||= at === kind && one === id; return one; });
-  return found;
-});
+export const namesRef = (workspaceId: string, kind: RefKind, id: string): boolean =>
+  holders(workspaceId).some(({ entity, value }) => idsIn(entity, value, kind).includes(id));
 
 /** A rule saved again without being changed is let in wherever it was. */
 function keepLetIn(rule: Row, savedAt: number): void {

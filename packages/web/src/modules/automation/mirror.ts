@@ -8,9 +8,9 @@
  */
 import {
   missingFor, refuses,
-  definitionOf, isDoneGroup, labelApplies, meetsAny, relocate, sameName, widen,
+  definitionOf, isDoneGroup, labelApplies, meetsAny, relocate, respell, sameName, widen,
   type Automation, type Filters, type Label, type NameOf, type PlanContext, type ProjectVocabulary, type Recipient, type RefKind,
-  type RuleDefinition, type Scoped, type State, type Task,
+  type RuleDefinition, type RuleFacts, type Scoped, type State, type Task,
 } from '@kolibri/shared';
 import { byId, list, tables } from '../../kernel/sync/store';
 import { byOrder, followsParent } from '../../kernel/sync/mutations';
@@ -29,16 +29,15 @@ export const namesOf = (definition?: RuleDefinition | null): NameOf => (kind, id
   return row?.name ?? definition?.names?.[id];
 };
 
-/** For `problemsOf`: whether an id points at something, and whether that is gone. */
-export function look(kind: RefKind, id: string): { gone?: boolean; hidden?: boolean } | undefined {
+/** For `problemsOf`: whether an id points at something, where that is, and whether it is gone. `lookFor` on the server. */
+export const look: NonNullable<RuleFacts['look']> = (kind, id, name) => {
   const row = tables[TABLE[kind]].get(id) as { deleted_at?: number | null; archived?: number; project_id?: string | null } | undefined;
+  const gone = !row || !!row.deleted_at || (kind === 'template' && !!row.archived);
+  if (gone && name && (kind === 'state' || kind === 'label') && list(kind, (one) => sameName(one.name, name)).length) return { gone, named: true };
   if (!row) return undefined;
-  const project = kind === 'project' ? id : row.project_id;
-  return {
-    gone: !!row.deleted_at || (kind === 'template' && !!row.archived),
-    hidden: !!project && tables.project.get(project)?.visibility === 'private',
-  };
-}
+  const project = kind === 'project' ? id : row.project_id ?? null;
+  return { gone, project, hidden: !!project && tables.project.get(project)?.visibility === 'private' };
+};
 
 export const readRule = (row: Automation): RuleDefinition | null => definitionOf(row);
 
@@ -90,11 +89,26 @@ function labelIn(projectId: string, labelId: string, names: RuleDefinition['name
   return (name && labelsIn(projectId).find((row) => sameName(row.name, name))?.id) || null;
 }
 
+/**
+ * A definition with the columns and labels that are there where it is to
+ * apply: one project's own by the same name, or, for every project, the one of
+ * each name that the menus offer. What has no namesake stays, and is said to be
+ * missing.
+ */
+export const inScope = (definition: RuleDefinition, projectId: string | null): RuleDefinition => respell(definition, projectId, (kind, id, home) => {
+  if (home) return (kind === 'state' ? columnIn : labelIn)(home, id, definition.names);
+  const name = definition.names?.[id] ?? tables[kind].get(id)?.name;
+  return (kind === 'state' ? columnsFor(null) : labelsFor(null)).find((row) => sameName(row.name, name))?.id ?? null;
+});
+
 /* ----------------------------------------------------------------- matching */
 
+/** Every label of that name, and not only the first: see `spellFor` in the server's `facts.ts`. */
 const spellFor = (projectId: string, filters: Filters, names: RuleDefinition['names']): Filters => widen(filters, (kind, id) => {
-  const here = kind === 'state' ? columnIn(projectId, id, names) : labelIn(projectId, id, names);
-  return here ? [here] : [];
+  const column = kind === 'state' ? columnIn(projectId, id, names) : null;
+  if (kind === 'state') return column ? [column] : [];
+  const name = names?.[id] ?? tables.label.get(id)?.name;
+  return labelsIn(projectId).filter((row) => row.id === id || sameName(row.name, name)).map((row) => row.id);
 });
 
 /**

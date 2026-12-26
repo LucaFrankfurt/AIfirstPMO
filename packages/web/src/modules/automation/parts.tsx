@@ -1,7 +1,7 @@
 /** The controls every part of a rule is made of: who, which columns, which labels, and a text with names in it. */
 import { useRef } from 'react';
 import {
-  placeholdersFor, STATE_GROUPS, triggerSpec, type ID, type Recipient, type RuleProblem, type RuleWhen, type StateGroup, type WorkspaceRole,
+  placeholdersFor, STATE_GROUPS, triggerSpec, type ID, type Recipient, type RefKind, type RuleProblem, type RuleWhen, type StateGroup, type WorkspaceRole,
 } from '@kolibri/shared';
 import { list, useQuery } from '../../kernel/sync/store';
 import { useMembers } from '../../kernel/identity/session';
@@ -31,7 +31,9 @@ export function Chosen({ label, onRemove }: { label: string; onRemove: () => voi
 export function Problems({ problems }: { problems: RuleProblem[] }) {
   const t = useT();
   if (!problems.length) return null;
+  const names = namesOf();
   const said = [...new Set(problems.map((problem) => t(`rule.problem.${problem.code}` as TranslationKey, {
+    name: (problem.id && names(problem.what as RefKind, problem.id)) || '',
     what: problem.what ? (problem.code === 'gone' || problem.code === 'foreign' ? t(`rule.kind.${problem.what}` as TranslationKey) : `{${problem.what}}`) : '',
   })))];
   return <p role="alert" className="mb-0 mt-1.5 text-label text-danger">{said.join(' ')}</p>;
@@ -153,9 +155,10 @@ export function Labels({ projectId, ids, onChange, label, none }: {
 }) {
   const t = useT();
   const labels = useQuery(() => labelsFor(projectId), [projectId]);
+  const names = namesOf();
   return <Things ids={ids} onChange={onChange} label={label} options={[
     ...labels.map((row) => ({ id: row.id, label: row.name })), ...(none ? [{ id: '', label: t('rule.none') }] : []),
-  ]} missing={t('rule.kind.label')} />;
+  ]} missing={(id) => names('label', id) ?? t('rule.kind.label')} />;
 }
 
 /** Any number of things from a list, by name. */
@@ -164,13 +167,13 @@ export function Things({ ids, options, onChange, label, missing }: {
   options: { id: string; label: string }[];
   onChange: (ids: string[]) => void;
   label: string;
-  /** What to call one that is not in the list any more. */
-  missing: string;
+  /** What to call one that is not in the list: deleted, or another project's. */
+  missing: string | ((id: string) => string);
 }) {
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
       {ids.map((id) => (
-        <Chosen key={id} label={options.find((option) => option.id === id)?.label ?? missing} onRemove={() => onChange(ids.filter((one) => one !== id))} />
+        <Chosen key={id} label={options.find((option) => option.id === id)?.label ?? (typeof missing === 'string' ? missing : missing(id))} onRemove={() => onChange(ids.filter((one) => one !== id))} />
       ))}
       <MenuButton
         size="sm" label={label} search={options.length > 8}

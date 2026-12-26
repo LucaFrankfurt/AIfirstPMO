@@ -9,7 +9,7 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import {
-  actionsFor, problemsOf, pushesBack, RULE_VERSION, subjectOf, triggerSpec,
+  actionsFor, isMissing, problemsOf, pushesBack, RULE_VERSION, subjectOf, triggerSpec,
   type RuleDefinition, type RuleProblem, type RuleWhen,
 } from '@kolibri/shared';
 import { byId, list, useQuery } from '../../kernel/sync/store';
@@ -22,7 +22,7 @@ import { Sheet, useDirty } from '../../kernel/design-system/ui/sheet';
 import { failure, useToast } from '../../kernel/design-system/ui/toast';
 import { cn } from '../../kernel/design-system/cn';
 import { Conditions } from './conditions';
-import { look, readRule, rulesIn } from './mirror';
+import { inScope, look, readRule, rulesIn } from './mirror';
 import { Problems } from './parts';
 import { LastCallContext, useSample } from './samples';
 import { saveRule, tryRule, type RuleDraft } from './requests';
@@ -53,11 +53,14 @@ export function RuleEditor({ ruleId, seed, onClose, onDelete }: {
   const admin = useRunsWorkspace();
   const [existing] = useState(() => (ruleId ? byId('automation', ruleId) : undefined));
   const [base, setBase] = useState<number | null>(existing?.saved_at ?? null);
-  const [draft, setDraft] = useState(() => ({
-    name: existing?.name ?? seed?.name ?? '',
-    project_id: (existing ? existing.project_id : seed?.project_id ?? null) ?? null,
-    definition: (existing ? readRule(existing) : seed?.definition) ?? BLANK,
-  }));
+  const [draft, setDraft] = useState(() => {
+    const project_id = (existing ? existing.project_id : seed?.project_id ?? null) ?? null;
+    return {
+      name: existing?.name ?? seed?.name ?? '', project_id,
+      // In a rule for every project a column stands for its name, so the one it was picked from may be gone.
+      definition: inScope((existing ? readRule(existing) : seed?.definition) ?? BLANK, project_id),
+    };
+  });
   const [asked, setAsked] = useState(false);
   const [refused, setRefused] = useState<RuleProblem[]>([]);
   const [busy, setBusy] = useState(false);
@@ -74,7 +77,8 @@ export function RuleEditor({ ruleId, seed, onClose, onDelete }: {
   // Asked of the draft as it stands: a line with nothing chosen is a question
   // still open, and the sentence below reads the rule without it.
   const found = useMemo(() => problemsOf(draft.definition, { project: draft.project_id, admin, look }), [draft.definition, draft.project_id, admin]);
-  const problems = asked ? (found.length ? found : refused) : [];
+  // What is not filled in waits for somebody to press Save. What is not there does not: nothing about it is still to be done.
+  const problems = asked ? (found.length ? found : refused) : found.filter(isMissing);
   const task = subjectOf(when) === 'task';
   const button = when.on === 'button';
   const lastCall = useSample(when.on === 'call' ? when.hook : '');
@@ -90,6 +94,12 @@ export function RuleEditor({ ruleId, seed, onClose, onDelete }: {
   const setWhen = (next: RuleWhen) => {
     const possible = new Set(actionsFor(next).map((spec) => spec.do));
     change({ when: next, if: subjectOf(next) === 'task' ? draft.definition.if : [], then: next.on === when.on ? draft.definition.then : draft.definition.then.filter((step) => step.do === 'set' || possible.has(step.do)) });
+  };
+
+  /** Its columns and labels go along by name. One with no namesake there stays and is said, so that choosing the old project again finds it. */
+  const setProject = (project_id: string | null) => {
+    setRefused([]);
+    setDraft((now) => ({ ...now, project_id, definition: inScope(now.definition, project_id) }));
   };
 
   const save = async () => {
@@ -139,7 +149,7 @@ export function RuleEditor({ ruleId, seed, onClose, onDelete }: {
         </div>
         <div className={formField}>
           <label htmlFor="rule-project">{t('rule.scope')}</label>
-          <Select id="rule-project" value={draft.project_id ?? ''} onChange={(event) => setDraft({ ...draft, project_id: event.target.value || null })}>
+          <Select id="rule-project" value={draft.project_id ?? ''} onChange={(event) => setProject(event.target.value || null)}>
             <option value="">{t('rule.everyProject')}</option>
             {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
           </Select>
