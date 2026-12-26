@@ -101,14 +101,20 @@ export function useVisibleTasks(tasks: Task[], view: ViewConfig): Task[] {
 /** Nothing to show: either there is nothing, or the filters hid it — never the one dressed as the other (UX-12). */
 function NoTasks({ tasks, view, onChange }: { tasks: Task[]; view: ViewConfig; onChange?: (next: ViewConfig) => void }) {
   const t = useT();
-  const hidden = hiddenBehind(tasks);
-  if (!hidden) return <Empty icon="list" title={t('view.emptyTitle')} hint={t('view.emptyHint')} guide="views" />;
+  const { filtered, finished } = hiddenBehind(tasks);
+  if (!filtered && !finished) return <Empty icon="list" title={t('view.emptyTitle')} hint={t('view.emptyHint')} guide="views" />;
   return (
     <Empty
       icon="search"
-      title={t('view.hiddenByFilters', { count: hidden })}
+      // Two ways of hiding with a button each. One button undid both, so
+      // clearing a search on a list of open work filled it with finished work
+      // for good; and `is: done` there was "hidden by filters", which it is not.
+      title={finished ? t('view.hiddenFinished', { count: finished }) : t('view.hiddenByFilters', { count: filtered })}
       action={onChange && (
-        <Button size="sm" onClick={() => onChange({ ...view, filters: {}, showDone: true })}>{t('view.clearFilters')}</Button>
+        <div className="flex flex-wrap justify-center gap-2">
+          {finished > 0 && <Button size="sm" onClick={() => onChange({ ...view, showDone: true })}>{t('view.showCompleted')}</Button>}
+          {filtered > 0 && <Button size="sm" onClick={() => onChange({ ...view, filters: {} })}>{t('view.clearFilters')}</Button>}
+        </div>
       )}
     />
   );
@@ -610,6 +616,12 @@ export function BoardView({
   // why the same test gates reordering.
   const grouping = view.groupBy === 'none' ? 'state' : view.groupBy;
   const ownColumns = canWrite && !!projectId && grouping === 'state';
+  /**
+   * Whether a card has a place in its column. Only an order made by hand has
+   * places in it: in any other the card stands where its date or its priority
+   * puts it, and a line drawn between two cards promised a gap it never got.
+   */
+  const placed = view.orderBy === 'manual';
 
   /**
    * What a column comes to for this card. Across projects one column stands for
@@ -629,6 +641,7 @@ export function BoardView({
    * `at` is the index it should land on among the column's other cards. A drop
    * used to append to the end regardless of where the card was released, which
    * is fine for a triage board and wrong for any board people order by hand.
+   * On a board sorted by something else there is no position to give.
    */
   const drop = (groupId: string, dropped?: Task, at?: number) => {
     const task = dropped ?? (dragId ? byId('task', dragId) : undefined);
@@ -652,9 +665,9 @@ export function BoardView({
     }
     const others = (column?.tasks ?? []).filter((other) => other.id !== task.id);
     const index = at === undefined ? others.length : Math.max(0, Math.min(at, others.length));
-    const patch: Record<string, unknown> = {
-      sort_order: orderKey(others[index - 1]?.sort_order ?? null, others[index]?.sort_order ?? null),
-    };
+    const patch: Record<string, unknown> = placed
+      ? { sort_order: orderKey(others[index - 1]?.sort_order ?? null, others[index]?.sort_order ?? null) }
+      : {};
     if (view.groupBy === 'state' || view.groupBy === 'none') patch.state_id = own;
     if (view.groupBy === 'priority') patch.priority = groupId;
     // The three columns that name a day set it. "Late", "After that" and
@@ -736,6 +749,7 @@ export function BoardView({
               return;
             }
             setOverColumn(group.id);
+            if (!placed) return;
             // Which gap the pointer is nearest: measure the cards rather than
             // guess, so the line is where the card will actually go.
             const cards = [...event.currentTarget.querySelectorAll('.task-card')] as HTMLElement[];
@@ -1204,7 +1218,7 @@ export function TableView({
 /* -------------------------------------------------------------- dispatcher */
 
 
-export function TaskViews(props: {
+export function TaskViews({ selection, ...rest }: {
   tasks: Task[];
   view: ViewConfig;
   onOpen: (task: Task) => void;
@@ -1217,6 +1231,9 @@ export function TaskViews(props: {
   onChange?: (next: ViewConfig) => void;
   selection?: Selection;
 }) {
+  // Ticking a row leads to the bar of changes, and nowhere for whoever may not make them.
+  const canWrite = useCanWrite();
+  const props = { ...rest, selection: canWrite ? selection : undefined };
   // The board and the calendar have no room for a checkbox column and no row
   // to put one in; selecting there is a different gesture, not a smaller one.
   if (props.view.layout === 'board') return <BoardView {...props} />;

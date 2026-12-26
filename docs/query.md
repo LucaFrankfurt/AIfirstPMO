@@ -198,3 +198,9 @@ A name is printed only where it reads back as exactly what is in the filter. Whe
 one and only one of them is meant, the project's key or the person's address stands there, and an id
 where there is neither. Words that would read as a filter come back as the words they are: a view
 saved with the search `Waiting : customer` shows `Waiting ":" customer`.
+
+### Finished work
+
+Whether finished work is in a list is not part of the filter. It is a switch of the view, off on *All
+work*. So `is: done` there finds nothing to show, and the empty list says how many finished tasks it
+left out and offers to show them.

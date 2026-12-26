@@ -28,7 +28,7 @@ const { tasksMatching, readFilters } = await import('../../server/src/modules/wo
 const { addDays, dashboardTileSpec, parseQuery, printQuery, todayIn, WORK_LISTS, workList } = await import('@kolibri/shared') as any;
 const store = await import('../src/kernel/sync/store');
 const sync = await import('../src/kernel/sync/sync');
-const { asks, visibleTasks, waitingOnOthers, workListTasks, workOf } = await import('../src/modules/work/visible');
+const { asks, hiddenBehind, visibleTasks, waitingOnOthers, workListTasks, workOf } = await import('../src/modules/work/visible');
 
 const DAY = 86_400_000;
 let w = '';
@@ -166,7 +166,7 @@ describe('the ready lists', () => {
   it('leave out what has been put away and what this person cannot open', () => {
     const projects = new Set(workOf(w).map((task) => task.project_id));
     assert.deepEqual([...projects].sort(), ['p-app', 'p-web']);
-    assert.ok(workOf(w, 'p-old').length > 0, 'the archived one is there for whoever names it');
+    assert.ok(workOf(w, ['p-old']).length > 0, 'the archived one is there for whoever names it');
   });
 
   it('call blocked what waits for something open that this person can see', () => {
@@ -199,6 +199,19 @@ describe('the ready lists', () => {
     } finally {
       await directFetch(`${net.base}/api/projects/${later.id}`, { method: 'DELETE', headers: { cookie: net.cookie } });
       await sync.pull();
+    }
+  });
+
+  it('are the same on a tile narrowed to a project and on the screen it opens, also once that project is put away', async () => {
+    for (const project of ['p-app', 'p-old']) {
+      for (const list of WORK_LISTS) {
+        const filters = { ...workList(list), project: [project] };
+        const tile = ids(workListTasks(list, w, project));
+        assert.ok(tile.length > 0 || list === 'blocked', `${list} of ${project}`);
+        assert.deepEqual(ids(visibleTasks(workOf(w, filters.project), { filters, showDone: false, orderBy: 'quiet' })), tile, `${list} of ${project}: the screen`);
+        assert.deepEqual(ids(tasksMatching({ workspaceId: w, reader: ada, filters: readFilters(JSON.stringify(filters)), limit: 2000 })), tile, 'a view saved there');
+        assert.deepEqual(ids(await tool('list_tasks', { query: `${printQuery(filters, vocabulary())} AND ${OPEN}`, limit: 200 })), tile, printQuery(filters, vocabulary()));
+      }
     }
   });
 
@@ -277,5 +290,26 @@ describe('the filter language over MCP', () => {
     const parents = await tool('list_tasks', { query: 'subtasks = open AND project = WEB', limit: 200 });
     assert.ok(parents.length > 0);
     for (const row of parents) assert.ok(store.list('task', (task) => task.parent_id === row.id).length);
+  });
+});
+
+describe('an empty list', () => {
+  const left = (filters: Record<string, unknown>, showDone = false) => {
+    const shown = visibleTasks(workOf(w), { filters, showDone, orderBy: 'manual' });
+    assert.equal(shown.length, 0, JSON.stringify(filters));
+    return hiddenBehind(shown);
+  };
+  const all = (showDone: boolean) => visibleTasks(workOf(w), { filters: {}, showDone, orderBy: 'manual' }).length;
+
+  it('counts what clearing the filters would bring back, and that is no finished work where it is left out', () => {
+    assert.deepEqual(left({ text: 'nowhere' }), { filtered: all(false), finished: 0 });
+    assert.deepEqual(left({ text: 'nowhere' }, true), { filtered: all(true), finished: 0 });
+  });
+
+  it('knows when the filters ask for finished work that the list leaves out', () => {
+    const done = all(true) - all(false);
+    assert.ok(done > 0);
+    assert.deepEqual(left({ group: ['completed'] }), { filtered: all(false), finished: done });
+    assert.deepEqual(left({ state: ['p-web-3', 'p-web-4'], project: ['p-web'] }).finished, visibleTasks(workOf(w), { filters: { state: ['p-web-3', 'p-web-4'] }, showDone: true, orderBy: 'manual' }).length);
   });
 });

@@ -94,9 +94,19 @@ export function AllWork() {
     };
   };
   const [view, show] = useState<ViewConfig>(() => ({ ...kept(), ...asked() }));
-  const setView = (next: ViewConfig) => {
+  const keep = (next: ViewConfig) => {
     show(next);
     try { localStorage.setItem(KEPT, JSON.stringify(next)); } catch { /* private window: it lasts as long as the tab */ }
+  };
+  /**
+   * What the reader changes is theirs, and the address no longer says what is
+   * on the screen. Left standing, `?list=overdue` won over it on every reload
+   * and on every way back, and took away what had been added to the tab.
+   */
+  const setView = (next: ViewConfig) => {
+    keep(next);
+    if (!asked() || (next.filters === view.filters && next.showDone === view.showDone)) return;
+    setParams((now) => { for (const key of ['list', 'q', 'project']) now.delete(key); return now; }, { replace: true });
   };
   const link = params.toString();
   useEffect(() => {
@@ -106,7 +116,8 @@ export function AllWork() {
   }, [link, me]);
 
   const all = useQuery(() => workOf(workspaceId), [workspaceId]);
-  const visible = useVisibleTasks(all, view);
+  const named = view.filters.project;
+  const visible = useVisibleTasks(useQuery(() => workOf(workspaceId, named), [workspaceId, named]), view);
   const counts = useQuery(
     () => Object.fromEntries(WORK_LISTS.map((one) => [one, visibleTasks(all, { ...START, filters: workList(one) }).length])),
     [all, today(), minute],
@@ -116,7 +127,7 @@ export function AllWork() {
   const active = WORK_LISTS.find((one) => asks(view.filters, workList(one)));
   const strip = useTabStrip(active ?? 'all');
   const press = (one: WorkList | null) => {
-    setView({ ...view, filters: one ? workList(one) : {}, showDone: false });
+    keep({ ...view, filters: one ? workList(one) : {}, showDone: false });
     setParams(one ? { list: one } : {}, { replace: true });
     selection.clear();
   };

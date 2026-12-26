@@ -24,9 +24,21 @@ const SORTERS: Record<ViewConfig['orderBy'], (a: Task, b: Task) => number> = {
   title: (a, b) => a.title.localeCompare(b.title),
 };
 
-/** How many live tasks the filters dropped from a list `visibleTasks` returned — read by the empty state. */
-const HIDDEN = new WeakMap<Task[], number>();
-export const hiddenBehind = (tasks: Task[]): number => HIDDEN.get(tasks) ?? 0;
+/** What a list does not show, by what kept it out. */
+export interface Hidden {
+  /** The filters. Taking them away brings these back. */
+  filtered: number;
+  /** Being finished, on a list that leaves finished work out. The filters ask for these. */
+  finished: number;
+}
+
+/**
+ * What a list `visibleTasks` returned left out — read by the empty state, and
+ * worked out only when it asks: nobody else does, and it means putting the
+ * whole question to every finished task as well.
+ */
+const HIDDEN = new WeakMap<Task[], () => Hidden>();
+export const hiddenBehind = (tasks: Task[]): Hidden => HIDDEN.get(tasks)?.() ?? { filtered: 0, finished: 0 };
 
 const finished = (task: Task): boolean => isDoneGroup(byId('state', task.state_id)?.group_key);
 
@@ -41,7 +53,11 @@ export function visibleTasks(tasks: Task[], view: Pick<ViewConfig, 'filters' | '
   const inView = viewFilter(view.filters, viewLookup());
   const shown = tasks.filter((task) => !task.archived && (view.showDone || !finished(task)) && inView(task));
   const sorted = shown.sort(SORTERS[view.orderBy] ?? byOrder);
-  HIDDEN.set(sorted, tasks.filter((task) => !task.archived).length - sorted.length);
+  HIDDEN.set(sorted, () => {
+    const live = tasks.filter((task) => !task.archived);
+    const over = view.showDone ? [] : live.filter(finished);
+    return { filtered: live.length - over.length - sorted.length, finished: over.filter(inView).length };
+  });
   return sorted;
 }
 
@@ -51,16 +67,18 @@ export function visibleTasks(tasks: Task[], view: Pick<ViewConfig, 'filters' | '
  *
  * Without the archived ones. A project that has been put away took its open
  * tasks with it, and a list to clean up from that shows them for ever is one
- * nobody gets to the end of. The server leaves the same ones out.
+ * nobody gets to the end of. Unless somebody `named` it: a filter or a tile that
+ * asks for exactly that project is answered. The server draws the same line.
  */
-export function workOf(workspaceId: string, projectId?: string | null): Task[] {
+export function workOf(workspaceId: string, named: readonly string[] = []): Task[] {
   return list('task', (task) => task.workspace_id === workspaceId && !task.archived
-    && (projectId ? task.project_id === projectId : !byId('project', task.project_id)?.archived));
+    && (named.includes(task.project_id) || !byId('project', task.project_id)?.archived));
 }
 
-/** One ready list, in the order a tile shows it and an assistant is answered. */
+/** One ready list, in the order a tile shows it and an assistant is answered; of one project, the filter *All work* opens with for it. */
 export function workListTasks(one: WorkList, workspaceId: string, projectId?: string | null): Task[] {
-  return visibleTasks(workOf(workspaceId, projectId), { filters: workList(one), showDone: false, orderBy: 'quiet' })
+  const project = projectId ? [projectId] : undefined;
+  return visibleTasks(workOf(workspaceId, project), { filters: { ...workList(one), ...(project && { project }) }, showDone: false, orderBy: 'quiet' })
     .sort(one === 'overdue' ? byDueDate : byUntouched);
 }
 

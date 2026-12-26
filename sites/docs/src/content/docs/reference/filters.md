@@ -65,6 +65,10 @@ label that is really called *None* goes in quotes: `label = "None"`.
 A name means everything that is called that, in every project. Capitals and accents make no
 difference.
 
+**Finished work is a switch of the view**, not part of the filter. On *All work* it is off, so
+`is: done` there shows an empty list that says how many finished tasks were left out and offers to
+show them.
+
 ## What it deliberately cannot do
 
 A filter is a conjunction of *is one of* and *is not one of*. That is what a saved view stores,
