@@ -131,8 +131,8 @@ export function registerMailboxRoutes(router: Router): void {
     if (!project || !canSeeProject(auth.userId, String(project.id))) throw notFound('No such project');
     const task = fileMailAsTask(message, {
       projectId: String(project.id), title: body.title,
-      assignees: Array.isArray(body.assignees) ? body.assignees.map(String).filter((id) => canSeeProject(id, String(project.id))) : [],
-    }, { workspaceId, actorId: auth.userId, hlc: serverClock.now() });
+      assignees: Array.isArray(body.assignees) ? body.assignees.map(String) : [],
+    }, { workspaceId, actorId: auth.userId, hlc: serverClock.now(), ...(auth.tokenId ? { cause: { door: 'api' as const } } : {}) });
     return { task: serialize('task', task) };
   });
 

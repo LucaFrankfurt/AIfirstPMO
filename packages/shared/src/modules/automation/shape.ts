@@ -175,7 +175,7 @@ class Reader {
         do: action, project: this.maybeText(bag.project, `${at}.project`), title: text('title'), body: this.maybeText(bag.body, `${at}.body`),
         who: bag.who == null ? undefined : this.who(bag.who, `${at}.who`),
       });
-      case 'send': return clean({ do: action, hook: text('hook'), text: this.maybeText(bag.text, `${at}.text`) });
+      case 'send': return clean({ do: action, hook: text('hook'), text: this.maybeText(bag.text, `${at}.text`), leads: bag.leads === null ? null : this.maybeText(bag.leads, `${at}.leads`) });
       case 'set': return { do: action, patch: { ...this.bag(bag.patch, `${at}.patch`) } };
       default: throw new Wrong(`${at}.do`);
     }
@@ -205,8 +205,8 @@ function clean<T extends object>(value: T): T {
 }
 
 /**
- * Only what somebody said: without the names and the templates' targets the
- * server writes beside it. For telling whether two rules say the same.
+ * Only what somebody said: without the names, the templates' targets and the
+ * connections' addresses the server writes beside it. For telling whether two rules say the same.
  */
 export function bare(definition: RuleDefinition): RuleDefinition {
   const { names: _names, options, ...said } = definition;
@@ -215,9 +215,9 @@ export function bare(definition: RuleDefinition): RuleDefinition {
     // An option that is off and one nobody mentioned are the same option.
     options: Object.fromEntries(Object.entries(options ?? {}).filter(([, on]) => on)),
     then: said.then.map((step) => {
-      if (step.do !== 'file') return step;
-      const { target: _target, ...rest } = step;
-      return rest;
+      if (step.do === 'file') { const { target: _target, ...rest } = step; return rest; }
+      if (step.do === 'send') { const { leads: _leads, ...rest } = step; return rest; }
+      return step;
     }),
   };
 }

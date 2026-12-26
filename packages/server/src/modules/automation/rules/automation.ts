@@ -22,7 +22,7 @@ import { canSeeProject, isWorkspaceAdmin, type EntityRule, type WriteOpts } from
 import { guardTaskFields, mayMoveInto } from '../../work/rules/work.ts';
 import { settle } from '../clock.ts';
 import { definitionFor, FLAT } from '../engine.ts';
-import { columnIn, isOpen, lookFor } from '../facts.ts';
+import { columnIn, isOpen, lookFor, remember } from '../facts.ts';
 
 export const roleOf = (workspaceId: string, userId: string): string | null => (get<Row>(
   `SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ? AND deleted_at IS NULL`, workspaceId, userId,
@@ -97,6 +97,11 @@ export const ruleRules = {
       throw forbidden(existing.project_id ? 'That project is private' : 'A rule for the whole workspace is changed by whoever wrote it or an administrator');
     }
     if (opts.op === 'delete') return;
+    // An edit brings a deleted row back, and for a task that is the point. A rule
+    // would be back and on, under whoever saved it last, because a phone that was
+    // on a train sends the new name it had been given. Bringing one back is
+    // saving it: `restoreVersion`.
+    if (existing?.deleted_at) throw badRequest('This rule was deleted. Bring it back from “Deleted lately” first.');
     // Switched off because it could not work, or because whoever brought it
     // along may not have it run. Whoever switches it on is asked what they
     // would be asked if they had written it.
@@ -132,6 +137,9 @@ export const ruleRules = {
     if (!existing || touches(values, [...FLAT, 'project_id'], existing)) {
       stamp('saved_by', opts.actorId);
       stamp('saved_at', Date.now());
+      // What it had written down was for the readers of the project it was in.
+      const definition = existing?.definition && values.project_id !== undefined ? definitionFor({ ...existing, ...values } as Row) : null;
+      if (definition) values.definition = JSON.stringify(remember(definition, (values.project_id as string | null) ?? null));
     }
     if (Number(values.enabled ?? 0) === 1 && (!existing || !Number(existing.enabled))) {
       // It is theirs then, and runs with their role: that is what was missing.

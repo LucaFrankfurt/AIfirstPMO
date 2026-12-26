@@ -20,9 +20,9 @@ import { uid } from '../../kernel/platform/ids.ts';
 import { serverClock } from '../../kernel/write-path/bootstrap.ts';
 import { writeEntity } from '../../kernel/write-path/repo.ts';
 import { settle } from './clock.ts';
-import { lookFor, TABLES } from './facts.ts';
+import { lookFor, remember, TABLES } from './facts.ts';
 import { guardDefinition } from './rules/automation.ts';
-import { onWordOf, remember } from './save.ts';
+import { onWordOf } from './save.ts';
 
 /** A rule that came along switched off, and what it misses. */
 export interface LeftOff {

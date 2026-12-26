@@ -125,6 +125,12 @@ export interface EntityDef {
    */
   opensProject?: readonly string[];
   /**
+   * Keys inside a JSON column that the server wrote for itself, by the list in
+   * it whose entries carry them. No reader is sent them, and none has a use for
+   * them: a client saves the column whole and they are worked out again.
+   */
+  unsaid?: Readonly<Record<string, { list: string; keys: readonly string[] }>>;
+  /**
    * Writable by a guest, who may otherwise write nothing at all.
    *
    * Only for a row that is **entirely about the person writing it** and is not
@@ -838,6 +844,8 @@ export const ENTITIES = {
   },
   automation: {
     table: 'automations',
+    /** Where a template files and where a connection leads: not everybody's who reads the rule. */
+    unsaid: { definition: { list: 'then', keys: ['target', 'leads'] } },
     fields: [
       'workspace_id', 'project_id', 'name', 'enabled', 'trigger_kind', 'trigger_state_id',
       'trigger_days', 'action_kind', 'action_patch',

@@ -18,7 +18,7 @@ import { all, get, tx, type Row } from '../../kernel/platform/db/index.ts';
 import { badRequest, notFound } from '../../kernel/platform/http.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 import { createProject, serverClock } from '../../kernel/write-path/bootstrap.ts';
-import { coversProjectSql, parseIds, writeEntity } from '../../kernel/write-path/repo.ts';
+import { coversProjectSql, pageIsVisible, parseIds, writeEntity } from '../../kernel/write-path/repo.ts';
 
 export interface CopyOptions {
   name: string;
@@ -203,7 +203,10 @@ export function copyProject(
 
     if (include.pages) {
       // Parents before children, so a child's new parent id already exists.
-      const pages = all<Row>(`SELECT * FROM pages WHERE project_id = ? AND deleted_at IS NULL ORDER BY sort_order, created_at, id`, sourceId);
+      // The ones whoever copies can read: the copies are theirs, and a page somebody
+      // keeps to themselves would be open to them by that.
+      const pages = all<Row>(`SELECT * FROM pages WHERE project_id = ? AND deleted_at IS NULL ORDER BY sort_order, created_at, id`, sourceId)
+        .filter((page) => pageIsVisible(actorId, page));
       for (const row of inTreeOrder(pages)) {
         const id = uid();
         map.set(String(row.id), id);

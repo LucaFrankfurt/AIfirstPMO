@@ -200,7 +200,7 @@ export function registerExportRoutes(router: Router): void {
     if (!project) throw notFound('Project not found');
     if (!canSeeProject(auth.userId, project.id)) throw forbidden('That project is private');
 
-    const doc = exportProject(ctx.params.ws, String(project.id));
+    const doc = exportProject(ctx.params.ws, String(project.id), { readerId: auth.userId });
     await sendArchive(ctx.res, `${safe(String(project.key ?? project.name))}-${today()}.kolibri.zip`, doc, String(project.name));
     return undefined;
   });

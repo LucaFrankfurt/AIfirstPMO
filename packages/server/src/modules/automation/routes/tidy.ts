@@ -5,13 +5,13 @@
  * one, and the rules that name a column, a label or a template that is about
  * to be deleted are pointed at another.
  */
-import { definitionOf, remapFilters, remapRule, sameName, type Filters, type RefKind } from '@kolibri/shared';
+import { bare, remapFilters, remapRule, sameName, type Filters, type RefKind, type RuleDefinition } from '@kolibri/shared';
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
-import { badRequest, forbidden, notFound, readJson, type Ctx, type Router } from '../../../kernel/platform/http.ts';
+import { badRequest, forbidden, HttpError, notFound, readJson, type Ctx, type Router } from '../../../kernel/platform/http.ts';
 import { hasRole, requireAuth, requireWorkspace } from '../../../kernel/identity/auth.ts';
 import { canSeeProject, isWorkspaceAdmin, serialize } from '../../../kernel/write-path/repo.ts';
 import { TABLES } from '../facts.ts';
-import { mayEditRule } from '../rules/automation.ts';
+import { guardDefinition, mayEditRule } from '../rules/automation.ts';
 import { replaceRefs, type RefChange } from '../save.ts';
 import { replaceSame, sameRules, undoSame } from '../same.ts';
 
@@ -26,6 +26,16 @@ function admin(ctx: Ctx): string {
   const userId = writer(ctx);
   if (!isWorkspaceAdmin(ctx.params.ws, userId)) throw forbidden('Only an administrator can replace rules of several projects');
   return userId;
+}
+
+function savable(workspaceId: string, row: Row, userId: string, definition: RuleDefinition): boolean {
+  try {
+    guardDefinition(workspaceId, (row.project_id as string | null) ?? null, userId, definition);
+    return true;
+  } catch (error) {
+    if (error instanceof HttpError) return false;
+    throw error;
+  }
 }
 
 const ids = (value: unknown): string[] => (Array.isArray(value) ? value.map(String).slice(0, 500) : []);
@@ -87,13 +97,15 @@ export function registerRuleTidyRoutes(router: Router): void {
     const left: string[] = [];
     const swap = (a: unknown, b: unknown) => (at: RefKind, id: string): string => (at === kind && id === a ? String(b) : id);
     const changes = replaceRefs(ws, swap(from.id, to.id), { actorId: userId, system: true }, {
-      only: (entity, row) => {
+      by: userId,
+      only: (entity, row, after) => {
         if (only && !only.has(String(row.id))) return false;
         if (entity === 'automation') {
           // Named one by one, it is the way back: the first call decided it was about this column.
           if (!row.project_id && elsewhere && !only) return false;
-          if (mayEditRule(row, userId)) return true;
-          if (Number(row.enabled)) left.push(String(row.name));
+          // Theirs from here on, so it is asked what one they had written would be.
+          if (mayEditRule(row, userId) && savable(ws, row, userId, after as RuleDefinition)) return true;
+          if (Number(row.enabled) && (!row.project_id || canSeeProject(userId, String(row.project_id)))) left.push(String(row.name));
           return false;
         }
         if (row.project_id) return canSeeProject(userId, String(row.project_id));
@@ -103,9 +115,12 @@ export function registerRuleTidyRoutes(router: Router): void {
     // One that named both already cannot be told apart from one that named only the first.
     const backwards = swap(to.id, from.id);
     const reversible = ({ entity, before, after }: RefChange): boolean => {
-      const again = entity === 'automation' ? remapRule(definitionOf({ definition: after })!, backwards).value
-        : entity === 'view' ? remapFilters(after as Filters, backwards).value
-          : (after as string[]).map((id) => backwards('label', id));
+      // What it says, without the names written down beside it: those are looked up for whatever it names.
+      if (entity === 'automation') {
+        return JSON.stringify(bare(remapRule(after as RuleDefinition, backwards).value)) === JSON.stringify(bare(before as RuleDefinition));
+      }
+      const again = entity === 'view' ? remapFilters(after as Filters, backwards).value
+        : (after as string[]).map((id) => backwards('label', id));
       return JSON.stringify(again) === JSON.stringify(before);
     };
     return {

@@ -4405,6 +4405,8 @@ export const fr: Catalogue = {
   'rule.option.filed': 'Aussi pour les tâches créées par une autre règle',
   'rule.tryOn': 'Essayer sur une tâche',
   'rule.tryHint': 'Montre ce qui se passerait. Rien n’est modifié, personne n’est prévenu.',
+
+  'rule.tryAsks': 'Ce projet est privé. La règle n’y fait quelque chose que lorsqu’une personne du projet l’a laissée entrer.',
   'rule.tryCall': 'Essayer sur le dernier appel',
   'rule.tryCallNone': 'Il faut d’abord qu’un appel arrive.',
   'rule.holds': 'remplie',
@@ -4558,6 +4560,8 @@ export const fr: Catalogue = {
   'rule.press.shut': 'Vous ne pouvez rien déplacer vers {column}. Rien n’a été modifié.',
   'rule.problem.private': 'Une règle pour tous les projets est lisible par tous : elle ne peut rien nommer d’un projet privé.',
   'rule.skip.template_moved': 'le modèle va maintenant dans un autre projet : ouvrez la règle et enregistrez-la à nouveau',
+
+  'rule.skip.connection_moved': 'la connexion a maintenant une autre adresse : ouvrez la règle et enregistrez-la à nouveau',
   'rule.why.left': 'une autre règle avait déjà emmené la tâche ailleurs',
   'rule.why.not-found': 'cette tâche n’existe plus, ou le bouton n’est pas pour elle',
   'task.activityAlong': '{said}, avec {task}',

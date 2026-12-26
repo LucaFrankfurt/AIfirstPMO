@@ -4416,6 +4416,8 @@ export const en = {
   'rule.option.filed': 'Also for tasks another rule created',
   'rule.tryOn': 'Try it on a task',
   'rule.tryHint': 'Shows what would happen. Nothing is changed and nobody is told.',
+
+  'rule.tryAsks': 'This project is private. There it does something only once somebody in it has let the rule in.',
   'rule.tryCall': 'Try it on the last call',
   'rule.tryCallNone': 'For this, one call has to arrive first.',
   'rule.holds': 'holds',
@@ -4569,6 +4571,8 @@ export const en = {
   'rule.press.shut': 'You may not move work into {column}. Nothing was changed.',
   'rule.problem.private': 'Everybody can read a rule for every project, so it cannot name anything from a private one.',
   'rule.skip.template_moved': 'the template now goes into another project: open the rule and save it again',
+
+  'rule.skip.connection_moved': 'the connection now has another address: open the rule and save it again',
   'rule.why.left': 'another rule had already taken the task somewhere else',
   'rule.why.not-found': 'that task is not there any more, or the button is not for it',
   'task.activityAlong': '{said}, along with {task}',

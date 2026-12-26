@@ -19,7 +19,9 @@ import { all, get, run, tx, type Row } from '../../kernel/platform/db/index.ts';
 import { badRequest, forbidden, notFound } from '../../kernel/platform/http.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 import { serverClock } from '../../kernel/write-path/bootstrap.ts';
-import { canSeeProject, deleteEntity, isWorkspaceAdmin, parseIds, writeEntity, type WriteOpts } from '../../kernel/write-path/repo.ts';
+import {
+  canSeeProject, deleteEntity, isWorkspaceAdmin, pageIsVisible, parseIds, writeEntity, type WriteOpts,
+} from '../../kernel/write-path/repo.ts';
 
 /** What a rule, a saved view or a template held, before and after. */
 export interface RefChange {
@@ -85,7 +87,8 @@ function groupsFor(workspaceId: string, userId: string): { group: LabelGroup; ro
   const worn = { tasks: new Map<string, Set<string>>(), pages: new Map<string, Set<string>>() };
   for (const [, table] of WEARERS) {
     for (const row of wearers(table, workspaceId)) {
-      if (row.deleted_at || (row.project_id && !open(String(row.project_id)))) continue;
+      // Counted for whoever asks: one more page than they can find is somebody's own.
+      if (row.deleted_at || (row.project_id && !open(String(row.project_id))) || (table === 'pages' && !pageIsVisible(userId, get<Row>(`SELECT * FROM pages WHERE id = ?`, row.id)!))) continue;
       for (const id of parseIds(row.labels)) worn[table].set(id, (worn[table].get(id) ?? new Set()).add(String(row.id)));
     }
   }
@@ -201,7 +204,8 @@ export function mergeLabels(workspaceId: string, userId: string, wanted: { names
       `INSERT INTO label_merges (id, workspace_id, actor_id, snapshot, created_at) VALUES (?, ?, ?, ?, ?)`,
       id, workspaceId, userId, JSON.stringify(merged), Date.now(),
     );
-    const total = (what: 'tasks' | 'pages') => new Set(merged.flatMap((one) => Object.keys(one[what]))).size;
+    // The numbers of the preview, and not of everything it touched: the difference would be what they may not open.
+    const total = (what: 'tasks' | 'pages') => chosen.reduce((sum, { group }) => sum + group[what], 0);
     return { id, labels: merged.reduce((sum, one) => sum + one.from.length, 0), into: merged.length, tasks: total('tasks'), pages: total('pages') };
   });
 }

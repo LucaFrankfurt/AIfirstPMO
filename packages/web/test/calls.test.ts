@@ -105,7 +105,7 @@ describe('the starter for alerts', () => {
     assert.equal(when.hook, 'gr', 'the address named after a monitor, not the first one');
 
     const alert = (alertname: string, status: string) => ({ status, labels: { alertname }, annotations: { summary: 'less than 5 % free' }, generatorURL: 'https://grafana.example/1', fingerprint: alertname });
-    const read = entriesOf({ status: 'firing', alerts: [alert('DiskFull', 'firing'), alert('Slow', 'resolved')] }, when.key)
+    const read = entriesOf({ status: 'firing', alerts: [alert('DiskFull', 'firing'), alert('Slow', 'resolved')] }, when).entries
       .map((entry) => [fillText(step.title, {}, entry), fillText(step.body!, {}, entry), fits(entry, when.done!)]);
     assert.deepEqual(read, [
       ['DiskFull', 'less than 5 % free\n\nhttps://grafana.example/1', false],

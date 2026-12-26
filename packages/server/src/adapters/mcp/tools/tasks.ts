@@ -8,7 +8,7 @@ import {
 } from '@kolibri/shared';
 import { all, each, get, limitOf, type Row, tx } from '../../../kernel/platform/db/index.ts';
 import {
-  coversProjectSql, deleteEntity, parseIds, serialize, visibleProjectIds, visibleProjectsSql, writeEntity,
+  canSeeProject, coversProjectSql, deleteEntity, parseIds, serialize, visibleProjectIds, visibleProjectsSql, writeEntity,
 } from '../../../kernel/write-path/repo.ts';
 import { queryVocabulary, viewLookup } from '../../../modules/work/viewquery.ts';
 import { mergeMoves } from '../../../modules/automation/calls.ts';
@@ -47,6 +47,12 @@ function nobodyOn(tasks: Row[]): { note?: string } {
     note: `Nobody is on ${where.join('; ')}. Ask who takes ${open.length > 1 ? 'them' : 'it'}, then set \`assignees\` with update_task.`,
   };
 }
+
+/** A rule may have taken it on already, into a project whoever asked is not in. Then its key is all there is to say. */
+const carriedOff = (row: Row): Record<string, unknown> => ({ id: row.id, identifier: row.identifier, note: 'It is filed. A rule has taken it somewhere you cannot open.' });
+
+const filed = (rows: Row[], userId: string): Record<string, unknown>[] => rows.map((row) => (
+  canSeeProject(userId, String(row.project_id)) ? { ...taskView(row), ...nobodyOn([row]) } : carriedOff(row)));
 
 /** The four lists `my_work` splits somebody's open work into, and what others wait for them to look at. */
 const MY_WORK_LISTS = ['overdue', 'today', 'upcoming', 'unscheduled', 'review'] as const;
@@ -266,7 +272,8 @@ export const taskTools: ToolDef[] = [
           task.id, workspaceId, task.project_id, task.project_id,
         )
           .map((field) => ({ name: field.name, kind: field.kind, value: readFieldValue(field.kind, field.value) })),
-        subtasks: all<Row>(`SELECT * FROM tasks WHERE parent_id = ? AND deleted_at IS NULL`, task.id).map(taskView),
+        subtasks: all<Row>(`SELECT * FROM tasks WHERE parent_id = ? AND deleted_at IS NULL`, task.id)
+          .filter((part) => canSeeProject(ctx.auth.userId, String(part.project_id))).map(taskView),
         // Both directions, as the task detail shows them, and only far ends the caller may see.
         relations: [
           ...all<Row>(
@@ -351,7 +358,7 @@ export const taskTools: ToolDef[] = [
       const workspaceId = workspaceOf(args, ctx);
       requireWrite(ctx, workspaceId);
       const row = fileTask(args, workspaceId, ctx, str(args.project));
-      return { ...taskView(row), ...nobodyOn([row]) };
+      return filed([row], ctx.auth.userId)[0];
     },
   },
   {
@@ -436,7 +443,8 @@ export const taskTools: ToolDef[] = [
         }
       }));
 
-      return { created: rows.length, tasks: rows.map(taskView), ...nobodyOn(rows) };
+      const visible = rows.filter((row) => canSeeProject(ctx.auth.userId, String(row.project_id)));
+      return { created: rows.length, tasks: rows.map((row) => (visible.includes(row) ? taskView(row) : carriedOff(row))), ...nobodyOn(visible) };
     },
   },
   {

@@ -719,12 +719,17 @@ export function registerSyncRoutes(router: Router): void {
  * log would otherwise say whatever a device tells them to. One that is not
  * there is not a reason to lose the change, which is somebody's own.
  */
-function pressed(button: unknown, workspaceId: string, actorId: string): { cause?: Cause } {
+function pressed({ button, entity, entityId, patch }: Mutation, workspaceId: string, actorId: string): { cause?: Cause } {
   if (typeof button !== 'string') return {};
   // Not a rule's: the answer to a review, whose comment and move are told as one.
   if (button === SENT_BACK) return { cause: { door: 'person', ref: SENT_BACK } };
   const rule = get<Row>(`SELECT * FROM automations WHERE id = ? AND workspace_id = ?`, button, workspaceId);
-  const own = rule && definitionOf(rule)?.when.on === 'button' && (!rule.project_id || canSeeProject(actorId, String(rule.project_id)));
+  // Of the task's own project, or of the workspace: a button is offered nowhere
+  // else. One that was switched off since it was pressed on a train did press.
+  const task = entity === 'task' ? entityId : (patch as Row | undefined)?.task_id;
+  const at = task && get<Row>(`SELECT project_id FROM tasks WHERE id = ?`, String(task))?.project_id;
+  const own = rule && !rule.deleted_at && definitionOf(rule)?.when.on === 'button'
+    && (!rule.project_id || (rule.project_id === at && canSeeProject(actorId, String(rule.project_id))));
   return own ? { cause: { door: 'button', ref: String(rule.id), name: String(rule.name) } } : {};
 }
 
@@ -766,7 +771,7 @@ export function applyMutation(mutation: Mutation, workspaceId: string, actorId: 
       hlc,
       op: mutation.op === 'delete' ? 'delete' : 'upsert',
       origin: clientId,
-      ...pressed(mutation.button, workspaceId, actorId),
+      ...pressed(mutation, workspaceId, actorId),
     });
 
     // What the server settled goes back as it is, past `serializeFor` — so a

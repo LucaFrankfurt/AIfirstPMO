@@ -122,6 +122,10 @@ export function serialize(entity: EntityName, row: Row | undefined): Row | undef
       } catch {
         value = JSON.parse(JSON_DEFAULTS[field] ?? 'null');
       }
+      const unsaid = (def as { unsaid?: Record<string, { list: string; keys: readonly string[] }> }).unsaid?.[field];
+      if (unsaid && Array.isArray(value?.[unsaid.list])) {
+        value = { ...value, [unsaid.list]: value[unsaid.list].map((entry: Row) => Object.fromEntries(Object.entries(entry).filter(([key]) => !unsaid.keys.includes(key)))) };
+      }
     }
     out[field] = value ?? null;
   }
@@ -248,7 +252,7 @@ export function writeEntity(entity: EntityName, id: string, patch: Record<string
 
     if (!opts.system) {
       for (const rule of rulesFor(entity)) rule.guards?.(entity, id, values, existing, opts);
-      guardReferences(entity, values, opts);
+      guardReferences(entity, values, existing, opts);
     }
 
     const forced = created ? applyCreateDefaults(entity, id, values, opts) : {};
@@ -343,9 +347,17 @@ const SCOPED_REFERENCES: Record<string, string> = {
   incident_id: 'incidents',
 };
 
-function guardReferences(entity: EntityName, values: Record<string, unknown>, opts: WriteOpts): void {
+function guardReferences(entity: EntityName, values: Record<string, unknown>, existing: Row | undefined, opts: WriteOpts): void {
   const def = entityDef(entity);
   if (!def) return;
+  // And only into a project its writer is in. Membership is a row with a
+  // project on it like any other, so without this the id of a private project
+  // was enough to be on it — and an id is said in more places than a name.
+  if (values.project_id && values.project_id !== existing?.project_id
+    && get(`SELECT 1 FROM projects WHERE id = ? AND workspace_id = ?`, String(values.project_id), opts.workspaceId)
+    && !canSeeProject(opts.actorId, String(values.project_id))) {
+    throw notFound('There is no such project');
+  }
   for (const [column, referenced] of Object.entries(SCOPED_REFERENCES)) {
     const value = values[column];
     if (value === undefined || value === null || value === '') continue;

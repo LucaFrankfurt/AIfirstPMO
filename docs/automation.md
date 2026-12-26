@@ -192,7 +192,7 @@ server's.
 | write, change, switch, delete a project's rules | every member who can open the project |
 | the same for a rule for every project | whoever wrote it, and the administrators |
 | use a connection in a rule, in or out | administrators |
-| guests | read, and press nothing |
+| guests | read what a rule says, not its log, and press nothing |
 
 A team shares its rules the way it shares its board. The history below is what makes that safe.
 
@@ -210,8 +210,12 @@ rule in by name, in its own settings, and anybody in the project may decide that
 private to. The yes is for the version they read. A rule that is changed afterwards needs a new one,
 because a harmless rule could otherwise become one that copies titles somewhere public.
 
-A project's own rules need no letting in, and neither do buttons, which are somebody in the project
-pressing something.
+A project's own rules and buttons need no letting in. A button for every project does, like a rule:
+whoever presses it sees its name and not that it copies the title somewhere else since yesterday.
+
+What was agreed to is also where it goes. A template that is pointed at another project afterwards, and a
+connection that gets another address, stop a rule in a private project until somebody has read the rule
+and saved it again.
 
 ## From outside
 

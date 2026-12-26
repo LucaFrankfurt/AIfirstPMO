@@ -29,6 +29,7 @@ const en = {
   'notify.goOn': '{identifier} can go on: {blocker} is finished',
   'notify.goOnDropped': '{identifier} can go on: {blocker} was cancelled',
   'notify.dueMoved': '{identifier} is now due {date}, because {blocker} blocks it',
+  'notify.hiddenTask': 'a task you cannot open',
   'notify.startMoved': '{identifier} now starts {date}, because {blocker} blocks it',
   // How it came about, under a notice about something no person did at a screen.
   'notify.viaAssistant': '{name}, through an assistant',
@@ -331,6 +332,8 @@ const de: Catalogue = {
   'notify.goOn': '{identifier} kann weitergehen: {blocker} ist fertig',
   'notify.goOnDropped': '{identifier} kann weitergehen: {blocker} wurde abgebrochen',
   'notify.dueMoved': '{identifier} ist jetzt am {date} fällig, weil {blocker} vorher fertig sein muss',
+  // Mit Komma am Ende: Der Name steht vor dem Verb.
+  'notify.hiddenTask': 'eine Aufgabe, die du nicht öffnen darfst,',
   'notify.startMoved': '{identifier} beginnt jetzt am {date}, weil {blocker} vorher fertig sein muss',
   'notify.viaAssistant': '{name}, über einen Assistenten',
   'notify.viaApi': '{name}, über einen API-Token',
@@ -615,6 +618,7 @@ const fr: Catalogue = {
   'notify.goOn': '{identifier} peut continuer : {blocker} est terminé',
   'notify.goOnDropped': '{identifier} peut continuer : {blocker} a été annulé',
   'notify.dueMoved': '{identifier} est maintenant à rendre le {date}, parce que {blocker} le bloque',
+  'notify.hiddenTask': 'quelque chose que vous ne pouvez pas ouvrir',
   'notify.startMoved': '{identifier} commence maintenant le {date}, parce que {blocker} le bloque',
   'notify.viaAssistant': '{name}, via un assistant',
   'notify.viaApi': '{name}, via un jeton d’API',

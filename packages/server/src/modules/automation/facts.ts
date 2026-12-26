@@ -7,9 +7,10 @@
  * from the run is worse than none.
  */
 import {
-  fieldValueId, HORIZON_DAYS, addDays, relocate, sameName, widen,
-  type FieldKind, type Filters, type NameOf, type PlanContext, type Recipient, type RefKind, type Scoped, type StateGroup, type Task, type ViewLookup,
+  fieldValueId, HORIZON_DAYS, addDays, refsOf, relocate, sameName, widen,
+  type FieldKind, type Filters, type NameOf, type PlanContext, type Recipient, type RefKind, type RuleDefinition, type Scoped, type StateGroup, type Task, type ViewLookup,
 } from '@kolibri/shared';
+import { createHash } from 'node:crypto';
 import { all, get, type Row } from '../../kernel/platform/db/index.ts';
 import { todayFor } from '../../kernel/i18n/i18n.ts';
 import { canSeeProject, parseIds, serialize } from '../../kernel/write-path/repo.ts';
@@ -188,5 +189,68 @@ export function namesFor(workspaceId: string, userId: string, remembered?: Recor
     const found = look(kind, id);
     const name = found && !found.gone ? get<Row>(`SELECT name FROM ${TABLES[kind]} WHERE id = ?`, id)?.name : undefined;
     return name ? String(name) : remembered?.[id];
+  };
+}
+
+const targetOf = (template: string): string | null =>
+  (get<Row>(`SELECT target_project_id FROM templates WHERE id = ?`, template)?.target_project_id ?? null) as string | null;
+
+/**
+ * Where a connection leads, as a mark to compare and not to read: addresses are
+ * the administrators'. All of it and not only the server, because at Slack two
+ * companies differ in the path.
+ */
+export const leadsTo = (hook: string): string | null => {
+  const url = get<Row>(`SELECT url FROM webhooks WHERE id = ?`, hook)?.url;
+  return url ? createHash('sha256').update(String(url)).digest('base64url').slice(0, 16) : null;
+};
+
+/**
+ * What the columns and labels are called today, for the day one of them is
+ * gone, and where its templates file and its connections lead today, for the
+ * day one is pointed elsewhere.
+ *
+ * Without the names of anything private that is not this rule's own: everybody
+ * who reads the rule reads them.
+ */
+export function remember(definition: RuleDefinition, projectId: string | null): RuleDefinition {
+  const names: Record<string, string> = {};
+  for (const { kind, id } of refsOf(definition)) {
+    const table = kind === 'state' ? 'states' : kind === 'label' ? 'labels' : null;
+    const row = table && get<Row>(`SELECT name, project_id FROM ${table} WHERE id = ?`, id);
+    if (row?.name && (!row.project_id || row.project_id === projectId || isOpen(row.project_id))) names[id] = String(row.name);
+  }
+  return {
+    ...definition,
+    then: definition.then.map((step) => (step.do === 'file' ? { ...step, target: targetOf(step.template) }
+      : step.do === 'send' ? { ...step, leads: leadsTo(step.hook) } : step)),
+    ...(Object.keys(names).length ? { names } : { names: undefined }),
+  };
+}
+
+/**
+ * A definition with other ids in it, keeping what was written down about the
+ * ones that stayed.
+ *
+ * `remember` looks everything up as it is today, which is right when somebody
+ * has just read the rule and saved it. Nobody has here: a merge of two labels
+ * would agree to a template that was pointed somewhere else last night, and
+ * have a rule for every project follow a column one of them has renamed.
+ */
+export function carried(before: RuleDefinition, after: RuleDefinition, projectId: string | null): RuleDefinition {
+  const fresh = remember(after, projectId);
+  const names = Object.fromEntries(refsOf(after).flatMap(({ id }) => {
+    const name = before.names?.[id] ?? fresh.names?.[id];
+    return name ? [[id, name]] : [];
+  }));
+  return {
+    ...fresh,
+    names: Object.keys(names).length ? names : undefined,
+    then: fresh.then.map((step, index) => {
+      const was = before.then[index];
+      if (step.do === 'file' && was?.do === 'file' && was.template === step.template) return { ...step, target: was.target };
+      if (step.do === 'send' && was?.do === 'send' && was.hook === step.hook) return { ...step, leads: was.leads };
+      return step;
+    }),
   };
 }

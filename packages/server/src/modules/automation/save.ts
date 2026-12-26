@@ -23,7 +23,7 @@ import { canSeeProject, canSeeTask, onWrite, serialize, writeEntity, type Cause,
 import { tryCall } from './calls.ts';
 import { present, settle } from './clock.ts';
 import { definitionFor, letIn, newChain, reaches, runRule, tellOwners, type LetIn, type Outcome } from './engine.ts';
-import { isOpen, lookFor, lookup, spellFor, taskOf } from './facts.ts';
+import { carried, isOpen, lookFor, lookup, remember, spellFor, taskOf } from './facts.ts';
 import { guardDefinition, mayEditRule, roleOf } from './rules/automation.ts';
 
 export interface RuleInput {
@@ -44,30 +44,6 @@ export function readDefinition(raw: unknown): RuleDefinition {
   if (!definition) throw badRequest(`This is not a rule: look at ${wrong}`);
   // Without the parts that are the server's to write.
   return bare(definition);
-}
-
-/**
- * What the columns and labels are called today, for the day one of them is
- * gone, and where its templates file today, for the day one is pointed
- * elsewhere.
- *
- * Without the names of anything private that is not this rule's own: everybody
- * who reads the rule reads them.
- */
-export function remember(definition: RuleDefinition, projectId: string | null): RuleDefinition {
-  const names: Record<string, string> = {};
-  for (const { kind, id } of refsOf(definition)) {
-    const table = kind === 'state' ? 'states' : kind === 'label' ? 'labels' : null;
-    const row = table && get<Row>(`SELECT name, project_id FROM ${table} WHERE id = ?`, id);
-    if (row?.name && (!row.project_id || row.project_id === projectId || isOpen(row.project_id))) names[id] = String(row.name);
-  }
-  return {
-    ...definition,
-    then: definition.then.map((step) => (step.do === 'file'
-      ? { ...step, target: (get<Row>(`SELECT target_project_id FROM templates WHERE id = ?`, step.template)?.target_project_id ?? null) as string | null }
-      : step)),
-    ...(Object.keys(names).length ? { names } : { names: undefined }),
-  };
 }
 
 export function saveRule(workspaceId: string, userId: string, id: string | null, input: RuleInput, cause?: Cause): Row {
@@ -132,6 +108,8 @@ export interface Tried {
   present: { count: number; tasks: { id: string; identifier: string; title: string }[] } | null;
   /** For a call: what each entry of the one handed in would come to. */
   calls?: ReturnType<typeof tryCall>;
+  /** The task is in a private project, where this does nothing until somebody in it has let the rule in. */
+  asks?: boolean;
 }
 
 class Back extends Error {}
@@ -173,13 +151,17 @@ export function tryRule(workspaceId: string, userId: string, input: RuleInput, t
     taskOf(task), row.project_id ? filters : spellFor(String(task.project_id), filters), at,
   ).map(({ filter, ok }) => ({ filter, ok })));
 
+  // A private project lets a version of a rule in, and this one is not a version
+  // yet. Tried as if it had been, and said beside the answer.
+  const asks = !row.project_id && !isOpen(task.project_id);
   const outcome = takenBack(() => {
+    if (asks) run(`UPDATE projects SET rules_let_in = ? WHERE id = ?`, JSON.stringify([{ rule: row.id, saved_at: null }]), task.project_id);
     const days = found?.find((entry) => entry.task.id === taskId)?.days;
     return runRule({ row, definition }, { on: when.on, subject: task, ...(clock ? { days: days ?? 0 } : {}) }, {
       actorId: clock ? '' : userId, chain: newChain(), button: when.on === 'button', answers,
     });
   });
-  return { checks, outcome, present: already };
+  return { checks, outcome, present: already, ...(asks ? { asks: true } : {}) };
 }
 
 /** What `fn` answers, with everything it did undone. */
@@ -229,7 +211,7 @@ export function pressButton(
     // One answer per task, whatever became of the one before: some are done
     // by now, and "not found" about the third would say nothing about them.
     // A button of one project, or one a private project has not let in, is not
-    // offered here and does nothing here either.
+    // offered here and does nothing here either: who presses it has not read it.
     if (!task || !canSeeTask(userId, id) || !reaches(rule, String(task.project_id))) {
       return { task_id: id, outcome: { skipped: 'not-found', detail: {}, createdTaskId: null } };
     }
@@ -277,7 +259,11 @@ function noticeGone(entity: EntityName, row: Row, before: Row | undefined): void
       return !names(ref.kind).some((other) => other.id !== ref.id && sameName(String(other.name), name));
     });
     if (!definition || !lost) continue;
-    const name = calledOf(definition, lost.kind, lost.id);
+    // Everybody who reads the rule reads why it stopped. What was never written
+    // into it, because it is a private project's, is not written there now.
+    const home = lost.kind === 'project' ? lost.id : look(lost.kind, lost.id)?.project;
+    const secret = !!home && home !== rule.project_id && !isOpen(home);
+    const name = secret ? '' : calledOf(definition, lost.kind, lost.id);
     writeEntity('automation', String(rule.id), { enabled: 0, paused_reason: `gone:${lost.kind}:${name}` }, {
       workspaceId, actorId: 'system', hlc: serverClock.now(), system: true,
     });
@@ -331,12 +317,14 @@ const HELD = { automation: 'definition', view: 'filters', template: 'labels' } a
 const alike = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 type RefWrite = Omit<WriteOpts, 'hlc' | 'workspaceId'>;
 
-function writeRef(entity: RefChange['entity'], row: Row, value: unknown, opts: RefWrite, same: boolean): void {
+/** `by` is whose the rule is from now on, where the change is somebody's and not only another name for the same thing. */
+function writeRef(entity: RefChange['entity'], row: Row, value: unknown, opts: RefWrite, same: boolean, by?: string): void {
   const savedAt = Math.max(Date.now(), Number(row.saved_at ?? 0) + 1);
   writeEntity(entity, String(row.id), {
-    [HELD[entity]]: entity === 'automation' ? remember(value as RuleDefinition, (row.project_id as string | null) ?? null) : value,
-    ...(entity === 'automation' ? { trigger_kind: 'definition', saved_at: savedAt } : {}),
+    [HELD[entity]]: value,
+    ...(entity === 'automation' ? { trigger_kind: 'definition', saved_at: savedAt, ...(by ? { saved_by: by } : {}) } : {}),
   }, { ...opts, workspaceId: String(row.workspace_id), hlc: serverClock.now(), system: true });
+  if (entity === 'automation' && by) onWordOf(String(row.id), String(row.workspace_id), by);
   if (entity === 'automation' && same && !row.project_id) keepLetIn(row, savedAt);
 }
 
@@ -347,17 +335,21 @@ function writeRef(entity: RefChange['entity'], row: Row, value: unknown, opts: R
  *
  * `same` says the new id means what the old one did. A private project that
  * let a rule in goes on letting it in then; one that is pointed at something
- * else is a rule nobody there has read.
+ * else is a rule nobody there has read. `by` is whoever decides that, and then
+ * it is their rule: `only` has to have asked whether it may be.
  */
 export function replaceRefs(
   workspaceId: string, remap: Remap, opts: RefWrite,
-  { same = false, only }: { same?: boolean; only?: (entity: RefChange['entity'], row: Row) => boolean } = {},
+  { same = false, by, only }: { same?: boolean; by?: string; only?: (entity: RefChange['entity'], row: Row, after: unknown) => boolean } = {},
 ): RefChange[] {
   const changes: RefChange[] = [];
   for (const { entity, row, value, swap } of holders(workspaceId)) {
-    const after = swap((kind, id) => remap(kind, id) ?? id);
-    if (alike(after, value) || (only && !only(entity, row))) continue;
-    writeRef(entity, row, after, opts, same);
+    const swapped = swap((kind, id) => remap(kind, id) ?? id);
+    if (alike(swapped, value)) continue;
+    const after = entity === 'automation'
+      ? carried(value as RuleDefinition, swapped as RuleDefinition, (row.project_id as string | null) ?? null) : swapped;
+    if (only && !only(entity, row, after)) continue;
+    writeRef(entity, row, after, opts, same, by);
     changes.push({ entity, id: String(row.id), before: value, after });
   }
   return changes;
@@ -374,9 +366,12 @@ export function putRefsBack(workspaceId: string, changes: RefChange[], remapIn: 
   for (const { entity, row, value, swap } of holders(workspaceId)) {
     const change = known.get(`${entity}:${row.id}`);
     if (!change) continue;
-    // `names` is what the save writes beside a definition, not part of what it says.
     const said = entity === 'automation' ? (definition: unknown) => bare(definition as RuleDefinition) : (held: unknown) => held;
-    const next = alike(said(value), said(change.after)) ? change.before : swap(remapIn(row));
+    const swapped = () => {
+      const next = swap(remapIn(row));
+      return entity === 'automation' ? carried(value as RuleDefinition, next as RuleDefinition, (row.project_id as string | null) ?? null) : next;
+    };
+    const next = alike(said(value), said(change.after)) ? change.before : swapped();
     if (alike(said(next), said(value))) continue;
     writeRef(entity, row, next, opts, true);
     put++;

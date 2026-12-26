@@ -143,7 +143,7 @@ describe('merging labels', () => {
     assert.equal((await raw(ada, at.at('/labels/merge'), { dry_run: false })).status, 400, 'nor by saying nothing');
 
     const done = await api(ada, at.at('/labels/merge'), { names: ['bug'], dry_run: false });
-    assert.deepEqual([done.labels, done.into, done.tasks, done.pages], [3, 1, 5, 1]);
+    assert.deepEqual([done.labels, done.into, done.tasks, done.pages], [3, 1, 4, 1], 'the numbers of the preview, the one in the trash uncounted');
     const [kept] = all<any>(`SELECT * FROM labels WHERE workspace_id = ? AND project_id IS NULL AND deleted_at IS NULL`, at.ws);
     assert.deepEqual([kept.color, kept.applies_to], ['#123456', 'all']);
     assert.deepEqual(labelsOf('tasks', tasks[0].id), [kept.id, one.labels.feature ?? one.labels.Feature]);

@@ -237,10 +237,10 @@ export function tellFreed(
       const audience = onIt.length ? onIt : [String(task.lead_id ?? '')];
       // Work somebody had begun and then got stuck on does not start twice.
       const begun = task.group_key === 'started';
-      tell(audience, task, 'unblocked', opts, (t) => t(
+      tell(audience, task, 'unblocked', opts, (t, userId) => t(
         to.group_key === 'completed'
           ? (begun ? 'notify.goOn' : 'notify.unblocked') : (begun ? 'notify.goOnDropped' : 'notify.unblockedDropped'),
-        { identifier: task.identifier, blocker: row.identifier },
+        { identifier: task.identifier, blocker: called(row, t, userId) },
       ));
     }
   } catch (error) {
@@ -258,15 +258,15 @@ export function tellFreed(
  * assistant did it is. Called by `cascadeSchedule` in the planning rules, once
  * per task however long the chain.
  */
-export function tellMoved(task: Row, field: 'due_date' | 'start_date', blockedBy: string, opts: WriteOpts): void {
+export function tellMoved(task: Row, field: 'due_date' | 'start_date', blocker: Row, opts: WriteOpts): void {
   if (!isNews(opts) || !task[field]) return;
   if (isDoneGroup(columnOf(task.state_id)?.group_key)) return;
   try {
-    tell(parseIds(task.assignees), task, 'date_moved', opts, (t) => t(
+    tell(parseIds(task.assignees), task, 'date_moved', opts, (t, userId) => t(
       field === 'due_date' ? 'notify.dueMoved' : 'notify.startMoved',
       // As `2027-01-08`: one stored sentence serves the mail, the phone and the
       // inbox, and the inbox writes the day the way the rest of the screen does.
-      { identifier: task.identifier, date: task[field], blocker: blockedBy },
+      { identifier: task.identifier, date: task[field], blocker: called(blocker, t, userId) },
     ));
   } catch (error) {
     console.error('[notify] could not say a date moved', error);
@@ -274,7 +274,11 @@ export function tellMoved(task: Row, field: 'due_date' | 'start_date', blockedBy
 }
 
 /** One notice about one task, to whoever of these may open it and did not do it. */
-function tell(audience: string[], task: Row, kind: string, opts: WriteOpts, title: (t: Translator) => string): void {
+/** Its key, for somebody who may open it. What waits for something private is told that it does, and not for what. */
+const called = (blocker: Row, t: Translator, userId: string): string =>
+  (canSeeSubject(userId, 'task', String(blocker.id)) ? String(blocker.identifier) : t('notify.hiddenTask'));
+
+function tell(audience: string[], task: Row, kind: string, opts: WriteOpts, title: (t: Translator, userId: string) => string): void {
   for (const userId of new Set(audience)) {
     if (!userId || didItThemselves(userId, opts) || !canSeeSubject(userId, 'task', String(task.id))) continue;
     const t = translatorFor(userId);
@@ -282,7 +286,7 @@ function tell(audience: string[], task: Row, kind: string, opts: WriteOpts, titl
       workspaceId: String(task.workspace_id),
       userId,
       kind,
-      title: title(t),
+      title: title(t, userId),
       body: [task.title, cameAbout(t, opts)].filter(Boolean).join(' · '),
       taskId: String(task.id),
       actorId: faceFor(userId, opts),

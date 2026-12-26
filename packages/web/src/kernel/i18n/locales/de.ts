@@ -4408,6 +4408,8 @@ export const de: Catalogue = {
   'rule.option.filed': 'Auch für Aufgaben, die eine andere Regel angelegt hat',
   'rule.tryOn': 'An einer Aufgabe ausprobieren',
   'rule.tryHint': 'Zeigt, was passieren würde. Nichts wird geändert, niemand bekommt etwas.',
+
+  'rule.tryAsks': 'Dieses Projekt ist privat. Dort tut die Regel erst etwas, wenn jemand aus dem Projekt sie zugelassen hat.',
   'rule.tryCall': 'Am letzten Aufruf ausprobieren',
   'rule.tryCallNone': 'Dafür muss zuerst ein Aufruf angekommen sein.',
   'rule.holds': 'trifft zu',
@@ -4561,6 +4563,8 @@ export const de: Catalogue = {
   'rule.press.shut': 'Du darfst nichts nach {column} verschieben. Es wurde nichts geändert.',
   'rule.problem.private': 'Eine Regel für alle Projekte kann jeder lesen. Deshalb darf sie nichts aus einem privaten Projekt nennen.',
   'rule.skip.template_moved': 'die Vorlage geht jetzt in ein anderes Projekt: Öffne die Regel und speichere sie neu',
+
+  'rule.skip.connection_moved': 'die Verbindung hat jetzt eine andere Adresse: Öffne die Regel und speichere sie neu',
   'rule.why.left': 'eine andere Regel hatte die Aufgabe schon woanders hingebracht',
   'rule.why.not-found': 'diese Aufgabe gibt es nicht mehr, oder der Knopf ist nicht für sie',
   'task.activityAlong': '{said}, zusammen mit {task}',

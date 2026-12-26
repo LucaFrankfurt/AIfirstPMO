@@ -183,8 +183,8 @@ export const ruleTools: ToolDef[] = [
       const workspaceId = workspaceOf(args, ctx);
       const project = str(args.project) ? findProject(String(args.project), workspaceId, ctx) : null;
       return rulesFor(workspaceId, ctx)
-        // A private project runs a rule for every project only once somebody in it let it in; a button is somebody's own press.
-        .filter((row) => !project || (row.project_id ? row.project_id === project.id : definitionFor(row)?.when.on === 'button' || reaches(row, String(project.id))))
+        // A private project has a rule or a button for every project only once somebody in it let it in.
+        .filter((row) => !project || (row.project_id ? row.project_id === project.id : reaches(row, String(project.id))))
         .map((row) => ruleView(row, ctx))
         .filter((rule) => !args.kind || rule.kind === args.kind);
     },
@@ -217,7 +217,8 @@ export const ruleTools: ToolDef[] = [
         ...(definition && problems.length ? { problems: problemsIn(problems, definition) } : {}),
         saved_at: row.saved_at ?? null,
         saved_by: row.saved_by ? displayName(String(row.saved_by)) : null,
-        runs: runsFor(ctx.auth.userId, { workspaceId, ruleId: String(row.id), limit: 10 }).map((run) => ({
+        // As at the app's own door: what ran on whose work is not a guest's to read.
+        runs: role === 'guest' ? [] : runsFor(ctx.auth.userId, { workspaceId, ruleId: String(row.id), limit: 10 }).map((run) => ({
           at: when(run.created_at),
           // About work this reader may not open: that it ran, and nothing else.
           on: run.hidden ? 'something you cannot open' : run.task_identifier ?? run.page_title ?? null,
@@ -311,11 +312,11 @@ export const ruleTools: ToolDef[] = [
       if (task && spec?.subject !== 'task') throw new McpError(`This rule is not about a task, so it cannot be tried on one. It says: ${sentence(definition, name, names, ctx)}`);
       const rule: Row = saved ?? { id: '', project_id: projectId, saved_at: null } as Row;
       // Whether it would ever hear of this task comes before what it would do to it.
-      if (task && definition.when.on !== 'button' && !reaches(rule, String(task.project_id))) {
+      if (task && !reaches(rule, String(task.project_id))) {
         return {
           task: task.identifier, did: 'nothing', nothing_was_changed: true,
           why: rule.project_id ? `this rule is for ${projectOf(rule)} only`
-            : 'that project is private: a rule for every project runs there only once somebody in it lets it in, in the project’s settings',
+            : 'that project is private: a rule or button for every project does something there only once somebody in it lets it in, in the project’s settings',
         };
       }
       const tried = saying(definition, name, names, ctx, () => tryRule(

@@ -474,7 +474,7 @@ export function registerEntityRoutes(router: Router): void {
       ctx.params.id, ctx.params.ws);
     if (!project) throw notFound('Project not found');
     if (!canSeeProject(auth.userId, project.id)) throw forbidden('That project is private');
-    return exportProject(ctx.params.ws, String(project.id));
+    return exportProject(ctx.params.ws, String(project.id), { readerId: auth.userId });
   });
 
   /**
@@ -713,9 +713,11 @@ export function registerEntityRoutes(router: Router): void {
     const filters: string[] = [isCrossWorkspace(entity) ? `(workspace_id = ? OR workspace_id IS NULL)` : `workspace_id = ?`];
     const params: unknown[] = [ctx.params.ws];
 
+    const closed = new Set((def as { opensProject?: readonly string[] }).opensProject ?? []);
     for (const field of def.fields) {
       const value = ctx.query.get(field);
-      if (value === null) continue;
+      // Not by a field whose answer depends on who asks: which rows come back would say what the rows do not.
+      if (value === null || closed.has(field)) continue;
       if (value === 'null') filters.push(`${field} IS NULL`);
       else if (entity === 'field' && field === 'project_id') {
         // "The fields of project X" means the fields X asks, its own and the
@@ -929,7 +931,14 @@ export function registerEntityRoutes(router: Router): void {
     return all<Row>(
       `SELECT * FROM activities WHERE task_id = ? ORDER BY created_at DESC LIMIT 200`,
       ctx.params.id,
-    ).map((row) => serialize('activity', row));
+    ).map((row) => {
+      const line = serialize('activity', row)!;
+      // What brought it about can be somewhere this reader may not look: the
+      // task that got later, or a private project's rule that sent this one on.
+      const hidden = line.cause_id && (line.via === 'cascade' ? !canSeeTask(auth.userId, String(line.cause_id))
+        : line.via === 'rule' && !canSeeProject(auth.userId, get<Row>(`SELECT project_id FROM automations WHERE id = ?`, line.cause_id)?.project_id));
+      return hidden ? { ...line, cause_id: null, cause_name: null } : line;
+    });
   });
 
   router.get('/api/tasks/:id/children', (ctx: Ctx) => {
@@ -937,7 +946,9 @@ export function registerEntityRoutes(router: Router): void {
     const task = workspaceOf('task', ctx.params.id);
     requireWorkspace(ctx, task.workspace_id);
     guardProject(auth.userId, 'task', task);
+    // A part can be kept in a private project, and then only its people know of it.
     return all<Row>(`SELECT * FROM tasks WHERE parent_id = ? AND deleted_at IS NULL ORDER BY sort_order`, ctx.params.id)
+      .filter((row) => canSeeProject(auth.userId, String(row.project_id)))
       .map((row) => serialize('task', row));
   });
 
@@ -948,8 +959,9 @@ export function registerEntityRoutes(router: Router): void {
       `SELECT * FROM tasks WHERE workspace_id = ? AND identifier = ? AND deleted_at IS NULL`,
       ctx.params.ws, ctx.params.identifier.toUpperCase(),
     );
-    if (!row) throw notFound(`No task ${ctx.params.identifier}`);
-    guardProject(requireAuth(ctx).userId, 'task', row);
+    // The same words for one that is not there and one in a private project:
+    // keys are short, and counting through them would tell the two apart.
+    if (!row || !canSeeProject(requireAuth(ctx).userId, String(row.project_id))) throw notFound(`No task ${ctx.params.identifier}`);
     return serialize('task', row);
   });
 

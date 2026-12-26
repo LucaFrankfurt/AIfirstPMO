@@ -125,7 +125,8 @@ export type RuleStep =
   | { do: 'file'; template: ID; who: Recipient[]; each?: boolean; link?: RelationKind | ''; target?: ID | null }
   /** File a task written here — what a call or a report becomes. */
   | { do: 'task'; project?: ID | null; title: string; body?: string; who?: Recipient[] }
-  | { do: 'send'; hook: ID; text?: string }
+  /** `leads` is a mark for the address the connection had then, written by the server for the same reason. */
+  | { do: 'send'; hook: ID; text?: string; leads?: string | null }
   /** Fields as an older rule stored them. Read, never offered. */
   | { do: 'set'; patch: Record<string, unknown> };
 

@@ -65,6 +65,8 @@ export interface Tried {
   checks: { filter: Filters; ok: boolean }[][];
   outcome: { skipped: string; detail: RunDetail } | null;
   present: { count: number; tasks: { id: string; identifier: string; title: string }[] } | null;
+  /** The task is in a private project that has not let this rule in. */
+  asks?: boolean;
   /** What each entry of a call would come to, and the title of the task it is or would be about. */
   calls?: (CallAnswer & { title: string | null })[];
 }

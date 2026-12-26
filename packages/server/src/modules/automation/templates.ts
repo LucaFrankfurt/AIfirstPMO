@@ -11,7 +11,7 @@ import { env } from '../../kernel/platform/env.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 import { todayFor } from '../../kernel/i18n/i18n.ts';
 import { serverClock } from '../../kernel/write-path/bootstrap.ts';
-import { canSeeProject, parseIds, writeEntity, type WriteOpts } from '../../kernel/write-path/repo.ts';
+import { canSeeProject, parseIds, writeEntity, type Cause, type WriteOpts } from '../../kernel/write-path/repo.ts';
 import { labelIn } from './facts.ts';
 
 /** Values a text can refer to when it is about a task. Unknown names are left alone. */
@@ -36,6 +36,8 @@ export interface InstantiateOptions {
   vars?: Record<string, string>;
   /** The rule that files it. Written as the server then, on the rule's own authority. */
   ruleId?: string;
+  /** The door it came through, where that was not somebody's own hand. */
+  cause?: Cause;
   /** Called before each row is written, so a chain of rules counts a template's parts as well. */
   spend?: () => void;
 }
@@ -55,6 +57,7 @@ export function instantiateTemplate(template: Row, options: InstantiateOptions):
     actorId: options.actorId,
     hlc: serverClock.now(),
     ...(options.ruleId ? { system: true, announce: true } : {}),
+    ...(options.cause ? { cause: options.cause } : {}),
   });
   const filed = options.ruleId ? { rule_id: options.ruleId, created_by: options.actorId } : {};
 

@@ -35,7 +35,7 @@ import {
 import { createNotification } from '../notifications/notify.ts';
 import { guardTaskFields, keptOut, mayMoveInto } from '../work/rules/work.ts';
 import { eventsOf, type RuleEvent } from './events.ts';
-import { isOpen, lookup, planContextFor, spellFor, taskOf } from './facts.ts';
+import { leadsTo, isOpen, lookup, planContextFor, spellFor, taskOf } from './facts.ts';
 import { amend, mark, marked, record, type RunDetail, type SkipReason } from './log.ts';
 import { resolveRecipients } from './recipients.ts';
 import { instantiateTemplate, taskVars } from './templates.ts';
@@ -599,6 +599,9 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
         }
         case 'send': {
           if (!senders.length) return 'no_connection';
+          // Whoever runs the workspace may point a connection elsewhere. What a
+          // private project sends to it was agreed to for where it led then.
+          if (home && !isOpen(home) && step.leads !== undefined && step.leads !== leadsTo(step.hook)) return 'connection_moved';
           const payload = {
             workspaceId, rule: { id: String(row.id), name: String(row.name) }, chain: chain.id,
             text: text(step.text), task: about === 'task' ? task : undefined, vars, projectId: home,

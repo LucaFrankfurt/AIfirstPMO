@@ -12,7 +12,7 @@ import { get, type Row } from '../../kernel/platform/db/index.ts';
 import { badRequest } from '../../kernel/platform/http.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 import { translatorFor } from '../../kernel/i18n/i18n.ts';
-import { writeEntity, type WriteOpts } from '../../kernel/write-path/repo.ts';
+import { canSeeProject, writeEntity, type WriteOpts } from '../../kernel/write-path/repo.ts';
 import { attachmentsOf } from './store.ts';
 
 export interface MailTask {
@@ -52,6 +52,7 @@ export function fileMailAsTask(message: Row, input: MailTask, opts: WriteOpts): 
     description,
     priority: input.priority ?? 'none',
     due_date: input.dueDate ?? null,
-    assignees: input.assignees ?? [],
+    // Nobody is given work they cannot open.
+    assignees: (input.assignees ?? []).filter((id) => canSeeProject(id, input.projectId)),
   }, opts).row;
 }

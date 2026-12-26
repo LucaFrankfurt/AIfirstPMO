@@ -602,6 +602,7 @@ export const planningTools: ToolDef[] = [
         projectId: String(projectId),
         assignees: Array.isArray(args.assignees) ? (args.assignees as string[]) : undefined,
         vars: { project: String(row?.name ?? ''), actor: String(actor?.name ?? '') },
+        cause: writeOpts(workspaceId, ctx).cause,
       });
       return { id: task.id, identifier: task.identifier, title: task.title, url: `${env.publicUrl}/t/${task.id}` };
     },

@@ -20,7 +20,7 @@ import { all, get, run, tx, type Row } from '../../kernel/platform/db/index.ts';
 import { badRequest, forbidden, notFound } from '../../kernel/platform/http.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 import { createProject, serverClock } from '../../kernel/write-path/bootstrap.ts';
-import { canSeeProject, coversProjectSql, isWorkspaceAdmin, writeEntity } from '../../kernel/write-path/repo.ts';
+import { canSeeProject, coversProjectSql, isWorkspaceAdmin, pageIsVisible, writeEntity } from '../../kernel/write-path/repo.ts';
 import { activeKind as activeStorageKind } from '../../kernel/files/storage.ts';
 import { carryRules, type LeftOff } from '../../modules/automation/carry.ts';
 
@@ -252,6 +252,12 @@ export interface ExportOptions {
    * at the top rather than copied into every project that runs them.
    */
   shared?: boolean;
+  /**
+   * Whoever asked for the file. A page somebody else keeps to themselves stays
+   * out of it, with its boards, its discussion and its files. Left out for the
+   * export of a whole workspace, which is its administrator's and holds it all.
+   */
+  readerId?: string;
 }
 
 export function exportProject(workspaceId: string, projectId: string, options: ExportOptions = {}): ProjectDoc {
@@ -267,7 +273,11 @@ export function exportProject(workspaceId: string, projectId: string, options: E
   const channels = live('channels', 'project_id = ? AND is_private = 0', projectId);
   const workspace = get<Row>(`SELECT name FROM workspaces WHERE id = ?`, workspaceId);
 
-  const pages = live('pages', 'project_id = ?', projectId);
+  const { readerId } = options;
+  const everyPage = live('pages', 'project_id = ?', projectId);
+  const pages = readerId ? everyPage.filter((page) => pageIsVisible(readerId, page)) : everyPage;
+  const kept = new Set(pages.map((page) => String(page.id)));
+  const closed = new Set(everyPage.map((page) => String(page.id)).filter((id) => !kept.has(id)));
   const rules = live('automations', 'project_id = ?', projectId);
   const refs = rules.flatMap((row) => { const definition = definitionOf(row); return definition ? refsOf(definition) : []; });
   // Not somebody's own: the file goes to other people.
@@ -303,6 +313,9 @@ export function exportProject(workspaceId: string, projectId: string, options: E
      import as a paperclip onto a row that is not in the file — which is the
      thing the `attachments` docblock above says is worse than an honest
      omission. When those rows learn to travel, this clause follows them. */
+  const allComments = live('comments', 'task_id IN (SELECT id FROM tasks WHERE project_id = ?) OR page_id IN (SELECT id FROM pages WHERE project_id = ?)', projectId, projectId);
+  const comments = allComments.filter((comment) => !closed.has(String(comment.page_id)));
+  const closedTalk = new Set(allComments.filter((comment) => closed.has(String(comment.page_id))).map((comment) => String(comment.id)));
   const attachments = live(
     'attachments',
     `(task_id IN (SELECT id FROM tasks WHERE project_id = ?1)
@@ -314,7 +327,7 @@ export function exportProject(workspaceId: string, projectId: string, options: E
       OR (subject_kind = 'cycle' AND subject_id IN (SELECT id FROM cycles WHERE project_id = ?1))
       OR (subject_kind = 'module' AND subject_id IN (SELECT id FROM modules WHERE project_id = ?1)))`,
     projectId,
-  );
+  ).filter((file) => !closed.has(String(file.page_id)) && !closedTalk.has(String(file.comment_id)));
 
   const doc: ProjectDoc = {
     format: FORMAT,
@@ -373,9 +386,9 @@ export function exportProject(workspaceId: string, projectId: string, options: E
     relations: live('task_relations', 'task_id IN (SELECT id FROM tasks WHERE project_id = ?)', projectId)
       .filter((relation) => taskIds.has(String(relation.related_task_id)))
       .map(clean),
-    comments: live('comments', 'task_id IN (SELECT id FROM tasks WHERE project_id = ?) OR page_id IN (SELECT id FROM pages WHERE project_id = ?)', projectId, projectId).map(clean),
+    comments: comments.map(clean),
     pages: pages.map(clean),
-    artboards: live('artboards', 'page_id IN (SELECT id FROM pages WHERE project_id = ?)', projectId).map(clean),
+    artboards: live('artboards', 'page_id IN (SELECT id FROM pages WHERE project_id = ?)', projectId).filter((board) => kept.has(String(board.page_id))).map(clean),
     templates: templates.map(clean),
     automations: rules.map(cleanRule),
     views: views.map(clean),

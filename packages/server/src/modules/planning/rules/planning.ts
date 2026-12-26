@@ -121,7 +121,7 @@ function cascadeSchedule(row: Row, opts: WriteOpts): void {
       // One line for one move. The due date is the one people promised.
       const field = was.due_date !== moved.due_date ? 'due_date' : 'start_date';
       recordLine('task', moved, 'updated', field, was[field], moved[field], { ...opts, cause });
-      if (blocker) tellMoved(moved, field, String(blocker.identifier), opts);
+      if (blocker) tellMoved(moved, field, blocker, opts);
     }
   } finally {
     cascading = false;

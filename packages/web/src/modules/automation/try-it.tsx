@@ -67,6 +67,7 @@ export function TryIt({ draft, disabled }: { draft: RuleDraft; disabled: boolean
               ))}
             </ul>
           ))}
+          {result.tried?.asks && <p className="m-0 mt-1 text-label text-muted">{t('rule.tryAsks')}</p>}
           {outcome && (
             <ul className="m-0 mt-1 list-none p-0">
               {deeds(outcome.detail, names, t).map((line) => <li className="rule-check" key={line}><i className="rule-dot ok" />{line}</li>)}

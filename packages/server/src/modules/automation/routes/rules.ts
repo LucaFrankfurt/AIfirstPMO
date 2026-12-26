@@ -28,9 +28,10 @@ function writer(ctx: Ctx, workspaceId: string): Auth {
   return auth;
 }
 
-const ruleRow = (id: string): Row => {
+/** One in a private project is not there for somebody outside it, in the same words. */
+const ruleRow = (id: string, ctx: Ctx): Row => {
   const row = get<Row>(`SELECT * FROM automations WHERE id = ?`, id);
-  if (!row) throw notFound('Rule not found');
+  if (!row || (row.project_id && !canSeeProject(requireAuth(ctx).userId, String(row.project_id)))) throw notFound('Rule not found');
   return row;
 };
 
@@ -45,10 +46,9 @@ export function registerRuleRoutes(router: Router): void {
   /** What a rule has actually done, so one that never fires is not a mystery. */
   router.get('/api/automations/:id/runs', (ctx: Ctx) => {
     const auth = requireAuth(ctx);
-    const rule = ruleRow(ctx.params.id);
+    const rule = ruleRow(ctx.params.id, ctx);
     // Members, like the list of every rule's: what ran on whose work is not a guest's to read.
     requireWorkspace(ctx, String(rule.workspace_id), 'member');
-    if (rule.project_id && !canSeeProject(auth.userId, String(rule.project_id))) throw forbidden('That project is private');
     return runsFor(auth.userId, {
       workspaceId: String(rule.workspace_id), ruleId: String(rule.id), limit: limitOf(ctx.query.get('limit'), 25, 500),
     });
@@ -87,7 +87,7 @@ export function registerRuleRoutes(router: Router): void {
 
   /** Save a rule that exists. `base` is the `saved_at` it was edited from; a stale one is refused with what the rule says now. */
   router.put('/api/rules/:id', async (ctx: Ctx) => {
-    const rule = ruleRow(ctx.params.id);
+    const rule = ruleRow(ctx.params.id, ctx);
     const auth = writer(ctx, String(rule.workspace_id));
     const body = await readJson<RuleInput>(ctx);
     return serialize('automation', saveRule(String(rule.workspace_id), auth.userId, ctx.params.id, body, causeOf(auth)));
@@ -105,10 +105,9 @@ export function registerRuleRoutes(router: Router): void {
 
   /** Press a button on some tasks, as the person who asks. */
   router.post('/api/rules/:id/press', async (ctx: Ctx) => {
-    const rule = ruleRow(ctx.params.id);
+    const rule = ruleRow(ctx.params.id, ctx);
     const auth = writer(ctx, String(rule.workspace_id));
     if (rule.deleted_at || !Number(rule.enabled)) throw badRequest('That button is switched off');
-    if (rule.project_id && !canSeeProject(auth.userId, String(rule.project_id))) throw forbidden('That project is private');
     const body = await readJson<{ task_ids?: string[]; answers?: unknown }>(ctx);
     const ids = Array.isArray(body.task_ids) ? body.task_ids.map(String) : [];
     if (!ids.length) throw badRequest('Name the tasks to press it on');
@@ -119,7 +118,7 @@ export function registerRuleRoutes(router: Router): void {
   /** What the rule said before, and who changed it. */
   router.get('/api/rules/:id/versions', (ctx: Ctx) => {
     const auth = requireAuth(ctx);
-    const rule = ruleRow(ctx.params.id);
+    const rule = ruleRow(ctx.params.id, ctx);
     requireWorkspace(ctx, String(rule.workspace_id), 'member');
     if (!mayEditRule(rule, auth.userId)) throw forbidden('You may not change this rule');
     return versionsOf(ctx.params.id, auth.userId);
@@ -127,7 +126,7 @@ export function registerRuleRoutes(router: Router): void {
 
   /** Put it back the way it was, deleted or not. */
   router.post('/api/rules/:id/versions/:version/restore', (ctx: Ctx) => {
-    const rule = ruleRow(ctx.params.id);
+    const rule = ruleRow(ctx.params.id, ctx);
     const auth = writer(ctx, String(rule.workspace_id));
     if (!mayEditRule(rule, auth.userId)) throw forbidden('You may not change this rule');
     const version = get<Row>(`SELECT * FROM rule_versions WHERE id = ? AND rule_id = ?`, ctx.params.version, rule.id);
@@ -166,7 +165,7 @@ export function registerRuleRoutes(router: Router): void {
     const project = projectFor(ctx, auth);
     writer(ctx, String(project.workspace_id));
     const body = await readJson<{ rule_id?: string; allow?: boolean; saved_at?: number | null }>(ctx);
-    const rule = ruleRow(String(body.rule_id ?? ''));
+    const rule = ruleRow(String(body.rule_id ?? ''), ctx);
     if (rule.workspace_id !== project.workspace_id || rule.project_id || rule.deleted_at) throw notFound('Rule not found');
     setLetIn(project, rule, body.allow === true, auth.userId, body.saved_at);
     return { rule_id: rule.id, let_in: body.allow === true };
@@ -200,8 +199,11 @@ export function registerRuleRoutes(router: Router): void {
     const template = get<Row>(`SELECT * FROM templates WHERE id = ? AND deleted_at IS NULL`, ctx.params.id);
     if (!template) throw notFound('Template not found');
     const auth = writer(ctx, String(template.workspace_id));
+    // Filing it is reading it, whichever project it is filed into.
+    if (!canSeeProject(auth.userId, template.project_id as string | null)) throw notFound('Template not found');
     const body = await readJson<{ project_id?: string; assignees?: string[] }>(ctx);
-    const projectId = body.project_id ?? template.target_project_id ?? template.project_id;
+    const target = canSeeProject(auth.userId, template.target_project_id as string | null) ? template.target_project_id : null;
+    const projectId = body.project_id ?? target ?? template.project_id;
     if (!projectId) throw badRequest('This template has no project — pass project_id');
     if (!canSeeProject(auth.userId, String(projectId))) throw forbidden('Project is private');
 
@@ -216,6 +218,7 @@ export function registerRuleRoutes(router: Router): void {
       // A template used by hand has no source task, so only the names that can
       // be known are filled; the rest stay as written rather than becoming holes.
       vars: { project: String(project.name ?? ''), actor: String(actor?.name ?? '') },
+      cause: causeOf(auth),
     });
     return serialize('task', task);
   });
