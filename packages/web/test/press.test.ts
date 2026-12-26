@@ -131,7 +131,7 @@ describe('a move to another project', () => {
     } as never);
     const { rule, definition } = buttonsFor([one('1')])[0];
     const done = await press(rule, definition, [one('1'), one('2')], 'ada', {});
-    assert.deepEqual([one('1').project_id, one('2').project_id, done.needs], ['ideas', 'app', ['reviewer']]);
+    assert.deepEqual([one('1').project_id, one('2').project_id, done.short.flatMap((step) => step.needs ?? [])], ['ideas', 'app', ['reviewer']]);
   });
 });
 

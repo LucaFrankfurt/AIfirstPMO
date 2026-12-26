@@ -4330,6 +4330,8 @@ await step('a button of one’s own is pressed with the keyboard, and taken back
   await page.getByRole('button', { name: LABELS.newButton }).click();
   await page.getByRole('menuitem', { name: LABELS.buttonStarter }).click();
   await page.waitForSelector('#rule-title');
+  // It is for no project until somebody says which, and not the one the first task on Today is in.
+  await page.locator('[data-part="step-0"] select').first().selectOption({ label: 'Mobile app' });
   await page.locator('#rule-title').fill('Smoke button');
   await page.getByRole('button', { name: LABELS.save, exact: true }).click();
   await page.waitForSelector('#rule-title', { state: 'detached' });
@@ -4444,7 +4446,7 @@ await step('an alert from another system files one task, says so on its card, an
   });
   if (made.tasks.length !== 1) throw new Error(`${made.tasks.length} tasks for one alert that came twice`);
   if (made.tasks[0].title !== 'Alert: the disk is still full') throw new Error(`the repeat left "${made.tasks[0].title}"`);
-  await page.goto(`${base}/settings?tab=data`, { waitUntil: 'networkidle' });
+  await page.goto(`${base}/settings?tab=automation`, { waitUntil: 'networkidle' });
   const list = page.getByRole('button', { name: new RegExp(`^${LABELS.callsList}`) }).last();
   await list.click();
   await page.locator('#content', { hasText: made.tasks[0].identifier }).waitFor({ timeout: 5000 });
