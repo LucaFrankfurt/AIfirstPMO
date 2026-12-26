@@ -934,7 +934,8 @@
                           "kpi_missed",
                           "budget_over",
                           "mail_arrived",
-                          "page_status"
+                          "page_status",
+                          "decision_closed"
                         ]
                       }
                     }
@@ -946,6 +947,21 @@
                 "items": {
                   "type": "object",
                   "properties": {
+                    "by": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "person",
+                          "assistant",
+                          "rule",
+                          "system"
+                        ]
+                      }
+                    },
                     "state": {
                       "type": [
                         "array",
@@ -1088,6 +1104,13 @@
                       ],
                       "description": "Whether something unfinished stands in its way."
                     },
+                    "in_review": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ],
+                      "description": "Whether it stands in a column for reviews, by the column's name. A question of its own, and not the ids of the columns that are called so today: a view holding those would leave out the reviews of every project made after it was saved."
+                    },
                     "quiet": {
                       "type": [
                         "number",
@@ -1159,6 +1182,20 @@
                           "type": [
                             "string",
                             "null"
+                          ]
+                        },
+                        "group": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "enum": [
+                            "backlog",
+                            "unstarted",
+                            "started",
+                            "completed",
+                            "cancelled",
+                            null
                           ]
                         }
                       }
@@ -1403,6 +1440,12 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "says": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         }
                       }
                     },
@@ -1456,6 +1499,12 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "leads": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         }
                       }
                     },
@@ -1502,7 +1551,7 @@
                       "boolean",
                       "null"
                     ],
-                    "description": "Also for tasks another rule filed. Off, so a rule cannot feed itself."
+                    "description": "Also for tasks another rule filed. Left out, a rule that files something keeps off them, so it cannot feed itself, and one that only changes a task does not ask. `false` is a rule from before, which asked in both cases."
                   }
                 }
               },
@@ -7798,6 +7847,13 @@
                 ],
                 "description": "Whether something unfinished stands in its way."
               },
+              "in_review": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "Whether it stands in a column for reviews, by the column's name. A question of its own, and not the ids of the columns that are called so today: a view holding those would leave out the reviews of every project made after it was saved."
+              },
               "quiet": {
                 "type": [
                   "number",
@@ -8086,6 +8142,13 @@
               },
               "held": {
                 "type": "number"
+              },
+              "kept": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Finished in a commit and still open, because the finished column asks for something the task does not have. Missing where there were none."
               },
               "rules": {
                 "type": [
@@ -22345,6 +22408,84 @@
           },
           "404": {
             "description": "No such row — or one this caller may not see, which answers the same on purpose.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/states/{id}/remove": {
+      "post": {
+        "operationId": "postStatesRemove",
+        "summary": "POST /api/states/:id/remove",
+        "description": "Defined in `packages/server/src/modules/work/routes/columns.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/states/{id}/remove/{removal}/undo": {
+      "post": {
+        "operationId": "postStatesRemoveUndo",
+        "summary": "POST /api/states/:id/remove/:removal/undo",
+        "description": "Defined in `packages/server/src/modules/work/routes/columns.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "removal",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
             "content": {
               "application/json": {
                 "schema": {

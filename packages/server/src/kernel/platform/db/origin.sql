@@ -1884,3 +1884,12 @@ CREATE TABLE webhook_calls (
   result       TEXT NOT NULL,
   body         TEXT
 );
+
+CREATE TABLE column_removals (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  actor_id     TEXT NOT NULL,
+  snapshot     TEXT NOT NULL,
+  created_at   INTEGER NOT NULL,
+  undone_at    INTEGER
+);
