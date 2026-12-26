@@ -34,7 +34,7 @@ export interface RunDetail {
   commented?: boolean;
   sent?: string[];
   /** Steps that came to nothing, by number, and why. */
-  skipped?: { index: number; why: string }[];
+  skipped?: { index: number; why: string; needs?: string[] }[];
   /** The conditions that did not hold, as the filters they were. */
   missed?: unknown[];
   error?: string;

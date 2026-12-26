@@ -20,6 +20,7 @@ import { inReview } from './review';
 import { ReviewerPicker, ReviewQuestion, useReviewMenu } from './review-parts';
 import { TaskTime } from '../time/time';
 import { TaskFields } from './fields';
+import { Reporter } from './reporter';
 import { TaskTrail } from './task-trail';
 import { Attachments } from '../../kernel/files/Attachments';
 import {
@@ -363,6 +364,9 @@ export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
             </button>
           )}
         </section>
+
+        {/* Somebody outside asked for it. Where they are answered from. */}
+        <Reporter task={task} />
 
         <TaskFields task={task} />
 

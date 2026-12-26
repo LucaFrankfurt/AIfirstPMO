@@ -19,11 +19,14 @@ import { get, type Row } from '../../../kernel/platform/db/index.ts';
 import { requireAuth, requireWorkspace, requireWrite } from '../../../kernel/identity/auth.ts';
 import { badRequest, forbidden, notFound, readJson, type Ctx, type Router } from '../../../kernel/platform/http.ts';
 import { env } from '../../../kernel/platform/env.ts';
+import { serverClock } from '../../../kernel/write-path/bootstrap.ts';
+import { canSeeProject, serialize } from '../../../kernel/write-path/repo.ts';
 import { contentDisposition } from '../../../kernel/files/mime.ts';
 import { randomBytes } from 'node:crypto';
 import { checkMailbox } from '../../../kernel/mail/mailbox.ts';
 import { configOf, credentialsFor, findMailbox, mailboxView, setPassword, visibleMailboxes } from '../mailboxes.ts';
 import { availableProviders, providerNamed, storeTokens } from '../oauth.ts';
+import { fileMailAsTask } from '../file-task.ts';
 import { attachmentsOf } from '../store.ts';
 import { countMail, narrow, readMessage, searchMail, threadOf } from '../search.ts';
 import { mailStats, responseTimes } from '../analytics.ts';
@@ -112,6 +115,25 @@ export function registerMailboxRoutes(router: Router): void {
     const message = readMessage(workspaceId, ids, ctx.params.id);
     if (!message) throw notFound('No such message');
     return { messages: threadOf(workspaceId, ids, String(message.thread_key)).map(messageView) };
+  });
+
+  /**
+   * *Make a task* out of one message. The same function `file_mail_as_task`
+   * calls, so the button and the assistant leave the same task behind.
+   */
+  router.post('/api/workspaces/:ws/mail/:id/task', async (ctx) => {
+    requireWrite(ctx);
+    const { auth, workspaceId, mailboxes } = scope(ctx);
+    const message = readMessage(workspaceId, mailboxes.map((row) => String(row.id)), ctx.params.id);
+    if (!message) throw notFound('No such message');
+    const body = await readJson<{ project_id?: string; title?: string; assignees?: string[] }>(ctx);
+    const project = get<Row>(`SELECT id FROM projects WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL`, String(body.project_id ?? ''), workspaceId);
+    if (!project || !canSeeProject(auth.userId, String(project.id))) throw notFound('No such project');
+    const task = fileMailAsTask(message, {
+      projectId: String(project.id), title: body.title,
+      assignees: Array.isArray(body.assignees) ? body.assignees.map(String).filter((id) => canSeeProject(id, String(project.id))) : [],
+    }, { workspaceId, actorId: auth.userId, hlc: serverClock.now() });
+    return { task: serialize('task', task) };
   });
 
   /**

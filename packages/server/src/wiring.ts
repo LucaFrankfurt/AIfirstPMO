@@ -21,6 +21,8 @@
 import { backfillEnvironments, backfillPageStatuses, backfillPageTypes } from './kernel/write-path/bootstrap.ts';
 import { untiePageOrder } from './modules/pages/order.ts';
 import { installRules } from './modules/automation/engine.ts';
+import { hearMoment } from './modules/automation/moments.ts';
+import { onMoment } from './kernel/write-path/moments.ts';
 import { installGone } from './modules/automation/save.ts';
 import { ruleRules } from './modules/automation/rules/automation.ts';
 import { upgradeRules } from './modules/automation/upgrade.ts';
@@ -49,6 +51,8 @@ import { installRoadmapNotices } from './modules/products/roadmap-notices.ts';
 import { backfillStageStamps, hideWhatIsDone } from './modules/products/roadmap-rule.ts';
 import { onSweep } from './modules/automation/scheduler.ts';
 import { kpiRules } from './modules/kpis/rules/kpis.ts';
+import { weighKpis } from './modules/kpis/standing.ts';
+import { weighBudgets } from './modules/budgets/standing.ts';
 import { decisionRules } from './modules/decisions/rules/decisions.ts';
 import { meetingRules } from './modules/meetings/rules/meetings.ts';
 import { incidentRules } from './modules/incidents/rules/incidents.ts';
@@ -85,6 +89,8 @@ export function installEffects(): void {
   installed = true;
   installRules();
   installGone();
+  // What the other areas say happened, to the rules that wait for it.
+  onMoment(hearMoment);
   installNotifications();
   // A product changing rung tells its watchers — the products module's own rule on the same port.
   installRoadmapNotices();
@@ -106,6 +112,11 @@ export function installEffects(): void {
   // in the products module: the sweep is the scheduler's port, and one
   // capability filling another's is a direct import wearing a costume.
   onSweep({ name: 'taken off the roadmap', run: (now) => hideWhatIsDone(now) });
+  // Days go by whether or not anybody measures, and a line that climbs is
+  // crossed by standing still. The areas' own questions, on the sweep for the
+  // same reason as the one above.
+  onSweep({ name: 'KPIs that turned', run: (now) => weighKpis(now) });
+  onSweep({ name: 'budgets that turned', run: (now) => weighBudgets(now) });
   // The two things started at boot on the strength of a setting, told when one
   // changes — a write in Settings → Server, or a restore replacing them all.
   onSettingsChange(() => { stopMailWorker(); startMailWorker(); });

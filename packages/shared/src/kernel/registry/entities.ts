@@ -204,9 +204,9 @@ export const ENTITIES = {
     table: 'states',
     fields: [
       'workspace_id', 'project_id', 'name', 'group_key', 'color', 'sort_order',
-      'wip_limit', 'allowed_roles',
+      'wip_limit', 'allowed_roles', 'needs', 'needs_mode',
     ],
-    json: ['allowed_roles'],
+    json: ['allowed_roles', 'needs'],
   },
   /** A field a project adds to its tasks. Every task in the project is asked. */
   /**
@@ -866,8 +866,8 @@ export const ENTITIES = {
   },
   notification: {
     table: 'notifications',
-    fields: ['workspace_id', 'user_id', 'kind', 'title', 'body', 'task_id', 'page_id', 'project_id', 'channel_id', 'decision_id', 'meeting_id', 'conversation_id', 'incident_id', 'product_id', 'actor_id', 'read_at', 'archived_at'],
-    serverOnly: ['workspace_id', 'user_id', 'kind', 'title', 'body', 'task_id', 'page_id', 'channel_id', 'decision_id', 'meeting_id', 'conversation_id', 'incident_id', 'product_id', 'actor_id'],
+    fields: ['workspace_id', 'user_id', 'kind', 'title', 'body', 'task_id', 'page_id', 'project_id', 'channel_id', 'decision_id', 'meeting_id', 'conversation_id', 'incident_id', 'product_id', 'link', 'actor_id', 'read_at', 'archived_at'],
+    serverOnly: ['workspace_id', 'user_id', 'kind', 'title', 'body', 'task_id', 'page_id', 'channel_id', 'decision_id', 'meeting_id', 'conversation_id', 'incident_id', 'product_id', 'link', 'actor_id'],
     private: true,
     // A notification about a direct message has no workspace either: it has to
     // reach somebody who may not be in the one it was written from.
@@ -929,8 +929,9 @@ export const ENTITIES = {
     table: 'intakes',
     fields: [
       'workspace_id', 'project_id', 'share_id', 'reporter', 'email',
-      'title', 'body', 'status', 'task_id', 'handled_by', 'handled_at',
+      'title', 'body', 'status', 'task_id', 'handled_by', 'handled_at', 'locale', 'answers',
     ],
+    json: ['answers'],
     readOnly: true,
   },
   /**

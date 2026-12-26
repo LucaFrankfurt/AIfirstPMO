@@ -33,6 +33,7 @@ import { registerSettingsRoutes } from './kernel/platform/routes/settings.ts';
 import { registerInboundRoutes } from './adapters/webhooks/routes/inbound.ts';
 import { registerCalendarRoutes } from './adapters/calendar/routes/calendar.ts';
 import { registerShareRoutes } from './adapters/share/routes/share.ts';
+import { registerReporterRoutes } from './adapters/share/routes/reporter.ts';
 import { registerSyncRoutes } from './kernel/sync/routes/sync.ts';
 import { registerSupportRoutes } from './modules/support/routes/support.ts';
 import { registerRuleRoutes } from './modules/automation/routes/rules.ts';
@@ -98,6 +99,9 @@ registerLabelRoutes(router);
 // Before the generic routes as well: `/api/workspaces/:ws/dashboard-default` is
 // a setting, not a collection called `dashboard-default`.
 registerDashboardRoutes(router);
+// Before the generic routes: `/api/intakes/:id/answer` is a mail, and the verbs
+// a report has there are accept and decline.
+registerReporterRoutes(router);
 registerEntityRoutes(router);
 registerShareRoutes(router);
 registerInboundRoutes(router);

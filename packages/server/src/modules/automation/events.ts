@@ -26,6 +26,9 @@ export interface RuleEvent {
   days?: number;
   /** A clock's: what it has handled once this has run, so it does not come round again. */
   mark?: string;
+  /** For a moment in another area: who may be told about it, and where it is in the app. */
+  seenBy?: (userId: string) => boolean;
+  link?: string;
 }
 
 const taskRow = (id: unknown): Row | undefined => get<Row>(`SELECT * FROM tasks WHERE id = ? AND deleted_at IS NULL`, id);

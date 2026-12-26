@@ -30,8 +30,10 @@
  * search that has quietly been answering from a stale copy since.
  */
 import { all, get, run, type Row } from '../../kernel/platform/db/index.ts';
+import { env } from '../../kernel/platform/env.ts';
+import { raise } from '../../kernel/write-path/moments.ts';
 import type { MailboxConfig } from '../../kernel/mail/mailbox.ts';
-import { credentialsFor, foldersOf } from './mailboxes.ts';
+import { credentialsFor, foldersOf, scopeOf } from './mailboxes.ts';
 import { countMessages, highestUid, storeMessage, type FetchedMessage } from './store.ts';
 
 /** What a transport has to be able to do. Read-only, and deliberately small. */
@@ -100,8 +102,12 @@ const INTERVAL_MS = 5 * 60_000;
  */
 const BACKOFF_MS = [60_000, 5 * 60_000, 15 * 60_000, 60 * 60_000];
 
-/** Somebody who wants to know a message has just arrived in one of a workspace's mailboxes. */
-export type MailArrival = (workspaceId: string, message: FetchedMessage) => void;
+/**
+ * Somebody who wants to know a message has just arrived in one of a workspace's
+ * mailboxes. Answers true when it was theirs — a visitor's reply that is a line
+ * in their chat by now — and it is nobody else's news then.
+ */
+export type MailArrival = (workspaceId: string, message: FetchedMessage) => boolean | void;
 
 const arrivals: MailArrival[] = [];
 
@@ -158,15 +164,17 @@ export async function pollMailbox(row: Row): Promise<PollResult> {
       for (const message of messages) {
         if (!storeMessage(String(row.workspace_id), String(row.id), folder, message)) continue;
         fetched += 1;
+        let taken = false;
         for (const listener of arrivals) {
           // A listener's failure is its own: the message is stored, and the
           // next one in the batch still is.
           try {
-            listener(String(row.workspace_id), message);
+            if (listener(String(row.workspace_id), message) === true) taken = true;
           } catch (error) {
             console.error('[mail] a listener failed on an arriving message', error);
           }
         }
+        if (!taken) announceMail(row, folder, message);
       }
     }
   } catch (error) {
@@ -180,6 +188,46 @@ export async function pollMailbox(row: Row): Promise<PollResult> {
     Date.now(), countMessages(String(row.id)), Date.now(), row.id,
   );
   return { mailbox: address, fetched };
+}
+
+/**
+ * A new conversation has begun in a shared mailbox — for the rules that wait
+ * for one.
+ *
+ * What is stored is mostly not that. A first poll brings in a year of mail that
+ * arrived long before anybody connected the mailbox, a folder of sent mail is
+ * the team's own, and an answer to a thread that is already here is the thread
+ * going on. This server's own notices are left out by name: a rule that tells
+ * somebody by mail, at an address that is one of these mailboxes, would hear
+ * itself and go on for ever.
+ *
+ * Only from a mailbox every member may read. A rule says what it found in front
+ * of whoever it was told to tell, and files it where anybody can see it.
+ */
+function announceMail(mailbox: Row, folder: string, message: FetchedMessage): void {
+  if (scopeOf(mailbox).access !== 'workspace' || message.sentAt < Number(mailbox.created_at)) return;
+  const workspaceId = String(mailbox.workspace_id);
+  const from = message.fromAddress.toLowerCase();
+  if (from === env.mail.from.toLowerCase()) return;
+  if (get(`SELECT 1 FROM mailboxes WHERE workspace_id = ? AND lower(address) = ? AND deleted_at IS NULL`, workspaceId, from)) return;
+
+  const stored = get<Row>(`SELECT * FROM mail_messages WHERE mailbox_id = ? AND folder = ? AND uid = ?`, mailbox.id, folder, message.uid);
+  if (!stored) return;
+  // The thread, and the message itself in a second mailbox: `info@` in Cc is
+  // one mail that arrived, not two.
+  const known = [...message.references, message.messageId].filter(Boolean);
+  if (known.length && get(
+    `SELECT 1 FROM mail_messages WHERE workspace_id = ? AND id <> ? AND (thread_key IN (${known.map(() => '?').join(', ')}) OR message_id IN (${known.map(() => '?').join(', ')}))`,
+    workspaceId, stored.id, ...known, ...known,
+  )) return;
+
+  raise('mail_arrived', {
+    workspaceId, projectId: null, actorId: '', actorName: message.fromName || message.fromAddress,
+    title: message.subject || '–', url: `/mail?open=${stored.id}`, details: message.body, subject: stored,
+    seenBy: (userId) => !!get(
+      `SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ? AND role <> 'guest' AND deleted_at IS NULL`, workspaceId, userId,
+    ),
+  });
 }
 
 /**

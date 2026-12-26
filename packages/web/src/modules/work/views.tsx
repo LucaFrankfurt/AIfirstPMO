@@ -7,6 +7,7 @@ import {
 } from '@kolibri/shared';
 import { byId, list, useQuery } from '../../kernel/sync/store';
 import { byOrder, update } from '../../kernel/sync/mutations';
+import { useChangeTasks } from './use-gate';
 import { currentLocale, priorityKey, useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { HORIZON_DAYS, shiftDay, shortDate, today } from '../../kernel/design-system/format';
 import { idFrom, isDrag, startDrag, STATE_DRAG, TASK_DRAG } from '../../kernel/design-system/drag';
@@ -589,6 +590,7 @@ export function BoardView({
   /** The column whose name is being typed over, and what has been typed. */
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const deleteState = useDeleteState();
+  const change = useChangeTasks();
 
   const groups = useMemo(
     () => groupTasks(tasks, view.groupBy === 'none' ? 'state' : view.groupBy, { states, members, labels, t }),
@@ -638,7 +640,8 @@ export function BoardView({
       // is the one place that clears them, because that is what it says.
       patch.labels = groupId === 'none' ? [] : [...new Set([...(task.labels ?? []), groupId])];
     }
-    update('task', task.id, patch);
+    // Not dropped where the column will not have it, and told why.
+    if (!change([task], patch) && patch.state_id !== undefined && patch.state_id !== task.state_id) return;
 
     const field = byId('field', groupedField(view.groupBy) ?? undefined);
     if (field) {

@@ -33,6 +33,8 @@ export interface Pressed {
   left: string[];
   /** Absent for what cannot be taken back: a message is out. */
   undo?: () => void;
+  /** What the column asked for of the ones it did not let in. */
+  needs?: string[];
   /** What stopped it, in the server's words. */
   error?: string;
   /** The column this person may not move work into, which stopped all of it. */
@@ -77,6 +79,7 @@ function pressHere(rule: Automation, definition: RuleDefinition, tasks: Task[], 
   const undos: (() => void)[] = [];
   const touched = new Set<string>();
   const left = new Set<string>();
+  const needs = new Set(plans.flatMap(({ plan }) => plan.skipped.flatMap((skip) => skip.needs ?? [])));
   asButton(rule.id, () => {
     const ends = new Map(plans.map(({ task, final }) => [task.id, final]));
     const byProject = new Map<string, string[]>();
@@ -101,7 +104,7 @@ function pressHere(rule: Automation, definition: RuleDefinition, tasks: Task[], 
     }
   });
   for (const task of tasks) if (finishedWith(task, byId('task', task.id))) left.add(task.id);
-  return { count: touched.size, left: [...left], undo: () => { for (const undo of undos.reverse()) undo(); } };
+  return { count: touched.size, left: [...left], needs: [...needs], undo: () => { for (const undo of undos.reverse()) undo(); } };
 }
 
 /** A comment with its names filled in: the ones the server would fill, from the mirror. */
@@ -137,6 +140,7 @@ export async function press(rule: Automation, definition: RuleDefinition, asked:
   return {
     count: results.filter((result) => result.outcome.skipped === '').length,
     left: tasks.filter((task) => finishedWith(before.get(task.id)!, byId('task', task.id))).map((task) => task.id),
+    needs: [...new Set(results.flatMap((result) => (result.outcome.detail.skipped ?? []).flatMap((skip) => skip.needs ?? [])))],
     ...(failed ? { error: failed.outcome.detail.error } : {}),
   };
 }

@@ -1,6 +1,7 @@
 /** What a run came to, in one line: for the log, for "Try it", and for the toast after a button. */
 import { PRIORITIES, sayFilters, type Filters, type NameOf } from '@kolibri/shared';
-import { priorityKey, type Translate, type TranslationKey } from '../../kernel/i18n/i18n';
+import { priorityKey, type Locale, type Translate, type TranslationKey } from '../../kernel/i18n/i18n';
+import { sayNeeds } from '../planning/needs';
 import { shortDate } from '../../kernel/design-system/format';
 import type { RunDetail } from './requests';
 
@@ -50,7 +51,11 @@ export function reasons(skipped: string, detail: RunDetail | null | undefined, n
     out.push(t(`rule.why.${skipped}` as TranslationKey));
   }
   if (detail?.error) out.push(detail.error);
-  for (const step of detail?.skipped ?? []) out.push(t('rule.why.step', { number: step.index + 1, why: t(`rule.skip.${step.why}` as TranslationKey) }));
+  for (const step of detail?.skipped ?? []) {
+    const why = step.needs?.length
+      ? t('rule.skip.needsWhat', { what: sayNeeds(step.needs, t, locale as Locale) }) : t(`rule.skip.${step.why}` as TranslationKey);
+    out.push(t('rule.why.step', { number: step.index + 1, why }));
+  }
   if (!out.length && skipped) out.push(t('rule.why.nothing'));
   return out;
 }

@@ -16,7 +16,7 @@
  * where a task is moved, in the work rules; these two are about changing it.
  */
 
-import { heldBy, mayNameLead, maySetColumnRoles, reschedule } from '@kolibri/shared';
+import { heldBy, mayNameLead, maySetColumnRoles, needsOf, NEEDS_MODES, refuses, reschedule, type State } from '@kolibri/shared';
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
 import { forbidden, HttpError } from '../../../kernel/platform/http.ts';
 import { todayFor } from '../../../kernel/i18n/i18n.ts';
@@ -166,6 +166,28 @@ function guardColumnRoles(values: Record<string, unknown>, existing: Row | undef
   }
 }
 
+/**
+ * What a column asks of a task is said by the same two as who may bring one:
+ * a rule everybody can switch off stops nobody.
+ */
+function guardColumnNeeds(values: Record<string, unknown>, existing: Row | undefined, opts: WriteOpts): void {
+  const asked = (row: Record<string, unknown> | undefined): string =>
+    JSON.stringify([needsOf(row as unknown as State | undefined), refuses(row as unknown as State | undefined)]);
+  const [before, after] = [asked(existing), asked({ ...existing, ...values })];
+  const from = existing ? String(existing.project_id) : null;
+  const to = values.project_id === undefined ? from : String(values.project_id);
+  // Changing the way it is asked while nothing is asked changes nothing.
+  const nothing = !needsOf(existing as unknown as State | undefined).length && !needsOf({ ...existing, ...values } as unknown as State).length;
+  if (nothing || (before === after && from === to)) return;
+  const admin = isWorkspaceAdmin(opts.workspaceId, opts.actorId);
+  for (const projectId of new Set([from, to])) {
+    if (projectId === null) continue;
+    const lead = get<Row>(`SELECT lead_id FROM projects WHERE id = ?`, projectId)?.lead_id as string | null | undefined;
+    if (maySetColumnRoles(lead, opts.actorId, admin)) continue;
+    throw new HttpError(403, 'Only the project’s lead or a workspace admin can say what a task needs before it comes into a column', 'column_needs_forbidden');
+  }
+}
+
 /** Who may change who leads a project — see `mayNameLead`. A new project has no lead to protect. */
 function guardLead(values: Record<string, unknown>, existing: Row | undefined, opts: WriteOpts): void {
   if (!existing || values.lead_id === undefined) return;
@@ -185,7 +207,10 @@ export const planningRules = {
     }
   },
   guards(entity, id, values, existing, opts) {
-    if (entity === 'state') guardColumnRoles(values, existing, opts);
+    if (entity === 'state') {
+      guardColumnRoles(values, existing, opts);
+      guardColumnNeeds(values, existing, opts);
+    }
     if (entity === 'project') guardLead(values, existing, opts);
     if (entity !== 'timeEntry' || !existing) return;
     if (existing.user_id !== opts.actorId && !isWorkspaceAdmin(String(existing.workspace_id), opts.actorId)) {
@@ -209,6 +234,15 @@ export const planningRules = {
    */
   invariants(entity, id, values, existing, forced) {
     if (entity === 'cycle' || entity === 'module') settleProjectScope(values, forced);
+    // Stored as what it is read as: known names only, and one of the two ways of asking.
+    if (entity === 'state' && values.needs !== undefined) {
+      const needs = JSON.stringify(needsOf(values as unknown as State));
+      if (needs !== values.needs) { values.needs = needs; forced.needs = JSON.parse(needs); }
+    }
+    if (entity === 'state' && values.needs_mode !== undefined && !(NEEDS_MODES as readonly unknown[]).includes(values.needs_mode)) {
+      values.needs_mode = 'warn';
+      forced.needs_mode = 'warn';
+    }
   },
   effects(entity, row, before, changed, opts) {
     if (entity === 'task' && (changed.start_date !== undefined || changed.due_date !== undefined)) {

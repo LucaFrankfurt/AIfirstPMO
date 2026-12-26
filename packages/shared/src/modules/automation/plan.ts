@@ -13,7 +13,7 @@
  * is this same answer, shown and thrown away.
  */
 import type { AssignHow, RuleStep } from '../../kernel/registry/rules.ts';
-import type { ID, ISODate, Recipient, Task } from '../../kernel/registry/types.ts';
+import type { ColumnNeed, ID, ISODate, Recipient, Task } from '../../kernel/registry/types.ts';
 import { addDays } from '../planning/schedule.ts';
 import type { Scoped } from '../work/relocate.ts';
 
@@ -32,10 +32,12 @@ export interface PlanContext {
   labelNamed: (project: ID, word: string) => ID | null;
   /** Whether this run may still move the task. A chain of rules moves one at most once. */
   mayMove?: boolean;
+  /** What keeps the task, as it would be, out of the column it would be in. Empty when nothing does. */
+  missing?: (task: Task) => ColumnNeed[];
 }
 
 /** Why a step came to nothing. */
-export type StepSkip = 'moved' | 'no_column' | 'no_access' | 'already' | 'somebody' | 'nobody' | 'no_label';
+export type StepSkip = 'moved' | 'no_column' | 'no_access' | 'already' | 'somebody' | 'nobody' | 'no_label' | 'needs';
 
 export interface Plan {
   /** Set when the task changes projects: the project, and what it wears there. */
@@ -44,7 +46,8 @@ export interface Plan {
   patch: Partial<Task>;
   /** Steps that are not an edit of this task: a message, a comment, another task, a call. */
   rest: { index: number; step: RuleStep }[];
-  skipped: { index: number; why: StepSkip }[];
+  /** `needs` says what the column asked for, where that is why. */
+  skipped: { index: number; why: StepSkip; needs?: ColumnNeed[] }[];
 }
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -73,7 +76,27 @@ export function titleLabels(title: string, named: (word: string) => ID | null): 
   return { title: kept ? `${kept} ${rest}` : rest, labels };
 }
 
+/**
+ * The plan, or the one without its move when the column will not have the task.
+ *
+ * Asked of the task as it ends up and not as it stood when the move came
+ * round: a rule that moves a task to "In Progress" and then puts somebody on it
+ * has brought what the column asks for, in whichever order it says so.
+ */
 export function planSteps(steps: readonly RuleStep[], task: Task, at: PlanContext): Plan {
+  const plan = walk(steps, task, at);
+  if (plan.patch.state_id === undefined && !plan.project) return plan;
+  const needs = at.missing?.({ ...task, ...plan.patch, ...(plan.project ? { project_id: plan.project.id } : {}) }) ?? [];
+  if (!needs.length) return plan;
+  const stays = walk(steps, task, { ...at, mayMove: false });
+  const moved = new Set(plan.skipped.map((entry) => `${entry.index}:${entry.why}`));
+  return {
+    ...stays,
+    skipped: stays.skipped.map((entry) => (entry.why === 'moved' && !moved.has(`${entry.index}:moved`) ? { ...entry, why: 'needs', needs } : entry)),
+  };
+}
+
+function walk(steps: readonly RuleStep[], task: Task, at: PlanContext): Plan {
   const now: Task = { ...task };
   const plan: Plan = { project: null, patch: {}, rest: [], skipped: [] };
   const skip = (index: number, why: StepSkip) => plan.skipped.push({ index, why });

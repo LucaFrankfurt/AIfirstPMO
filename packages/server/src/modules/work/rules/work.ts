@@ -8,11 +8,12 @@
 
 import {
   COMMENT_RESOLUTIONS, ENTITIES, ENTITY_NAMES, LINK_COLUMNS, type EntityName, attachmentSubject, carryAnswers, escapeHtml,
-  fieldValueId, findAnchor, isAttachmentSubject, isDoneGroup, orderKey, passageOf, PRIORITIES, type ProjectVocabulary,
-  relocate, soleLink, TASK_TITLE_MAX,
+  fieldValueId, findAnchor, isAttachmentSubject, isDoneGroup, missingFor, orderKey, passageOf, PRIORITIES, refuses, type ColumnNeed,
+  type ProjectVocabulary, type State, type Task, relocate, soleLink, TASK_TITLE_MAX,
 } from '@kolibri/shared';
 import { all, get, nextSeq, type Row, run } from '../../../kernel/platform/db/index.ts';
 import { badRequest, forbidden, HttpError } from '../../../kernel/platform/http.ts';
+import { hasOpenSubtasks, isBlocked } from '../open.ts';
 import {
   canSeePage, canSeeProject, canSeeSubject, canSeeTask, type EntityRule, isWorkspaceAdmin, parseIds, settleAuthored,
   settleProjectScope, wouldLoop, writeEntity, type WriteOpts,
@@ -60,6 +61,54 @@ export function mayMoveInto(stateId: string, role: string | null | undefined): v
   if (role && (allowed.includes(role) || (ROLE_RANK[role] ?? -1) >= bar)) return;
 
   throw forbidden(`Only ${allowed.join(' or ')} may move work into “${state.name}”`);
+}
+
+/** The needs of a column in the words of an error, which are English like every other. */
+const NEED_WORDS: Record<ColumnNeed, string> = {
+  assignee: 'somebody on it', due_date: 'a due date', estimate: 'an estimate',
+  subtasks: 'every sub-task finished', unblocked: 'nothing blocking it', reviewer: 'a reviewer',
+};
+
+/** What keeps this task out of this column, or nothing: the column asks for nothing, has it, or only says so. */
+export function keptOut(stateId: string, task: Pick<Task, 'id' | 'assignees' | 'due_date' | 'estimate' | 'reviewer_id'>): ColumnNeed[] {
+  const state = get<Row>(`SELECT needs, needs_mode FROM states WHERE id = ?`, stateId) as unknown as State | undefined;
+  return refuses(state) ? missingFor(state, task, { blocked: isBlocked, openSubtasks: hasOpenSubtasks }) : [];
+}
+
+/** The column a task lands in when nobody names one. */
+const startOf = (project: Row): string | undefined => (project.default_state_id as string | null)
+  ?? get<Row>(`SELECT id FROM states WHERE project_id = ? AND deleted_at IS NULL ORDER BY sort_order LIMIT 1`, project.id)?.id;
+
+/**
+ * Refuses a task that lacks what the column it would come into asks for.
+ *
+ * Asked once the write has settled which column that is, because a task made
+ * without naming one, and one moved to another project, get theirs on the way.
+ * Of people, assistants and tokens alike: the board says so before it lets a
+ * card go, and this is for every way in that is not the board.
+ *
+ * Not of an import, which files what was true somewhere else, nor of the
+ * server's own writes. Nor of a sub-task that comes along when its parent
+ * changes projects: it goes where the parent went, and leaving it behind would
+ * split one job across two boards. And a new task may always be written down
+ * where new tasks start: what it lacks is what it is there to be given.
+ */
+function guardNeeds(id: string, values: Record<string, unknown>, existing: Row | undefined, opts: WriteOpts): void {
+  if (opts.system || opts.cause?.door === 'import') return;
+  const stateId = values.state_id;
+  if (typeof stateId !== 'string' || !stateId || stateId === existing?.state_id) return;
+  const next = { ...existing, ...values, id } as Row;
+  const project = existing ? undefined : get<Row>(`SELECT id, default_state_id FROM projects WHERE id = ?`, next.project_id);
+  if (project && startOf(project) === stateId) return;
+  if (existing && next.parent_id && next.project_id !== existing.project_id
+    && get(`SELECT 1 FROM tasks WHERE id = ? AND project_id = ? AND deleted_at IS NULL`, next.parent_id, next.project_id)) return;
+  const missing = keptOut(stateId, { ...next, assignees: parseIds(next.assignees) } as unknown as Task);
+  if (!missing.length) return;
+  const name = get<Row>(`SELECT name FROM states WHERE id = ?`, stateId)?.name;
+  throw Object.assign(
+    new HttpError(409, `“${name}” asks for ${missing.map((need) => NEED_WORDS[need]).join(', ')} first`, 'column_needs'),
+    { details: { needs: missing } },
+  );
 }
 
 /** A task is filed only into a project its writer can see, on create and on a move, whichever door it came through. */
@@ -741,8 +790,7 @@ export const workRules = {
         setForced('identifier', `${project.key}-${number}`);
       }
       if (!values.state_id) {
-        const fallback = project.default_state_id
-          ?? get<Row>(`SELECT id FROM states WHERE project_id = ? AND deleted_at IS NULL ORDER BY sort_order LIMIT 1`, project.id)?.id;
+        const fallback = startOf(project);
         if (fallback) setForced('state_id', fallback);
       }
       if (!values.created_by) setForced('created_by', opts.actorId);
@@ -830,6 +878,7 @@ export const workRules = {
         && values.project_id !== existing.project_id) {
       settleProjectMove(values, existing, forced);
     }
+    if (entity === 'task') guardNeeds(id, values, existing, opts);
     // A project cannot sit under itself, directly or at any remove. Two devices
     // can each make a legal move that is a loop together, so this is checked on
     // write rather than trusted to the interface.

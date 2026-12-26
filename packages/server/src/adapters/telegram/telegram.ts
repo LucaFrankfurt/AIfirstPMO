@@ -251,6 +251,7 @@ function deepLink(row: Row): string | null {
   if (row.conversation_id) return `${env.publicUrl}/support/${row.conversation_id}`;
   if (row.incident_id) return `${env.publicUrl}/incidents/${row.incident_id}`;
   if (row.product_id) return `${env.publicUrl}/products/${row.product_id}?tab=roadmap`;
+  if (row.link) return `${env.publicUrl}${row.link}`;
   if (row.project_id) return `${env.publicUrl}/projects/${row.project_id}`;
   return `${env.publicUrl}/inbox`;
 }

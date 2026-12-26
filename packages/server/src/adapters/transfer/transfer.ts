@@ -597,12 +597,12 @@ export function importProject(workspaceId: string, actorId: string, doc: Project
     /* ------------------------------------------------------------- rows */
 
     // A column the file brings into somebody else's project comes without the
-    // roles it named: who a column lets in is the lead's and the admins' to
-    // say, and these writes are the server's own, so nothing below asks. A
+    // roles it named and the things it asks for: who and what a column lets in
+    // is the lead's and the admins' to say, and these writes are the server's own, so nothing below asks. A
     // project made here is the importer's.
     const setsRoles = maySetColumnRoles((project.lead_id as string) ?? null, actorId, isWorkspaceAdmin(workspaceId, actorId));
     const states = byName('states');
-    for (const row of doc.states ?? []) writeNamed('state', states, row, setsRoles ? {} : { allowed_roles: [] });
+    for (const row of doc.states ?? []) writeNamed('state', states, row, setsRoles ? {} : { allowed_roles: [], needs: [] });
     // The project's own before the workspace's, where both have the word — and
     // the workspace's before a new one, merging or not: a "Bug" for this one
     // project beside everybody's is what merging them was for.

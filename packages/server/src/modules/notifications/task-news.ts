@@ -13,9 +13,11 @@
  * And being asked to look at something goes to the one person who was asked.
  */
 import {
-  excerpt, isDoneGroup, isReviewColumn, SENT_BACK, stateNews, waitsForReview, type Column, type EntityName, type ReviewColumn,
+  excerpt, isDoneGroup, isReviewColumn, SENT_BACK, stateNews, visitorLabel, waitsForReview,
+  type Column, type Conversation, type EntityName, type ReviewColumn,
 } from '@kolibri/shared';
 import { all, get, type Row } from '../../kernel/platform/db/index.ts';
+import { hasFeature } from '../../kernel/platform/features.ts';
 import { translatorFor } from '../../kernel/i18n/i18n.ts';
 import { canSeeSubject, displayName, parseIds, type WriteOpts } from '../../kernel/write-path/repo.ts';
 import { cameAbout, didItThemselves, faceFor, isNews } from './audience.ts';
@@ -123,6 +125,57 @@ export function aboutReview(row: Row, before: Row | undefined, opts: WriteOpts):
       : named && faceFor(reviewer, opts) ? t('notify.reviewAsked', { ...names, name: displayName(opts.actorId) })
         : t('notify.reviewWaiting', names),
   });
+  return told;
+}
+
+/* ------------------------------------------------- asked for in a chat */
+
+export interface ChatNotice extends TaskNotice {
+  body: null;
+  conversationId: string;
+}
+
+/**
+ * Who looks after the chat: whoever it was given to. Nobody was, more often
+ * than not, and then it is whoever answered in it, and failing that the people
+ * the widget names. Not the administrators a visitor's first line falls back
+ * on — nobody is waiting yet, and this is about a chat somebody has read.
+ */
+function agentsOf(chat: Row): string[] {
+  if (chat.assignee_id) return [String(chat.assignee_id)];
+  const answered = all<Row>(
+    `SELECT DISTINCT author_id FROM conversation_messages WHERE conversation_id = ? AND author = 'agent' AND author_id IS NOT NULL AND deleted_at IS NULL`,
+    chat.id,
+  ).map((line) => String(line.author_id));
+  return answered.length ? answered : parseIds(get<Row>(`SELECT agents FROM widgets WHERE id = ?`, chat.widget_id)?.agents);
+}
+
+/**
+ * A visitor asked for it, and it is finished or dropped.
+ *
+ * Told to whoever looks after the chat, with the question that follows from
+ * it. Nothing is sent to the visitor: whether, when and in what words to tell
+ * a customer is a person's to decide, and a task called finished on the board
+ * is often not finished for them yet.
+ */
+export function aboutChat(row: Row, before: Row, changed: Record<string, unknown>, opts: WriteOpts): Map<string, ChatNotice> {
+  const told = new Map<string, ChatNotice>();
+  if (changed.state_id === undefined || before.state_id === row.state_id || row.deleted_at) return told;
+  const news = stateNews(columnOf(before.state_id), columnOf(row.state_id));
+  if (news !== 'finished' && news !== 'dropped') return told;
+  for (const chat of all<Row>(`SELECT * FROM conversations WHERE task_id = ? AND deleted_at IS NULL`, row.id)) {
+    if (!hasFeature(String(chat.workspace_id), 'support')) continue;
+    const vars = { identifier: row.identifier, name: visitorLabel(chat as Conversation) };
+    for (const userId of agentsOf(chat)) {
+      // The task may be filed somewhere they may not look by now; the chat is
+      // in the widget's project, and it is the chat this opens.
+      if (didItThemselves(userId, opts) || !canSeeSubject(userId, 'project', String(chat.project_id))) continue;
+      told.set(userId, {
+        kind: 'support_task', body: null, conversationId: String(chat.id),
+        title: (t) => t(news === 'finished' ? 'notify.supportFinished' : 'notify.supportDropped', vars),
+      });
+    }
+  }
   return told;
 }
 

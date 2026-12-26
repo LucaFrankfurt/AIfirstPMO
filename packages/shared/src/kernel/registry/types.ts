@@ -1205,7 +1205,17 @@ export interface State extends Base {
    * Workspace roles, so "only a lead signs work off" is one entry.
    */
   allowed_roles: WorkspaceRole[];
+  /** What a task has to have before it comes in. Missing on rows from before it: nothing is asked. */
+  needs?: ColumnNeed[];
+  /** What happens to one that does not: let in with a word, or not let in. */
+  needs_mode?: NeedsMode;
 }
+
+/** What a column can ask of a task that comes into it. */
+export const COLUMN_NEEDS = ['assignee', 'due_date', 'estimate', 'subtasks', 'unblocked', 'reviewer'] as const;
+export type ColumnNeed = (typeof COLUMN_NEEDS)[number];
+export const NEEDS_MODES = ['warn', 'refuse'] as const;
+export type NeedsMode = (typeof NEEDS_MODES)[number];
 
 /** What a share link points at. */
 /**
@@ -1262,6 +1272,18 @@ export interface Intake extends Base {
   task_id: ID | null;
   handled_by: ID | null;
   handled_at: number | null;
+  /** The language the form was in when it was filled in: an answer is written in it. Missing on older rows. */
+  locale?: string | null;
+  /** What the reporter has been written back, oldest first. Missing on older rows. */
+  answers?: IntakeAnswer[];
+}
+
+/** One mail to somebody who reported something. Sent by a person, each time. */
+export interface IntakeAnswer {
+  at: number;
+  by: ID;
+  about: 'accepted' | 'finished' | 'dropped';
+  text: string;
 }
 
 /** Dates as they were when somebody said "this is the plan". */
@@ -2807,6 +2829,8 @@ export interface Notification extends Base {
   incident_id?: ID | null;
   /** The product or topic, when it moved on the roadmap. Missing on older rows. */
   product_id?: ID | null;
+  /** A path in the app, for what has no field of its own here: a KPI, a budget, a mail. Missing on older rows. */
+  link?: string | null;
   actor_id: ID | null;
   read_at: number | null;
   archived_at: number | null;

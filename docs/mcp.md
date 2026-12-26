@@ -320,7 +320,7 @@ always called it. `billing` still works and is documented as the older spelling.
 | `list_time` | logged time, narrowed by task, project, date range or `mine`, with the total |
 | `list_members` | people with role and open task count |
 | `list_labels` | labels with the count of open tasks carrying each; `project` narrows to that project's own plus the workspace-wide ones |
-| `list_states` | a project's workflow states in board order, each with its `group`, colour, task count, and which one is the default |
+| `list_states` | a project's workflow states in board order, each with its `group`, colour, task count, and which one is the default — and `needs` where a column asks for something before a task comes in |
 | `list_page_statuses` | how finished a page may be, in the workspace's own words and order. The names belong to the workspace; `kind` — `draft`, `review`, `final` or `superseded` — is what the product reads, so an assistant told "mark it final" has a word to resolve against |
 | `list_attachments` | files on a task, a page, a decision or anything else with a Files section, with the URL to fetch each |
 | `get_attachment` | the file itself — **an image comes back as an image**, so a screenshot on a task can actually be looked at |

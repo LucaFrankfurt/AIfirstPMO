@@ -255,6 +255,10 @@ export const IMPORTANT_KINDS = [
   'rule_problem',
   // Somebody asked you, by name, to look at their work. It waits until you do.
   'review_requested',
+  // Three that go to the one person a thing belongs to, once each time it turns,
+  // and ask for something: a customer to be told, a number to be looked into,
+  // money that is spent.
+  'support_task', 'kpi_missed', 'budget_over',
 ] as const;
 
 /**
@@ -272,9 +276,10 @@ export const IMPORTANT_KINDS = [
  * A critical incident is the third: an outage announced in tomorrow morning's
  * digest is an outage announced after it is over. Being *put on* an incident is
  * in `IMPORTANT_KINDS` instead, everywhere — it is addressed to one person, the
- * way an assignment is.
+ * way an assignment is. The all-clear goes the way the alarm went, for the
+ * same reason: whoever was woken by one is waiting for the other.
  */
-export const INSTANT_ONLY_KINDS = ['message', 'support', 'incident_major'] as const;
+export const INSTANT_ONLY_KINDS = ['message', 'support', 'incident_major', 'incident_over'] as const;
 
 export const isImportantFor = (channel: 'email' | 'instant', kind: string): boolean =>
   (IMPORTANT_KINDS as readonly string[]).includes(kind)

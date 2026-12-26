@@ -17,6 +17,9 @@ every channel off never means missing something — it just means you have to lo
 | `sent_back` | A task you are on went back a step: from *In Review* to *In Progress*, or out of *Done* again | yes |
 | `review_requested` | Somebody asks you to look at a task, or one you were already asked about reaches the review column | yes |
 | `unblocked` | The last open task yours was waiting for is finished or cancelled — told to the project's lead when nobody is on it | yes |
+| `support_task` | The task made from a support chat you look after is finished or cancelled: *"WEB-12 from the chat with X is finished. Tell them?"* — it opens the chat, and nothing is sent to the visitor by itself | yes |
+| `kpi_missed` | A KPI you own falls behind its target — once, and again only after it was back on its line | yes |
+| `budget_over` | What is spent or promised on a budget you own goes over what was approved, or planned where nothing was approved — once, and again only after it was within it | yes |
 | `date_moved` | The schedule moved the date of a task you are on, because a task it waits for got later | no |
 | `due_soon` | A task you are on is due within two days, or is already past due | yes |
 | `invite` | You were invited to a workspace (email only — you have no account yet) | yes |
@@ -27,6 +30,7 @@ every channel off never means missing something — it just means you have to lo
 | `agenda` | Somebody made you responsible for a point on a meeting's agenda — not again when the point is carried to the next meeting | yes |
 | `incident` | Somebody made you the manager of an incident, or put you on it as a responder — not for one that is already over | yes |
 | `incident_major` | A P1 or a major incident was opened, or an active one was escalated to one — once per incident, to every member | instant channels only |
+| `incident_over` | An incident is resolved or called off — to everybody who was sent one of the two above, and to whoever opened it | instant channels only |
 
 "Important" is what a channel falls back to when somebody chooses "only what needs me". The in-app
 inbox always gets everything — it is the source of truth, not a channel.
@@ -34,7 +38,8 @@ inbox always gets everything — it is the source of truth, not a channel.
 Some kinds split: a **chat message is important for the instant channels** (Telegram, Web Push) and
 deliberately not for email. Email here is batched into a digest on purpose, and a chat message that
 arrives in a two-hour summary is one answered too late to matter. A **critical incident** splits the
-same way: an outage announced in tomorrow morning's digest is announced after it is over. Both answers come from a single
+same way: an outage announced in tomorrow morning's digest is announced after it is over, and its all-clear follows
+it. Both answers come from a single
 definition in `packages/shared/src/modules/chat/chat.ts`, so the two cannot quietly drift apart — which they had,
 under a comment claiming they matched.
 
@@ -78,6 +83,12 @@ Everybody else on the task hears both, as they always did.
 An import, a repeating task coming round again and the schedule's own writes tell nobody. A date the
 schedule moved is told once per task by the notice above, and not to whoever moved the blocker at a
 screen: they watched it happen.
+
+A KPI and a budget are weighed after every write that can move them and once an hour, because a day
+that goes by moves a target's line without anybody writing anything. The last answer is kept beside
+the row (`standing`), so the news is the difference and not the state: still behind is not news, and a
+server that starts telling people about them does not begin with every miss of the last two years.
+A KPI owner hears at the first step below the line, `at_risk`, and not again at `off_track`.
 
 Mentions accept what people actually type: `@ada`, `@adalovelace`, `@ada@example.com`. Unknown
 handles are left alone, and mentioning yourself does nothing.

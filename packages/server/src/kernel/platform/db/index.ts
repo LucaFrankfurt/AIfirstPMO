@@ -350,6 +350,20 @@ for (const [table, column, definition] of [
   ['widgets', 'questions', `TEXT NOT NULL DEFAULT '[]'`],
   ['widgets', 'show_team', 'INTEGER NOT NULL DEFAULT 0'],
   ['widgets', 'hours', 'TEXT'],
+  // Where a notification leads when no column above names the thing it is about.
+  ['notifications', 'link', 'TEXT'],
+  // Whether a KPI was behind and a budget over when last looked at. Null on
+  // every one before it, which the first sweep fills in without a word: an
+  // upgrade is not the day every miss of the last two years happened.
+  ['kpis', 'standing', 'TEXT'],
+  ['budgets', 'standing', 'TEXT'],
+  // The language of the form, and what the reporter was written back.
+  ['intakes', 'locale', 'TEXT'],
+  ['intakes', 'answers', `TEXT NOT NULL DEFAULT '[]'`],
+  // What a column asks of a task before it comes in. Nothing, on every column
+  // before it, and read defensively on the device: columns have synced.
+  ['states', 'needs', `TEXT NOT NULL DEFAULT '[]'`],
+  ['states', 'needs_mode', `TEXT NOT NULL DEFAULT 'warn'`],
 ] as const) {
   const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
   if (!columns.some((c) => c.name === column)) {

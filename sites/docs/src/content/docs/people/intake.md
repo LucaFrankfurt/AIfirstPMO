@@ -37,12 +37,29 @@ noticing:
 A submitter's name is shown as *not verified*, because it is a string somebody typed into a public
 form and nothing checked it.
 
+## Answering whoever reported it
+
+The task a report became shows who it came from. Once it has been accepted, finished or cancelled,
+press **Answer the reporter**: a short text is already there, in the language they saw the form in.
+Read it, change it, send it. It goes by email to the address they left, and the task says that you
+wrote and when.
+
+*Accepted* means moved on: out of the column where things arrive, or into another project. Where a
+project has no such column, accepting the report is enough.
+
+- **Nothing is ever sent by itself**, by a rule or by an assistant. A person presses the button, each
+  time.
+- **Only to the address they typed into the form**, which only members of the project can see. It is
+  not in the task, so it does not travel with the task.
+- **An answer to your answer** goes to the instance's own reply address. The sheet names it before you
+  send.
+- No address left, or an instance that sends no mail: then there is no button.
+
 ## What the reporter sees
 
-The form, a confirmation, and nothing else. They do not get an account, cannot see the Reports tab,
-cannot see the project, and are not told what happened to their report — because they have no
-identity here to tell. If a conversation is needed, that is an email or a
-[shared page with a note](/pages/sharing/#letting-them-write-back), not this.
+The form, in their browser's language, with a line saying what the address is for, and a confirmation.
+They do not get an account and cannot see the Reports tab or the project. What becomes of their report
+they hear when one of you writes to them.
 
 ## Turning it off
 

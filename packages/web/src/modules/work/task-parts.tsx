@@ -4,12 +4,15 @@ import { useCardFacts } from './card-facts';
 import { useOpenReview } from './review';
 import { movedSentence } from './refile';
 import {
+  relocate,
   labelApplies,
   PRIORITIES, ancestry, coversProject, descendants, fieldKeys, isDoneGroup, mayEnter,
   type Cycle, type Filters, type Label, type Layout, type Module, type State, type Task,
 } from '@kolibri/shared';
 import { byId, list, listBy, useQuery } from '../../kernel/sync/store';
-import { byOrder, moveTasksToProject, remove, restore, toggleAssignee, toggleLabel, update } from '../../kernel/sync/mutations';
+import { byOrder, moveTasksToProject, remove, restore, toggleAssignee, toggleLabel, update, vocabularyOf } from '../../kernel/sync/mutations';
+import { gate, gateSentence } from '../planning/needs';
+import { useChangeTasks } from './use-gate';
 import { dueClass, dueWord, shiftDay, shortDate, today } from '../../kernel/design-system/format';
 import { useOpenedTask } from '../../kernel/design-system/navigation';
 import { priorityKey, useI18n, useT, type Translate } from '../../kernel/i18n/i18n';
@@ -53,12 +56,20 @@ export function useRefile(): (taskIds: string[], projectId: string) => string[] 
   const { t, locale } = useI18n();
   const toast = useToast();
   return (taskIds, projectId) => {
-    const moved = moveTasksToProject(taskIds, projectId);
+    // The column each would land in there is asked as well. Of the ones that
+    // were picked and not of their sub-tasks, which go where they go.
+    const picked = taskIds.map((id) => byId('task', id)).filter((task): task is Task => !!task && task.project_id !== projectId);
+    const asked = gate(picked, (task) => ({
+      project_id: projectId, state_id: relocate(task, vocabularyOf(task.project_id), vocabularyOf(projectId)).state_id,
+    }));
+    const moved = moveTasksToProject(asked.go.map((task) => task.id), projectId);
+    const gated = gateSentence(asked, t, locale);
     // Nothing to say when nothing moved: picking the project a task is already
     // in is a no-op, not a failure.
     if (moved.ids.length) {
-      toast(movedSentence(t, locale, taskIds, projectId, moved), { label: t('action.undo'), run: moved.undo });
-    }
+      const said = movedSentence(t, locale, taskIds, projectId, moved);
+      toast(gated ? `${said.replace(/\.$/, '')}. ${gated}` : said, { label: t('action.undo'), run: moved.undo });
+    } else if (gated) toast(gated);
     return moved.ids;
   };
 }
@@ -155,6 +166,7 @@ export function StatePicker({ task, compact }: { task: Task; compact?: boolean }
   const states = useStates(task.project_id);
   const current = stateOf(task);
   const { role } = useSession();
+  const change = useChangeTasks();
   // A column somebody may not move work into is not offered. The server refuses
   // it as well; this is so nobody has to find that out by being told no.
   const items: MenuItem[] = states.filter((state) => mayEnter(state.allowed_roles, role)).map((state) => ({
@@ -164,7 +176,7 @@ export function StatePicker({ task, compact }: { task: Task; compact?: boolean }
     // rows — "Done" over "Done" — were most of the menu.
     icon: <StateDot group={state.group_key} color={state.color} />,
     selected: state.id === task.state_id,
-    onSelect: () => update('task', task.id, { state_id: state.id }),
+    onSelect: () => change([task], { state_id: state.id }),
   }));
   return (
     <MenuButton items={items} variant="ghost" size={compact ? 'iconSm' : 'sm'} title={current?.name ?? t('task.state')}>

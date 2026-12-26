@@ -4,9 +4,10 @@ import { list, useQuery } from '../../kernel/sync/store';
 import { createTask, defaultStateId } from '../../kernel/sync/mutations';
 import { api } from '../../kernel/sync/api';
 import { pull } from '../../kernel/sync/sync';
-import { priorityKey, useT } from '../../kernel/i18n/i18n';
+import { priorityKey, useI18n } from '../../kernel/i18n/i18n';
 import { useMe, useMembers, useSession } from '../../kernel/identity/session';
 import { MarkdownEditor } from '../pages/Markdown';
+import { gateNew, gateSentence } from '../planning/needs';
 import { useStates } from './task-parts';
 import { Button } from '../../kernel/design-system/ui/button';
 import { Input } from '../../kernel/design-system/ui/field';
@@ -27,7 +28,7 @@ const LAST_PROJECT_KEY = 'kolibri.last-project';
  * except the title — filling in details later is the normal case.
  */
 export function QuickAdd({ onClose, projectId: initialProject, cycleId }: { onClose: () => void; projectId?: string; cycleId?: string }) {
-  const t = useT();
+  const { t, locale } = useI18n();
   const { workspaceId } = useSession();
   const me = useMe();
   const members = useMembers();
@@ -123,6 +124,9 @@ export function QuickAdd({ onClose, projectId: initialProject, cycleId }: { onCl
 
   const submit = (keepOpen = false) => {
     if (!parsed.title.trim() || !effective.projectId) return;
+    const column = parsed.projectId && parsed.projectId !== projectId ? undefined : stateId;
+    const asked = gateNew(effective.projectId, column, { assignees: effective.assignees, due_date: effective.due || null });
+    if (asked.kept.length) { toast(gateSentence(asked, t, locale)); return; }
     createTask({
       project_id: effective.projectId,
       title: parsed.title.trim(),
@@ -133,13 +137,13 @@ export function QuickAdd({ onClose, projectId: initialProject, cycleId }: { onCl
       // A state chosen for the old project is not a state in the new one: it
       // belongs to the project, and `#KEY` can change which project this is
       // after it was picked.
-      state_id: parsed.projectId && parsed.projectId !== projectId ? undefined : stateId,
+      state_id: column,
       due_date: effective.due || null,
       cycle_id: cycleId ?? null,
       recurrence: parsed.recurrence,
     }, me);
     localStorage.setItem(LAST_PROJECT_KEY, effective.projectId);
-    toast(t('quickAdd.added', { project: project?.name ?? t('quickAdd.project') }));
+    toast([t('quickAdd.added', { project: project?.name ?? t('quickAdd.project') }), gateSentence(asked, t, locale)].filter(Boolean).join('. '));
     if (keepOpen) {
       setTitle('');
       setDescription('');

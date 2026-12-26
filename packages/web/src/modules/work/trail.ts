@@ -64,6 +64,7 @@ function whatChanged(entry: Activity, people: Map<string, User>, t: Translate): 
   if (entry.verb === 'created') return t('task.activityCreated');
   if (entry.verb === 'deleted') return t('task.activityDeleted');
   if (entry.verb === 'restored') return t('task.activityRestored');
+  if (entry.field === 'reporter') return t('task.activityAnswered');
   if (entry.field === 'archived') return t(entry.new_value === '1' ? 'task.activityArchived' : 'task.activityUnarchived');
 
   const field = String(entry.field);

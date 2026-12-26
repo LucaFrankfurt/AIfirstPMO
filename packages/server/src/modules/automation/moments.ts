@@ -1,0 +1,57 @@
+/**
+ * The rules that wait for something in another area.
+ *
+ * The area says it happened — see `raise` in the kernel — and this finds the
+ * rules waiting for it. Two questions are asked here that a task answers by
+ * itself: whether the area is switched on, and whether the rule reaches into
+ * the projects the thing belongs to.
+ */
+import { momentSpec, type RuleMoment } from '@kolibri/shared';
+import type { Row } from '../../kernel/platform/db/index.ts';
+import { env } from '../../kernel/platform/env.ts';
+import { hasFeature } from '../../kernel/platform/features.ts';
+import type { Moment } from '../../kernel/write-path/moments.ts';
+import { displayName } from '../../kernel/write-path/repo.ts';
+import { newChain, reaches, rulesOf, runRule, type Chain } from './engine.ts';
+
+/**
+ * Whether this rule may hear of it.
+ *
+ * What belongs to the whole workspace — an incident, a shared mailbox — is
+ * open to every member, so a rule living in one project may wait for it too:
+ * "when an incident is opened, file the review here" is a rule of that
+ * project. What covers several projects is heard by a rule of any of them, and
+ * by one for the whole workspace only when every one of them lets it in: a
+ * KPI's name is no less private for having a second, open project.
+ */
+export function mayHear(rule: Row, what: Pick<Moment, 'projectId' | 'projects'>): boolean {
+  const covers = what.projects?.length ? what.projects : what.projectId ? [what.projectId] : [];
+  if (!covers.length) return true;
+  return rule.project_id ? covers.includes(String(rule.project_id)) : covers.every((id) => reaches(rule, id));
+}
+
+export function hearMoment(moment: RuleMoment, what: Moment): void {
+  const spec = momentSpec(moment);
+  if (!spec || (spec.feature && !hasFeature(what.workspaceId, spec.feature))) return;
+  const waiting = rulesOf(what.workspaceId).filter(({ row, definition }) =>
+    definition.when.on === 'moment' && definition.when.moment === moment && mayHear(row, what));
+  if (!waiting.length) return;
+
+  const door = what.cause?.door ?? 'person';
+  const chain = (what.cause?.chain as Chain | undefined) ?? newChain();
+  for (const rule of waiting) {
+    runRule(rule, {
+      on: 'moment', seenBy: what.seenBy, link: what.url,
+      // One that belongs to no project is worked on in the rule's own.
+      subject: { ...what.subject, project_id: what.projectId ?? (what.projects?.includes(rule.row.project_id) ? rule.row.project_id : null) },
+    }, {
+      actorId: what.actorId, chain, hand: door === 'person' || door === 'button',
+      vars: {
+        title: what.title,
+        url: `${env.publicUrl || ''}${what.url}`,
+        actor: what.actorId ? displayName(what.actorId) : what.actorName ?? '',
+        details: String(what.details ?? '').slice(0, 4000),
+      },
+    });
+  }
+}

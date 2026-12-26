@@ -364,6 +364,7 @@ function renderDigest(user: Row, notifications: Row[]): { subject: string; text:
       // A product or topic that moved on the roadmap: its roadmap, where the
       // rung, the target and the history are. A topic answers there too.
       : notification.product_id ? link(`/products/${notification.product_id}?tab=roadmap`)
+      : notification.link ? link(String(notification.link))
       : link('/inbox');
     const actor = notification.actor_id
       ? get<Row>(`SELECT name FROM users WHERE id = ?`, notification.actor_id)?.name

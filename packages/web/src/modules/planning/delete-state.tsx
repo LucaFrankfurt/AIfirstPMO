@@ -38,6 +38,7 @@ import { Sheet, useConfirm } from '../../kernel/design-system/ui/sheet';
 import { Button } from '../../kernel/design-system/ui/button';
 import { Select, formField } from '../../kernel/design-system/ui/field';
 import { failure, useAction, useToast } from '../../kernel/design-system/ui/toast';
+import { gate } from './needs';
 import { removeState } from './state-removal';
 
 interface Asking {
@@ -90,7 +91,10 @@ export function useDeleteState(): { ask: (state: State) => Promise<boolean>; dia
       finish(state, successorState(state, all));
       return true;
     }
-    const targets = others.filter((row) => mayEnter(row.allowed_roles, role));
+    // Nor one that would send some of them back for what they lack: this moves
+    // every card or none, and is about the column rather than about them.
+    const inside = list('task', (task) => task.state_id === state.id);
+    const targets = others.filter((row) => mayEnter(row.allowed_roles, role) && !gate(inside, () => ({ state_id: row.id })).kept.length);
     const target = successorState(state, [...targets, state]);
     // The rules go where the cards go, unless somebody says otherwise. That is
     // a request to the server, so without a connection it is not the default.

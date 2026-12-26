@@ -12,7 +12,8 @@
  */
 import { escapeHtml, htmlOutline, isBoardFormat, isDoneGroup, pageResolver, renderMarkdown, sanitizeHtml, type PageFormat } from '@kolibri/shared';
 import { all, get, nextSeq, run, type Row } from '../../../kernel/platform/db/index.ts';
-import { translatorFor } from '../../../kernel/i18n/i18n.ts';
+import { defaultLocale, isLocale, translate, translatorFor, type Locale, type ServerKey } from '../../../kernel/i18n/i18n.ts';
+import { raise } from '../../../kernel/write-path/moments.ts';
 import { createNotification } from '../../../modules/notifications/notify.ts';
 import { dispatch } from '../../webhooks/webhooks.ts';
 import { uid } from '../../../kernel/platform/ids.ts';
@@ -36,9 +37,9 @@ const escape = (text: unknown): string => escapeHtml(String(text ?? ''));
  * without the app's stylesheet, and a stranger's browser should not be asked to
  * download a bundle to read a paragraph.
  */
-function document_(title: string, body: string, workspace: string, writable = false): string {
+function document_(title: string, body: string, workspace: string, writable = false, locale: Locale = 'en'): string {
   return `<!doctype html>
-<html lang="en">
+<html lang="${locale}">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -105,6 +106,7 @@ function document_(title: string, body: string, workspace: string, writable = fa
   .intake textarea { resize: vertical; }
   .intake .two { display: grid; gap: 14px; grid-template-columns: 1fr 1fr; }
   @media (max-width: 520px) { .intake .two { grid-template-columns: 1fr; } }
+  .intake .why { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
   .intake .trap { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
   .intake button {
     margin-top: 22px; font: inherit; font-weight: 600; color: var(--bg); background: var(--accent);
@@ -141,7 +143,7 @@ function document_(title: string, body: string, workspace: string, writable = fa
 </head>
 <body><main>
 ${body}
-<p class="foot">${escape(workspace)} · ${writable ? 'a form from Kolibri' : 'shared read-only from Kolibri'}</p>
+<p class="foot">${escape(workspace)} · ${writable ? translate(locale, 'form.foot') : 'shared read-only from Kolibri'}</p>
 </main></body>
 </html>`;
 }
@@ -373,6 +375,21 @@ function tasksBody(share: Row): string {
 /* ------------------------------------------------------------------ intake */
 
 /**
+ * The language a stranger reads the form in: the first of theirs that Kolibri
+ * speaks, or else the instance's.
+ *
+ * Kept with the report as well, because it is the one thing known about the
+ * reporter's language, and whoever answers them should not have to guess it.
+ */
+function formLanguage(ctx: Ctx): Locale {
+  for (const part of String(ctx.req.headers['accept-language'] ?? '').split(',')) {
+    const wanted = part.trim().slice(0, 2).toLowerCase();
+    if (isLocale(wanted)) return wanted;
+  }
+  return defaultLocale();
+}
+
+/**
  * The form a stranger fills in.
  *
  * Plain HTML that posts to itself. No JavaScript at all: somebody reporting a
@@ -380,44 +397,46 @@ function tasksBody(share: Row): string {
  * something unusual, and a form that needs a bundle to work is a report you
  * never receive.
  */
-function intakeBody(share: Row, notice?: 'sent' | 'problem'): string {
+function intakeBody(share: Row, locale: Locale, notice?: 'sent' | 'problem'): string {
   const project = get<Row>(`SELECT name FROM projects WHERE id = ? AND deleted_at IS NULL`, share.project_id);
   if (!project) return '';
+  const t = (key: ServerKey) => escape(translate(locale, key, { project: String(project.name) }));
 
   if (notice === 'sent') {
-    return `<h1>Thank you</h1>
-<p>Your report reached the ${escape(project.name)} team. Somebody will look at it.</p>
-<p class="meta">You will not hear back through this page — leave an email address next time if you
-would like a reply.</p>`;
+    return `<h1>${t('form.thanks')}</h1>
+<p>${t('form.arrived')}</p>
+<p class="meta">${t('form.mayHear')}</p>`;
   }
 
-  return `<h1>${escape(share.name || `Report something to ${project.name}`)}</h1>
-<p class="meta">This goes to the ${escape(project.name)} team. Nothing here is public.</p>
-${notice === 'problem' ? '<p class="warn">That did not go through. A title is the one thing needed — and there is a limit on how often this form can be used.</p>' : ''}
+  return `<h1>${share.name ? escape(share.name) : t('form.title')}</h1>
+<p class="meta">${t('form.goesTo')}</p>
+${notice === 'problem' ? `<p class="warn">${t('form.problem')}</p>` : ''}
 <form method="post" class="intake">
-  <label for="title">What happened?<span class="req"> — required</span></label>
-  <input id="title" name="title" maxlength="200" required autofocus placeholder="One line" />
+  <label for="title">${t('form.what')}<span class="req"> (${t('form.required')})</span></label>
+  <input id="title" name="title" maxlength="200" required autofocus placeholder="${t('form.oneLine')}" />
 
-  <label for="body">Anything else</label>
-  <textarea id="body" name="body" rows="7" maxlength="8000" placeholder="What you did, what you expected, what happened instead."></textarea>
+  <label for="body">${t('form.more')}</label>
+  <textarea id="body" name="body" rows="7" maxlength="8000" placeholder="${t('form.moreHint')}"></textarea>
 
   <div class="two">
     <div>
-      <label for="reporter">Your name</label>
+      <label for="reporter">${t('form.name')}</label>
       <input id="reporter" name="reporter" maxlength="120" autocomplete="name" />
     </div>
     <div>
-      <label for="email">Your email</label>
-      <input id="email" name="email" type="email" maxlength="200" autocomplete="email" />
+      <label for="email">${t('form.email')}</label>
+      <input id="email" name="email" type="email" maxlength="200" autocomplete="email" aria-describedby="email-why" />
     </div>
   </div>
+  <p class="why" id="email-why">${t('form.emailWhy')}</p>
+  <input type="hidden" name="lang" value="${locale}" />
 
   <!-- Left empty by people and filled in by the sort of program that fills in
        every field it finds. Hidden from assistive technology too, so nobody is
        asked to leave a box blank they were never meant to see. -->
   <div class="trap" aria-hidden="true"><label for="company">Company</label><input id="company" name="company" tabindex="-1" autocomplete="off" /></div>
 
-  <button type="submit">Send it</button>
+  <button type="submit">${t('form.send')}</button>
 </form>`;
 }
 
@@ -492,8 +511,11 @@ export function registerShareRoutes(router: Router): void {
 
     const workspace = get<Row>(`SELECT name FROM workspaces WHERE id = ?`, share.workspace_id);
     const sent = ctx.query.get('sent') === '1' ? 'sent' as const : undefined;
+    // The form speaks the reader's language. A page and a list are the team's
+    // own words, and what stands around them is still in English.
+    const language = share.kind === 'intake' ? formLanguage(ctx) : 'en';
     const body = share.kind === 'tasks' ? tasksBody(share)
-      : share.kind === 'intake' ? intakeBody(share, sent)
+      : share.kind === 'intake' ? intakeBody(share, language, sent)
         : pageBody(share, sent);
     if (!body) return html(ctx, gone('The thing this link pointed at is gone.'), 404);
 
@@ -501,7 +523,7 @@ export function registerShareRoutes(router: Router): void {
     // is not this instance's business and not something a share should collect.
     run(`UPDATE shares SET views = views + 1, last_seen_at = ? WHERE id = ?`, Date.now(), share.id);
 
-    return html(ctx, document_(String(share.name || workspace?.name || 'Kolibri'), body, String(workspace?.name ?? 'Kolibri'), share.kind === 'intake'));
+    return html(ctx, document_(String(share.name || workspace?.name || 'Kolibri'), body, String(workspace?.name ?? 'Kolibri'), share.kind === 'intake', language));
   });
 
   /**
@@ -563,15 +585,19 @@ export function registerShareRoutes(router: Router): void {
     }
     const workspace = get<Row>(`SELECT name FROM workspaces WHERE id = ?`, share.workspace_id);
     const render = (notice: 'sent' | 'problem') =>
-      (share.kind === 'intake' ? intakeBody(share, notice) : pageBody(share, notice));
+      (share.kind === 'intake' ? intakeBody(share, language, notice) : pageBody(share, notice));
+    let language: Locale = share.kind === 'intake' ? formLanguage(ctx) : 'en';
     const back = (notice: 'sent' | 'problem', status = 200) => html(
       ctx,
-      document_(String(share.name || 'Kolibri'), render(notice), String(workspace?.name ?? 'Kolibri'), true),
+      document_(String(share.name || 'Kolibri'), render(notice), String(workspace?.name ?? 'Kolibri'), true, language),
       status,
     );
 
     // 16 KiB: a bug report is prose, and anything larger is not one.
     const fields = formFields((await readBody(ctx.req, 16 * 1024)).toString('utf8'));
+
+    // What the form said it was in, over what the browser says now.
+    if (share.kind === 'intake' && isLocale(fields.lang)) language = fields.lang;
 
     // A filled honeypot is answered as though it worked. Telling a robot it was
     // caught only teaches whoever wrote it to stop filling that field in.
@@ -593,14 +619,14 @@ export function registerShareRoutes(router: Router): void {
     const now = Date.now();
     run(
       `INSERT INTO intakes (id, workspace_id, project_id, share_id, reporter, email, title, body,
-                            status, created_at, updated_at, seq, clocks)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?, '{}')`,
+                            status, locale, created_at, updated_at, seq, clocks)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?, ?, '{}')`,
       id, share.workspace_id, share.project_id, share.id,
       String(fields.reporter ?? '').trim().slice(0, 120) || null,
       String(fields.email ?? '').trim().slice(0, 200) || null,
       title,
       String(fields.body ?? '').trim().slice(0, 8000) || null,
-      now, now, nextSeq(),
+      language, now, now, nextSeq(),
     );
     tellSomebody(share, title);
     // The one event that starts outside the app. An intake row is written here
@@ -618,6 +644,15 @@ export function registerShareRoutes(router: Router): void {
       actor_id: null,
       actor: null,
       cause: { door: 'form', name: String(share.name ?? '') || null },
+    });
+
+    // And the rules that wait for one, for the same reason: this row passes no
+    // write path on its way in. The address stays out of it here as well.
+    raise('report_arrived', {
+      workspaceId: String(share.workspace_id), projectId: String(share.project_id), actorId: '',
+      actorName: String(fields.reporter ?? '').trim().slice(0, 120), cause: { door: 'form', name: String(share.name ?? '') || null },
+      title, url: `/projects/${share.project_id}?tab=intake`, details: String(fields.body ?? '').trim().slice(0, 8000),
+      subject: { id, workspace_id: share.workspace_id, project_id: share.project_id },
     });
 
     // Redirect rather than render, so a refresh does not send it twice.

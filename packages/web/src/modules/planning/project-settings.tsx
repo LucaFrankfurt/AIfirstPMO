@@ -1,11 +1,13 @@
 /** A project's settings tab: everything the create form sets, and the rest. */
 import { useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { DEFAULT_WORKING_DAYS, labelApplies, mayNameLead, maySetColumnRoles, orderKey, STATE_GROUPS } from '@kolibri/shared';
+import { DEFAULT_WORKING_DAYS, labelApplies, mayNameLead, maySetColumnRoles, orderKey, sameName, STATE_GROUPS } from '@kolibri/shared';
 import type { MarkdownEditor } from '../pages/Markdown';
 import { Icon } from '../../kernel/design-system/ui/icon';
 import { useConfirm } from '../../kernel/design-system/ui/sheet';
-import { byOrder, create, remove, update } from '../../kernel/sync/mutations';
+import { useToast } from '../../kernel/design-system/ui/toast';
+import { byOrder, create, defaultStateId, remove, update } from '../../kernel/sync/mutations';
+import { ColumnNeeds } from './column-needs';
 import { byId, list, useQuery, useRow } from '../../kernel/sync/store';
 import { useCanWrite, useMe, useMembers, useRunsWorkspace } from '../../kernel/identity/session';
 import { groupKey, roleKey, useT, type TranslationKey } from '../../kernel/i18n/i18n';
@@ -64,6 +66,7 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
   const navigate = useNavigate();
   const members = useMembers();
   const { confirm, dialog } = useConfirm();
+  const toast = useToast();
   const deleteState = useDeleteState();
   const canWrite = useCanWrite();
   const me = useMe();
@@ -350,6 +353,7 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
                 </Select>
               </div>
             </div>
+            <ColumnNeeds state={state} disabled={!setsRoles} start={state.id === defaultStateId(projectId)} />
           </div>
         ))}
         <p className="text-label text-muted mt-1">{t('state.wipLimitHint')}</p>
@@ -386,7 +390,10 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
           onSubmit={(event) => {
             event.preventDefault();
             if (!newLabel.trim()) return;
-            create('label', { project_id: projectId, name: newLabel.trim(), color: '#6366f1' });
+            // A second one by that name, here or beside everybody's, is what merging labels is for.
+            const known = [...labels, ...sharedLabels].find((label) => sameName(label.name, newLabel));
+            if (known) toast(t('labels.exists', { name: known.name }));
+            else create('label', { project_id: projectId, name: newLabel.trim(), color: '#6366f1' });
             setNewLabel('');
           }}
         >

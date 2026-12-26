@@ -26,6 +26,8 @@ const asWidget = (widget: Row): WriteOpts => ({
   actorId: String(widget.created_by ?? ''),
   hlc: serverClock.now(),
   system: true,
+  // Somebody outside did it: news to whoever waits for a chat, and never "you did this yourself".
+  cause: { door: 'visitor' },
 });
 
 /**

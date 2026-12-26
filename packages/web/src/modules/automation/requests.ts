@@ -26,7 +26,7 @@ export interface RunDetail {
   told?: string[];
   commented?: boolean;
   sent?: string[];
-  skipped?: { index: number; why: string }[];
+  skipped?: { index: number; why: string; needs?: string[] }[];
   missed?: Filters[];
   error?: string;
 }

@@ -15,8 +15,8 @@ net.online = false;
 
 const { applyChanges, byId, list, reset } = await import('../src/kernel/sync/store');
 const idb = await import('../src/kernel/sync/idb');
-const { moveTasksToProject, update } = await import('../src/kernel/sync/mutations');
-const { answersFor, approve, askable, inReview, openReviews, reviewsFor, sendBack } = await import('../src/modules/work/review');
+const { moveTasksToProject, update, updateTasks } = await import('../src/kernel/sync/mutations');
+const { answersFor, askable, inReview, openReviews, reviewsFor, sendBack } = await import('../src/modules/work/review');
 
 const column = (id: string, group_key: string, sort_order: string) =>
   ({ id, name: id.split('/')[1], project_id: id.split('/')[0], group_key, sort_order, allowed_roles: [] });
@@ -124,7 +124,7 @@ describe('the two answers', () => {
 
   it('approve moves it to the finished column, and can be taken back', async () => {
     applyChanges({ task: [task('asked')] } as never);
-    const undo = approve(at('asked'), byId('state', 'web/Done')!);
+    const { undo } = updateTasks([at('asked')], { state_id: answersFor(at('asked'), 'member')!.approve!.id });
     assert.equal(at('asked').state_id, 'web/Done');
     assert.equal(at('asked').reviewer_id, 'ada', 'the task goes on saying who looked at it');
     assert.equal(openReviews().size, 0);

@@ -597,7 +597,10 @@ export function registerEntityRoutes(router: Router): void {
     const body = await readJson<{ title?: string; state_id?: string; assignees?: string[] }>(ctx);
     // The reporter's words are the description, credited. Their name is not a
     // user here and never will be, so it is prose rather than a foreign key.
-    const credit = [intake.reporter, intake.email].filter(Boolean).join(' · ');
+    // Their address is not in it: a task goes to other projects, to shared
+    // lists and to webhooks, and the report it came from stays where it was
+    // sent. "Answer the reporter" on the task reads it from there.
+    const credit = intake.reporter;
     const { row: task } = writeEntity('task', uid(), {
       workspace_id: intake.workspace_id,
       project_id: intake.project_id,
@@ -680,6 +683,7 @@ export function registerEntityRoutes(router: Router): void {
                 : row.conversation_id ? `/support/${row.conversation_id}`
                   : row.incident_id ? `/incidents/${row.incident_id}`
                     : row.product_id ? `/products/${row.product_id}?tab=roadmap`
+                    : row.link ? String(row.link)
                     : row.project_id ? `/projects/${row.project_id}?tab=intake`
                       : '/inbox',
       unread: Number(get<Row>(

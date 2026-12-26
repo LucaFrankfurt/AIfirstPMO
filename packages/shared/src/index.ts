@@ -8,6 +8,8 @@ export * from './kernel/registry/family.ts';
 export * from './kernel/registry/attachments.ts';
 export * from './kernel/registry/day.ts';
 export * from './modules/work/duration.ts';
+export * from './modules/work/intake.ts';
+export * from './modules/work/needs.ts';
 export * from './adapters/transfer/csv.ts';
 export * from './adapters/transfer/import.ts';
 export * from './modules/pages/diff.ts';

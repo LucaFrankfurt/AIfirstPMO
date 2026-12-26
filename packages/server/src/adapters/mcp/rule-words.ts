@@ -254,6 +254,7 @@ const STEP_WHY: { readonly [K in StepSkip]: string } & Record<string, string> = 
   somebody: 'somebody was on it',
   nobody: 'nobody to choose',
   no_label: 'no such label in this project',
+  needs: 'the column asks for something the task does not have',
   no_template: 'the template is gone',
   template_moved: 'the template files into another project than when this rule was saved. A person has to read the rule and save it again',
   no_project: 'no project to put it in',

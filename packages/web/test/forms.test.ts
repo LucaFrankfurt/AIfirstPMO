@@ -465,7 +465,8 @@ describe('deleting a label, a cycle or a module', () => {
   });
 
   it('asks first', () => {
-    const blind = calls.filter((call) => !/await confirm\(/.test(call.line)).map((call) => call.where);
+    // `ask` is the same question where rules name the thing: it lists them too (`useConfirmUsed`).
+    const blind = calls.filter((call) => !/await (confirm|(\w+\.)?ask)\(/.test(call.line)).map((call) => call.where);
     assert.deepEqual(blind, [], `deleted without a confirmation: ${blind.join(', ')}`);
   });
 });
@@ -677,10 +678,16 @@ describe('a bulk delete or archive', () => {
     // Archiving kept an undo of its own here while every other bulk change had
     // none. They all go through one function now, which is what is checked:
     // that it offers the undo, and that nothing on the bar writes around it.
-    // What the undo puts back is `updateTasks` in relocate.test.ts.
+    // The toast is in `useChangeTasks` since a column can keep some of them
+    // out, which the same line has to say. What the undo puts back is
+    // `updateTasks` in relocate.test.ts.
     const tasks = readFileSync(join(SRC, 'modules/work/selection-bar.tsx'), 'utf8');
     const apply = tasks.slice(tasks.indexOf('const applyToAll'), tasks.indexOf('selection.clear();'));
-    assert.match(apply, /= updateTasks\(selected, patch\)[^]*label: t\('action\.undo'\), run: undo/, 'a bulk change offers no undo');
+    assert.match(apply, /\bchange\(selected, patch,/, 'a bulk change writes around the one that offers the undo');
+    assert.match(
+      readFileSync(join(SRC, 'modules/work/use-gate.ts'), 'utf8'),
+      /= updateTasks\(asked\.go, patch\)[^]*label: t\('action\.undo'\), run: undo/, 'a bulk change offers no undo',
+    );
     assert.match(tasks, /applyToAll\(\{ archived: 1 \}/, 'archiving tasks bypasses the undo');
     assert.doesNotMatch(tasks, /\bupdate\(/, 'a bulk change is written without an undo');
     assert.match(tasks.slice(tasks.indexOf("id: 'delete'")), /label: t\('action\.undo'\)[^]*restore\('task'/, 'deleting tasks offers no undo');

@@ -33,7 +33,7 @@ import {
   canSeePage, canSeeProject, canSeeTask, displayName, onWrite, parseIds, withCause, writeEntity, type WriteOpts,
 } from '../../kernel/write-path/repo.ts';
 import { createNotification } from '../notifications/notify.ts';
-import { guardTaskFields, mayMoveInto } from '../work/rules/work.ts';
+import { guardTaskFields, keptOut, mayMoveInto } from '../work/rules/work.ts';
 import { eventsOf, type RuleEvent } from './events.ts';
 import { isOpen, lookup, planContextFor, spellFor, taskOf } from './facts.ts';
 import { amend, mark, marked, record, type RunDetail, type SkipReason } from './log.ts';
@@ -404,7 +404,7 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
   return withCause(cause, () => {
     let task = subject;
     let rest: Plan['rest'] = definition.then.map((step, index) => ({ index, step }));
-    const skipped: { index: number; why: string }[] = [];
+    const skipped: NonNullable<RunDetail['skipped']> = [];
 
     if (about === 'task') {
       const plan = planSteps(definition.then, taskOf(subject), planContextFor(subject, {
@@ -463,7 +463,7 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
       switch (step.do) {
         case 'tell': {
           const readers = people(step.who, home, true).filter((id) => (about === 'task' ? canSeeTask(id, String(task.id))
-            : about !== 'page' || canSeePage(id, String(task.id))));
+            : about === 'page' ? canSeePage(id, String(task.id)) : event.seenBy?.(id) ?? true));
           if (!readers.length) return 'nobody';
           const told: string[] = [];
           for (const userId of readers) {
@@ -474,7 +474,9 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
             createNotification({
               workspaceId, userId, kind: 'rule', title: text(step.text).slice(0, 300), body: String(row.name),
               taskId: about === 'task' ? String(task.id) : null, pageId: about === 'page' ? String(task.id) : null,
-              projectId: about === 'none' ? home : null, channels: own === 'inbox' ? ['inbox'] : channelsOf(project),
+              // What has a place of its own opens there; the rest opens its project.
+              link: about === 'none' ? event.link ?? null : null,
+              projectId: about === 'none' && !event.link ? home : null, channels: own === 'inbox' ? ['inbox'] : channelsOf(project),
             });
           }
           detail.told = [...new Set([...(detail.told ?? []), ...told])];
@@ -557,16 +559,21 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
       ).filter((child) => (context.button ? canSeeProject(context.actorId, String(child.project_id)) : within(row, child.project_id)));
       if (!open.length) return 'already';
       const changes = detail.changed ?? [];
+      let kept = 0;
       for (const child of open) {
         const done = get<Row>(
           `SELECT id FROM states WHERE project_id = ? AND group_key = 'completed' AND deleted_at IS NULL ORDER BY sort_order LIMIT 1`, child.project_id,
         );
         if (!done) continue;
+        // Each part is asked what a card would be. One the column will not have
+        // stays open, and the parent says how many went.
+        if (keptOut(String(done.id), taskOf(child)).length) { kept++; continue; }
         if (cause.door === 'rule') mayMoveInto(String(done.id), authorRole(row));
         chain.moved.add(String(child.id));
         writeEntity('task', String(child.id), { state_id: done.id }, opts());
         changes.push({ field: `subtask:${child.id}`, from: child.state_id, to: done.id });
       }
+      if (kept === open.length) return 'needs';
       detail.changed = changes;
       return null;
     }

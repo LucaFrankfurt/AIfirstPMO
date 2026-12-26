@@ -252,6 +252,11 @@ CREATE TABLE IF NOT EXISTS states (
   wip_limit    INTEGER NOT NULL DEFAULT 0,
   -- Workspace roles allowed to move a task *into* it. Empty means anybody.
   allowed_roles TEXT NOT NULL DEFAULT '[]',
+  -- What a task has to have before it comes in here, as a list out of
+  -- `COLUMN_NEEDS`, and whether one without it is let in with a word ('warn')
+  -- or not at all ('refuse'). Empty means nothing is asked.
+  needs        TEXT NOT NULL DEFAULT '[]',
+  needs_mode   TEXT NOT NULL DEFAULT 'warn',
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL,
   deleted_at   INTEGER,
@@ -360,6 +365,9 @@ CREATE TABLE IF NOT EXISTS budgets (
   owner_id     TEXT,
   archived     INTEGER NOT NULL DEFAULT 0,
   sort_order   TEXT NOT NULL DEFAULT 'V',
+  -- Within its limit or over it when it was last looked at, so that crossing
+  -- it is news once. Server-only; null until somebody has looked.
+  standing     TEXT,
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL,
   deleted_at   INTEGER,
@@ -934,6 +942,9 @@ CREATE TABLE IF NOT EXISTS kpis (
   owner_id     TEXT,
   archived     INTEGER NOT NULL DEFAULT 0,
   sort_order   TEXT NOT NULL DEFAULT 'V',
+  -- On its way or behind its target when it was last looked at — what a
+  -- budget's `standing` is, for the same reason. Server-only.
+  standing     TEXT,
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL,
   deleted_at   INTEGER,
@@ -1980,6 +1991,9 @@ CREATE TABLE IF NOT EXISTS notifications (
   -- ...or about an incident: somebody was put on one, or a P1 was opened. Read
   -- before `project_id` for the reason the three above are.
   incident_id  TEXT,
+  -- ...or about something with no column here: a path in the app, `/kpis/…` or
+  -- `/budgets/…`. Written by the server only, and read before `project_id` too.
+  link         TEXT,
   -- Where this one may be carried, when its sender decided: a JSON list. Null
   -- leaves it to each person's own settings, as every other kind does.
   channels     TEXT,
@@ -2021,6 +2035,10 @@ CREATE TABLE IF NOT EXISTS intakes (
   task_id      TEXT,
   handled_by   TEXT,
   handled_at   INTEGER,
+  -- The language the form was in when it was filled in.
+  locale       TEXT,
+  -- What the reporter has been written back, as a list: when, by whom, what.
+  answers      TEXT NOT NULL DEFAULT '[]',
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL,
   deleted_at   INTEGER,
@@ -2654,6 +2672,8 @@ CREATE TABLE IF NOT EXISTS conversations (
   clocks          TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS conversations_seq ON conversations (workspace_id, seq);
+-- Every task that is finished asks whether a chat is waiting to hear of it.
+CREATE INDEX IF NOT EXISTS conversations_task ON conversations (task_id);
 -- Not unique: a visitor may start a new chat. Their newest is the one a session opens.
 CREATE INDEX IF NOT EXISTS conversations_visitor_newest ON conversations (widget_id, visitor_id, created_at);
 

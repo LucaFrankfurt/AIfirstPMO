@@ -7,6 +7,7 @@
  * are the shared `planSteps`, and only the looking-up is written twice.
  */
 import {
+  missingFor, refuses,
   definitionOf, isDoneGroup, labelApplies, meetsAny, relocate, sameName, widen,
   type Automation, type Filters, type Label, type NameOf, type PlanContext, type ProjectVocabulary, type Recipient, type RefKind,
   type RuleDefinition, type Scoped, type State, type Task,
@@ -14,6 +15,7 @@ import {
 import { byId, list, tables } from '../../kernel/sync/store';
 import { byOrder } from '../../kernel/sync/mutations';
 import { today } from '../../kernel/design-system/format';
+import { needLookup } from '../planning/needs';
 import { viewLookup } from '../work/lookup';
 
 const TABLE = {
@@ -151,6 +153,10 @@ export function planContext(definition: RuleDefinition, task: Task, me: string, 
     people: (who, now) => people(who, now, me, !!definition.options?.skip_actor, answers),
     column: (project, state) => columnIn(project, state, names),
     label: (project, label) => labelIn(project, label, names),
+    missing: (now) => {
+      const state = byId('state', now.state_id);
+      return refuses(state) ? missingFor(state, now, needLookup()) : [];
+    },
     labelNamed: (project, word) => labelsIn(project).find((row) => sameName(row.name, word))?.id ?? null,
     landing: (project): Scoped | null => {
       const target = byId('project', project);

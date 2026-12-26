@@ -177,5 +177,5 @@ export function takeReply(workspaceId: string, message: Pick<FetchedMessage, 'su
 export function installSupportMail(): void {
   onCommitted((entity, row, before) => queueReply(entity, row, before));
   onAnswered((conversation, line) => queueReply('conversationMessage', line, undefined));
-  onMailArrival((workspaceId, message) => { takeReply(workspaceId, message); });
+  onMailArrival(takeReply);
 }

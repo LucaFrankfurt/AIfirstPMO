@@ -6,7 +6,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { definitionOf, type Automation, type RuleDefinition, type RuleQuestion, type Task } from '@kolibri/shared';
 import { remove } from '../../kernel/sync/mutations';
 import { useMe } from '../../kernel/identity/session';
-import { useT } from '../../kernel/i18n/i18n';
+import { useI18n, useT } from '../../kernel/i18n/i18n';
 import { announceLeaving } from '../../kernel/design-system/extras';
 import { Button } from '../../kernel/design-system/ui/button';
 import { DateField } from '../../kernel/design-system/ui/date-field';
@@ -14,6 +14,7 @@ import { Input, formField } from '../../kernel/design-system/ui/field';
 import { PickPerson } from './pick-person';
 import { Sheet, useConfirm } from '../../kernel/design-system/ui/sheet';
 import { failure, useToast } from '../../kernel/design-system/ui/toast';
+import { sayNeeds } from '../planning/needs';
 import { onRuleRequest, type RuleRequest } from './host-events';
 import { press } from './press';
 import { taskRuns } from './requests';
@@ -25,7 +26,7 @@ const TemplateEditor = lazy(() => import('./templates').then((m) => ({ default: 
 const LogSheet = lazy(() => import('./log').then((m) => ({ default: m.LogSheet })));
 
 export function RuleHost() {
-  const t = useT();
+  const { t, locale } = useI18n();
   const toast = useToast();
   const me = useMe();
   const { confirm, dialog } = useConfirm();
@@ -38,8 +39,12 @@ export function RuleHost() {
       if (done.left.length) announceLeaving(done.left);
       if (done.shut) toast(t('rule.press.shut', { column: done.shut }));
       else if (done.error) toast(done.error);
-      else if (!done.count) toast(t('rule.press.nothing', { name: rule.name }));
-      else toast(tasks.length === 1 ? t('rule.press.doneOne', { name: rule.name, task: tasks[0].identifier }) : t('rule.press.done', { name: rule.name, count: done.count }), done.undo && { label: t('action.undo'), run: done.undo });
+      else {
+        const kept = done.needs?.length ? t('rule.press.kept', { what: sayNeeds(done.needs, t, locale) }) : '';
+        const said = !done.count ? (kept ? '' : t('rule.press.nothing', { name: rule.name }))
+          : tasks.length === 1 ? t('rule.press.doneOne', { name: rule.name, task: tasks[0].identifier }) : t('rule.press.done', { name: rule.name, count: done.count });
+        toast([said, kept].filter(Boolean).join('. '), done.count && done.undo ? { label: t('action.undo'), run: done.undo } : undefined);
+      }
     } catch (error) {
       toast(failure(error, t));
     }

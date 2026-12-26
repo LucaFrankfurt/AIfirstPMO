@@ -13,27 +13,13 @@ import {
 import { all, get, type Row } from '../../kernel/platform/db/index.ts';
 import { todayFor } from '../../kernel/i18n/i18n.ts';
 import { canSeeProject, parseIds, serialize } from '../../kernel/write-path/repo.ts';
-import { vocabularyOf } from '../work/rules/work.ts';
+import { hasOpenSubtasks, isBlocked } from '../work/open.ts';
+import { keptOut, vocabularyOf } from '../work/rules/work.ts';
 import { resolveRecipients } from './recipients.ts';
 
+export { hasOpenSubtasks, isBlocked };
+
 export const taskOf = (row: Row): Task => serialize('task', row) as unknown as Task;
-
-/** Whether an unfinished task stands in this one's way. `blocked_by` rows are the same sentence the other way round. */
-const BLOCKED = `SELECT 1 FROM task_relations r
-    JOIN tasks b ON b.id = CASE r.kind WHEN 'blocks' THEN r.task_id ELSE r.related_task_id END
-    LEFT JOIN states s ON s.id = b.state_id
-   WHERE r.deleted_at IS NULL AND b.deleted_at IS NULL AND b.archived = 0
-     AND ((r.kind = 'blocks' AND r.related_task_id = ?1) OR (r.kind = 'blocked_by' AND r.task_id = ?1))
-     AND (s.group_key IS NULL OR s.group_key NOT IN ('completed', 'cancelled')) LIMIT 1`;
-
-export const isBlocked = (taskId: string): boolean => !!get(BLOCKED, taskId);
-
-export const hasOpenSubtasks = (taskId: string): boolean => !!get(
-  `SELECT 1 FROM tasks t LEFT JOIN states s ON s.id = t.state_id
-    WHERE t.parent_id = ? AND t.deleted_at IS NULL AND t.archived = 0
-      AND (s.group_key IS NULL OR s.group_key NOT IN ('completed', 'cancelled')) LIMIT 1`,
-  taskId,
-);
 
 /** The filters' questions, answered out of the database for whoever's day this is. */
 export function lookup(whose: string, now = Date.now()): ViewLookup {
@@ -138,6 +124,7 @@ export function planContext(facts: PlanFacts): PlanContext {
     label: (project, label) => labelIn(project, label, facts.names),
     labelNamed: (project, word) => (labelsOf(project).find((row) => sameName(String(row.name), word))?.id as string | undefined) ?? null,
     landing: () => null,
+    missing: (task) => (task.state_id ? keptOut(task.state_id, task) : []),
   };
 }
 

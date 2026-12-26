@@ -34,6 +34,8 @@ export interface NewNotification {
   conversationId?: string | null;
   incidentId?: string | null;
   productId?: string | null;
+  /** A path in the app, for what has no column of its own here: a KPI, a budget, a mail. */
+  link?: string | null;
   actorId?: string | null;
   /** The only channels it may be carried on, when whoever sends it decided. Unset: each person's own settings. */
   channels?: string[] | null;
@@ -83,12 +85,12 @@ export function createNotification(input: NewNotification): string {
   run(
     `INSERT INTO notifications
        (id, workspace_id, user_id, kind, title, body, task_id, page_id, project_id, channel_id,
-        decision_id, meeting_id, conversation_id, incident_id, product_id, actor_id, channels, created_at, updated_at, seq, clocks)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}')`,
+        decision_id, meeting_id, conversation_id, incident_id, product_id, link, actor_id, channels, created_at, updated_at, seq, clocks)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}')`,
     id, input.workspaceId, input.userId, input.kind, input.title, input.body ?? null,
     input.taskId ?? null, input.pageId ?? null, input.projectId ?? null, input.channelId ?? null,
     input.decisionId ?? null, input.meetingId ?? null, input.conversationId ?? null, input.incidentId ?? null,
-    input.productId ?? null, input.actorId ?? null, input.channels ? JSON.stringify(input.channels) : null,
+    input.productId ?? null, input.link ?? null, input.actorId ?? null, input.channels ? JSON.stringify(input.channels) : null,
     now, now, nextSeq(),
   );
 

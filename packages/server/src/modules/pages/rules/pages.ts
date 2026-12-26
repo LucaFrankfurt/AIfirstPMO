@@ -11,6 +11,7 @@ import {
 } from '@kolibri/shared';
 import { all, get, type Row, run } from '../../../kernel/platform/db/index.ts';
 import { uid } from '../../../kernel/platform/ids.ts';
+import { happened, raise } from '../../../kernel/write-path/moments.ts';
 import { type EntityRule, writeEntity, type WriteOpts } from '../../../kernel/write-path/repo.ts';
 
 const safeCrdt = (value: unknown): CrdtState | null => {
@@ -531,6 +532,22 @@ function settleLabelScope(values: Record<string, unknown>, forced: Record<string
   forced.applies_to = 'all';
 }
 
+/**
+ * A page went to another status: news for a rule that waits for it.
+ *
+ * Not a private page's — a rule belongs to more people than its author, and
+ * would say the title of something only the author may open — and not a
+ * template's, which is not a document anybody is waiting for.
+ */
+function raiseStatus(row: Row, opts: WriteOpts): void {
+  if (!happened(opts) || row.deleted_at || row.access === 'private' || Number(row.is_template)) return;
+  raise('page_status', {
+    workspaceId: String(row.workspace_id), projectId: (row.project_id as string | null) ?? null, actorId: opts.actorId, cause: opts.cause,
+    title: String(row.title ?? ''), url: `/pages/${row.id}`, subject: row,
+    details: get<Row>(`SELECT name FROM page_statuses WHERE id = ?`, row.status_id)?.name as string | null ?? null,
+  });
+}
+
 export const pageRules = {
   entities: ['page', 'pageStatus', 'pageType', 'label'],
   defaults(entity, id, values, opts, setForced) {
@@ -591,6 +608,7 @@ export const pageRules = {
       nameVersion(row, opts.actorId, String(rung?.name ?? 'Final'), null, cut);
     }
     if (!before) return;
+    if (changed.status_id !== undefined && (row.status_id ?? null) !== (before.status_id ?? null)) raiseStatus(row, opts);
     // After the snapshot, so the page's own history records the rename against
     // the text as it was — and never on a system write; see `followRename`.
     if (changed.title !== undefined && !opts.system) {

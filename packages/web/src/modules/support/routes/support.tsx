@@ -10,7 +10,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  awaitsReply, matchesTerms, modelMayAnswer, parseTerms, unreadByTeam, visitorLabel,
+  awaitsReply, isDoneGroup, matchesTerms, modelMayAnswer, parseTerms, unreadByTeam, visitorLabel,
   type Conversation, type ConversationFile, type ConversationMessage, type Widget,
 } from '@kolibri/shared';
 import { Header } from '../../../kernel/design-system/chrome';
@@ -365,6 +365,11 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
   // The task the conversation became — unless it has been deleted since, which
   // leaves nothing to open and the conversation free to become one again.
   const task = useQuery(() => byId('task', conversation.task_id), [conversation.task_id]);
+  const outcome = useQuery(() => (task ? byId('state', task.state_id)?.group_key : undefined), [task]);
+  // It is over, and nobody has written since: whoever asked has not heard. Said
+  // here rather than sent, because "done on the board" is often not done for them.
+  const untold = !!task && isDoneGroup(outcome) && !messages.some((message) =>
+    message.author === 'agent' && !message.deleted_at && message.created_at > Number(task.completed_at ?? task.updated_at));
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -454,6 +459,21 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
       />
       {awaitsReply(conversation) && conversation.visitor_email && (
         <p className="m-0 px-4 pb-1 text-caption text-muted">{t('support.emailFallback')}</p>
+      )}
+      {task && untold && (
+        <div className="mx-4 mb-2 flex gap-3 sm:items-center rounded border border-line bg-raised px-3 py-2 text-label">
+          <Icon name={outcome === 'cancelled' ? 'close' : 'check'} size={15} className="mt-0.5 flex-none text-muted sm:mt-0" />
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
+            <span className="min-w-0 flex-1 basis-52">
+              {t(outcome === 'cancelled' ? 'support.taskDropped' : 'support.taskFinished', { task: task.identifier, name: visitorLabel(conversation) })}
+            </span>
+            {canWrite && !draft.trim() && (
+              <Button size="sm" onClick={() => write(t(outcome === 'cancelled' ? 'support.tellDropped' : 'support.tellFinished'))}>
+                <Icon name="reply" size={13} /> {t('support.tell')}
+              </Button>
+            )}
+          </div>
+        </div>
       )}
       {canWrite && (
         <Composer

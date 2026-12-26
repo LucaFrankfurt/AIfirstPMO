@@ -100,7 +100,7 @@ export interface WriteResult {
   created: boolean;
 }
 
-const JSON_DEFAULTS: Record<string, string> = { assignees: '[]', labels: '[]', subscribers: '[]', reactions: '{}', filters: '{}', projects: '[]', recipients: '[]', action_patch: '{}' };
+const JSON_DEFAULTS: Record<string, string> = { assignees: '[]', labels: '[]', subscribers: '[]', reactions: '{}', filters: '{}', projects: '[]', recipients: '[]', action_patch: '{}', needs: '[]', answers: '[]' };
 
 const isJsonField = (entity: EntityName, field: string): boolean =>
   ((ENTITIES[entity] as { json?: readonly string[] }).json ?? []).includes(field);

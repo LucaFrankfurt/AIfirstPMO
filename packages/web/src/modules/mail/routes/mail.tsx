@@ -29,12 +29,15 @@ import { Icon } from '../../../kernel/design-system/ui/icon';
 import { Sheet } from '../../../kernel/design-system/ui/sheet';
 import { failure, useAction, useToast } from '../../../kernel/design-system/ui/toast';
 import { Button } from '../../../kernel/design-system/ui/button';
-import { Input } from '../../../kernel/design-system/ui/field';
+import { Input, Select, formField } from '../../../kernel/design-system/ui/field';
 import { SectionHeading } from '../../../kernel/design-system/ui/section';
 import { Chip } from '../../../kernel/design-system/ui/chip';
 import { api } from '../../../kernel/sync/api';
 import { useT } from '../../../kernel/i18n/i18n';
-import { useSession } from '../../../kernel/identity/session';
+import { useOpenTask } from '../../../kernel/design-system/navigation';
+import { useCanWrite, useMembers, useSession } from '../../../kernel/identity/session';
+import { list, useQuery } from '../../../kernel/sync/store';
+import { pull } from '../../../kernel/sync/sync';
 import { useTabStrip } from '../../../kernel/design-system/tab-strip';
 import { TabButton, TabList } from '../../../kernel/design-system/ui/tabs';
 import { pageBody } from '../../../kernel/design-system/ui/page';
@@ -99,6 +102,12 @@ export function MailScreen() {
   const toast = useToast();
   const action = useAction();
   const pending = useRef<AbortController | null>(null);
+  // Read when the toast is pressed, not when it was shown: by then the address
+  // no longer names the message, and a task opened over the old one would bring
+  // the message back up in front of it.
+  const openTask = useOpenTask();
+  const opener = useRef(openTask);
+  opener.current = openTask;
 
   const search = async (text: string) => {
     // Only the latest search may write the results; an earlier answer arriving late is dropped.
@@ -200,7 +209,7 @@ export function MailScreen() {
         {tab === 'stats' && <Numbers query={query} />}
       </div>
 
-      {open && <Message message={open} onClose={() => {
+      {open && <Message message={open} onOpenTask={(id) => opener.current({ id })} onClose={() => {
         setOpen(null);
         // The link stops naming a message once it is closed, so Back does not
         // reopen the sheet somebody just dismissed.
@@ -365,10 +374,18 @@ function Numbers({ query }: { query: string }) {
   );
 }
 
-function Message({ message, onClose }: { message: Detail; onClose: () => void }) {
+function Message({ message, onOpenTask, onClose }: { message: Detail; onOpenTask: (id: string) => void; onClose: () => void }) {
   const t = useT();
+  const canWrite = useCanWrite();
+  const [filing, setFiling] = useState(false);
+  if (filing) return <FileMail message={message} onOpenTask={onOpenTask} onBack={() => setFiling(false)} onDone={onClose} />;
   return (
-    <Sheet onClose={onClose} title={message.subject || '—'}>
+    <Sheet
+      onClose={onClose} title={message.subject || '—'}
+      footer={canWrite ? (
+        <Button variant="primary" onClick={() => setFiling(true)}><Icon name="plus" size={14} /> {t('mail.makeTask')}</Button>
+      ) : undefined}
+    >
       <div className="text-label text-muted">
         {message.from_name ? `${message.from_name} <${message.from_address}>` : message.from_address}
         {' · '}{new Date(message.sent_at).toISOString().slice(0, 16).replace('T', ' ')}
@@ -387,6 +404,80 @@ function Message({ message, onClose }: { message: Detail; onClose: () => void })
           origin is this app's own. */}
       <pre className="whitespace-pre-wrap text-body mt-3">{message.body}</pre>
       <p className="text-label text-muted">{t('mail.thread')}</p>
+    </Sheet>
+  );
+}
+
+/** Where the last mail went: a mailbox usually feeds one project. */
+const LAST_PROJECT = 'kolibri:mail-project';
+
+/**
+ * A mail becomes work. The one thing this screen writes, and it writes to
+ * Kolibri: the mail server is not told, and nobody who wrote to it is either.
+ */
+function FileMail({ message, onOpenTask, onBack, onDone }: {
+  message: Detail; onOpenTask: (id: string) => void; onBack: () => void; onDone: () => void;
+}) {
+  const t = useT();
+  const { workspaceId } = useSession();
+  const toast = useToast();
+  const action = useAction();
+  const members = useMembers();
+  const projects = useQuery(
+    () => list('project', (row) => row.workspace_id === workspaceId && !row.archived && !row.is_container)
+      .sort((a, b) => a.name.localeCompare(b.name)),
+    [workspaceId],
+  );
+  const [chosen, setChosen] = useState(() => localStorage.getItem(LAST_PROJECT) ?? '');
+  const project = projects.find((row) => row.id === chosen) ?? projects[0];
+  // Nobody is offered who could not open the task: the server would leave them off it.
+  const inside = useQuery(() => (project?.visibility === 'private'
+    ? new Set(list('projectMember', (row) => row.project_id === project.id).map((row) => row.user_id)) : null), [project]);
+  const [title, setTitle] = useState(message.subject);
+  const [picked, setPicked] = useState('');
+  const people = members.filter((member) => !inside || inside.has(member.id));
+  const assignee = people.some((member) => member.id === picked) ? picked : '';
+
+  const create = () => action.run(async () => {
+    const { task } = await api.post<{ task: { id: string; identifier: string } }>(
+      `/api/workspaces/${workspaceId}/mail/${message.id}/task`, { project_id: project!.id, title, assignees: assignee ? [assignee] : [] },
+    );
+    localStorage.setItem(LAST_PROJECT, project!.id);
+    await pull();
+    onDone();
+    toast(t('mail.taskMade', { task: task.identifier }), { label: t('mail.openTask'), run: () => onOpenTask(task.id) });
+  });
+
+  return (
+    <Sheet title={t('mail.makeTask')} onClose={onBack}>
+      {!project ? <p className="m-0 text-muted">{t('quickAdd.needProject')}</p> : (
+        <form onSubmit={(event) => { event.preventDefault(); if (title.trim()) void create(); }}>
+          <div className={formField}>
+            <label htmlFor="mail-task-title">{t('task.title')}</label>
+            <Input id="mail-task-title" autoFocus value={title} maxLength={500} onChange={(event) => setTitle(event.target.value)} />
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className={formField}>
+              <label htmlFor="mail-task-project">{t('quickAdd.project')}</label>
+              <Select id="mail-task-project" value={project.id} onChange={(event) => setChosen(event.target.value)}>
+                {projects.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
+              </Select>
+            </div>
+            <div className={formField}>
+              <label htmlFor="mail-task-assignee">{t('task.assignees')}</label>
+              <Select id="mail-task-assignee" value={assignee} onChange={(event) => setPicked(event.target.value)}>
+                <option value="">{t('mail.nobodyYet')}</option>
+                {people.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
+              </Select>
+            </div>
+          </div>
+          <p className="m-0 text-label text-muted">{t(message.attachments.length ? 'mail.makeTaskHintFiles' : 'mail.makeTaskHint')}</p>
+          <div className="mt-4 flex justify-end gap-2">
+            <Button onClick={onBack}>{t('action.cancel')}</Button>
+            <Button variant="primary" type="submit" disabled={!title.trim() || action.busy}>{t('mail.createTask')}</Button>
+          </div>
+        </form>
+      )}
     </Sheet>
   );
 }

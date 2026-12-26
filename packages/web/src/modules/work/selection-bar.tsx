@@ -8,7 +8,8 @@ import { useMemo } from 'react';
 import type { Task } from '@kolibri/shared';
 import { PRIORITIES, coversProject, labelApplies } from '@kolibri/shared';
 import { priorityKey, useT, type TranslationKey } from '../../kernel/i18n/i18n';
-import { remove, restore, updateTasks } from '../../kernel/sync/mutations';
+import { remove, restore } from '../../kernel/sync/mutations';
+import { useChangeTasks } from './use-gate';
 import { byId, list, useQuery } from '../../kernel/sync/store';
 import { useMembers, useSession } from '../../kernel/identity/session';
 import type { Selection } from '../../kernel/design-system/selection';
@@ -34,6 +35,7 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
   const members = useMembers();
   const { workspaceId } = useSession();
   const refile = useRefile();
+  const change = useChangeTasks();
 
   const selected = useMemo(() => tasks.filter((task) => selection.has(task.id)), [tasks, selection]);
   // One project, or several? Everything project-scoped hangs off this answer.
@@ -89,9 +91,9 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
     message: TranslationKey = 'select.applied',
     names: Record<string, string> = {},
   ) => {
-    const { count: changed, undo } = updateTasks(selected, patch);
-    // Nothing to say when they were all that already, and nothing to undo.
-    if (changed) toast(t(message, { ...names, count: changed }), { label: t('action.undo'), run: undo });
+    // Nothing is said when they were all that already, and there is nothing to
+    // undo. What a column would not have stays where it is.
+    change(selected, patch, (count) => t(message, { ...names, count }));
     selection.clear();
   };
 

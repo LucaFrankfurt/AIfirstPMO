@@ -14,7 +14,7 @@
  * every tool that returns one uses. Everything is exported, because the point
  * of the file is to be imported from.
  */
-import { annualCost, catalogue, type CatalogueEntry, DEFAULT_ASSUMPTIONS, healthOfProduct, type Product, type ProductContributor, type ProductCost, type ProductPart, type ProductPrice, type Promotion, type Budget, type BudgetActual, type BudgetLine, type BudgetRollUp, type BudgetScenario, type Component, fieldValueId, formatMeasure, formatMoney, type Kpi, type KpiReading, type KpiTarget, type LandscapeCost, livenessOn, normaliseAllocations, oneOffCost, orderKey, parseMoney, parseQuickAdd, PRIORITIES, progressOf, projectScope, type Rate, type RelationKind, rollUp, STATE_GROUPS, type StateGroup, TASK_TITLE_MAX, type TimeEntry, todayIn, trendOf, type Vendor, type Vocabulary, writeFieldValue } from '@kolibri/shared';
+import { annualCost, catalogue, needsOf, refuses, type State, type CatalogueEntry, DEFAULT_ASSUMPTIONS, healthOfProduct, type Product, type ProductContributor, type ProductCost, type ProductPart, type ProductPrice, type Promotion, type Budget, type BudgetActual, type BudgetLine, type BudgetRollUp, type BudgetScenario, type Component, fieldValueId, formatMeasure, formatMoney, type Kpi, type KpiReading, type KpiTarget, type LandscapeCost, livenessOn, normaliseAllocations, oneOffCost, orderKey, parseMoney, parseQuickAdd, PRIORITIES, progressOf, projectScope, type Rate, type RelationKind, rollUp, STATE_GROUPS, type StateGroup, TASK_TITLE_MAX, type TimeEntry, todayIn, trendOf, type Vendor, type Vocabulary, writeFieldValue } from '@kolibri/shared';
 import { all, get, type Row } from '../../kernel/platform/db/index.ts';
 import { env } from '../../kernel/platform/env.ts';
 import { todayFor } from '../../kernel/i18n/i18n.ts';
@@ -535,6 +535,9 @@ export const stateView = (row: Row): Record<string, unknown> => ({
   group: String(row.group_key),
   color: row.color ?? null,
   wip_limit: Number(row.wip_limit ?? 0),
+  // What a task has to have to come in here, so an assistant brings it along
+  // instead of finding out by being refused. Left out where nothing is asked.
+  ...(needsOf(row as unknown as State).length ? { needs: needsOf(row as unknown as State), needs_mode: refuses(row as unknown as State) ? 'refuse' : 'warn' } : {}),
 });
 
 /** A state in a project the caller may see. */

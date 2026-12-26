@@ -150,6 +150,10 @@ members by the write path, so the picker never offers a name the server would ta
   ringing again. It is in the *instant* set rather than the email one: an outage announced in
   tomorrow morning's digest is announced after it is over.
 
+- **The end of it** tells everybody who was sent either of those, and whoever opened it
+  (`incident_over`) — with what was done, when that is written down. Each time it is resolved: one that
+  came back and is resolved again is over again. From resolved to closed tells nobody.
+
 The rest of `notifications.md` argues against telling a whole workspace anything; a critical outage is
 the exception for the reason a ballot is — rare, about everybody's day, and staying quiet has a cost:
 the colleague still telling a customer "everything is fine".

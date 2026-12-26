@@ -174,6 +174,8 @@ export function placeholdersFor(when: RuleWhen): string[] {
   if (when.on === 'call') names.push('body');
   if (when.on === 'pull_request') names.push('pull_request');
   if (when.on === 'moment' && about === 'none') names.push('title', 'url', 'actor', 'details');
+  // The status the page has now: the half of the sentence the page's title leaves out.
+  if (when.on === 'moment' && when.moment === 'page_status') names.push('details');
   if (when.on === 'button') for (const question of when.ask ?? []) names.push(question.id);
   return names;
 }

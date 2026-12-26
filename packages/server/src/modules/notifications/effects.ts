@@ -12,7 +12,7 @@
  * transaction it waits for the commit. See `onCommitted` for the whole of that
  * argument.
  */
-import { assignedLines, assignmentCounts, excerpt, SENT_BACK, withoutAssignees, type EntityName } from '@kolibri/shared';
+import { assignedLines, assignmentCounts, excerpt, isActive, SENT_BACK, withoutAssignees, type EntityName, type Incident } from '@kolibri/shared';
 import { all, get, type Row } from '../../kernel/platform/db/index.ts';
 import { translatorFor } from '../../kernel/i18n/i18n.ts';
 
@@ -23,7 +23,7 @@ import {
 } from '../../kernel/write-path/repo.ts';
 import { cameAbout, didItThemselves, faceFor, isNews } from './audience.ts';
 import { createNotification } from './notify.ts';
-import { aboutReview, aboutState, tellFreed } from './task-news.ts';
+import { aboutChat, aboutReview, aboutState, tellFreed } from './task-news.ts';
 import { hasFeature } from '../../kernel/platform/features.ts';
 
 /**
@@ -37,7 +37,7 @@ import { hasFeature } from '../../kernel/platform/features.ts';
  */
 function notify(entity: EntityName, row: Row, before: Row | undefined, changed: Record<string, unknown>, opts: WriteOpts): void {
   if (!isNews(opts)) return;
-  const targets = new Map<string, { kind: string; title: (t: Translator) => string; body: string | null; channelId?: string }>();
+  const targets = new Map<string, { kind: string; title: (t: Translator) => string; body: string | null; channelId?: string; conversationId?: string }>();
 
   if (entity === 'task' && changed.assignees !== undefined) {
     const now = parseIds(row.assignees);
@@ -56,6 +56,12 @@ function notify(entity: EntityName, row: Row, before: Row | undefined, changed: 
   // because what became of the task is the newer half of it.
   if (entity === 'task' && before) {
     for (const [userId, notice] of aboutState(row, before, changed, opts)) targets.set(userId, { ...notice, body: notice.body ?? null });
+  }
+
+  // The task came out of a support chat, and is over. Over the plain notice for
+  // the same person, because this one says what is left to do.
+  if (entity === 'task' && before) {
+    for (const [userId, notice] of aboutChat(row, before, changed, opts)) targets.set(userId, notice);
   }
 
   // Where a mention can be written: a comment, a task's description, a page's
@@ -252,6 +258,7 @@ function notify(entity: EntityName, row: Row, before: Row | undefined, changed: 
     try {
       tellIncidentPeople(row, before, opts);
       announceIncident(row, opts);
+      allClear(row, before, opts);
     } catch (error) {
       console.error('[notify] could not tell anybody about an incident', error);
     }
@@ -289,7 +296,8 @@ function notify(entity: EntityName, row: Row, before: Row | undefined, changed: 
    */
   const subject = entity === 'page' || entity === 'task' || entity === 'comment' ? entity : null;
   for (const [userId, payload] of targets) {
-    if (subject && !canSeeSubject(userId, subject, String(row.id))) continue;
+    // `aboutChat` asked its own question: about the chat, which is what it opens.
+    if (subject && !payload.conversationId && !canSeeSubject(userId, subject, String(row.id))) continue;
     const t = translatorFor(userId);
     createNotification({
       // A notification about a direct message has to reach somebody who may
@@ -305,7 +313,10 @@ function notify(entity: EntityName, row: Row, before: Row | undefined, changed: 
       // A notice with no words of its own says how it came about: "Assigned"
       // from your own assistant is a sentence with the interesting half missing.
       body: payload.body ?? cameAbout(t, opts),
-      taskId: entity === 'task' ? row.id : row.task_id ?? null,
+      // The chat, for the one notice about a task that sends somebody back to
+      // the person who asked for it.
+      conversationId: payload.conversationId ?? null,
+      taskId: payload.conversationId ? null : entity === 'task' ? row.id : row.task_id ?? null,
       pageId: entity === 'page' ? row.id : row.page_id ?? null,
       channelId: payload.channelId ?? null,
       actorId: faceFor(userId, opts),
@@ -544,6 +555,43 @@ function announceIncident(row: Row, opts: WriteOpts): void {
   writeEntity('incident', String(row.id), { announced_at: Date.now() }, {
     ...opts, op: undefined, system: true, silent: true,
   });
+}
+
+/**
+ * It is over, to everybody who was told it had begun.
+ *
+ * The alarm went to every member and the all-clear to nobody, so the colleague
+ * who had stopped promising customers anything went on not promising. Whoever
+ * was sent a notice about this incident hears that it has ended — the ones put
+ * on it, and for a P1 the whole room — and so does whoever opened it, who
+ * raised the alarm rather than being sent it.
+ *
+ * Every time it is resolved: an incident that came back and is resolved again
+ * is news again. From resolved to closed is not; the service was back already.
+ */
+function allClear(row: Row, before: Row | undefined, opts: WriteOpts): void {
+  if (!before || row.deleted_at || !row.workspace_id || !hasFeature(String(row.workspace_id), 'incidents')) return;
+  if (!isActive(before as unknown as Incident) || isActive(row as unknown as Incident)) return;
+  const told = all<Row>(
+    `SELECT DISTINCT m.user_id FROM workspace_members m
+      WHERE m.workspace_id = ? AND m.role <> 'guest' AND m.deleted_at IS NULL
+        AND (m.user_id = ? OR m.user_id IN (SELECT user_id FROM notifications WHERE incident_id = ? AND kind IN ('incident', 'incident_major')))`,
+    row.workspace_id, row.created_by, row.id,
+  );
+  for (const member of told) {
+    const userId = String(member.user_id);
+    if (didItThemselves(userId, opts)) continue;
+    const t = translatorFor(userId);
+    createNotification({
+      workspaceId: String(row.workspace_id),
+      userId,
+      kind: 'incident_over',
+      title: t(row.status === 'cancelled' ? 'notify.incidentCancelled' : 'notify.incidentOver', { identifier: String(row.identifier), summary: String(row.summary) }),
+      body: row.resolution ? excerpt(String(row.resolution), 200) : cameAbout(t, opts),
+      incidentId: String(row.id),
+      actorId: faceFor(userId, opts),
+    });
+  }
 }
 
 /** People who asked to hear about everything in this channel. */

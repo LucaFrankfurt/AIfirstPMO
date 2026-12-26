@@ -49,7 +49,14 @@ Per-column rules on a board: a workflow state can be restricted so that only cer
 move a task into it. That is how *Done* stops being something anybody can click on a Friday
 afternoon.
 
-The rule is set in the project's settings, by its lead or by an admin of the workspace. The same
+The other half is what a task has to have. A column can ask for somebody on it, a due date, an
+estimate, every sub-task finished, nothing blocking it, or a reviewer. When something is missing it
+either lets the task in and says what, with *Undo*, or does not let it in at all — for people,
+assistants and scripts alike. A rule that would move it there leaves it where it is and says why in
+its log. The column where new tasks start always takes a new one, so that something can be written
+down before it is complete, and an import is let through.
+
+Both are set in the project's settings, by its lead or by an admin of the workspace. The same
 two can hand the project to a new lead; one that has no lead is anybody's to take.
 
 ## The audit log

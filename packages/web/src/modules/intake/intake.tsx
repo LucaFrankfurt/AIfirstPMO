@@ -14,11 +14,12 @@ import { useState } from 'react';
 import type { Intake } from '@kolibri/shared';
 import { api } from '../../kernel/sync/api';
 import { relativeTime } from '../../kernel/design-system/format';
-import { useT } from '../../kernel/i18n/i18n';
+import { useI18n, useT } from '../../kernel/i18n/i18n';
 import { list, useQuery } from '../../kernel/sync/store';
 import { pull } from '../../kernel/sync/sync';
 import { useCanWrite, useMemberMap } from '../../kernel/identity/session';
 import { ShareSheet } from '../share/share';
+import { gateNew, gateSentence } from '../planning/needs';
 import { useStates } from '../work/task-parts';
 import { Button } from '../../kernel/design-system/ui/button';
 import { Input, Select, formField } from '../../kernel/design-system/ui/field';
@@ -165,7 +166,7 @@ export function Triage({ projectId }: { projectId: string }) {
 function AcceptSheet({
   intake, projectId, onClose, onDone,
 }: { intake: Intake; projectId: string; onClose: () => void; onDone: (title: string) => void }) {
-  const t = useT();
+  const { t, locale } = useI18n();
   const toast = useToast();
   const states = useStates(projectId);
   const [title, setTitle] = useState(intake.title);
@@ -187,6 +188,11 @@ function AcceptSheet({
     }
   };
 
+  // A report has nobody on it and no date, so a column that insists on either
+  // will not have it. Said while another column can still be picked.
+  const asked = gateNew(projectId, stateId);
+  const kept = asked.kept.length > 0;
+
   return (
     <Sheet
       title={t('intake.accept')}
@@ -194,7 +200,7 @@ function AcceptSheet({
       footer={
         <>
           <Button onClick={onClose}>{t('action.cancel')}</Button>
-          <Button variant="primary" disabled={working || !title.trim()} onClick={() => void accept()}>
+          <Button variant="primary" disabled={working || kept || !title.trim()} onClick={() => void accept()}>
             {working ? t('action.working') : t('intake.acceptAction')}
           </Button>
         </>
@@ -208,9 +214,10 @@ function AcceptSheet({
       <div className="grid gap-3 sm:grid-cols-2">
         <div className={formField}>
           <label htmlFor="intake-state">{t('view.groupState')}</label>
-          <Select id="intake-state" value={stateId} onChange={(event) => setStateId(event.target.value)}>
+          <Select id="intake-state" value={stateId} aria-describedby={kept ? 'intake-state-why' : undefined} onChange={(event) => setStateId(event.target.value)}>
             {states.map((state) => <option key={state.id} value={state.id}>{state.name}</option>)}
           </Select>
+          {kept && <span id="intake-state-why" role="status" className="text-label text-danger">{gateSentence(asked, t, locale)}</span>}
         </div>
       </div>
       {intake.body && (

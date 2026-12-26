@@ -29,17 +29,16 @@
  * `scoreDocument`, where the argument is made at length.
  */
 import { parseMailQuery, type MailFilter } from '@kolibri/shared';
-import { get, type Row } from '../../../kernel/platform/db/index.ts';
+import type { Row } from '../../../kernel/platform/db/index.ts';
 import { mailboxView, visibleMailboxes } from '../../../modules/mail/mailboxes.ts';
 import { hasMailFetcher, pollById } from '../../../modules/mail/poll.ts';
+import { fileMailAsTask } from '../../../modules/mail/file-task.ts';
 import { attachmentsOf } from '../../../modules/mail/store.ts';
 import { countMail, narrow, readMessage, searchMail, threadOf } from '../../../modules/mail/search.ts';
 import { rankDocuments } from '../../../modules/mail/documents.ts';
 import { mailStats, responseTimes } from '../../../modules/mail/analytics.ts';
 import { findProject, McpError, requireFeature, requireWrite, str, taskView, type ToolDef, workspaceOf } from '../kit.ts';
-import { uid } from '../../../kernel/platform/ids.ts';
 import { serverClock } from '../../../kernel/write-path/bootstrap.ts';
-import { writeEntity } from '../../../kernel/write-path/repo.ts';
 
 /** The mailboxes this call may read, having checked the feature is on. */
 function mailScope(args: Record<string, any>, ctx: Parameters<ToolDef['run']>[1]) {
@@ -393,33 +392,9 @@ export const mailTools: ToolDef[] = [
       const message = readMessage(workspaceId, mailboxes.map((row) => String(row.id)), String(args.id));
       if (!message) throw new McpError('No such message, or it is in a mailbox this account may not read');
       const project = findProject(String(args.project), workspaceId, ctx);
-      const state = get<Row>(
-        `SELECT id FROM states WHERE project_id = ? AND deleted_at IS NULL ORDER BY sort_order LIMIT 1`,
-        project.id,
-      );
-      if (!state) throw new McpError('That project has no states yet');
-
-      const sent = new Date(Number(message.sent_at ?? 0)).toISOString().slice(0, 10);
-      // The description quotes the message rather than linking to it alone. A
-      // link is only good while the mailbox is connected, and the reason
-      // somebody filed this is usually in the first paragraph.
-      const description = [
-        `From: ${message.from_name ? `${message.from_name} <${message.from_address}>` : message.from_address}`,
-        `Mailbox: ${message.mailbox_address}`,
-        `Sent: ${sent}`,
-        '',
-        String(message.body ?? message.snippet ?? '').slice(0, 4000),
-      ].join('\n');
-
-      const id = uid();
-      const { row } = writeEntity('task', id, {
-        project_id: String(project.id),
-        title: str(args.title) ?? (String(message.subject) || '(no subject)'),
-        description,
-        state_id: String(state.id),
-        priority: str(args.priority) ?? 'none',
-        due_date: str(args.due_date) ?? null,
-        assignees: str(args.assignee_id) ? [str(args.assignee_id)] : [],
+      const row = fileMailAsTask(message, {
+        projectId: String(project.id), title: str(args.title), priority: str(args.priority), dueDate: str(args.due_date),
+        assignees: str(args.assignee_id) ? [str(args.assignee_id)!] : [],
       }, { workspaceId, actorId: ctx.auth.userId, hlc: serverClock.now() });
       return taskView(row);
     },

@@ -43,6 +43,9 @@ const BY_CODE: Partial<Record<string, TranslationKey>> = {
   column_roles_forbidden: 'error.columnRolesForbidden',
   project_lead_forbidden: 'error.projectLeadForbidden',
   reviewer_outside: 'error.reviewerOutside',
+  column_needs: 'error.columnNeeds',
+  column_needs_forbidden: 'error.columnNeedsForbidden',
+  address_refused: 'error.addressRefused',
 };
 
 /** What a failed request says in the reader's language; the server writes English, so an English reader gets its words. */
@@ -155,7 +158,7 @@ export const api = {
   delete: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
 
   config: () => request<{
-    allowSignup: boolean; hasUsers: boolean; maxUploadBytes: number; version: string;
+    allowSignup: boolean; hasUsers: boolean; maxUploadBytes: number; version: string; mailEnabled: boolean;
     sso: { label: string; only: boolean } | null;
     /** Null when no model is configured on this server. */
     ai: { provider: string } | null;
