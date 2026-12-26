@@ -576,7 +576,7 @@ describe('the list of calls', () => {
     assert.deepEqual(lines[2].answers, []);
     for (const path of ['calls', 'sample']) assert.equal((await raw(lin, `/api/webhooks/${hook.id}/${path}`)).status, 403);
     for (let n = 0; n < 60; n += 1) await send(hook, { n });
-    assert.equal((await calls(hook)).length, 50);
+    assert.equal((await calls(hook)).length, 63, 'a busy morning does not push its first call out');
   });
 
   it('does not tell an administrator what happened in a project they are not in', async () => {
@@ -591,7 +591,7 @@ describe('the list of calls', () => {
     for (const path of ['calls', 'sample']) assert.equal((await raw(ben, `/api/webhooks/${own.id}/${path}`)).status, 404);
   });
 
-  it('keeps the body of the last call, for a month, and only as much of it as is of use', async () => {
+  it('keeps a call for a fortnight, and the body of the last one, as much of it as is of use', async () => {
     const hook = await incoming();
     const sample = async () => (await api(`/api/webhooks/${hook.id}/sample`)).sample;
     assert.equal(await sample(), null);
@@ -607,11 +607,16 @@ describe('the list of calls', () => {
     assert.deepEqual([cut.title, cut.list.length, cut.list[0].text.length], ['Big', 3, 201]);
     assert.equal(sampleOf(Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [`field_${i}`, 'x'.repeat(50)]))), null);
 
-    run(`UPDATE webhook_calls SET received_at = received_at - ?`, 31 * 86_400_000);
-    assert.equal(await sample(), null);
-    assert.ok(pruneCalls() >= 1);
-    assert.equal(get(`SELECT 1 FROM webhook_calls WHERE body IS NOT NULL`), undefined);
-    assert.ok((await calls(hook)).length >= 3, 'the lines stay');
+    const back = (days: number) => run(`UPDATE webhook_calls SET received_at = received_at - ?`, days * 86_400_000);
+    back(13);
+    pruneCalls();
+    assert.ok(await sample(), 'thirteen days later it is still there');
+    assert.equal((await calls(hook)).length, 3);
+    back(1);
+    assert.equal(await sample(), null, 'and a day after that neither is shown, whether or not anything was cleared away yet');
+    assert.deepEqual(await calls(hook), []);
+    assert.ok(pruneCalls() >= 3);
+    assert.equal(get(`SELECT 1 FROM webhook_calls`), undefined);
   });
 
   it('says what kind each was, from wherever the sender put it', () => {

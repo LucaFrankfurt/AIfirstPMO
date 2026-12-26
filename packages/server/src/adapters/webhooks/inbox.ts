@@ -9,7 +9,9 @@
  *
  * The body is kept for the newest call alone, so a rule can be built by
  * pointing at its fields. It is somebody else's data and may name people, so
- * it is small, it is an administrator's to read, and it goes after a month.
+ * it is small and it is an administrator's to read. A line and a body alike go
+ * after a fortnight: long enough to look up on Monday what did nothing the week
+ * before, and no longer than somebody would think it is there.
  */
 import type { HookResult } from '@kolibri/shared';
 import { all, get, run, type Row } from '../../kernel/platform/db/index.ts';
@@ -17,17 +19,22 @@ import { uid } from '../../kernel/platform/ids.ts';
 import { canSeeProject, canSeeTask } from '../../kernel/write-path/repo.ts';
 import type { CallResult } from '../../modules/automation/calls.ts';
 
-/** Lines kept for each hook. */
-const KEEP = 50;
+/** How long a call is kept, its line and its body. */
+const KEPT_MS = 14 * 86_400_000;
+/**
+ * And the most lines of one hook, whatever their age. Not a number anybody
+ * should meet: a monitor that calls every twenty minutes fits its fortnight in.
+ * It is for a sender that has gone wrong, whose calls would fill the disk.
+ */
+const MOST = 1000;
 /** Answers of rules one line keeps. A call of fifty alerts is fifty, and the log of the rule has them all. */
 const ANSWERS = 30;
 const MAX_SAMPLE = 64 * 1024;
-const SAMPLE_MS = 30 * 86_400_000;
 
 const word = (value: unknown): string => (typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').slice(0, 60) : '');
 
 /**
- * What the sender calls it, for telling fifty lines apart.
+ * What the sender calls it, for telling the lines apart.
  *
  * Its own header where it has one, otherwise the field most senders put it in:
  * `type` at Stripe, `event` at n8n flows and here, `status` at Alertmanager and
@@ -69,7 +76,7 @@ export function noteCall(hook: Row, { event, body, result, rules, at }: Arrived)
   run(
     `DELETE FROM webhook_calls WHERE webhook_id = ?1 AND id NOT IN (
        SELECT id FROM webhook_calls WHERE webhook_id = ?1 ORDER BY received_at DESC, rowid DESC LIMIT ?2)`,
-    hook.id, KEEP,
+    hook.id, MOST,
   );
 }
 
@@ -93,9 +100,10 @@ const brief = (answer: CallResult): CallResult => ({
  * private one is left as "something you may not open": that it ran is no
  * secret, and what it is called is.
  */
-export function callsOf(hookId: string, readerId: string): Row[] {
+export function callsOf(hookId: string, readerId: string, now = Date.now()): Row[] {
   return all<Row>(
-    `SELECT id, received_at, event, result FROM webhook_calls WHERE webhook_id = ? ORDER BY received_at DESC, rowid DESC LIMIT ?`, hookId, KEEP,
+    `SELECT id, received_at, event, result FROM webhook_calls WHERE webhook_id = ? AND received_at > ? ORDER BY received_at DESC, rowid DESC LIMIT ?`,
+    hookId, now - KEPT_MS, MOST,
   ).map(({ result, ...line }) => {
     const { answers, more, ...counts } = JSON.parse(String(result)) as HookResult & { answers: CallResult[]; more: number };
     return { ...line, result: counts, more, answers: answers.map((answer) => forReader(answer, readerId)) };
@@ -118,14 +126,12 @@ function forReader(answer: CallResult, readerId: string): Row {
 export function lastSample(hookId: string, now = Date.now()): { id: string; received_at: number; body: unknown } | null {
   const row = get<Row>(
     `SELECT id, received_at, body FROM webhook_calls WHERE webhook_id = ? AND body IS NOT NULL AND received_at > ? ORDER BY received_at DESC, rowid DESC LIMIT 1`,
-    hookId, now - SAMPLE_MS,
+    hookId, now - KEPT_MS,
   );
   return row ? { id: String(row.id), received_at: Number(row.received_at), body: JSON.parse(String(row.body)) } : null;
 }
 
-/** Bodies past their month, and everything of a hook that has left the trash. On the hourly sweep. */
-export function pruneCalls(now = Date.now()): number {
-  const emptied = run(`UPDATE webhook_calls SET body = NULL WHERE body IS NOT NULL AND received_at <= ?`, now - SAMPLE_MS).changes ?? 0;
-  const gone = run(`DELETE FROM webhook_calls WHERE webhook_id NOT IN (SELECT id FROM webhooks)`).changes ?? 0;
-  return Number(emptied) + Number(gone);
-}
+/** Calls past their fortnight, and everything of a hook that has left the trash. On the hourly sweep. */
+export const pruneCalls = (now = Date.now()): number => Number(run(
+  `DELETE FROM webhook_calls WHERE received_at <= ? OR webhook_id NOT IN (SELECT id FROM webhooks)`, now - KEPT_MS,
+).changes ?? 0);

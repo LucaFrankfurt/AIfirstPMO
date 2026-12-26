@@ -92,8 +92,8 @@ an API that asks for it. The value is sealed (`webhooks/key.ts`), it is not on t
 answer, and a receiver's reply that repeats it is shown without it. It is removed when the hook's address
 changes to another host, so nobody who may edit the address can send the key to themselves.
 
-**What another system sends is somebody else's data.** An incoming hook lists its last fifty calls and
-keeps the body of the newest alone, at most 64 KB and for thirty days. Both are for administrators who
+**What another system sends is somebody else's data.** An incoming hook lists the calls of the last fourteen
+days and keeps the body of the newest alone, at most 64 KB and no longer than that. Both are for administrators who
 can also see the project the hook belongs to, and a task or a rule of a private project they are not in
 is left out of the list by name. A rule reads a call by dotted paths and nothing in it is ever evaluated.
 
