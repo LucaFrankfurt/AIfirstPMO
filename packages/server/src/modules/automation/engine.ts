@@ -398,7 +398,9 @@ export function runRule(rule: Rule, event: RuleEvent, context: RunContext): Outc
   const key = `${row.id}:${what}`;
   if (chain.before?.has(key)) return nothing('loop');
   if (chain.ran.has(key)) return nothing('again');
-  if (about === 'task' && event.subject.rule_id && !options.filed && files(definition)) return nothing('generated-task');
+  // Said outright, as every rule from before says it, it holds for one that files nothing as well.
+  const asks = files(definition) || (options.filed === false && !context.button);
+  if (about === 'task' && event.subject.rule_id && !options.filed && asks) return nothing('generated-task');
   if (options.once && what && !context.known && marked(String(row.id), `once:${what}`)) return nothing('already-run');
 
   // What the rules set off by this one did is taken back with it, and so is the

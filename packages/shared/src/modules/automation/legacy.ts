@@ -10,7 +10,8 @@
  * whoever was on the task, without saying so on the form or telling the person
  * dropped, while "add a label" beside it appended for the reason that
  * replacing "would quietly strip what somebody had put there". A person is
- * added now too; replacing is its own choice in the editor.
+ * added now too; replacing is its own choice in the editor. An empty list is
+ * no one to add and still means what it did: nobody is on the task afterwards.
  */
 import { readShape } from './shape.ts';
 import { RULE_VERSION, type RuleDefinition, type RuleStep, type RuleWhen } from '../../kernel/registry/rules.ts';
@@ -59,6 +60,8 @@ function stepsOf(row: RuleRow): RuleStep[] {
   if (typeof patch.due_in_days === 'number' && Number.isFinite(patch.due_in_days)) steps.push({ do: 'due', in_days: patch.due_in_days });
   // What the form never offered and the API always took.
   const rest: Record<string, unknown> = {};
+  // Nobody at all is not somebody to add: it is how such a rule takes everybody off.
+  if (Array.isArray(patch.assignees) && !patch.assignees.length) rest.assignees = [];
   for (const field of ['labels', 'due_date', 'estimate', 'archived']) if (patch[field] !== undefined) rest[field] = patch[field];
   if (Object.keys(rest).length) steps.push({ do: 'set', patch: rest });
   return steps;
@@ -77,6 +80,8 @@ export function fromLegacy(row: RuleRow): RuleDefinition | null {
       // A clock has nobody to leave out: excluding "whoever triggered it" there
       // meant the task's creator, usually the only person such a rule has.
       skip_actor: !!Number(row.exclude_actor ?? 1) && when.on !== 'due',
+      // Off is said outright here: it was asked of every kind of rule, and one
+      // that only changes a task goes on leaving those another rule filed.
       filed: !!Number(row.apply_to_generated ?? 0),
     },
   };

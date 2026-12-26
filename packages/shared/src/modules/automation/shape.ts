@@ -190,7 +190,7 @@ class Reader {
       when: this.when(bag.when),
       if: bag.if == null ? [] : this.list(bag.if, 'if', this.filters),
       then: this.list(bag.then, 'then', this.step),
-      options: options ? clean({ once: options.once ? true : undefined, skip_actor: options.skip_actor ? true : undefined, filed: options.filed ? true : undefined }) : undefined,
+      options: options ? clean({ once: options.once ? true : undefined, skip_actor: options.skip_actor ? true : undefined, filed: options.filed ? true : options.filed === false ? false : undefined }) : undefined,
       names: bag.names == null ? undefined : this.record(bag.names, 'names', (entry, at) => this.text(entry, at)),
     });
   }
@@ -212,8 +212,8 @@ export function bare(definition: RuleDefinition): RuleDefinition {
   const { names: _names, options, ...said } = definition;
   return {
     ...said,
-    // An option that is off and one nobody mentioned are the same option.
-    options: Object.fromEntries(Object.entries(options ?? {}).filter(([, on]) => on)),
+    // An option that is off and one nobody mentioned are the same option, but for `filed`.
+    options: Object.fromEntries(Object.entries(options ?? {}).filter(([name, on]) => on || (name === 'filed' && on === false))),
     then: said.then.map((step) => {
       if (step.do === 'file') { const { target: _target, ...rest } = step; return rest; }
       if (step.do === 'send') { const { leads: _leads, ...rest } = step; return rest; }

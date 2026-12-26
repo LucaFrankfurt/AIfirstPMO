@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  actionsFor, allows, ACTIONS, definitionOf, readShape, fromLegacy, oneLine, pathsOf, planSteps, problemsOf, pushesBack, refsOf, remapFilters, remapRule,
+  actionsFor, allows, ACTIONS, bare, definitionOf, readShape, fromLegacy, oneLine, pathsOf, planSteps, problemsOf, pushesBack, refsOf, remapFilters, remapRule,
   RULE_ACTIONS, RULE_MOMENTS, RULE_TRIGGERS, sayRule, titleLabels, TRIGGERS, valueAt, fillText, unknownPlaceholders,
   type Filters, type PlanContext, type RuleDefinition, type RuleStep, type RuleWhen, type Task,
 } from '@kolibri/shared';
@@ -67,6 +67,13 @@ describe('a rule from before', () => {
       ]);
     }
     assert.deepEqual(fromLegacy({ ...row, trigger_kind: 'due_in', trigger_days: 2 })?.when, { on: 'due', days: -2 });
+  });
+
+  it('takes everybody off with an empty list, and keeps an option it says is off when it is saved', () => {
+    const cleared = fromLegacy({ ...row, action_kind: 'set_fields', action_patch: { assignees: [] } })!;
+    assert.deepEqual(cleared.then, [{ do: 'set', patch: { assignees: [] } }]);
+    assert.equal(bare(readShape(JSON.parse(JSON.stringify(cleared)), true).definition!).options!.filed, false);
+    assert.deepEqual(bare(rule({ on: 'created' }, [])).options, {}, 'where nobody has said so, nothing is');
   });
 
   it('gives way to a definition, and an unknown one to nothing', () => {

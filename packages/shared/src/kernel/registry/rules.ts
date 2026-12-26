@@ -142,7 +142,11 @@ export interface RuleOptions {
   once?: boolean;
   /** Leave out whoever set it off — you rarely review your own work. */
   skip_actor?: boolean;
-  /** Also for tasks another rule filed. Off, so a rule cannot feed itself. */
+  /**
+   * Also for tasks another rule filed. Left out, a rule that files something
+   * keeps off them, so it cannot feed itself, and one that only changes a task
+   * does not ask. `false` is a rule from before, which asked in both cases.
+   */
   filed?: boolean;
 }
 
