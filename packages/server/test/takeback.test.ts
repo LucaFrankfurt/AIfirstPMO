@@ -73,6 +73,19 @@ describe('it is asked like any other', () => {
     assert.equal(await status(lin, one.id, { state_id: p.states['In Progress'] }), 409);
   });
 
+  it('when somebody else has moved it since, who may have decided just that', async () => {
+    const p = await project();
+    const one = await task(p, { state_id: p.states.Done });
+    await column(p.states.Done, { allowed_roles: ['admin'] });
+    await patch(one.id, { state_id: p.states.Todo }, lin);
+    await patch(one.id, { state_id: p.states.Done }, lin);
+    await patch(one.id, { state_id: p.states['In Progress'] });
+    assert.equal(await status(lin, one.id, { state_id: p.states.Done }), 403);
+    // Two of her own in a row are still hers to take back, one after the other.
+    const two = await task(p, { state_id: p.states.Done });
+    for (const state of ['Todo', 'In Progress', 'Todo', 'Done']) assert.equal(await status(lin, two.id, { state_id: p.states[state] }), 200, state);
+  });
+
   it('when that was not a moment ago', async () => {
     const p = await project();
     const one = await task(p, { state_id: p.states['In Progress'] });

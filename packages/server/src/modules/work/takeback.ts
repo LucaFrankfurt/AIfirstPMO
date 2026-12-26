@@ -13,6 +13,10 @@
  * their own hands and a few minutes ago, changed the very field from the very
  * value that is written now. So it is as true of somebody who drags the card
  * back as of somebody who presses Undo, and gets nobody further than they were.
+ *
+ * And only as long as nobody else has changed that field since. Whoever took
+ * the card out after them has decided something about it, and what they decided
+ * is not a slip of the first one's to take back.
  */
 import { asTrail, touchedFields } from '@kolibri/shared';
 import { all, type Row } from '../../kernel/platform/db/index.ts';
@@ -29,14 +33,17 @@ export const byHand = (opts: WriteOpts): boolean => !opts.system && HANDS.has(op
 /** By hand, or brought along by what somebody moved by hand: the parts of a task go where it goes, and back. */
 const theirs = (door: unknown): boolean => HANDS.has(String(door ?? 'person')) || door === 'cascade';
 
-/** The line this person left when they changed this field from this value, if that was lately. */
+/** The line this person left when they changed this field from this value, if that was lately and nobody else has changed it since. */
 function lineFrom(task: Row, field: string, value: unknown, opts: WriteOpts): Row | undefined {
   if (opts.system || !theirs(opts.cause?.door)) return undefined;
-  return all<Row>(
-    `SELECT old_value, via, was_since, was_touched, created_at FROM activities
-      WHERE task_id = ? AND created_at > ? AND field = ? AND verb = 'updated' AND actor_id = ? ORDER BY seq DESC`,
-    task.id, Date.now() - LATELY, field, opts.actorId,
-  ).find((line) => theirs(line.via) && asTrail(line.old_value) === asTrail(value));
+  const lines = all<Row>(
+    `SELECT actor_id, old_value, via, was_since, was_touched, created_at FROM activities
+      WHERE task_id = ? AND created_at > ? AND field = ? AND verb = 'updated' ORDER BY seq DESC`,
+    task.id, Date.now() - LATELY, field,
+  );
+  const others = lines.findIndex((line) => line.actor_id !== opts.actorId);
+  return (others < 0 ? lines : lines.slice(0, others))
+    .find((line) => theirs(line.via) && asTrail(line.old_value) === asTrail(value));
 }
 
 /** Whether this person has just taken the task out of this column. Then it may go back, whatever the column asks of others. */
