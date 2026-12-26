@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Field, Filters, Layout, Task } from '@kolibri/shared';
 import {
   FIELD_ANSWERED, FIELD_EMPTY, coversProject, emptyValue, fieldChoices, fieldValueId, labelApplies,
@@ -10,7 +10,7 @@ import { byId, list, useQuery } from '../../kernel/sync/store';
 import { update } from '../../kernel/sync/mutations';
 import { useChangeTasks } from './use-gate';
 import { currentLocale, priorityKey, useT, type TranslationKey } from '../../kernel/i18n/i18n';
-import { shiftDay, shortDate, today } from '../../kernel/design-system/format';
+import { dueWord, shiftDay, shortDate, today } from '../../kernel/design-system/format';
 import { useMinute } from '../../kernel/design-system/minute';
 import { idFrom, isDrag, startDrag, STATE_DRAG, TASK_DRAG } from '../../kernel/design-system/drag';
 import { useCanWrite, useMe, useMemberMap, useMembers } from '../../kernel/identity/session';
@@ -34,12 +34,13 @@ import { Button } from '../../kernel/design-system/ui/button';
 import { Input } from '../../kernel/design-system/ui/field';
 import { cn } from '../../kernel/design-system/cn';
 import { navCount } from '../../kernel/design-system/ui/nav';
-import { Further, LongRows, useRowSize } from '../../kernel/design-system/ui/long-rows';
+import { Further, isLong, LongRows, useRowSize, Widest, Widths } from '../../kernel/design-system/ui/long-rows';
 import { useOpenedTask } from '../../kernel/design-system/navigation';
 import { Popover, PopoverContent, PopoverTrigger } from '../../kernel/design-system/ui/popover';
 import { GanttView } from '../planning/gantt';
 import { useDeleteState } from '../planning/delete-state';
 import { columnExtras } from '../../kernel/design-system/extras';
+import { widest } from '../../kernel/design-system/widest';
 import { NewColumn } from '../planning/new-column';
 import { CARD_FACTS, toggleCardFact, useCardFacts, type CardFact } from './card-facts';
 import { useToast } from '../../kernel/design-system/ui/toast';
@@ -626,6 +627,17 @@ export function BoardView({
     [tasks, view.groupBy, states, members, labels, t],
   );
 
+  // A column is drawn as far as the task that is open beside it, for whoever
+  // steps from card to card, and it is still there to come back to afterwards.
+  const opened = useOpenedTask();
+  useEffect(() => {
+    setDrawn((now) => {
+      const behind = groups.map((group) => ({ id: group.id, upTo: group.tasks.findIndex((task) => task.id === opened) + 1 }))
+        .filter(({ id, upTo }) => upTo > (now[id] ?? CARDS));
+      return behind.length ? { ...now, ...Object.fromEntries(behind.map(({ id, upTo }) => [id, Math.ceil(upTo / CARDS) * CARDS])) } : now;
+    });
+  }, [opened, groups]);
+
   // Only on a project's own board, only when the columns are the states, and
   // only for somebody who may write. A board across several projects has no one
   // project to add a column to — nor an order of its own to change, which is
@@ -921,7 +933,10 @@ export function BoardView({
             {overColumn === group.id && overIndex !== null && overIndex >= Math.min(group.tasks.length, drawn[group.id] ?? CARDS) && <div className="drop-line" />}
             {group.tasks.length > (drawn[group.id] ?? CARDS) && (
               // Another one each time, so that it looks again: a screen may be higher than what came.
-              <Further key={drawn[group.id] ?? 0} onNear={() => setDrawn((now) => ({ ...now, [group.id]: (now[group.id] ?? CARDS) + CARDS }))} />
+              <Further
+                key={drawn[group.id] ?? 0} rest={group.tasks.slice(drawn[group.id] ?? CARDS).map((task) => task.id)}
+                onNear={() => setDrawn((now) => ({ ...now, [group.id]: (now[group.id] ?? CARDS) + CARDS }))}
+              />
             )}
             {!group.tasks.length && <span className="text-muted text-label" style={{ padding: '6px 2px' }}>{t('common.empty')}</span>}
           </div>
@@ -1080,6 +1095,12 @@ const COLUMNS = [
   { id: 'updated_at', label: 'table.updated' as const, orderBy: 'updated_at' as const, narrow: true },
 ];
 
+/** What `DueDate` says, as text. */
+function dueText(due: string | null | undefined, group: string | null | undefined, t: ReturnType<typeof useT>): string {
+  const word = dueWord(due, group);
+  return word ? t(word.key, { count: word.count ?? 0 }) : shortDate(due);
+}
+
 /**
  * One row per task and nothing else — the layout for comparing rather than
  * reading. Grouping still applies: a group becomes a header row rather than a
@@ -1135,6 +1156,80 @@ export function TableView({
   const opened = useOpenedTask();
   const size = useRowSize(38);
 
+  // A date is slow to put into words, and there are fewer of them than tasks.
+  const said = useMemo(() => new Map<string, string>(), [t]);
+  const once = (key: string, say: () => string): string => {
+    const known = said.get(key) ?? say();
+    said.set(key, known);
+    return known;
+  };
+
+  /** What stands in each column after the box to tick: how a cell looks, what is in it, and how that reads. */
+  const cells: {
+    id: string; optional?: boolean; lead?: boolean; className: string | ((task: Task) => string); content: (task: Task) => ReactNode; text: (task: Task) => string;
+  }[] = [
+    { id: 'identifier', optional: true, className: 'identifier font-mono text-caption text-muted', content: (task) => task.identifier, text: (task) => task.identifier },
+    {
+      id: 'title', lead: true, text: (task) => task.title,
+      // Struck through when it is done, and the button carries the line on: see `rowOpen`.
+      className: (task) => cn('title', isDoneGroup(byId('state', task.state_id)?.group_key) && 'text-muted line-through'),
+      content: (task) => <button type="button" className={rowOpen}>{task.title}</button>,
+    },
+    {
+      id: 'state', className: 'state', text: (task) => byId('state', task.state_id)?.name ?? '',
+      content: (task) => {
+        const state = byId('state', task.state_id);
+        return <><StateDot group={state?.group_key} color={state?.color} /> {state?.name ?? ''}</>;
+      },
+    },
+    {
+      id: 'assignees', className: 'assignees', text: (task) => '\u25cf'.repeat(Math.min(4, task.assignees?.length ?? 0)),
+      content: (task) => <AvatarStack users={(task.assignees ?? []).map((id) => memberMap.get(id)).filter(Boolean)} size={20} />,
+    },
+    {
+      id: 'priority', className: 'priority', text: (task) => (task.priority === 'none' ? '' : t(priorityKey(task.priority))),
+      content: (task) => task.priority !== 'none' && <><PriorityBars priority={task.priority} /> {t(priorityKey(task.priority))}</>,
+    },
+    {
+      id: 'due_date', className: 'due_date',
+      text: (task) => {
+        const group = byId('state', task.state_id)?.group_key;
+        return task.due_date ? once(`${task.due_date} ${group}`, () => dueText(task.due_date, group, t)) : '';
+      },
+      content: (task) => (task.due_date ? <DueDate due={task.due_date} group={byId('state', task.state_id)?.group_key} /> : ''),
+    },
+    { id: 'estimate', optional: true, className: 'estimate', content: (task) => task.estimate ?? '', text: (task) => String(task.estimate ?? '') },
+    {
+      id: 'labels', optional: true, className: 'labels', text: (task) => (task.labels ?? []).map((id) => byId('label', id)?.name ?? '').join(' \u25cf '),
+      content: (task) => <LabelChips ids={task.labels ?? []} projectId={task.project_id} />,
+    },
+    {
+      // An avatar rather than a name: the table already says "person" that way
+      // in the assignees column, and the name is on the hover and spelled out in
+      // the detail. Empty rather than a "?" bubble where the creator has left
+      // the workspace — a row of question marks is not information.
+      id: 'created_by', optional: true, className: 'created_by', text: (task) => (memberMap.has(String(task.created_by ?? '')) ? '\u25cf' : ''),
+      content: (task) => {
+        const author = memberMap.get(String(task.created_by ?? ''));
+        return author ? <Avatar user={author} size={20} /> : null;
+      },
+    },
+    {
+      id: 'updated_at', optional: true, className: 'updated_at', content: (task) => shortDate(task.updated_at),
+      text: (task) => once(new Date(task.updated_at).toDateString(), () => shortDate(task.updated_at)),
+    },
+    ...extra.map((field) => {
+      const answer = (task: Task) => formatFieldValue(field.kind, values.get(`${task.id}.${field.id}`), nameMap);
+      return { id: field.id, optional: true, className: custom, content: answer, text: answer };
+    }),
+  ];
+  // Asked again when the list or a name in it changes, and never of one that is simply drawn.
+  const wide = useMemo(
+    () => (isLong(order.length) ? cells.map(({ text }) => widest(tasks, text)) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tasks, order, states, members, labels, extra, values, t],
+  );
+
   if (!tasks.length) return <NoTasks tasks={tasks} view={view} onChange={onChange} />;
 
   const columns = COLUMNS.length + extra.length + (selection ? 1 : 0);
@@ -1174,6 +1269,16 @@ export function TableView({
             ))}
           </tr>
         </thead>
+        {wide && (
+          <Widths cells={<>
+            {selection && <Td className="w-7.5 py-0" />}
+            {cells.map(({ id, className, content, text: _text, ...cell }, at) => (
+              <Td key={id} {...cell} className={cn(typeof className === 'string' ? className : '', 'py-0')}>
+                {wide[at].map((task) => <Widest key={task.id}>{content(task)}</Widest>)}
+              </Td>
+            ))}
+          </>} />
+        )}
         {groups.map((group) => {
           const before = above;
           above += group.tasks.length;
@@ -1194,49 +1299,18 @@ export function TableView({
                 </tr>
               )}
             >
-              {(task) => {
-              const state = byId('state', task.state_id);
-              const done = isDoneGroup(state?.group_key);
-              const people = (task.assignees ?? []).map((id) => memberMap.get(id)).filter(Boolean) as any[];
-              const author = memberMap.get(String(task.created_by ?? ''));
-              return (
+              {(task) => (
                 <Tr key={task.id} selected={selection?.has(task.id)} onClick={() => onOpen(task)}>
                   {selection && (
                     <Td className="w-7.5" onClick={(event) => event.stopPropagation()}>
                       <SelectBox id={task.id} order={order} selection={selection} label={t('select.selectRow')} />
                     </Td>
                   )}
-                  <Td optional className="identifier font-mono text-caption text-muted">{task.identifier}</Td>
-                  {/* Struck through when it is done, and the button carries the
-                      line on: see `rowOpen`. */}
-                  <Td lead className={cn('title', done && 'text-muted line-through')}>
-                    <button type="button" className={rowOpen}>{task.title}</button>
-                  </Td>
-                  <Td className="state">
-                    <StateDot group={state?.group_key} color={state?.color} /> {state?.name ?? ''}
-                  </Td>
-                  <Td className="assignees"><AvatarStack users={people} size={20} /></Td>
-                  <Td className="priority">
-                    {task.priority !== 'none' && <><PriorityBars priority={task.priority} /> {t(priorityKey(task.priority))}</>}
-                  </Td>
-                  <Td className="due_date">{task.due_date ? <DueDate due={task.due_date} group={state?.group_key} /> : ''}</Td>
-                  <Td optional className="estimate">{task.estimate ?? ''}</Td>
-                  <Td optional className="labels"><LabelChips ids={task.labels ?? []} projectId={task.project_id} /></Td>
-                  {/* An avatar rather than a name: the table already says
-                      "person" that way in the assignees column, and the name is
-                      on the hover and spelled out in the detail. Empty rather
-                      than a "?" bubble where the creator has left the
-                      workspace — a row of question marks is not information. */}
-                  <Td optional className="created_by">{author ? <Avatar user={author} size={20} /> : null}</Td>
-                  <Td optional className="updated_at">{shortDate(task.updated_at)}</Td>
-                  {extra.map((field) => (
-                    <Td optional className={custom} key={field.id}>
-                      {formatFieldValue(field.kind, values.get(`${task.id}.${field.id}`), nameMap)}
-                    </Td>
+                  {cells.map(({ id, className, content, text: _text, ...cell }) => (
+                    <Td key={id} {...cell} className={typeof className === 'string' ? className : className(task)}>{content(task)}</Td>
                   ))}
                 </Tr>
-              );
-              }}
+              )}
             </LongRows>
           );
         })}

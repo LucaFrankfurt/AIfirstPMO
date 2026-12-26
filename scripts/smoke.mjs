@@ -47,7 +47,7 @@ const shots = process.env.KOLIBRI_SHOT_DIR ?? (locale === 'en' ? '/tmp/shots' : 
 const LABELS = {
   en: {
     deleteWord: 'Delete', newRule: 'New rule', ruleStarter: /Whoever starts/, ruleTry: /Try it/, ruleDeleted: /Deleted lately/, newButton: 'New button', buttonStarter: /^Accept/,
-    allWork: 'All work', sendBack: 'Send back', filterTypo: /priority/, callsList: 'Calls',
+    allWork: 'All work', tableLayout: 'Table', nextTask: 'Next task', sendBack: 'Send back', filterTypo: /priority/, callsList: 'Calls',
     board: 'Board', newTask: 'New task', createTask: 'Create task', pages: 'Pages',
     guide: 'Guide', welcome: 'Welcome', log: 'Log',
     newChannel: 'New channel', createChannel: 'Create channel', send: 'Send',
@@ -84,7 +84,7 @@ const LABELS = {
   },
   de: {
     deleteWord: 'Löschen', newRule: 'Neue Regel', ruleStarter: /Wer anfängt/, ruleTry: /ausprobieren/, ruleDeleted: /Zuletzt gelöscht/, newButton: 'Neuer Knopf', buttonStarter: /^Annehmen/,
-    allWork: 'Alle Aufgaben', sendBack: 'Zurückschicken', filterTypo: /priority|Priorität/, callsList: 'Aufrufe',
+    allWork: 'Alle Aufgaben', tableLayout: 'Tabelle', nextTask: 'Nächste Aufgabe', sendBack: 'Zurückschicken', filterTypo: /priority|Priorität/, callsList: 'Aufrufe',
     board: 'Board', newTask: 'Neue Aufgabe', createTask: 'Aufgabe anlegen', pages: 'Seiten',
     guide: 'Anleitung', welcome: 'Willkommen', log: 'Protokoll',
     newChannel: 'Neuer Kanal', createChannel: 'Kanal anlegen', send: 'Senden',
@@ -121,7 +121,7 @@ const LABELS = {
   },
   fr: {
     deleteWord: 'Supprimer', newRule: 'Nouvelle règle', ruleStarter: /Qui commence/, ruleTry: /Essayer/, ruleDeleted: /Supprimées récemment/, newButton: 'Nouveau bouton', buttonStarter: /^Accepter/,
-    allWork: 'Toutes les tâches', sendBack: 'Renvoyer', filterTypo: /priority|priorité/, callsList: 'Appels',
+    allWork: 'Toutes les tâches', tableLayout: 'Tableur', nextTask: 'Tâche suivante', sendBack: 'Renvoyer', filterTypo: /priority|priorité/, callsList: 'Appels',
     board: 'Tableau', newTask: 'Nouvelle tâche', createTask: 'Créer la tâche', pages: 'Pages',
     guide: 'Guide', welcome: 'Bienvenue', log: 'Journal',
     newChannel: 'Nouveau salon', createChannel: 'Créer le salon', send: 'Envoyer',
@@ -4468,6 +4468,92 @@ await step('an alert from another system files one task, says so on its card, an
     for (const path of [`automations/${rule}`, `webhooks/${hook}`, ...tasks.map((task) => `tasks/${task.id}`)]) await fetch(`/api/${path}`, { method: 'DELETE' });
   }, made);
   console.log('     one alert, twice:', made.tasks[0].identifier);
+});
+/**
+ * A list too long to be drawn in one go, and what must not show of that.
+ *
+ * Only what is near is in the document, so everything that reads the document
+ * can go wrong in a list of its own length and in no other: the way from task
+ * to task, the focus on the way back, and the columns of a table, which a
+ * browser makes as wide as what it can see.
+ */
+await step('a long list gives the keyboard back after fifty steps, goes on past the cards it has drawn, and holds its columns', async () => {
+  const wide = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale, storageState: await ctx.storageState() });
+  const view = await wide.newPage();
+  const { project, ids } = await page.evaluate(async () => {
+    const json = async (path, body) => {
+      const answer = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : undefined);
+      if (!answer.ok) throw new Error(`${answer.status} ${path} ${await answer.text()}`);
+      return answer.json();
+    };
+    const { workspaces: [{ id: ws }] } = await json('/api/session');
+    const project = await json(`/api/workspaces/${ws}/projects`, { name: 'Long list', key: 'LONG' });
+    const [state] = await json(`/api/workspaces/${ws}/states?project_id=${project.id}`);
+    const stamp = `${Date.now().toString(36).padStart(11, '0')}-0000-smoke`;
+    const rows = Array.from({ length: 260 }, (_, at) => ({
+      id: crypto.randomUUID(), entity: 'task', entityId: crypto.randomUUID(), op: 'upsert', hlc: stamp,
+      // Each stretch has a widest title of its own.
+      patch: { project_id: project.id, state_id: state.id, title: `Step ${at + 1} ${'and on '.repeat(at % 40 ? 1 : at / 20)}`, sort_order: `V${String(at).padStart(3, '0')}`, due_date: at > 200 ? '2031-12-28' : null },
+    }));
+    for (const at of [0, 130]) {
+      const { rejected } = await json('/api/sync/push', { workspaceId: ws, clientId: 'smoke', mutations: rows.slice(at, at + 130) });
+      if (rejected.length) throw new Error(rejected[0].reason);
+    }
+    return { project: project.id, ids: rows.map((row) => row.entityId) };
+  });
+  const lay = async (name) => {
+    await view.locator('.list-tools').getByRole('button', { name: LABELS.viewMenu, exact: true }).click();
+    await view.locator('[role=menu]').getByText(name, { exact: true }).last().click();
+    await view.keyboard.press('Escape');
+    await view.waitForTimeout(500);
+  };
+  const next = view.locator('aside.pane').getByTitle(LABELS.nextTask);
+  const shown = () => view.url().match(/\/t\/([^/?]+)/)?.[1];
+  const focused = () => view.evaluate(() => document.activeElement?.closest('[data-task]')?.dataset.task);
+  /** Open one by the keyboard, step on, close: what was open last, and where the focus is. */
+  const walk = async (from, steps) => {
+    await view.locator(`#content [data-task="${ids[from]}"] .title`).first().focus();
+    await view.keyboard.press('Enter');
+    await view.locator('aside.pane').waitFor({ timeout: 5000 });
+    for (let at = 0; at < steps; at += 1) {
+      await next.press('Enter');
+      await view.waitForFunction((title) => document.querySelector('.task-title')?.value.startsWith(title), `Step ${from + at + 2} `, { timeout: 3000 });
+      await view.evaluate(() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); }));
+    }
+    const last = shown();
+    await view.locator('aside.pane').focus();
+    await view.keyboard.press('Escape');
+    await view.locator('aside.pane').waitFor({ state: 'detached' });
+    await view.waitForTimeout(600);
+    return { last, back: await focused() };
+  };
+  try {
+    await view.goto(`${base}/projects/${project}`, { waitUntil: 'networkidle' });
+    await closeTour(view);
+    await lay(LABELS.list);
+    const listed = await walk(5, 50);
+    if (listed.last !== ids[55]) throw new Error('fifty steps down the list did not end on the fiftieth');
+    if (listed.back !== listed.last) throw new Error('closing it dropped the keyboard on the page');
+
+    await lay(LABELS.board);
+    const carded = await walk(58, 3);
+    if (carded.last !== ids[61]) throw new Error('stepping on left out the cards that were not drawn');
+    if (carded.back !== carded.last) throw new Error('closing it on the board dropped the keyboard on the page');
+
+    await lay(LABELS.tableLayout);
+    const columns = () => view.evaluate(() => [...document.querySelectorAll('#content thead th')].map((head) => Math.round(head.getBoundingClientRect().left)).join());
+    const first = await columns();
+    await view.mouse.move(700, 500);
+    for (let at = 0; at < 12; at += 1) {
+      await view.mouse.wheel(0, 900);
+      await view.waitForTimeout(100);
+      if (await columns() !== first) throw new Error(`the columns moved from ${first} to ${await columns()}`);
+    }
+  } finally {
+    await wide.close();
+    // Away with it, so a second run finds the same workspace.
+    await page.evaluate((id) => fetch(`/api/projects/${id}`, { method: 'DELETE' }), project);
+  }
 });
 // --- new steps to here
 

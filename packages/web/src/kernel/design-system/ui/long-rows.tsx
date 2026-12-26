@@ -15,17 +15,19 @@
  *   always finds a next row; and one that holds the focus stays, however far
  *   it is scrolled away.
  * - **The task beside the list.** `keep` names the row that is open, whose
- *   stretch stays for the way back to it. What reads the order off the screen
- *   asks `drawnOrLeftOut`, which knows the rows that are not there.
+ *   stretch stays for the way back to it, and a moment longer: the focus is
+ *   given back when the task has been closed already. What reads the order off
+ *   the screen asks `drawnOrLeftOut`, which knows the rows that are not there.
  * - **Headings.** They belong to the list and not to a stretch, so all of them
  *   are there, and the one that sticks has its whole group to stick to.
+ * - **The columns of a table** are as wide as the widest thing in them, and
+ *   that is among the rows that are not there as well: see `Widths`.
  * - **Selecting, sorting, filtering** never read the document to begin with.
  *
  * What does not is the browser's own search, which finds what is drawn. The
- * filter above the list finds all of it. A page that is printed is drawn whole.
+ * filter above the list finds all of it.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { flushSync } from 'react-dom';
 
 /** Up to here a list is simply drawn. */
 const SHORT = 200;
@@ -33,6 +35,11 @@ const SHORT = 200;
 const STRETCH = 40;
 /** How far outside of what is in sight a stretch is drawn already: a screen or so, either way. */
 const AHEAD = 900;
+/** How long the stretch of a row that was open is there after it, in milliseconds: until the focus is back on the row. */
+const LINGERS = 300;
+
+/** Whether a list of so many rows is cut up at all. */
+export const isLong = (total: number): boolean => total > SHORT;
 
 const leftOut = new WeakMap<Element, readonly string[]>();
 
@@ -62,7 +69,7 @@ export function LongRows<T extends { id: string }>({ rows, total, before, keep, 
   head?: ReactNode;
   children: (row: T) => ReactNode;
 }) {
-  if (total <= SHORT) return table ? <tbody>{head}{rows.map(children)}</tbody> : <>{rows.map(children)}</>;
+  if (!isLong(total)) return table ? <tbody>{head}{rows.map(children)}</tbody> : <>{rows.map(children)}</>;
   const stretches: T[][] = [];
   for (let at = 0; at < rows.length; at += STRETCH) stretches.push(rows.slice(at, at + STRETCH));
   return (
@@ -86,8 +93,20 @@ function Stretch<T extends { id: string }>({ rows, table, size, draw, first, kee
 }) {
   const node = useRef<HTMLElement | null>(null);
   const [near, setNear] = useState(first || typeof IntersectionObserver !== 'function');
+  const [kept, setKept] = useState(keep);
   const height = useRef(0);
-  const drawn = near || keep;
+  const drawn = near || keep || kept;
+
+  useEffect(() => {
+    if (keep) setKept(true);
+    if (keep || !kept) return undefined;
+    const timer = setTimeout(() => {
+      // It has the focus now, and one that has the focus stays.
+      if (node.current?.contains(document.activeElement)) setNear(true);
+      setKept(false);
+    }, LINGERS);
+    return () => clearTimeout(timer);
+  }, [keep, kept]);
 
   // What the observer needs of the latest render, which it outlives.
   const now = useRef({ drawn, count: rows.length, learn: size.learn });
@@ -110,12 +129,7 @@ function Stretch<T extends { id: string }>({ rows, table, size, draw, first, kee
       else if (!own.contains(document.activeElement)) setNear(false);
     }, { root: own.closest('#content'), rootMargin: `${AHEAD}px 0px` });
     observer.observe(own);
-    const print = () => flushSync(() => setNear(true));
-    window.addEventListener('beforeprint', print);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener('beforeprint', print);
-    };
+    return () => observer.disconnect();
   }, []);
 
   const ref = (own: HTMLElement | null) => {
@@ -136,15 +150,32 @@ function Stretch<T extends { id: string }>({ rows, table, size, draw, first, kee
 }
 
 /**
+ * What makes the columns of a long table as wide as they are, in a row of no
+ * height at its head.
+ *
+ * A browser gives a column the width of the widest thing in it, and with a
+ * stretch that comes or goes that was another one: every column behind the
+ * title moved sideways under somebody who was only scrolling down. Here are the
+ * widest of the whole list, so the table is laid out as if all of it were there.
+ * `cells` is a cell for each column, with a `Widest` in it.
+ */
+export function Widths({ cells }: { cells: ReactNode }) {
+  return <tbody aria-hidden="true"><tr style={{ visibility: 'hidden' }}>{cells}</tr></tbody>;
+}
+
+/** The contents of one column that may be its widest. As wide as they are, and not a pixel high. */
+export const Widest = ({ children }: { children: ReactNode }) => <div className="h-0 overflow-hidden">{children}</div>;
+
+/**
  * The end of what is drawn of a column that goes on: more of it when somebody
  * gets near.
  *
  * For a board, where a card is dropped between the cards that are there. What
  * is drawn is always the beginning of the column, so the place among them is
- * the place in it.
+ * the place in it. `rest` are the ids of the others, for `drawnOrLeftOut`.
  */
-export function Further({ onNear }: { onNear: () => void }) {
-  const node = useRef<HTMLDivElement>(null);
+export function Further({ rest, onNear }: { rest: readonly string[]; onNear: () => void }) {
+  const node = useRef<HTMLDivElement | null>(null);
   const near = useRef(onNear);
   near.current = onNear;
   useEffect(() => {
@@ -155,5 +186,9 @@ export function Further({ onNear }: { onNear: () => void }) {
     observer.observe(node.current);
     return () => observer.disconnect();
   }, []);
-  return <div ref={node} className="h-px flex-none" />;
+  const ref = (own: HTMLDivElement | null) => {
+    node.current = own;
+    if (own) leftOut.set(own, rest);
+  };
+  return <div ref={ref} data-stretch="" className="h-px flex-none" />;
 }
