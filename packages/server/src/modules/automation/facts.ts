@@ -223,11 +223,11 @@ export function lookFor(workspaceId: string, userId: string | null): NonNullable
  */
 export function namesFor(workspaceId: string, userId: string, remembered?: Record<string, string>): NameOf {
   const look = lookFor(workspaceId, userId);
-  return (kind, id) => {
+  return Object.assign((kind: RefKind, id: string) => {
     const found = look(kind, id);
     const name = found && !found.gone ? get<Row>(`SELECT name FROM ${TABLES[kind]} WHERE id = ?`, id)?.name : undefined;
     return name ? String(name) : remembered?.[id];
-  };
+  }, { fieldKind: (id: string) => (look('field', id) ? get<Row>(`SELECT kind FROM custom_fields WHERE id = ?`, id)?.kind as FieldKind | undefined : undefined) });
 }
 
 const markOf = (text: string): string => createHash('sha256').update(text).digest('base64url').slice(0, 16);

@@ -11,7 +11,7 @@
  * that have room for one line.
  */
 import type { CallMatch, RuleCondition, RuleDefinition, RuleStep, RuleWhen } from '../../kernel/registry/rules.ts';
-import type { Filters, ID, Recipient } from '../../kernel/registry/types.ts';
+import type { FieldKind, Filters, ID, Recipient } from '../../kernel/registry/types.ts';
 import { FIELD_ANSWERED, FIELD_EMPTY } from '../work/fields.ts';
 import type { RefKind } from './refs.ts';
 import { de } from './phrases/de.ts';
@@ -21,7 +21,11 @@ import { fr } from './phrases/fr.ts';
 const CATALOGUES: Record<string, Phrases> = { en, de, fr };
 
 /** What a thing is called, or undefined when it is gone or not this reader's to see. */
-export type NameOf = (kind: RefKind, id: ID) => string | undefined;
+export interface NameOf {
+  (kind: RefKind, id: ID): string | undefined;
+  /** What kind of answer a custom field takes: an empty box is not ticked, and a person who has left is an id. */
+  fieldKind?: (id: ID) => FieldKind | undefined;
+}
 
 export interface RuleSentence {
   when: string;
@@ -37,8 +41,6 @@ type DayPhrase = { [K in PhraseKey]: `${K}One` extends PhraseKey ? K : never }[P
 const VALUE_KIND: Record<string, RefKind> = {
   state: 'state', label: 'label', cycle: 'cycle', module: 'module', project: 'project', assignee: 'user', created_by: 'user', reviewer: 'user',
 };
-
-const same = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((entry) => b.includes(entry));
 
 class Speaker {
   private readonly phrases: Phrases;
@@ -70,20 +72,46 @@ class Speaker {
     return this.name(kind, id) ?? this.say(`gone.${kind}`);
   }
 
+  /** Conditions that are two clauses with an "or" between them. Beside another one they need telling apart from it. */
+  private readonly either = new Set<string>();
+
+  private clause(parts: string[], word: 'join.and' | 'join.or'): string {
+    const said = this.join(parts, word);
+    if (word === 'join.or' && parts.length > 1) this.either.add(said);
+    return said;
+  }
+
+  /**
+   * The conditions of one alternative, as they stand beside each other. "It has
+   * no priority or its priority is high and nobody is on it" says two things;
+   * a comma before the "and" leaves one.
+   */
+  together(filters: RuleCondition): string[] {
+    const lines = this.conditions(filters);
+    if (lines.length < 2 || !lines.some((line) => this.either.has(line))) return lines;
+    return lines.map((line, index) => (index === lines.length - 2 ? `${line},` : line));
+  }
+
+  /** Each name once: two columns that are gone are "a deleted column", and not that twice. */
+  all(kind: RefKind, ids: readonly ID[]): string[] {
+    return [...new Set(ids.map((id) => this.one(kind, id)))];
+  }
+
   any(kind: RefKind, ids: readonly ID[]): string {
-    return this.join(ids.map((id) => this.one(kind, id)), 'join.or');
+    return this.join(this.all(kind, ids), 'join.or');
   }
 
   who(people: readonly Recipient[]): string {
     if (!people.length) return this.say('who.open');
-    return this.join(people.map((entry) => {
+    return this.join([...new Set(people.map((entry) => {
+      if ((entry.kind === 'user' || entry.kind === 'team') && !entry.ref) return this.say('who.open');
       switch (entry.kind) {
-        case 'user': return this.one('user', entry.ref ?? '');
-        case 'team': return this.say('who.team', { x: this.one('team', entry.ref ?? '') });
+        case 'user': return this.one('user', entry.ref!);
+        case 'team': return this.say('who.team', { x: this.one('team', entry.ref!) });
         case 'role': return this.say('who.role', { x: this.say(`role.${(entry.ref || 'member') as 'member'}`) });
         default: return this.say(`who.${entry.kind}`);
       }
-    }), 'join.and');
+    }))], 'join.and');
   }
 
   when(when: RuleWhen, name: string): string {
@@ -101,11 +129,15 @@ class Speaker {
       case 'changed': {
         const to = (when.to ?? []).filter(Boolean);
         if (!to.length || when.field === 'due_date' || when.field === 'estimate') return this.say(`when.changed.${when.field}`);
-        if (when.field === 'priority' && same(to, ['none'])) return this.say('when.changed.priorityNone');
-        const named = when.field === 'priority'
-          ? this.join(to.map((value) => this.say(`priority.${value as 'high'}`)), 'join.or')
-          : this.any(({ labels: 'label', cycle_id: 'cycle', module_id: 'module' } as const)[when.field], to);
-        return this.say(`when.changed.${when.field}To`, { to: named });
+        if (when.field === 'priority') {
+          // As in a condition: having none is a clause of its own.
+          const named = to.filter((value) => value !== 'none');
+          return this.join([
+            ...(named.length ? [this.say('when.changed.priorityTo', { to: this.join(named.map((value) => this.say(`priority.${value as 'high'}`)), 'join.or') })] : []),
+            ...(to.includes('none') ? [this.say('when.changed.priorityNone')] : []),
+          ], 'join.or');
+        }
+        return this.say(`when.changed.${when.field}To`, { to: this.any(({ labels: 'label', cycle_id: 'cycle', module_id: 'module' } as const)[when.field], to) });
       }
       case 'button': return this.say('when.button', { name });
       case 'pull_request': return this.say(`when.pull_request.${when.what}`);
@@ -139,25 +171,26 @@ class Speaker {
     // First, because it finishes what the sentence has just said: "when a task is created, only if a person did it".
     if (filters.by?.length) out.push(this.say('if.by', { x: this.join(filters.by.map((maker) => this.say(`by.${maker}`)), 'join.or') }));
     // A list whose only answer is `''` asks for the empty case, which has words of its own.
-    const listed = (ids: readonly string[] | undefined, kind: RefKind, key: PhraseKey, none: PhraseKey) => {
+    // The other way round both have to hold: "is not: nobody, Ada" is somebody, and not Ada.
+    const listed = (ids: readonly string[] | undefined, kind: RefKind, key: PhraseKey, none: PhraseKey, word: 'join.or' | 'join.and' = 'join.or') => {
       const named = (ids ?? []).filter(Boolean);
       const parts = [
         ...(ids?.includes('') ? [this.say(none)] : []),
         ...(named.length ? [this.say(key, { x: this.any(kind, named) })] : []),
       ];
-      if (parts.length) out.push(this.join(parts, 'join.or'));
+      if (parts.length) out.push(this.clause(parts, word));
     };
     const plain = (ids: readonly ID[] | undefined, kind: RefKind, key: PhraseKey) => {
       if (ids?.length) out.push(this.say(key, { x: this.any(kind, ids) }));
     };
     // "Its priority is none" is nothing anybody says: having none is a clause of its own.
-    const priorities = (values: readonly string[] | undefined, key: PhraseKey, none: PhraseKey) => {
+    const priorities = (values: readonly string[] | undefined, key: PhraseKey, none: PhraseKey, word: 'join.or' | 'join.and' = 'join.or') => {
       const named = (values ?? []).filter((value) => value !== 'none');
       const parts = [
-        ...(named.length ? [this.say(key, { x: this.join(named.map((value) => this.say(`priority.${value as 'high'}`)), 'join.or') })] : []),
         ...(values?.includes('none') ? [this.say(none)] : []),
+        ...(named.length ? [this.say(key, { x: this.join(named.map((value) => this.say(`priority.${value as 'high'}`)), 'join.or') })] : []),
       ];
-      if (parts.length) out.push(this.join(parts, key === 'if.priority' ? 'join.or' : 'join.and'));
+      if (parts.length) out.push(this.clause(parts, word));
     };
 
     plain(filters.state, 'state', 'if.state');
@@ -179,42 +212,43 @@ class Speaker {
     if (filters.subtasks) out.push(this.say(`if.subtasks.${filters.subtasks}`));
     for (const [id, answers] of Object.entries(filters.field ?? {})) {
       const field = this.one('field', id);
+      const kind = this.name.fieldKind?.(id);
       const named = answers.filter((answer) => answer !== FIELD_EMPTY && answer !== FIELD_ANSWERED && answer !== 'true');
       const parts = [
-        ...(answers.includes(FIELD_EMPTY) ? [this.say('if.fieldEmpty', { field })] : []),
+        ...(answers.includes(FIELD_EMPTY) ? [this.say(kind === 'checkbox' ? 'if.fieldNotTicked' : 'if.fieldEmpty', { field })] : []),
         ...(answers.includes(FIELD_ANSWERED) ? [this.say('if.fieldAnswered', { field })] : []),
         ...(answers.includes('true') ? [this.say('if.fieldTicked', { field })] : []),
-        ...(named.length ? [this.say('if.field', { field, x: this.join(named.map((answer) => this.answer(answer)), 'join.or') })] : []),
+        ...(named.length ? [this.say('if.field', { field, x: this.join(named.map((answer) => this.answer(answer, kind)), 'join.or') })] : []),
       ];
-      if (parts.length) out.push(this.join(parts, 'join.or'));
+      if (parts.length) out.push(this.clause(parts, 'join.or'));
     }
 
     const not = filters.not;
     if (not) {
       plain(not.state, 'state', 'if.not.state');
       if (not.group?.length) out.push(this.say('if.not.group', { x: this.groups(not.group) }));
-      priorities(not.priority, 'if.not.priority', 'if.not.noPriority');
-      listed(not.assignee, 'user', 'if.not.assignee', 'if.not.nobody');
-      listed(not.label, 'label', 'if.not.label', 'if.not.noLabel');
-      listed(not.cycle, 'cycle', 'if.not.cycle', 'if.not.noCycle');
-      listed(not.module, 'module', 'if.not.module', 'if.not.noModule');
+      priorities(not.priority, 'if.not.priority', 'if.not.noPriority', 'join.and');
+      listed(not.assignee, 'user', 'if.not.assignee', 'if.not.nobody', 'join.and');
+      listed(not.label, 'label', 'if.not.label', 'if.not.noLabel', 'join.and');
+      listed(not.cycle, 'cycle', 'if.not.cycle', 'if.not.noCycle', 'join.and');
+      listed(not.module, 'module', 'if.not.module', 'if.not.noModule', 'join.and');
       plain(not.project, 'project', 'if.not.project');
-      listed(not.reviewer, 'user', 'if.not.reviewer', 'if.not.noReviewer');
+      listed(not.reviewer, 'user', 'if.not.reviewer', 'if.not.noReviewer', 'join.and');
     }
     return out;
   }
 
   /** What somebody answered a custom field with. One that asks for a person holds an id. */
-  answer(value: string): string {
-    return this.name('user', value) ?? value;
+  answer(value: string, kind?: FieldKind): string {
+    return kind === 'person' ? this.one('user', value) : this.name('user', value) ?? value;
   }
 
   /** Only what one condition is about, without the clause around it: "low", "nobody", "In Review". */
   values(filters: Filters): string {
     const [[key, held]] = Object.entries(filters) as [string, unknown][];
-    const all = (key === 'field' ? Object.values(held as Record<string, string[]>)[0] : held) as string[];
-    return all.map((value) => {
-      if (key === 'field') return value === FIELD_EMPTY ? this.say('value.empty') : this.answer(value);
+    const [field, answers] = key === 'field' ? Object.entries(held as Record<string, string[]>)[0] : [undefined, held as string[]];
+    return answers.map((value) => {
+      if (field) return value === FIELD_EMPTY ? this.say('value.empty') : this.answer(value, this.name.fieldKind?.(field));
       if (key === 'priority') return this.say(`priority.${value as 'high'}`);
       if (key === 'group') return this.say(`group.${value as 'started'}`);
       const kind = VALUE_KIND[key];
@@ -227,7 +261,9 @@ class Speaker {
     const short = (text: string): string => (text.length > 80 ? `${text.slice(0, 79).trimEnd()}…` : text.trim() || '…').replace(/\s+/g, ' ');
     switch (step.do) {
       case 'move': {
-        const column = step.state ? this.one('state', step.state) : '';
+        // In a project this reader cannot open there is no column they could be told of either.
+        const unseen = !!step.project && !!step.state && !this.name('project', step.project) && !this.name('state', step.state);
+        const column = step.state && !unseen ? this.one('state', step.state) : '';
         const project = step.project ? this.one('project', step.project) : '';
         const kind = !step.state && step.group ? this.say(`kind.${step.group}`) : '';
         if (step.project === '') return [this.say(kind ? 'then.moveProjectOpenKind' : 'then.moveProjectOpen', { kind })];
@@ -239,10 +275,11 @@ class Speaker {
       case 'priority': return [step.to === 'none' ? this.say('then.priorityNone') : this.say('then.priority', { to: this.say(`priority.${step.to}`) })];
       case 'due':
         return [step.in_days === null ? this.say('then.dueClear') : step.in_days === 0 ? this.say('then.dueToday') : this.days('then.due', step.in_days)];
-      case 'label': return [
-        ...(step.add?.length ? [this.say('then.labelAdd', { x: this.join(step.add.map((id) => this.one('label', id)), 'join.and') })] : []),
-        ...(step.remove?.length ? [this.say('then.labelRemove', { x: this.join(step.remove.map((id) => this.one('label', id)), 'join.and') })] : []),
-      ];
+      case 'label': return ([['Add', step.add], ['Remove', step.remove]] as const).flatMap(([way, ids]) => {
+        const labels = this.all('label', ids ?? []);
+        if (!labels.length) return [];
+        return [this.say(labels.length > 1 ? `then.labels${way}` : `then.label${way}`, { x: this.join(labels, 'join.and') })];
+      });
       case 'comment': return [this.say('then.comment', { text: short(step.text) })];
       case 'tell': return [this.say('then.tell', { who: this.who(step.who), text: short(step.text) })];
       case 'file':
@@ -257,7 +294,8 @@ class Speaker {
         const hook = this.one('webhook', step.hook);
         return [step.text ? this.say('then.sendText', { hook, text: short(step.text) }) : this.say('then.send', { hook })];
       }
-      case 'set': return [this.say('then.set', { fields: Object.keys(step.patch).join(', ') })];
+      case 'set':
+        return [this.say('then.set', { fields: this.join(Object.keys(step.patch).map((field) => (`set.${field}` in en ? this.say(`set.${field as 'labels'}`) : field)), 'join.and') })];
       default: return [this.say(`then.${step.do}`)];
     }
   }
@@ -268,7 +306,7 @@ export function sayRule(definition: RuleDefinition, name: string, names: NameOf,
   const speaker = new Speaker(locale, names);
   return {
     when: speaker.when(definition.when, name),
-    only: definition.if.map((filters) => speaker.conditions(filters)).filter((lines) => lines.length),
+    only: definition.if.map((filters) => speaker.together(filters)).filter((lines) => lines.length),
     then: [...definition.then.flatMap((step) => speaker.step(step)), ...speaker.ending(definition.when)],
   };
 }
@@ -282,10 +320,31 @@ export const sayValues = (filters: Filters, names: NameOf, locale = 'en'): strin
 /** One step on its own, for its card and for the log. */
 export const sayStep = (step: RuleStep, names: NameOf, locale = 'en'): string => new Speaker(locale, names).step(step).join(', ');
 
-export function oneLine(sentence: RuleSentence, locale = 'en'): string {
+/**
+ * Which roles a column is kept for, where a rule could not move work into it.
+ * In shared because the log says it on a screen, and the notice about the rule
+ * on the server, each in its reader's language.
+ */
+export function sayClosed({ column, roles }: { column: string; roles: readonly string[] }, locale = 'en'): string {
   const speaker = new Speaker(locale, () => undefined);
-  const then = speaker.join(sentence.then, 'join.and');
-  if (!sentence.only.length) return speaker.say('line.full', { when: sentence.when, then });
-  const only = speaker.join(sentence.only.map((lines) => speaker.join(lines, 'join.and')), 'join.or');
-  return speaker.say('line.only', { when: sentence.when, only, then });
+  return speaker.say('why.closed', { column, roles: roles.map((role) => (`role.${role}` in en ? speaker.say(`role.${role as 'member'}`) : role)).join(', ') });
+}
+
+/**
+ * The three parts, each as one piece of text. Between alternatives stands a
+ * comma: "its priority is high and it has the label bug or nobody is on it"
+ * can be read two ways.
+ */
+export function sayParts(sentence: RuleSentence, locale = 'en'): { when: string; only: string; then: string } {
+  const speaker = new Speaker(locale, () => undefined);
+  return {
+    when: sentence.when,
+    only: sentence.only.map((lines) => speaker.join(lines, 'join.and')).join(`, ${speaker.say('join.or')} `),
+    then: speaker.join(sentence.then, 'join.and'),
+  };
+}
+
+export function oneLine(sentence: RuleSentence, locale = 'en'): string {
+  const parts = sayParts(sentence, locale);
+  return new Speaker(locale, () => undefined).say(parts.only ? 'line.only' : 'line.full', parts);
 }

@@ -146,7 +146,7 @@ describe('draft_rule', () => {
       then: [{ do: 'tell', who: ['reviewer', 'Lin'], text: '{identifier} waits for you' }, { do: 'priority', to: 'high' }],
     });
     assert.equal(answer.on, false);
-    assert.equal(answer.says, 'When a task has been in In Review for 3 days, only if its priority is urgent: tell the reviewer, otherwise the project lead and Lin: “{identifier} waits for you” and set the priority to high.');
+    assert.equal(answer.says, 'When a task has been in In Review for 3 days, only if its priority is urgent: tell the reviewer (otherwise the project lead) and Lin: “{identifier} waits for you” and set the priority to high.');
     assert.match(answer.next, /only a person can switch it on/);
     const row = stored(answer.id);
     assert.equal(row.enabled, 0);
@@ -217,7 +217,7 @@ describe('draft_rule', () => {
     const rule = await saved(open, 'Was about tasks', { when: { on: 'created' }, if: [{ priority: ['urgent'] }], then: [{ do: 'tell', who: [{ kind: 'lead' }], text: 'See {title}' }] });
     const change = { rule: rule.id, saved_at: rule.saved_at, when: 'page_edited' };
     assert.match(await refusal(ada.token, 'update_rule', change), /or pass \[\]/, 'a condition it had before is not kept unasked');
-    assert.equal((await tool(ada.token, 'update_rule', { ...change, if: [] })).says, 'When a page was edited, then tell the project lead: “See {title}”.');
+    assert.equal((await tool(ada.token, 'update_rule', { ...change, if: [] })).says, 'When a page was edited: tell the project lead: “See {title}”.');
   });
 
   it('answers a private project like one that does not exist', async () => {
@@ -260,7 +260,7 @@ describe('list_rules and get_rule', () => {
     const mine = await task(p);
     await api(ada, `/api/workspaces/${ws}/comments`, { task_id: mine.id, body: 'hello' });
     const [entry] = (await tool(ada.token, 'list_rules', { project: p.key })).filter((one: any) => one.id === rule.id);
-    assert.equal(entry.says, 'When somebody comments on a task, then change due_date.');
+    assert.equal(entry.says, 'When somebody comments on a task: change its due date.');
     assert.equal(entry.on, true);
     assert.match(entry.last_problem.why, /it failed/);
     assert.match(entry.last_problem.error, /due_date|date/);
@@ -389,7 +389,7 @@ describe('update_rule', () => {
     const rule = await saved(p, 'Raced', { when: { on: 'created' }, then: [{ do: 'priority', to: 'high' }] });
     const change = { rule: rule.id, then: [{ do: 'priority', to: 'low' }] };
     assert.match(await refusal(ada.token, 'update_rule', change), /Pass `saved_at`/);
-    assert.match(await refusal(ada.token, 'update_rule', { ...change, saved_at: rule.saved_at - 1 }), /Somebody changed this rule in the meantime\. It says now: When a task is created, then set the priority to high\./);
+    assert.match(await refusal(ada.token, 'update_rule', { ...change, saved_at: rule.saved_at - 1 }), /Somebody changed this rule in the meantime\. It says now: When a task is created: set the priority to high\./);
     assert.equal(stored(rule.id).enabled, 1);
   });
 

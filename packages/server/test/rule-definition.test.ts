@@ -177,13 +177,13 @@ describe('a rule in words', () => {
       { do: 'tell', who: [{ kind: 'reviewer' }], text: '{identifier} waits' }, { do: 'priority', to: 'high' },
     ], [{ priority: ['urgent', 'high'], label: ['l1'] }, { assignee: [''] }]);
     assert.equal(oneLine(sayRule(definition, 'x', names), 'en'),
-      'When a task has been in In Review for 3 days, only if its priority is urgent or high and it has the label bug or nobody is on it: tell the reviewer, otherwise the project lead: “{identifier} waits” and set the priority to high.');
+      'When a task has been in In Review for 3 days, only if its priority is urgent or high and it has the label bug, or nobody is on it: tell the reviewer (otherwise the project lead): “{identifier} waits” and set the priority to high.');
     assert.equal(oneLine(sayRule(rule({ on: 'entered', states: ['s1'] }, [{ do: 'move', project: 'p1', state: 's2' }]), 'x', names, 'de'), 'de'),
-      'Wenn eine Aufgabe nach In Review kommt: nach Kolibri, Backlog verschieben.');
+      'Wenn eine Aufgabe nach In Review kommt: nach Backlog im Projekt Kolibri verschieben.');
     assert.deepEqual(sayRule(rule({ on: 'entered', states: ['nope'] }, [{ do: 'archive' }]), 'x', names).when, 'a task enters a deleted column');
     const only = (locale: string, filters: RuleDefinition['if'][number]) => sayRule(rule({ on: 'created' }, [{ do: 'archive' }], [filters]), 'x', names, locale).only[0];
     assert.deepEqual(only('en', { reviewer: ['', 'u1'] }), ['nobody is asked to review it or Ada is asked to review it']);
-    assert.deepEqual(only('de', { reviewer: [''], not: { reviewer: ['u1'] } }), ['niemand sie prüfen soll', 'Ada sie nicht prüfen soll']);
+    assert.deepEqual(only('de', { reviewer: [''], not: { reviewer: ['u1'] } }), ['niemand sie prüfen soll', 'nicht Ada sie prüfen soll']);
     assert.deepEqual(only('fr', { not: { reviewer: [''] } }), ['quelqu’un doit la relire']);
     assert.deepEqual(only('en', { in_review: true }), ['it is in a review column']);
     assert.deepEqual(only('de', { in_review: false }), ['sie in keiner Spalte zur Prüfung steht']);
@@ -218,13 +218,13 @@ describe('a rule in words', () => {
     assert.deepEqual(['en', 'de', 'fr'].map((locale) => said({ do: 'move', group: 'completed' }, locale)), [
       'move it to the first column for finished work', 'in die erste Spalte für fertige Arbeit verschieben', 'la déplacer vers la première colonne pour le travail terminé',
     ]);
-    assert.equal(said({ do: 'move', project: 'p1', group: 'backlog' }, 'de'), 'nach Kolibri in die erste Backlog-Spalte verschieben');
+    assert.equal(said({ do: 'move', project: 'p1', group: 'backlog' }, 'de'), 'in die erste Backlog-Spalte im Projekt Kolibri verschieben');
   });
 
   it('puts whoever is meant into the case the verb asks for', () => {
     const tell = (...who: Recipient[]) => sayStep({ do: 'tell', who, text: 'x' }, names, 'de');
     assert.equal(tell({ kind: 'lead' }), 'die Projektleitung informieren: „x“');
-    assert.equal(tell({ kind: 'responsible' }), 'alle, die daran arbeiten (sonst die Projektleitung), informieren: „x“');
+    assert.equal(tell({ kind: 'responsible' }), 'die Zuständigen (sonst die Projektleitung) informieren: „x“');
     assert.equal(tell({ kind: 'creator' }, { kind: 'actor' }, { kind: 'lead' }), 'die Person, die sie angelegt hat, die Person, die es ausgelöst hat, und die Projektleitung informieren: „x“');
     assert.equal(sayStep({ do: 'review', who: [{ kind: 'lead' }] }, names, 'de'), 'die Projektleitung um eine Prüfung bitten');
     assert.equal(sayStep({ do: 'review', who: [{ kind: 'lead' }] }, names, 'fr'), 'charger le responsable du projet de la relire');
@@ -234,7 +234,7 @@ describe('a rule in words', () => {
     const hooks = (kind: string, id: string) => (kind === 'webhook' && id === 'h1' ? 'Grafana' : undefined);
     const alerts = rule({ on: 'call', hook: 'h1', match: [{ path: 'severity', is: ['critical', 'high'] }], key: 'id', done: { path: 'status', is: ['resolved'] } }, [{ do: 'task', title: '{body.name}' }]);
     assert.equal(oneLine(sayRule(alerts, 'x', hooks), 'en'),
-      'When Grafana sends a call with severity = critical/high, then file the task “{body.name}” and finish it once status = resolved.');
+      'When Grafana sends a call with severity = critical/high: create the task “{body.name}” and finish it once status = resolved.');
     assert.equal(oneLine(sayRule(rule({ on: 'call', hook: 'h1', match: [{ path: 'env', is: [] }], tasks_in: ['note'] }, [{ do: 'archive' }]), 'x', hooks, 'de'), 'de'),
       'Wenn Grafana einen Aufruf mit env (egal was) schickt, der eine Aufgabe nennt: archivieren.');
   });

@@ -41,8 +41,8 @@ describe('why a rule left a task alone', () => {
   it('says what was asked for as that, and what the task had', () => {
     const detail = { missed: [{ priority: ['urgent'] }, { assignee: [''] }], had: [{ priority: ['low'] }, { assignee: ['lin'] }] };
     assert.equal(said('en', detail), 'did not fit: only if its priority is urgent (here: low); nobody is on it (here: Lin)');
-    assert.equal(said('de', detail), 'passte nicht: nur wenn ihre Priorität dringend ist (hier: niedrig); niemand daran steht (hier: Lin)');
-    assert.equal(said('fr', detail), 'ne correspondait pas : seulement si sa priorité est urgente (ici : basse); personne n’y est affecté (ici : Lin)');
+    assert.equal(said('de', detail), 'passte nicht: nur wenn ihre Priorität dringend ist (hier: niedrig); niemand zuständig ist (hier: Lin)');
+    assert.equal(said('fr', detail), 'ne correspondait pas : seulement si sa priorité est urgente (ici : basse); elle n’est affectée à personne (ici : Lin)');
   });
 
   it('reads a line from before the second half was kept', () => {

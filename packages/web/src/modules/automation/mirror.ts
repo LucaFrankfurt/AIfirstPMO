@@ -24,10 +24,10 @@ const TABLE = {
 } as const satisfies Record<RefKind, string>;
 
 /** What an id is called, or what the rule remembers it was called. */
-export const namesOf = (definition?: RuleDefinition | null): NameOf => (kind, id) => {
+export const namesOf = (definition?: RuleDefinition | null): NameOf => Object.assign((kind: RefKind, id: string) => {
   const row = byId(TABLE[kind], id) as { name?: string } | undefined;
   return row?.name ?? definition?.names?.[id];
-};
+}, { fieldKind: (id: string) => byId('field', id)?.kind });
 
 /** For `problemsOf`: whether an id points at something, where that is, and whether it is gone. `lookFor` on the server. */
 export const look: NonNullable<RuleFacts['look']> = (kind, id, name) => {

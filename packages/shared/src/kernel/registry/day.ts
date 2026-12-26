@@ -13,6 +13,16 @@ function formatFor(zone: string): Intl.DateTimeFormat | null {
   return formats.get(zone) ?? null;
 }
 
+/**
+ * A plain day as a language writes it, with its year: it goes into a sentence
+ * somebody keeps, and "14 March" is another day next year. It is not an
+ * instant, so no zone may move it.
+ */
+export function sayDay(iso: string, locale: string): string {
+  const at = new Date(`${iso}T00:00:00Z`);
+  return Number.isNaN(at.getTime()) ? iso : new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(at);
+}
+
 const pad = (n: number): string => String(n).padStart(2, '0');
 
 /** `YYYY-MM-DD` at `at` in an IANA zone; the runtime's own zone when none is given or it is unknown. */
