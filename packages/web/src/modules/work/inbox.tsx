@@ -68,8 +68,9 @@ function useFollow(): (notification: Notification, how?: { reply?: boolean }) =>
     // conversation is at the top.
     else if (notification.conversation_id) navigate(`/support/${notification.conversation_id}`);
     else if (notification.kind === 'support') navigate('/support');
-    // A rule stopped working: the rules, which say why.
-    else if (notification.kind === 'rule_problem') navigate('/settings?tab=automation');
+    // A rule stopped working: the rules, which say why. Or the project it
+    // waits to be let into, which the notice names itself.
+    else if (notification.kind === 'rule_problem') navigate(notification.link ?? '/settings?tab=automation');
     // Put on an incident, or a P1 opened: the incident itself. Read
     // defensively — older rows have no such field.
     else if (notification.incident_id) navigate(`/incidents/${notification.incident_id}`);

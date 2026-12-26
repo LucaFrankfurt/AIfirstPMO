@@ -83,6 +83,8 @@ for (const [table, column, definition] of [
   ['activities', 'via', 'TEXT'],
   ['activities', 'cause_id', 'TEXT'],
   ['activities', 'cause_name', 'TEXT'],
+  ['activities', 'was_since', 'INTEGER'],
+  ['activities', 'was_touched', 'INTEGER'],
   ['secrets', 'environment_id', 'TEXT'],
   ['projects', 'parent_id', 'TEXT'],
   ['states', 'wip_limit', 'INTEGER NOT NULL DEFAULT 0'],

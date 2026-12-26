@@ -16,9 +16,10 @@
  *   left could not see their own old project, and that stopped every rule on
  *   the server that came after.
  */
-import { addDays, type RuleWhen } from '@kolibri/shared';
+import { addDays, todayIn, type RuleWhen } from '@kolibri/shared';
 import { all, get, run, type Row } from '../../kernel/platform/db/index.ts';
-import { definitionFor, listening, missedBy, newChain, reaches, rulesOf, runRule } from './engine.ts';
+import { onWrite } from '../../kernel/write-path/repo.ts';
+import { definitionFor, letIn, listening, missedBy, newChain, reaches, rulesOf, runRule } from './engine.ts';
 import type { RuleEvent } from './events.ts';
 import { dayOfTask, spellFor } from './facts.ts';
 import { mark, marked } from './log.ts';
@@ -113,6 +114,26 @@ export function settle(rule: Row, when: RuleWhen, now = Date.now()): number {
   return due.length;
 }
 
+/**
+ * A private project is opened to the workspace, and with that to its rules.
+ *
+ * What is late in there was late before any of them came, so it is taken as
+ * read — by those that were not let in before: one that was has been looking
+ * after the project all along, and what it has yet to do stays to be done.
+ */
+function settleOpened(project: Row, before: Row): void {
+  const known = new Map(letIn(before).map((entry) => [entry.rule, entry.saved_at]));
+  for (const { row, definition } of rulesOf(String(project.workspace_id))) {
+    if (row.project_id || known.get(String(row.id)) === (row.saved_at ?? null)) continue;
+    for (const due of present(row, definition.when)) if (due.task.project_id === project.id) mark(String(row.id), due.mark);
+  }
+}
+
+/** Beside the rules themselves on the write path; see `installRules`. */
+export const installClock = (): void => onWrite((entity, row, before) => {
+  if (entity === 'project' && before && before.visibility !== 'public' && row.visibility === 'public' && !row.deleted_at) settleOpened(row, before);
+});
+
 export function runClock(now = Date.now()): number {
   let ran = 0;
   const workspaces = all<Row>(`SELECT DISTINCT workspace_id FROM automations WHERE enabled = 1 AND deleted_at IS NULL`);
@@ -133,6 +154,7 @@ export function runClock(now = Date.now()): number {
         if (outcome.skipped !== 'conditions') mark(String(rule.row.id), due.mark);
         if (outcome.skipped === '') ran++;
       }
+      wentRound(rule.row, now);
     }
   }
   return ran;
@@ -155,17 +177,56 @@ export function runWaits(now = Date.now()): number {
   return ran;
 }
 
+/* ------------------------------------------- beside an older version */
+
+/** The mark that says up to which day of an older version's this one knows about a rule. */
+const SETTLED = 'settled';
+
 /**
- * Once, for the rules from before marks: what today's sweep would otherwise
- * find is what the old one had already dealt with, or had missed long ago.
+ * Write down that a rule has been through today, where an older version looks:
+ * for a due-date rule in the form that one reads, and runs.
+ *
+ * It keeps one day on the rule and goes by nothing else. So somebody who goes
+ * back to it is not told a second time about what was dealt with this morning.
+ * The mark beside it holds the same day, and once the two differ, an older
+ * version has been at work since.
  */
-export function settleOldClocks(): number {
+function wentRound(rule: Row, now: number): void {
+  const today = todayIn(null, now);
+  if (rule.trigger_kind !== 'due_in' || rule.definition || rule.last_run_day === today) return;
+  run(`UPDATE automations SET last_run_day = ? WHERE id = ?`, today, rule.id);
+  mark(String(rule.id), SETTLED, today);
+}
+
+/**
+ * For the rules an older version ran until now: what a sweep would find today
+ * is what that one had already dealt with, or had missed long ago.
+ *
+ * Asked at every start, and answered for a rule whose day has moved since this
+ * version last wrote it down. That is the first start after an update, and the
+ * one after a week back on the older version as well.
+ *
+ * One thing is left for the sweep. The older version asked for "in exactly two
+ * days" once a day, so where it has not been round today yet, nobody has heard
+ * about the tasks that reach that day today. It would have caught up on them
+ * seconds after it had started.
+ */
+export function settleOldClocks(now = Date.now()): number {
   let settled = 0;
   for (const row of all<Row>(`SELECT * FROM automations WHERE deleted_at IS NULL AND trigger_kind = 'due_in' AND definition IS NULL`)) {
-    if (marked(String(row.id), 'settled')) continue;
-    const definition = definitionFor(row);
-    if (definition) settled += settle(row, definition.when);
-    mark(String(row.id), 'settled');
+    const day = (row.last_run_day as string | null) ?? null;
+    const known = marked(String(row.id), SETTLED);
+    if (known && known.ref === day) continue;
+    const when = definitionFor(row)?.when;
+    if (when?.on === 'due') {
+      const open = (task: Row) => day !== todayIn(null, now) && task.due_date === addDays(dayOfTask(task, now), -when.days);
+      for (const due of present(row, when, now)) {
+        if (open(due.task)) continue;
+        mark(String(row.id), due.mark);
+        settled++;
+      }
+    }
+    mark(String(row.id), SETTLED, day);
   }
   return settled;
 }

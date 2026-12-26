@@ -326,7 +326,8 @@ later. Nothing that waits for a commit leaves: no message, no call.
 
 A task written in advance: title, description, priority, labels, people, an estimate, days until it is
 due, and a checklist. The checklist becomes lines to tick in the description, or real sub-tasks if the
-template asks for them, and then they belong to whoever the task goes to. *Use* files one by hand,
+template asks for them, and then they belong to whoever the task goes to, who is told about the task and
+not about each of its parts. *Use* files one by hand,
 quick-add offers them, `apply_template` does it for an assistant, and a rule files one with *Create a
 task from a template*: always the same code, so what you get from the button is what the rule makes.
 
@@ -371,7 +372,20 @@ order to use them in are in [`mcp.md`](mcp.md#rules-and-the-switch-that-is-not-t
 ## Older apps, older rules
 
 A rule from before definitions is read as one each time it runs, and becomes one the first time somebody
-saves it. There was no migration day, and nobody's rule changed because the server was updated.
+saves it. There was no migration day, and an update sets no rule off: what a due-date rule had dealt with,
+and what was late long before, is taken as read. Such a rule goes on doing what it did, down to its
+options. *Also for tasks another rule created*, switched off, keeps every old rule from those tasks; in a
+new one it is asked only where the rule creates something itself. Four things are different on purpose:
+
+- **Assign to** puts people on a task beside whoever is there. It used to replace them.
+- A task **created** in a column has entered it.
+- A **page** waits ten minutes, as above.
+- A rule for every project stays out of a **private project** until somebody lets it in. Where one had
+  been working in a private project before the update, the people in it are told once.
+
+Restoring an older backup is an update too, and the same holds for it. So does going back to the older
+version for a week and forward again: a rule about due dates writes down which day it has been through
+where the older version looks, so neither says again what the other has said.
 
 An app from before cannot read the new form. It would draw an empty one, and saving that would write the
 old columns over the rule. So such an app is sent new rules as deleted ones, which it knows how to show,

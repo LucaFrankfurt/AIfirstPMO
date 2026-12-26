@@ -25,7 +25,7 @@ every channel off never means missing something — it just means you have to lo
 | `invite` | You were invited to a workspace (email only — you have no account yet) | yes |
 | `message` | Somebody wrote to you directly, or named you in a channel | instant channels only |
 | `rule` | A rule or a button names you in a message | the project decides, see below |
-| `rule_problem` | A rule you saved last failed, was switched off after failing five times in a row, or lost something it needs | no |
+| `rule_problem` | A rule you saved last failed, was switched off after failing five times in a row, or lost something it needs. Also, once after an update: rules for every project that used to run in a private project of yours wait there to be let in | yes |
 | `decision` | A ballot was opened that you can vote in | no |
 | `agenda` | Somebody made you responsible for a point on a meeting's agenda — not again when the point is carried to the next meeting | yes |
 | `incident` | Somebody made you the manager of an incident, or put you on it as a responder — not for one that is already over | yes |

@@ -21,12 +21,14 @@
 import { backfillEnvironments, backfillPageStatuses, backfillPageTypes } from './kernel/write-path/bootstrap.ts';
 import { untiePageOrder } from './modules/pages/order.ts';
 import { installRules } from './modules/automation/engine.ts';
+import { installClock } from './modules/automation/clock.ts';
 import { hearMoment } from './modules/automation/moments.ts';
 import { onMoment } from './kernel/write-path/moments.ts';
 import { installGone } from './modules/automation/save.ts';
 import { ruleRules } from './modules/automation/rules/automation.ts';
 import { upgradeRules } from './modules/automation/upgrade.ts';
 import { backfillTaskStamps } from './modules/work/stamps.ts';
+import { restampTasks } from './modules/work/restamp.ts';
 import { installNotifications } from './modules/notifications/effects.ts';
 import { installWebhookEvents } from './adapters/webhooks/effects.ts';
 import { installRuleSending } from './adapters/webhooks/rule-send.ts';
@@ -92,6 +94,7 @@ export function installEffects(): void {
   installed = true;
   installRules();
   installGone();
+  installClock();
   // What the other areas say happened, to the rules that wait for it.
   onMoment(hearMoment);
   installNotifications();
@@ -165,6 +168,8 @@ function bringUpToDate(): void {
     // When each task came to its column and was last touched, for the ones from
     // before that was kept — before the rules, whose log it reads one thing from.
     backfillTaskStamps();
+    // And for the ones moved or edited while an older version was back for a while.
+    restampTasks();
     upgradeRules();
     // Pages that were given the column's default key instead of a place; see `order.ts`.
     untiePageOrder();
