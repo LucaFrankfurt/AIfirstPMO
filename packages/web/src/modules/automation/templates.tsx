@@ -267,7 +267,7 @@ export function TemplateEditor({
         />
         <span className="text-label text-muted">{t('tpl.subtasksHint')}</span>
         <label className={checkRow}>
-          <input type="checkbox" checked={form.as_subtasks} onChange={(e) => set('as_subtasks', e.target.checked)} />
+          <span className="select-box"><input type="checkbox" checked={form.as_subtasks} onChange={(e) => set('as_subtasks', e.target.checked)} /></span>
           <span>{t('tpl.asSubtasks')}</span>
         </label>
       </div>

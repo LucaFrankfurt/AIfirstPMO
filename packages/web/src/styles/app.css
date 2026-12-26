@@ -3438,17 +3438,17 @@ mark.anchor.active { background: color-mix(in srgb, var(--accent) 18%, transpare
 /* A switch rather than a checkbox: turning a rule off is the thing people
    reach for first, so it should be one obvious tap. */
 .auto-switch {
-  width: 34px; height: 20px; flex: none; padding: 0; cursor: pointer;
+  width: 40px; height: 24px; flex: none; padding: 0; cursor: pointer;
   border: 1px solid var(--line-strong); border-radius: 999px; background: var(--bg-active);
   display: flex; align-items: center; transition: background 180ms ease, border-color 180ms ease;
 }
 .auto-switch > i {
-  width: 14px; height: 14px; border-radius: 50%; background: var(--bg-raised);
+  width: 18px; height: 18px; border-radius: 50%; background: var(--bg-raised);
   margin-inline-start: 2px; box-shadow: var(--shadow-sm);
   transition: margin-inline-start 180ms ease;
 }
 .auto-switch.on { background: var(--accent); border-color: var(--accent); }
-.auto-switch.on > i { margin-inline-start: 16px; }
+.auto-switch.on > i { margin-inline-start: 18px; }
 .auto-switch:disabled, .auto-switch[aria-disabled="true"] { cursor: not-allowed; opacity: 0.6; }
 
 /* The rule builder: a column of boxes read from top to bottom. */
@@ -3489,7 +3489,6 @@ mark.anchor.active { background: color-mix(in srgb, var(--accent) 18%, transpare
 .rule-row:first-child, .rule-run:first-child { border-top: none; }
 /* What is off steps back; why it is off does not. */
 .rule-row.off .rule-open > :not(.rule-paused) { opacity: 0.65; }
-.rule-row .auto-switch { margin-top: 2px; }
 .rule-open { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: inherit; text-align: start; cursor: pointer; }
 .rule-open:disabled { cursor: default; }
 .rule-run { display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }

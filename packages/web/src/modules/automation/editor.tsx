@@ -210,7 +210,7 @@ export function RuleEditor({ ruleId, seed, switchOn, onClose, onDelete }: {
         </div>
 
         <section aria-label={t('rule.when')} data-part="when">
-          <h4 className="rule-head">{t('rule.when')}</h4>
+          <h3 className="rule-head">{t('rule.when')}</h3>
           <div className="rule-box">
             <When when={when} projectId={draft.project_id} onChange={setWhen} />
             <Problems problems={problems.filter((problem) => problem.at === 'when' && problem.code !== 'no_steps')} />
@@ -218,8 +218,8 @@ export function RuleEditor({ ruleId, seed, switchOn, onClose, onDelete }: {
           {present && present.count > 0 && (
             <fieldset className="rule-present">
               <legend className="p-0">{t('rule.present', { count: present.count })}</legend>
-              <label className={checkRow}><input type="radio" name="rule-present" checked={!include} onChange={() => setInclude(false)} /><span>{t('rule.presentLater')}</span></label>
-              <label className={checkRow}><input type="radio" name="rule-present" checked={include} onChange={() => setInclude(true)} /><span>{t('rule.presentToo', { count: present.count })}</span></label>
+              <label className={checkRow}><span className="select-box"><input type="radio" name="rule-present" checked={!include} onChange={() => setInclude(false)} /></span><span>{t('rule.presentLater')}</span></label>
+              <label className={checkRow}><span className="select-box"><input type="radio" name="rule-present" checked={include} onChange={() => setInclude(true)} /></span><span>{t('rule.presentToo', { count: present.count })}</span></label>
             </fieldset>
           )}
         </section>
@@ -227,14 +227,14 @@ export function RuleEditor({ ruleId, seed, switchOn, onClose, onDelete }: {
         {!task && draft.definition.if.length > 0 && <p className="mb-0 mt-3 text-label text-muted">{t('rule.conditionsAside')}</p>}
         {task && (
           <section aria-label={t('rule.onlyIf')} data-part="if">
-            <h4 className="rule-head">{t('rule.onlyIf')} <span className="font-normal">{t('rule.optional')}</span></h4>
+            <h3 className="rule-head">{t('rule.onlyIf')} <span className="font-normal">{t('rule.optional')}</span></h3>
             <Conditions value={draft.definition.if} projectId={draft.project_id} made={!!triggerSpec(when.on)?.made} onChange={(next) => change({ if: next })} />
             <Problems problems={problems.filter((problem) => problem.at === 'if')} />
           </section>
         )}
 
         <section aria-label={t('rule.then')} data-part="then">
-          <h4 className="rule-head">{t('rule.then')}</h4>
+          <h3 className="rule-head">{t('rule.then')}</h3>
           <Steps steps={draft.definition.then} when={when} conditions={written.if} projectId={draft.project_id} problems={problems} onChange={(then) => change({ then })} />
           <Problems problems={problems.filter((problem) => problem.code === 'no_steps')} />
           {opposite && <p role="status" className="mb-0 mt-2 text-label text-soft">{t('rule.pushesBack', { name: opposite.name })}</p>}
@@ -242,7 +242,7 @@ export function RuleEditor({ ruleId, seed, switchOn, onClose, onDelete }: {
 
         {!button && task && (
           <section aria-label={t('rule.options')}>
-            <h4 className="rule-head">{t('rule.options')}</h4>
+            <h3 className="rule-head">{t('rule.options')}</h3>
             <Option field="once" definition={draft.definition} onChange={change} />
             {!nobodyDid(when) && <Option field="skip_actor" definition={draft.definition} onChange={change} />}
             <Option field="filed" definition={draft.definition} onChange={change} />
@@ -263,10 +263,12 @@ function Option({ field, definition, onChange }: { field: 'once' | 'skip_actor' 
   const t = useT();
   return (
     <label className={cn(checkRow, 'py-1')}>
-      <input
-        type="checkbox" checked={!!definition.options?.[field]}
-        onChange={(event) => onChange({ options: { ...definition.options, [field]: event.target.checked || undefined } })}
-      />
+      <span className="select-box">
+        <input
+          type="checkbox" checked={!!definition.options?.[field]}
+          onChange={(event) => onChange({ options: { ...definition.options, [field]: event.target.checked || undefined } })}
+        />
+      </span>
       <span>{t(`rule.option.${field}`)}</span>
     </label>
   );

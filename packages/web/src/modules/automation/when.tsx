@@ -209,7 +209,7 @@ function ButtonDetails({ when, onChange }: { when: Extract<RuleWhen, { on: 'butt
             {(['person', 'text', 'date'] as const).map((kind) => <option key={kind} value={kind}>{t(`rule.answer.${kind}` as TranslationKey)}</option>)}
           </Select>
           <label className={checkRow}>
-            <input type="checkbox" checked={!!question.required} onChange={(event) => change(index, { required: event.target.checked || undefined })} />
+            <span className="select-box"><input type="checkbox" checked={!!question.required} onChange={(event) => change(index, { required: event.target.checked || undefined })} /></span>
             <span>{t('rule.required')}</span>
           </label>
           <Button variant="ghost" size="iconSm" aria-label={t('rule.remove', { name: question.label || t('rule.question') })} onClick={() => set(ask.filter((_, i) => i !== index))}>

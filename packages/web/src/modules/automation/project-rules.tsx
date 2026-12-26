@@ -47,7 +47,7 @@ export function ProjectRules({ projectId }: { projectId: string }) {
         ? <LetIn projectId={projectId} />
         : (
           <>
-            <h4 className="rule-head">{t('rule.alsoHere')}</h4>
+            <h3 className="rule-head">{t('rule.alsoHere')}</h3>
             <RuleRows rules={[...wide.rules, ...wide.buttons]} />
           </>
         ))}
@@ -65,13 +65,15 @@ function Channels({ projectId, chosen, disabled }: { projectId: string; chosen: 
       <p className="mt-0 text-label text-muted">{t('rule.channelsHint')}</p>
       {RULE_CHANNELS.map((channel) => (
         <label className={checkRow} key={channel}>
-          <input
-            // The inbox is where every message is kept; the others carry it further.
-            type="checkbox" checked={channel === 'inbox' || on.includes(channel)} disabled={channel === 'inbox'}
-            onChange={(event) => update('project', projectId, {
-              rule_channels: RULE_CHANNELS.filter((one) => one === 'inbox' || (one === channel ? event.target.checked : on.includes(one))),
-            })}
-          />
+          <span className="select-box">
+            <input
+              // The inbox is where every message is kept; the others carry it further.
+              type="checkbox" checked={channel === 'inbox' || on.includes(channel)} disabled={channel === 'inbox'}
+              onChange={(event) => update('project', projectId, {
+                rule_channels: RULE_CHANNELS.filter((one) => one === 'inbox' || (one === channel ? event.target.checked : on.includes(one))),
+              })}
+            />
+          </span>
           <span>{t(`rule.channel.${channel}` as TranslationKey)}</span>
         </label>
       ))}
@@ -86,17 +88,19 @@ function LetIn({ projectId }: { projectId: string }) {
   const { value: rows, error, again } = useAnswer(() => letIns(projectId), [projectId]);
   return (
     <>
-      <h4 className="rule-head">{t('rule.letIn')}</h4>
+      <h3 className="rule-head">{t('rule.letIn')}</h3>
       <p className="mt-0 text-label text-muted">{t('rule.letInHint')}</p>
       {error && <p role="alert">{error}</p>}
       {rows?.map(({ rule, let_in: allowed }) => {
         const definition = readRule(rule);
         return (
           <label className={checkRow} key={rule.id}>
-            <input
-              type="checkbox" checked={allowed} disabled={busy || !canWrite}
-              onChange={(event) => { const allow = event.target.checked; void run(async () => { await setLetIn(projectId, rule, allow).finally(again); }); }}
-            />
+            <span className="select-box">
+              <input
+                type="checkbox" checked={allowed} disabled={busy || !canWrite}
+                onChange={(event) => { const allow = event.target.checked; void run(async () => { await setLetIn(projectId, rule, allow).finally(again); }); }}
+              />
+            </span>
             <span className="min-w-0">
               <span className="block">{rule.name}</span>
               {definition && <Sentence className="block text-label text-soft" definition={definition} name={rule.name} />}

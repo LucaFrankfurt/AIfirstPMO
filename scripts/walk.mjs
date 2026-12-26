@@ -13,6 +13,7 @@
  * merely go unchecked: they do not exist.
  */
 import { switchOnMail, openMailboxEditor } from './mail-fixture.mjs';
+import { openRuleEditor } from './rule-fixture.mjs';
 import { switchOnSupport } from './support-fixture.mjs';
 import { switchOnDecisions } from './ballot-fixture.mjs';
 import { switchOnMeetings } from './meeting-fixture.mjs';
@@ -176,6 +177,8 @@ export async function walkable(page, base) {
     ['settings: members', '/settings?tab=members'],
     ['settings: data', '/settings?tab=data'],
     ['settings: server', '/settings?tab=instance'],
+    ['settings: rules', '/settings?tab=automation'],
+    ['settings: a rule', '/settings?tab=automation', openRuleEditor],
     // Behind the mail switch, and reached only because the fixture above turned
     // it on. The third entry is what to do once the screen has loaded: the
     // mailbox editor is a fold, and the row that came apart at 900px — a

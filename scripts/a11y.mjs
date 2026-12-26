@@ -432,6 +432,7 @@ for (const [label, options] of MODES) {
 
   const SCREENS = ['/', '/work', `/projects/${project}`, '/inbox', '/search', '/chat', '/pages', '/pages/tidy', '/pages/knowledge', '/pages/files', `/pages/${canvasId}`, `/pages/${boardPageId}`, '/teams', '/planner',
     '/portfolio', '/settings', '/settings?tab=members', '/settings?tab=data', '/settings?tab=instance',
+    '/settings?tab=automation',
     '/mail', ['/settings?tab=mailboxes', openMailboxEditor],
     '/support', `/support/${conversationId}`, '/settings?tab=widgets', `/w/${widgetId}`, '/decisions', '/meetings', `/meetings/${meetingId}`, '/incidents', `/incidents/${incidentId}`, '/secrets',
     // Behind the products switch, and reached only because the fixture above

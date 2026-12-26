@@ -263,7 +263,7 @@ function File({ step, when, clock, projectId, onChange }: {
       </div>
       <div className="rule-line">
         <label className={checkRow}>
-          <input type="checkbox" checked={!!step.each} onChange={(event) => onChange({ ...step, each: event.target.checked || undefined })} />
+          <span className="select-box"><input type="checkbox" checked={!!step.each} onChange={(event) => onChange({ ...step, each: event.target.checked || undefined })} /></span>
           <span>{t('rule.oneEach')}</span>
         </label>
         <Select className="w-auto" aria-label={t('rule.link')} value={step.link ?? ''} onChange={(event) => onChange({ ...step, link: event.target.value as RelationKind | '' })}>
