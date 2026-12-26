@@ -4583,7 +4583,7 @@ export const en = {
 
   'rule.press.shut': 'You may not move work into {column}. Nothing was changed.',
   'rule.problem.private': 'Everybody can read a rule for every project, so it cannot name anything from a private one.',
-  'rule.skip.template_moved': 'the template now goes into another project: open the rule and save it again',
+  'rule.skip.template_moved': 'the template has been changed since this rule was saved: look at both, then save the rule again',
 
   'rule.skip.connection_moved': 'the connection now has another address: open the rule and save it again',
   'rule.why.left': 'another rule had already taken the task somewhere else',

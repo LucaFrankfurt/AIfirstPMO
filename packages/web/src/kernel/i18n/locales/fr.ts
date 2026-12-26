@@ -4572,7 +4572,7 @@ export const fr: Catalogue = {
 
   'rule.press.shut': 'Vous ne pouvez rien déplacer vers {column}. Rien n’a été modifié.',
   'rule.problem.private': 'Une règle pour tous les projets est lisible par tous : elle ne peut rien nommer d’un projet privé.',
-  'rule.skip.template_moved': 'le modèle va maintenant dans un autre projet : ouvrez la règle et enregistrez-la à nouveau',
+  'rule.skip.template_moved': 'le modèle a été modifié depuis l’enregistrement de cette règle : relisez les deux, puis enregistrez la règle à nouveau',
 
   'rule.skip.connection_moved': 'la connexion a maintenant une autre adresse : ouvrez la règle et enregistrez-la à nouveau',
   'rule.why.left': 'une autre règle avait déjà emmené la tâche ailleurs',

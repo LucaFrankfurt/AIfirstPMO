@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { Clock } from '@kolibri/shared';
-import { ada, all, api, count, DAY, get, guest, input, lin, max, patch, place, project, pull, raw, read, rule, run, runs, task, template, told } from './rules-kit.ts';
+import { ada, all, api, count, DAY, get, guest, input, lin, max, patch, place, project, pull, raw, read, row, rule, run, runs, task, template, told } from './rules-kit.ts';
 
 const priority = [{ do: 'priority', to: 'low' }];
 
@@ -40,6 +40,42 @@ describe('templates', () => {
     await task(secret, { title: 'Fire somebody' });
     const seen = (await api(lin, `/api/workspaces/${place.ws}/tasks?project_id=${open.id}`)).map((entry: any) => entry.title);
     assert.deepEqual(seen.filter((title: string) => /Fire/.test(title)), []);
+  });
+
+  it('and neither has its words changed, where they would leave the private project', async () => {
+    const [secret, open] = [await project({ visibility: 'private' }), await project()];
+    for (const p of [secret, open]) await api(ada, `/api/projects/${p.id}`, { lead_id: ada.id }, 'PATCH');
+    const count = await template({ project_id: null, title: 'One more was started', target_project_id: open.id }, lin);
+    const files = { when: { on: 'created' }, then: [{ do: 'file', template: count.id, who: [{ kind: 'lead' }] }] };
+    const wide = await rule(null, files, { name: 'Count' }, lin);
+    await api(ada, `/api/projects/${secret.id}/let-in`, { rule_id: wide.id, allow: true, saved_at: wide.saved_at });
+    const own = await rule(secret, files, { name: 'Count here' });
+    const filed = () => all<any>(`SELECT title FROM tasks WHERE project_id = ? AND rule_id IS NOT NULL ORDER BY number`, open.id).map((entry) => entry.title);
+    await task(secret, { title: 'First' });
+    assert.deepEqual(filed(), ['One more was started', 'One more was started']);
+
+    await api(lin, `/api/templates/${count.id}`, { title: '{title}', description: '{url}' }, 'PATCH');
+    await task(secret, { title: 'Terminate the contract' });
+    assert.equal(filed().length, 2, 'neither the rule that was let in nor the project’s own');
+    for (const { id } of [wide, own]) assert.deepEqual(runs(id).at(-1).detail.skipped, [{ index: 0, why: 'template_moved' }]);
+    await task(open, { title: 'In the open' });
+    assert.deepEqual(filed().slice(2), ['In the open'], 'work everybody can read is filed with the words of today');
+
+    // Somebody inside reads both and saves the rule again.
+    await api(ada, `/api/rules/${own.id}`, { ...input(secret, files), base: row(own.id).saved_at }, 'PUT');
+    await task(secret, { title: 'Agreed to' });
+    assert.deepEqual(filed().slice(3), ['Agreed to']);
+  });
+
+  it('a private project words its own templates without saving the rule again', async () => {
+    const [secret, open] = [await project({ visibility: 'private' }), await project()];
+    for (const p of [secret, open]) await api(ada, `/api/projects/${p.id}`, { lead_id: ada.id }, 'PATCH');
+    const mine = await template({ project_id: secret.id, title: 'Count', target_project_id: open.id });
+    await rule(secret, { when: { on: 'created' }, then: [{ do: 'file', template: mine.id, who: [{ kind: 'lead' }] }] });
+    assert.ok((await raw(lin, `/api/templates/${mine.id}`, { title: '{title}' }, 'PATCH')).status >= 400, 'nobody from outside can');
+    await api(ada, `/api/templates/${mine.id}`, { title: 'Count one more' }, 'PATCH');
+    await task(secret);
+    assert.deepEqual(all<any>(`SELECT title FROM tasks WHERE project_id = ?`, open.id).map((entry) => entry.title), ['Count one more']);
   });
 
   it('A3 people written into a template are not given work they cannot open', async () => {

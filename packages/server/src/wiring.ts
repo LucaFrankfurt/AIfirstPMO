@@ -22,7 +22,6 @@ import { backfillEnvironments, backfillPageStatuses, backfillPageTypes } from '.
 import { untiePageOrder } from './modules/pages/order.ts';
 import { installSettling } from './modules/automation/clock.ts';
 import { installRules } from './modules/automation/engine.ts';
-import { installSettling } from './modules/automation/clock.ts';
 import { hearMoment } from './modules/automation/moments.ts';
 import { onMoment } from './kernel/write-path/moments.ts';
 import { installGone } from './modules/automation/save.ts';

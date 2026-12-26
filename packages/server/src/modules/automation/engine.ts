@@ -35,7 +35,7 @@ import {
 import { createNotification } from '../notifications/notify.ts';
 import { guardTaskFields, keptOut, mayMoveInto } from '../work/rules/work.ts';
 import { eventsOf, type RuleEvent } from './events.ts';
-import { leadsTo, isOpen, lookup, planContextFor, spellFor, taskOf } from './facts.ts';
+import { leadsTo, isOpen, lookup, planContextFor, spellFor, taskOf, wordsOf } from './facts.ts';
 import { amend, mark, marked, record, type RunDetail, type SkipReason } from './log.ts';
 import { resolveRecipients } from './recipients.ts';
 import { instantiateTemplate, taskVars } from './templates.ts';
@@ -649,8 +649,12 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
       // The template is its own author's to change, and the rule was read — and
       // let in, where that was needed — as filing where the template filed then.
       // A rule from before that was written down keeps to itself what is private.
-      const agreed = step.target !== undefined ? step.target === target : !target || isOpen(target) && isOpen(task.project_id ?? row.project_id);
-      if (!agreed) return 'template_moved';
+      const home = String(task.project_id ?? row.project_id ?? '');
+      const agreed = step.target !== undefined ? step.target === target : !target || isOpen(target) && isOpen(home);
+      // Where private work would leave its project, also with the words the template had then:
+      // "one more task" can be made to say the title. The project's own templates are its own to word.
+      const leaves = !!home && projectId !== home && !isOpen(home);
+      if (!agreed || (leaves && template.project_id !== home && step.says !== wordsOf(template))) return 'template_moved';
       if (!takesWork(projectId)) return 'no_access';
       const takers = people(step.who, projectId);
       // A ticket nobody is on is a ticket nobody reads.

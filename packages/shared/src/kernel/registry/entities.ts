@@ -844,8 +844,8 @@ export const ENTITIES = {
   },
   automation: {
     table: 'automations',
-    /** Where a template files and where a connection leads: not everybody's who reads the rule. */
-    unsaid: { definition: { list: 'then', keys: ['target', 'leads'] } },
+    /** Where a template files, what it says and where a connection leads: not everybody's who reads the rule. */
+    unsaid: { definition: { list: 'then', keys: ['target', 'says', 'leads'] } },
     fields: [
       'workspace_id', 'project_id', 'name', 'enabled', 'trigger_kind', 'trigger_state_id',
       'trigger_days', 'action_kind', 'action_patch',

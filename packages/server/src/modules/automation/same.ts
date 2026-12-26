@@ -16,7 +16,7 @@
  * The old rules go to the list of deleted ones and can be brought back.
  */
 import {
-  definitionOf, nameKey, remapRule, subjectOf, type Filters, type RefKind, type Remap, type RuleDefinition,
+  bare, definitionOf, nameKey, remapRule, subjectOf, type Filters, type RefKind, type Remap, type RuleDefinition,
 } from '@kolibri/shared';
 import { all, get, run, tx, type Row } from '../../kernel/platform/db/index.ts';
 import { conflict, notFound } from '../../kernel/platform/http.ts';
@@ -49,7 +49,7 @@ function flat(value: unknown): string {
   return JSON.stringify(tidy(value));
 }
 
-const says = (definition: RuleDefinition): string => flat({ ...definition, names: undefined });
+const says = (definition: RuleDefinition): string => flat(bare(definition));
 
 const TEXT = ['kind', 'icon', 'title', 'description', 'priority', 'estimate', 'due_in_days'] as const;
 

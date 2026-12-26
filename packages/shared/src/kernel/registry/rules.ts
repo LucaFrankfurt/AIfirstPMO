@@ -118,11 +118,12 @@ export type RuleStep =
   | { do: 'tell'; who: Recipient[]; text: string }
   /** File a task from a template, linked back or not. */
   /**
-   * `target` is where the template sent its tasks when the rule was saved,
-   * written by the server. A template is changed by its own author, and one
-   * that is pointed somewhere else afterwards is not what this rule was read as.
+   * `target` is where the template sent its tasks when the rule was saved, and
+   * `says` a mark for what it wrote on them, both written by the server. A
+   * template is changed by its own author, and one that goes somewhere else or
+   * says something else afterwards is not what this rule was read as.
    */
-  | { do: 'file'; template: ID; who: Recipient[]; each?: boolean; link?: RelationKind | ''; target?: ID | null }
+  | { do: 'file'; template: ID; who: Recipient[]; each?: boolean; link?: RelationKind | ''; target?: ID | null; says?: string | null }
   /** File a task written here — what a call or a report becomes. */
   | { do: 'task'; project?: ID | null; title: string; body?: string; who?: Recipient[] }
   /** `leads` is a mark for the address the connection had then, written by the server for the same reason. */

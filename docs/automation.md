@@ -215,9 +215,10 @@ because a harmless rule could otherwise become one that copies titles somewhere 
 A project's own rules and buttons need no letting in. A button for every project does, like a rule:
 whoever presses it sees its name and not that it copies the title somewhere else since yesterday.
 
-What was agreed to is also where it goes. A template that is pointed at another project afterwards, and a
-connection that gets another address, stop a rule in a private project until somebody has read the rule
-and saved it again.
+What was agreed to is also where it goes, and what the template says there. A template that is pointed at
+another project afterwards, or gets another title, description or checklist while its tasks leave the
+private project, and a connection that gets another address stop a rule in a private project until somebody
+has read the rule and saved it again. A project's own templates are its own to word.
 
 ## From outside
 

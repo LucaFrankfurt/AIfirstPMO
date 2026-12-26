@@ -169,7 +169,7 @@ class Reader {
       case 'file': return clean({
         do: action, template: text('template'), who: this.who(bag.who ?? [], `${at}.who`), each: bag.each ? true : undefined,
         link: bag.link == null ? undefined : bag.link === '' ? '' as const : this.word(bag.link, RELATION_KINDS, `${at}.link`),
-        target: bag.target === null ? null : this.maybeText(bag.target, `${at}.target`),
+        target: bag.target === null ? null : this.maybeText(bag.target, `${at}.target`), says: bag.says === null ? null : this.maybeText(bag.says, `${at}.says`),
       });
       case 'task': return clean({
         do: action, project: this.maybeText(bag.project, `${at}.project`), title: text('title'), body: this.maybeText(bag.body, `${at}.body`),
@@ -205,8 +205,9 @@ function clean<T extends object>(value: T): T {
 }
 
 /**
- * Only what somebody said: without the names, the templates' targets and the
- * connections' addresses the server writes beside it. For telling whether two rules say the same.
+ * Only what somebody said: without the names, the templates' targets and words
+ * and the connections' addresses the server writes beside it. For telling
+ * whether two rules say the same.
  */
 export function bare(definition: RuleDefinition): RuleDefinition {
   const { names: _names, options, ...said } = definition;
@@ -215,7 +216,7 @@ export function bare(definition: RuleDefinition): RuleDefinition {
     // An option that is off and one nobody mentioned are the same option, but for `filed`.
     options: Object.fromEntries(Object.entries(options ?? {}).filter(([name, on]) => on || (name === 'filed' && on === false))),
     then: said.then.map((step) => {
-      if (step.do === 'file') { const { target: _target, ...rest } = step; return rest; }
+      if (step.do === 'file') { const { target: _target, says: _says, ...rest } = step; return rest; }
       if (step.do === 'send') { const { leads: _leads, ...rest } = step; return rest; }
       return step;
     }),

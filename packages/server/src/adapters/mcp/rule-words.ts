@@ -67,7 +67,7 @@ export const WHEN: { readonly [K in RuleTrigger]: { example: Extract<RuleWhen, {
   moment: { example: { on: 'moment', moment: 'report_arrived' }, fields: { moment: 'One of `moments`' } },
 };
 
-export const STEP: { readonly [K in RuleAction]: { example: Extract<RuleStep, { do: K }>; fields: Fields<Extract<RuleStep, { do: K }>, 'do' | 'target' | 'leads'> } } = {
+export const STEP: { readonly [K in RuleAction]: { example: Extract<RuleStep, { do: K }>; fields: Fields<Extract<RuleStep, { do: K }>, 'do' | 'target' | 'says' | 'leads'> } } = {
   move: { example: { do: 'move', state: 'Done' }, fields: { project: 'Another project, by key, name or id. Left out: the same one', state: 'A column, by name or id. Left out with a project: where new arrivals go there' } },
   assign: { example: { do: 'assign', how: 'if_nobody', who: [{ kind: 'actor' }] }, fields: { how: `${ASSIGN_HOW.join(', ')}: as well, instead of whoever is on it, or only where nobody is`, who: people } },
   review: { example: { do: 'review', who: [{ kind: 'lead' }] }, fields: { who: `${people}. The first of them who did not do the work is asked` } },
@@ -260,7 +260,7 @@ const STEP_WHY: { readonly [K in StepSkip]: string } & Record<string, string> = 
   needs: 'the column asks for something the task does not have',
   known: 'the task this is about is there already and was brought up to date',
   no_template: 'the template is gone',
-  template_moved: 'the template files into another project than when this rule was saved. A person has to read the rule and save it again',
+  template_moved: 'the template files into another project or says something else than when this rule was saved. A person has to read both and save the rule again',
   connection_moved: 'the connection has another address than when this rule was saved. A person has to read the rule and save it again',
   no_project: 'no project to put it in',
   no_connection: 'the connection is gone or switched off',

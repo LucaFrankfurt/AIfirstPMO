@@ -347,7 +347,7 @@ export function replaceRefs(
     const swapped = swap((kind, id) => remap(kind, id) ?? id);
     if (alike(swapped, value)) continue;
     const after = entity === 'automation'
-      ? carried(value as RuleDefinition, swapped as RuleDefinition, (row.project_id as string | null) ?? null) : swapped;
+      ? carried(value as RuleDefinition, swapped as RuleDefinition, (row.project_id as string | null) ?? null, same) : swapped;
     if (only && !only(entity, row, after)) continue;
     writeRef(entity, row, after, opts, same, by);
     changes.push({ entity, id: String(row.id), before: value, after });

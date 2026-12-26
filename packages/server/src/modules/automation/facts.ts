@@ -8,7 +8,7 @@
  */
 import {
   fieldValueId, HORIZON_DAYS, addDays, isReviewColumn, refsOf, relocate, sameName, widen,
-  type FieldKind, type Filters, type NameOf, type PlanContext, type Recipient, type RefKind, type RuleDefinition, type Scoped, type StateGroup, type Task, type ViewLookup,
+  type FieldKind, type Filters, type NameOf, type PlanContext, type Recipient, type RefKind, type RuleDefinition, type RuleStep, type Scoped, type StateGroup, type Task, type ViewLookup,
 } from '@kolibri/shared';
 import { createHash } from 'node:crypto';
 import { all, get, type Row } from '../../kernel/platform/db/index.ts';
@@ -194,8 +194,17 @@ export function namesFor(workspaceId: string, userId: string, remembered?: Recor
   };
 }
 
-const targetOf = (template: string): string | null =>
-  (get<Row>(`SELECT target_project_id FROM templates WHERE id = ?`, template)?.target_project_id ?? null) as string | null;
+const markOf = (text: string): string => createHash('sha256').update(text).digest('base64url').slice(0, 16);
+
+/** The words a template writes on a task, as a mark to compare. Only those a value can be put into: the rest tells nobody anything about the work it was filed for. */
+export const wordsOf = (template: Row): string =>
+  markOf(JSON.stringify([template.title ?? template.name ?? '', template.description ?? '', parseIds(template.subtasks)]));
+
+/** Where a template files and what it says there, as of now. */
+const agreedOf = (id: string): { target: string | null; says: string | null } => {
+  const template = get<Row>(`SELECT * FROM templates WHERE id = ?`, id);
+  return { target: (template?.target_project_id as string | null) ?? null, says: template ? wordsOf(template) : null };
+};
 
 /**
  * Where a connection leads, as a mark to compare and not to read: addresses are
@@ -204,13 +213,13 @@ const targetOf = (template: string): string | null =>
  */
 export const leadsTo = (hook: string): string | null => {
   const url = get<Row>(`SELECT url FROM webhooks WHERE id = ?`, hook)?.url;
-  return url ? createHash('sha256').update(String(url)).digest('base64url').slice(0, 16) : null;
+  return url ? markOf(String(url)) : null;
 };
 
 /**
  * What the columns and labels are called today, for the day one of them is
- * gone, and where its templates file and its connections lead today, for the
- * day one is pointed elsewhere.
+ * gone, and where its templates file, what they say and where its connections
+ * lead today, for the day one is changed.
  *
  * Without the names of anything private that is not this rule's own: everybody
  * who reads the rule reads them.
@@ -224,11 +233,17 @@ export function remember(definition: RuleDefinition, projectId: string | null): 
   }
   return {
     ...definition,
-    then: definition.then.map((step) => (step.do === 'file' ? { ...step, target: targetOf(step.template) }
+    then: definition.then.map((step) => (step.do === 'file' ? { ...step, ...agreedOf(step.template) }
       : step.do === 'send' ? { ...step, leads: leadsTo(step.hook) } : step)),
     ...(Object.keys(names).length ? { names } : { names: undefined }),
   };
 }
+
+/** Whether a template still goes where it went, with the words it had, when the rule was saved. */
+const asAgreed = (step: Extract<RuleStep, { do: 'file' }>): boolean => {
+  const now = agreedOf(step.template);
+  return step.target === now.target && step.says === now.says;
+};
 
 /**
  * A definition with other ids in it, keeping what was written down about the
@@ -238,8 +253,12 @@ export function remember(definition: RuleDefinition, projectId: string | null): 
  * has just read the rule and saved it. Nobody has here: a merge of two labels
  * would agree to a template that was pointed somewhere else last night, and
  * have a rule for every project follow a column one of them has renamed.
+ *
+ * `same` says that another template stands in for the one there was because it
+ * says the same today. That is what was agreed to only where the old one had
+ * not been changed since.
  */
-export function carried(before: RuleDefinition, after: RuleDefinition, projectId: string | null): RuleDefinition {
+export function carried(before: RuleDefinition, after: RuleDefinition, projectId: string | null, same = false): RuleDefinition {
   const fresh = remember(after, projectId);
   const names = Object.fromEntries(refsOf(after).flatMap(({ id }) => {
     const name = before.names?.[id] ?? fresh.names?.[id];
@@ -250,7 +269,7 @@ export function carried(before: RuleDefinition, after: RuleDefinition, projectId
     names: Object.keys(names).length ? names : undefined,
     then: fresh.then.map((step, index) => {
       const was = before.then[index];
-      if (step.do === 'file' && was?.do === 'file' && was.template === step.template) return { ...step, target: was.target };
+      if (step.do === 'file' && was?.do === 'file' && (was.template === step.template || (same && !asAgreed(was)))) return { ...step, target: was.target, says: was.says };
       if (step.do === 'send' && was?.do === 'send' && was.hook === step.hook) return { ...step, leads: was.leads };
       return step;
     }),

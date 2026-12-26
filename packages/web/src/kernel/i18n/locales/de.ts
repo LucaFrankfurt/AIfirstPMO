@@ -4575,7 +4575,7 @@ export const de: Catalogue = {
 
   'rule.press.shut': 'Du darfst nichts nach {column} verschieben. Es wurde nichts geändert.',
   'rule.problem.private': 'Eine Regel für alle Projekte kann jeder lesen. Deshalb darf sie nichts aus einem privaten Projekt nennen.',
-  'rule.skip.template_moved': 'die Vorlage geht jetzt in ein anderes Projekt: Öffne die Regel und speichere sie neu',
+  'rule.skip.template_moved': 'die Vorlage wurde geändert, seit diese Regel gespeichert wurde: Sieh dir beide an und speichere die Regel neu',
 
   'rule.skip.connection_moved': 'die Verbindung hat jetzt eine andere Adresse: Öffne die Regel und speichere sie neu',
   'rule.why.left': 'eine andere Regel hatte die Aufgabe schon woanders hingebracht',
