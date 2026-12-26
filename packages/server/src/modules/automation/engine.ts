@@ -835,7 +835,7 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
       // let in, where that was needed — as filing where the template filed then.
       // A rule from before that was written down keeps to itself what is private.
       const home = String(task.project_id ?? row.project_id ?? '');
-      const agreed = step.target !== undefined ? step.target === target : !target || isOpen(target) && isOpen(home);
+      const agreed = step.target !== undefined ? step.target === target : !target || target === home || (isOpen(target) && isOpen(home));
       // Where private work would leave its project, also with the words the template had then:
       // "one more task" can be made to say the title. The project's own templates are its own to word.
       const goesOut = closedTo(projectId);

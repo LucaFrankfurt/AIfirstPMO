@@ -1,22 +1,26 @@
 /**
  * What the rules from before are given, at every start and after a restore.
  *
- * Three things that are true of a rule saved today and cannot be of one saved
- * last month: its log says "changed" and "filed" apart, "at most once" is
- * remembered outside the log, and a clock's rule knows what it has dealt with.
- * Without the last two an upgrade would itself set rules off — once for every
- * task that was handled long ago.
+ * What is true of a rule saved today and cannot be of one saved last month: its
+ * log says "changed" and "filed" apart, "at most once" is remembered outside the
+ * log, a clock's rule knows what it has dealt with, and what its template says
+ * and its connection leads to is written beside it. Without the second and the
+ * third an upgrade would itself set rules off — once for every task that was
+ * handled long ago — and without the last it would stop some, for a change
+ * nobody has made.
  *
  * Not "once, the first time": a team that goes back to the older version for a
- * week brings back a week of what that one did, and none of the three about it.
+ * week brings back a week of what that one did, and none of this about it.
  * Each step asks the rows what is missing, and finds nothing on an ordinary day.
  */
+import { definitionOf } from '@kolibri/shared';
 import { all, get, nextSeq, run, type Row } from '../../kernel/platform/db/index.ts';
 import { LOCALES, translate, translatorFor, type Locale } from '../../kernel/i18n/i18n.ts';
 import { canSeeProject, parseIds } from '../../kernel/write-path/repo.ts';
 import { createNotification } from '../notifications/notify.ts';
 import { settleOldClocks } from './clock.ts';
 import { reaches } from './engine.ts';
+import { markedNow } from './facts.ts';
 import { roleOf } from './rules/automation.ts';
 
 /** A line of the log an older version wrote: this one says which chain a run was part of, or what a button did. */
@@ -34,6 +38,11 @@ export function upgradeRules(): void {
        SELECT r.automation_id, 'once:' || r.task_id, min(r.created_at) FROM automation_runs r
         WHERE ${OLDER} AND r.skipped = '' AND r.task_id <> '' GROUP BY r.automation_id, r.task_id`,
   );
+  for (const row of all<Row>(`SELECT id, definition FROM automations WHERE definition IS NOT NULL AND deleted_at IS NULL`)) {
+    const said = definitionOf(row);
+    const marked = said && JSON.stringify(markedNow(said));
+    if (marked && marked !== JSON.stringify(said)) run(`UPDATE automations SET definition = ? WHERE id = ?`, marked, row.id);
+  }
   settleOldClocks();
   tellPrivateProjects();
   tickListsForReviews();

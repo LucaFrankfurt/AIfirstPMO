@@ -8,7 +8,7 @@
  */
 import {
   fieldValueId, HORIZON_DAYS, addDays, isReviewColumn, refsOf, relocate, sameName, widen,
-  type FieldKind, type Filters, type NameOf, type PlanContext, type Recipient, type RefKind, type RuleDefinition, type RuleFacts, type RuleStep, type Scoped, type StateGroup, type Task, type ViewLookup,
+  type FieldKind, type Filters, type NameOf, type PlanContext, type Recipient, type RefKind, type Remap, type RuleDefinition, type RuleFacts, type RuleStep, type Scoped, type StateGroup, type Task, type ViewLookup,
 } from '@kolibri/shared';
 import { createHash } from 'node:crypto';
 import { all, get, type Row } from '../../kernel/platform/db/index.ts';
@@ -297,6 +297,32 @@ export function remember(definition: RuleDefinition, projectId: string | null, k
 /** What a rule says, as a mark: with all that is written down beside it, and whatever order its parts are stored in. */
 export const sayingOf = (definition: RuleDefinition): string => markOf(JSON.stringify(definition, (_key, value: unknown) => (
   value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value)));
+
+/** The marks a version that kept fewer of them has left out, as of today. One that knew nothing of targets is left as it is: see `fileTemplate`. */
+export const markedNow = (definition: RuleDefinition): RuleDefinition => ({
+  ...definition,
+  then: definition.then.map((step) => (step.do === 'file' && step.target !== undefined && step.says === undefined ? { ...step, says: agreedOf(step.template).says }
+    : step.do === 'send' && step.leads === undefined ? { ...step, leads: leadsTo(step.hook) } : step)),
+});
+
+/**
+ * The marks of a rule that is taken along, into a copy of its project or out of
+ * a file: what was agreed to there, and not what is there today.
+ *
+ * Copying a project is no more reading its rules than merging two labels is.
+ * One that has stopped until somebody looks at it is a rule that has stopped
+ * in the copy as well. The words are compared by what they say, so a template
+ * that came along unchanged is the one that was read; and where it files is
+ * its project's counterpart where the template itself has one.
+ */
+export const takenAlong = (before: RuleDefinition, after: RuleDefinition, remap: Remap): RuleDefinition => markedNow({
+  ...after,
+  then: after.then.map((step, index) => {
+    const was = before.then[index];
+    if (step.do !== 'file' || was?.do !== 'file' || !was.target || was.template === step.template) return step;
+    return { ...step, target: remap('project', was.target) };
+  }),
+});
 
 /** Whether a template still goes where it went, with the words it had, when the rule was saved. */
 const asAgreed = (step: Extract<RuleStep, { do: 'file' }>): boolean => {

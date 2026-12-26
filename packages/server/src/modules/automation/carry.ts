@@ -20,7 +20,7 @@ import { uid } from '../../kernel/platform/ids.ts';
 import { serverClock } from '../../kernel/write-path/bootstrap.ts';
 import { writeEntity } from '../../kernel/write-path/repo.ts';
 import { settle } from './clock.ts';
-import { lookFor, remember, TABLES } from './facts.ts';
+import { lookFor, TABLES, takenAlong } from './facts.ts';
 import { guardDefinition, onWordOf } from './rules/automation.ts';
 
 /** A rule that came along switched off, and what it misses. */
@@ -70,7 +70,7 @@ export function carryRules(rows: readonly Record<string, unknown>[], into: Carry
     }
     const called = (kind: RefKind, id: string): string => from.names?.[id] ?? (into.nameOf ?? nameHere)(kind, id) ?? '';
     const missing = lost[0] ? { kind: lost[0].kind, name: called(lost[0].kind, lost[0].id) } : refusal(into, value, called);
-    const definition: RuleDefinition = { ...remember(value, projectId), names: namesFor(value, called, nameHere) };
+    const definition: RuleDefinition = { ...takenAlong(from, value, into.remap), names: namesFor(value, called, nameHere) };
     const enabled = Number(row.enabled ?? 1) && !missing ? 1 : 0;
     const id = uid();
     const written = writeEntity('automation', id, {
