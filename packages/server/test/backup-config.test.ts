@@ -97,6 +97,39 @@ describe('a bucket for backups on an instance whose uploads are in S3', () => {
     assert.equal(env.backup.s3.forcePathStyle, false);
   });
 
+  it('takes the bucket’s name off its own address, which is easily pasted instead', () => {
+    const cases: [bucket: string, endpoint: string, store: string, region: string][] = [
+      ['kolibri-backups', 'https://kolibri-backups.s3.fr-par.scw.cloud', 'https://s3.fr-par.scw.cloud', 'fr-par'],
+      ['kolibri-backups', 'https://Kolibri-Backups.s3.nl-ams.scw.cloud/', 'https://s3.nl-ams.scw.cloud', 'nl-ams'],
+      ['b.with.dots', 'https://b.with.dots.s3.eu-central-1.amazonaws.com', 'https://s3.eu-central-1.amazonaws.com', 'eu-central-1'],
+      ['kolibri-backups', 'https://kolibri-backups.s3.amazonaws.com', 'https://s3.amazonaws.com', 'us-east-1'],
+      ['kolibri-backups', 'https://kolibri-backups.fsn1.your-objectstorage.com', 'https://fsn1.your-objectstorage.com', 'fsn1'],
+      ['kolibri-backups', 'http://kolibri-backups.s3.lan.example:9000', 'http://s3.lan.example:9000', 'lan'],
+    ];
+    for (const [bucket, typed, store, region] of cases) {
+      given({ KOLIBRI_BACKUP_S3_BUCKET: bucket, KOLIBRI_BACKUP_S3_ENDPOINT: typed });
+      assert.equal(env.backup.s3.endpoint, store, typed);
+      assert.equal(env.backup.s3.region, region, typed);
+      assert.equal(env.backup.s3.borrowed, false, 'still an endpoint of its own, whose keys are not borrowed');
+    }
+  });
+
+  it('leaves an endpoint alone that only looks like it', () => {
+    for (const [bucket, endpoint] of [
+      // The store's own host, which happens to share the bucket's name.
+      ['minio', 'https://minio.example.com'],
+      ['kolibri', 'https://kolibri-backups.s3.fr-par.scw.cloud'],
+      ['s3', 'https://s3.fr-par.scw.cloud'],
+      // Another bucket's address is not this one's to correct; the store's answer says so.
+      ['kolibri-backups', 'https://somebody-else.s3.fr-par.scw.cloud'],
+      ['', 'https://kolibri-backups.s3.fr-par.scw.cloud'],
+      ['kolibri-backups', 'not a url'],
+    ]) {
+      given({ KOLIBRI_BACKUP_S3_BUCKET: bucket, KOLIBRI_BACKUP_S3_ENDPOINT: endpoint });
+      assert.equal(env.backup.s3.endpoint, endpoint);
+    }
+  });
+
   it('lets a typed region win over the one in the host', () => {
     given({ KOLIBRI_BACKUP_S3_BUCKET: 'b', KOLIBRI_BACKUP_S3_ENDPOINT: 'https://s3.fr-par.scw.cloud', KOLIBRI_BACKUP_S3_REGION: 'nl-ams' });
     assert.equal(env.backup.s3.region, 'nl-ams');

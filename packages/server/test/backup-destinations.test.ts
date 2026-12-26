@@ -40,6 +40,8 @@ const puts: string[] = [];
 let badSignatures = 0;
 /** A store having a bad night: every write refused, the way a real one says it. */
 let refuseWrites = false;
+/** Set, this address is one bucket's own — whatever the path says is a key in it. */
+let onlyBucket = '';
 
 const sha256 = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 const hmac = (key: Buffer | string, value: string) => createHmac('sha256', key).update(value).digest();
@@ -116,7 +118,7 @@ const s3: HttpServer = createHttp((request, response) => {
       response.writeHead(403).end('<Error><Code>SignatureDoesNotMatch</Code></Error>');
       return;
     }
-    const [bucket, ...rest] = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+    const [bucket, ...rest] = [...(onlyBucket ? [onlyBucket] : []), ...url.pathname.split('/').filter(Boolean).map(decodeURIComponent)];
     const key = rest.join('/');
     const at = `${bucket}/${key}`;
     if (!key) {
@@ -501,6 +503,33 @@ describe('when an attachment does not go', () => {
     const records = backups.deliveries();
     assert.equal(records.s3?.ok, false, 'and both places say so on the screen');
     assert.equal(records.s3?.delivered?.startsWith(nightly.slice(0, 10)), true, 'without forgetting when it last worked');
+  });
+});
+
+describe('an endpoint that is a bucket’s own address', () => {
+  // Every write and read agrees with every other in such a place, so all of
+  // this was green, and the list a restore starts from was empty.
+  it('fails the test, the backup and the list, instead of calling the bucket empty', async () => {
+    const before = new Set(objects.keys());
+    buckets.add('somebody-else');
+    onlyBucket = 'somebody-else';
+    try {
+      const tested = await call('/api/instance/test/backup', {});
+      assert.equal(tested.status, 400);
+      assert.match(((await tested.json()) as any).message, /address of one bucket rather than of the store/);
+      assert.deepEqual([...objects.keys()].filter((key) => !before.has(key)), [], 'and the test object is gone again');
+
+      const done = await backups.backUpNow();
+      const s3 = done.sent.find((sent) => sent.kind === 's3')!;
+      assert.equal(s3.ok, false, 'a night nobody could restore from is not a good night');
+      assert.match(s3.detail, /without a bucket’s name in it/);
+
+      const held = await ok('/api/admin/backups/bucket');
+      assert.deepEqual(held.names, []);
+      assert.match(held.problem, /address of one bucket/, 'said, rather than “nothing in the bucket yet”');
+    } finally {
+      onlyBucket = '';
+    }
   });
 });
 
