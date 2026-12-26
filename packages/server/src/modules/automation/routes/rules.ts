@@ -103,16 +103,17 @@ export function registerRuleRoutes(router: Router): void {
     }, body.task_id ?? null, strings(body.answers), body.body);
   });
 
-  /** Press a button on some tasks, as the person who asks. */
+  /** Press a button on some tasks, as the person who asks. With an `id` of the caller's own, sending it again does nothing again. */
   router.post('/api/rules/:id/press', async (ctx: Ctx) => {
     const rule = ruleRow(ctx.params.id, ctx);
     const auth = writer(ctx, String(rule.workspace_id));
     if (rule.deleted_at || !Number(rule.enabled)) throw badRequest('That button is switched off');
-    const body = await readJson<{ task_ids?: string[]; answers?: unknown }>(ctx);
+    const body = await readJson<{ task_ids?: string[]; answers?: unknown; id?: unknown }>(ctx);
     const ids = Array.isArray(body.task_ids) ? body.task_ids.map(String) : [];
     if (!ids.length) throw badRequest('Name the tasks to press it on');
     if (ids.length > MAX_PRESSED) throw badRequest(`At most ${MAX_PRESSED} tasks at once`);
-    return { results: pressButton(rule, auth.userId, ids, strings(body.answers)) };
+    const id = typeof body.id === 'string' && /^[\w-]{8,64}$/.test(body.id) ? body.id : undefined;
+    return { results: pressButton(rule, auth.userId, ids, strings(body.answers), true, { id }) };
   });
 
   /** What the rule said before, and who changed it. */

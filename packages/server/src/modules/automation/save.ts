@@ -13,7 +13,7 @@
  */
 import {
   bare, definitionOf, isMissing, orderKey, readShape, refsOf, remapFilters, remapRule, checkFilters, respell,
-  type EntityName, type Filters, type RefKind, type Remap, type RuleDefinition, type RuleProblem,
+  type EntityName, type Filters, type QueuedPress, type RefKind, type Remap, type RuleDefinition, type RuleProblem,
 } from '@kolibri/shared';
 import { all, get, run, tx, type Row } from '../../kernel/platform/db/index.ts';
 import { badRequest, forbidden, HttpError, notFound } from '../../kernel/platform/http.ts';
@@ -206,8 +206,17 @@ export function pressButton(
   rule: Row, userId: string, taskIds: string[], answers: Record<string, string>,
   /** False when an assistant pressed it under this person's name, who then has not seen it happen. */
   hand = true,
+  /**
+   * `id` is the app's own name for this press, under which it is done once
+   * however often it arrives. `steps` are the ones to do, where the app has
+   * done the others; whether the button is for this task was asked when it was
+   * pressed, and the task has moved on since by that very press.
+   */
+  part: { id?: string; steps?: readonly number[] } = {},
 ): { task_id: string; outcome: Outcome }[] {
-  const definition = definitionFor(rule);
+  const { steps } = part;
+  const whole = definitionFor(rule);
+  const definition = whole && steps ? { ...whole, if: [], then: steps.flatMap((step) => whole.then[step] ?? []) } : whole;
   if (!definition || definition.when.on !== 'button') throw badRequest('That rule is not a button');
   for (const question of definition.when.ask ?? []) {
     if (question.required && !answers[question.id]) throw badRequest(`“${question.label}” needs an answer`);
@@ -223,12 +232,54 @@ export function pressButton(
     // by now, and "not found" about the third would say nothing about them.
     // A button of one project, or one a private project has not let in, is not
     // offered here and does nothing here either: who presses it has not read it.
-    if (!task || !canSeeTask(userId, id) || !reaches(rule, String(task.project_id))) {
+    // Unless the press itself took the task there, and this is the rest of it.
+    if (!task || !canSeeTask(userId, id) || !(reaches(rule, String(task.project_id)) || (steps && reaches(rule, carriedFrom(rule, task, userId))))) {
       return { task_id: id, outcome: { skipped: 'not-found', detail: {}, createdTaskId: null } };
     }
     chain.writes = 0;
-    return { task_id: id, outcome: runRule({ row: rule, definition }, { on: 'button', subject: task }, { actorId: userId, chain, hand, button: true, answers }) };
+    return tx(() => {
+      if (part.id && !firstTime(`${part.id}:${id}`, rule.workspace_id)) return { task_id: id, outcome: { skipped: 'again', detail: {}, createdTaskId: null } };
+      return {
+        task_id: id,
+        outcome: runRule({ row: rule, definition }, { on: 'button', subject: task }, { actorId: userId, chain, hand, button: true, answers, numbers: steps }),
+      };
+    });
   });
+}
+
+/** The project this person's press of this button last took the task out of, by the task's own history. */
+const carriedFrom = (rule: Row, task: Row, userId: string): string => String(get<Row>(
+  `SELECT old_value FROM activities WHERE task_id = ? AND actor_id = ? AND field = 'project_id' AND via = 'button' AND cause_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+  task.id, userId, rule.id,
+)?.old_value ?? '-');
+
+/** Remembered where every change a device sends is, under the same kind of id, so a press handed over and one that waited in the queue are one press. */
+const firstTime = (id: string, workspaceId: unknown): boolean => {
+  if (get(`SELECT 1 FROM applied_mutations WHERE id = ?`, id)) return false;
+  run(`INSERT INTO applied_mutations (id, workspace_id, applied_at) VALUES (?, ?, ?)`, id, workspaceId, Date.now());
+  return true;
+};
+
+/**
+ * What was left of a press made without a connection, once there is one.
+ *
+ * The button as it was pressed or not at all: one that was changed or switched
+ * off since is no longer what somebody read before they pressed it. Refused as
+ * any queued change is, and then the app says so where it lists those.
+ */
+export function finishPress(ruleId: string, workspaceId: string, userId: string, press: QueuedPress): void {
+  const rule = get<Row>(`SELECT * FROM automations WHERE id = ? AND workspace_id = ?`, ruleId, workspaceId);
+  const steps = Array.isArray(press.steps) ? press.steps.filter((step) => Number.isInteger(step)) : [];
+  if (!rule || rule.deleted_at || !Number(rule.enabled) || (rule.project_id && !canSeeProject(userId, String(rule.project_id)))) {
+    throw new HttpError(409, 'The button was switched off before the rest of it could be done', 'press_off');
+  }
+  if ((press.saved_at ?? null) !== ((rule.saved_at as number | null) ?? null)) {
+    throw new HttpError(409, 'Somebody changed the button before the rest of it could be done', 'press_changed');
+  }
+  const answers = Object.fromEntries(Object.entries(press.answers ?? {}).map(([key, answer]) => [key, String(answer ?? '').slice(0, 2000)]));
+  const [{ outcome }] = pressButton(rule, userId, [String(press.task_id)], answers, true, { steps });
+  if (outcome.skipped === 'not-found') throw notFound('Task not found');
+  if (outcome.detail.error) throw new HttpError(409, outcome.detail.error);
 }
 
 /* ----------------------------------------------- when something has gone */

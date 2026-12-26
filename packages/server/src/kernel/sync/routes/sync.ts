@@ -2,6 +2,9 @@ import {
   ENTITY_NAMES,
   ENTITIES,
   GENERIC_SUBJECTS,
+  COLUMN_NEEDS,
+  MAX_STEPS,
+  STEP_SKIPS,
   PRODUCT_LINK_KINDS,
   definitionOf,
   SENT_BACK,
@@ -14,6 +17,7 @@ import {
   type PullResponse,
   type PushRequest,
   type PushResponse,
+  type StepShort,
 } from '@kolibri/shared';
 import { all, constraintFailure, currentSeq, get, run, savepoint, tx, type Row } from '../../platform/db/index.ts';
 import { hasRole, requireAuth, requireWorkspace } from '../../identity/auth.ts';
@@ -23,6 +27,7 @@ import { serverClock } from '../../write-path/bootstrap.ts';
 import { subscribe, subscribeUser, type BusEvent } from '../../platform/bus.ts';
 import { snapshot, subscribePresence, touch, visiblePeople } from '../../../modules/chat/presence.ts';
 import { tellUnheard } from '../../../modules/notifications/effects.ts';
+import { finishPress } from '../../../modules/automation/save.ts';
 import { openEnvironmentSql } from '../../../modules/secrets/rules/environments.ts';
 
 /** Activities are history, not state: they are read on demand, never mirrored. */
@@ -622,6 +627,12 @@ export function registerSyncRoutes(router: Router): void {
     };
 
     for (const mutation of body.mutations) {
+      // What a press left over goes the way of its own edits: refused with them, or kept to be sent again with them.
+      const stopped = rejected.find((entry) => awaited(mutation).includes(entry.id));
+      if (stopped) {
+        rejected.push({ ...stopped, id: mutation.id });
+        continue;
+      }
       try {
         if (guest && !isGuestWritable(mutation?.entity as EntityName)) {
           throw forbidden('Guests cannot modify this workspace');
@@ -741,7 +752,7 @@ export function registerSyncRoutes(router: Router): void {
  * log would otherwise say whatever a device tells them to. One that is not
  * there is not a reason to lose the change, which is somebody's own.
  */
-function pressed({ button, entity, entityId, patch }: Mutation, workspaceId: string, actorId: string): { cause?: Cause } {
+function pressed({ button, short, entity, entityId, patch }: Mutation, workspaceId: string, actorId: string): { cause?: Cause } {
   if (typeof button !== 'string') return {};
   // Not a rule's: the answer to a review, whose comment and move are told as one.
   if (button === SENT_BACK) return { cause: { door: 'person', ref: SENT_BACK } };
@@ -752,8 +763,16 @@ function pressed({ button, entity, entityId, patch }: Mutation, workspaceId: str
   const at = task && get<Row>(`SELECT project_id FROM tasks WHERE id = ?`, String(task))?.project_id;
   const own = rule && !rule.deleted_at && definitionOf(rule)?.when.on === 'button'
     && (!rule.project_id || (rule.project_id === at && canSeeProject(actorId, String(rule.project_id))));
-  return own ? { cause: { door: 'button', ref: String(rule.id), name: String(rule.name) } } : {};
+  return own ? { cause: { door: 'button', ref: String(rule.id), name: String(rule.name), short: shortOf(short) } } : {};
 }
+
+/** Only words the rules have: this goes into a log other people read. */
+const shortOf = (short: unknown): StepShort[] | undefined => (Array.isArray(short) ? (short as StepShort[])
+  .filter((step) => Number.isInteger(step?.index) && (STEP_SKIPS as readonly string[]).includes(step.why)).slice(0, MAX_STEPS)
+  .map(({ index, why, needs }) => ({ index, why, ...(Array.isArray(needs) ? { needs: COLUMN_NEEDS.filter((need) => needs.includes(need)) } : {}) })) : undefined);
+
+/** The edits the rest of a press goes out with, or not at all. */
+const awaited = (mutation: Mutation | undefined): string[] => (Array.isArray(mutation?.press?.after) ? mutation.press.after.map(String) : []);
 
 interface Applied {
   /** What the server settled, for the device to take over. */
@@ -773,6 +792,19 @@ function applyMutation(mutation: Mutation, workspaceId: string, actorId: string,
     const seen = get(`SELECT id FROM applied_mutations WHERE id = ?`, mutation.id);
     if (seen) return { row: null }; // retried push, already applied
     run(`INSERT INTO applied_mutations (id, workspace_id, applied_at) VALUES (?, ?, ?)`, mutation.id, workspaceId, Date.now());
+
+    // Not an edit: the rest of a button somebody pressed without a connection.
+    if (mutation.press) {
+      const { press } = mutation;
+      // Named as what it is, so that whoever may not write a rule's row does not press one either.
+      if (mutation.entity !== 'automation') throw badRequest('Malformed mutation');
+      // In the queue they stand before it, so one that is not here by now was refused in an earlier push.
+      if (awaited(mutation).some((id) => !get(`SELECT 1 FROM applied_mutations WHERE id = ?`, id))) {
+        throw new HttpError(409, 'The change this belongs to was refused, so the rest of the button was not done', 'press_refused');
+      }
+      finishPress(mutation.entityId, workspaceId, actorId, press);
+      return { row: null };
+    }
 
     if (def.readOnly && !(mutation.entity === 'notification')) throw forbidden(`${mutation.entity} is read-only`);
     if (mutation.entity === 'notification') {
