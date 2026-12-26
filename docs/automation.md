@@ -266,8 +266,9 @@ What was agreed to is also where it goes, and what the template says there. A te
 another project afterwards, or gets another title, description or checklist while its tasks leave the
 private project, and a connection that gets another address stop a rule in a private project until somebody
 has read the rule and saved it again. So does a connection that carried the rule's sentence to a chat and is
-set to send the whole task; the other way round it goes on. A project's own templates are its own to word. A
-KPI and a budget can cover several projects: then every one of them has agreed, and each is asked after.
+set to send the whole task; the other way round it goes on. A project's own templates are its own to word.
+Copying the project, or reading it out of a file, is not reading its rules: one that has stopped has stopped in
+the copy as well. A KPI and a budget can cover several projects: then every one of them has agreed, and each is asked after.
 
 What is not held is who may read the project a rule files into. Its members let people in and may open it to
 the workspace, and then what was filed there is read by more people than on the day of the yes.
@@ -405,8 +406,9 @@ later. Nothing that waits for a commit leaves: no message, no call.
 
 The words are shown as they would go out, with every name filled in: a message, a comment, a new task with its
 description, what is sent. The log keeps what a rule did and not what it wrote. A rule that is there already
-is tried as itself, so one that runs only once for each task says when it has had this one. Whoever tries it
-counts as who did it.
+is tried as itself: one that runs only once for each task says when it has had this one, one that has filed
+this alert shows what a second call about it does, and one that has stopped until somebody saves it again says
+that. Whoever tries it counts as who did it.
 
 ## Templates
 

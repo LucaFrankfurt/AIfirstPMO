@@ -14,7 +14,7 @@
  * implementation of "may this person" would be the one that disagrees.
  */
 import {
-  oneLine, problemsOf, pushesBack, refsOf, sayFilters, sayRule, triggerSpec,
+  bare, oneLine, problemsOf, pushesBack, refsOf, sayFilters, sayRule, triggerSpec, wording,
   type NameOf, type RuleDefinition, type RuleProblem,
 } from '@kolibri/shared';
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
@@ -63,6 +63,9 @@ function sentence(definition: RuleDefinition, name: string, names: NameOf, ctx: 
 const telling = (workspaceId: string, ctx: McpCtx, definition?: RuleDefinition | null) => ({
   names: namesFor(workspaceId, ctx.auth.userId, definition?.names), locale: localeOf(ctx.auth.userId), reader: ctx.auth.userId,
 });
+
+/** The four parts of a rule, as every tool here takes them. */
+const shown = ({ when, if: only, then, options }: RuleDefinition) => ({ when, if: only, then, options: options ?? {} });
 
 /** Why it is off, when nobody switched it off. */
 function pausedView(reason: unknown): string | null {
@@ -212,7 +215,8 @@ export const ruleTools: ToolDef[] = [
       }) : [];
       return {
         ...ruleView(row, ctx),
-        definition: definition && { when: definition.when, if: definition.if, then: definition.then, options: definition.options ?? {} },
+        // Without what the server keeps beside it, so that it can be handed back as it is shown.
+        definition: definition && shown(bare(definition)),
         names: Object.fromEntries((definition ? refsOf(definition) : []).map(({ kind, id }) => [id, told.names(kind, id) ?? null])),
         ...(definition && problems.length ? { problems: problemsIn(problems, definition) } : {}),
         saved_at: row.saved_at ?? null,
@@ -370,7 +374,7 @@ export const ruleTools: ToolDef[] = [
       const projectId = args.every_project === true ? null
         : str(args.project) ? String(findProject(String(args.project), workspaceId, ctx).id) : (row.project_id as string | null) ?? null;
       const definition = readRule(givenIn(args), { workspaceId, projectId, userId }, before);
-      const says = !sameRule(before, definition) || projectId !== ((row.project_id as string | null) ?? null);
+      const says = wording(before) !== wording(definition) || projectId !== ((row.project_id as string | null) ?? null);
       if (!says) {
         if (name === row.name) return { id: row.id, changed: false, on: !!Number(row.enabled), saved_at: base, note: 'It says that already.' };
         // A name is an ordinary field, and written like one: saving the rule would also start its clock again.
@@ -441,15 +445,4 @@ function answersFor(definition: RuleDefinition, given: unknown, workspaceId: str
     if (!answer) return [];
     return [[question.id, question.kind === 'person' ? String(findMember(answer, workspaceId).id) : question.kind === 'date' ? isoDay(answer, question.id)! : answer]];
   }));
-}
-
-/** Whether two definitions say the same, however each was typed. */
-function sameRule(a: RuleDefinition, b: RuleDefinition): boolean {
-  const plain = (value: unknown): unknown => {
-    if (Array.isArray(value)) return value.map(plain);
-    if (!value || typeof value !== 'object') return value;
-    return Object.fromEntries(Object.entries(value).filter(([, inner]) => inner !== undefined && inner !== null && inner !== false).sort(([x], [y]) => (x < y ? -1 : 1)).map(([key, inner]) => [key, plain(inner)]));
-  };
-  const text = ({ when, if: only, then, options }: RuleDefinition) => JSON.stringify(plain({ when, if: only, then, options: options ?? {} }));
-  return text(a) === text(b);
 }

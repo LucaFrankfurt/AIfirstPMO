@@ -249,7 +249,8 @@ export function readRule(given: Given, at: Place, base?: RuleDefinition): RuleDe
     if (!isObject(given.options)) read.no('options', 'is an object');
     else {
       read.strangers('options', given.options, OPTIONS);
-      options = Object.fromEntries(Object.entries(given.options).filter(([, on]) => on === true));
+      // Said outright, "not to its own work" is what a rule from before says and no other option is.
+      options = Object.fromEntries(Object.entries(given.options).filter(([name, on]) => on === true || (name === 'filed' && on === false)));
     }
   }
   if (read.wrong.length) throw new McpError(`Nothing was saved. This cannot be read as a rule:\n${read.wrong.map((line) => `- ${line}`).join('\n')}\nrule_vocabulary lists what a rule can say.`);

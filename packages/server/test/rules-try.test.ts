@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { tokenOf, tool } from './doors-kit.ts';
-import { ada, all, api, DAY, input, lin, place, project, rule, runs, task, template } from './rules-kit.ts';
+import { ada, all, api, DAY, input, lin, place, project, raw, rule, runs, task, template } from './rules-kit.ts';
 
 const at = (path: string) => `/api/workspaces/${place.ws}${path}`;
 const comment = (id: string) => api(ada, at('/comments'), { task_id: id, body: 'go' });
@@ -66,6 +66,41 @@ describe('trying a rule out', () => {
     assert.equal(runs(made.id).length, 1, 'and trying it is no run');
     const asked = await tool(await tokenOf(ada), 'test_rule', { rule: made.id, task: mine.identifier });
     assert.match(JSON.stringify(asked.would), /once per task, and it had run on this one before/);
+  });
+
+  it('knows an alert that has its task already', async () => {
+    const p = await project();
+    const hook = await api(ada, at('/webhooks'), { name: 'Alerts', direction: 'in', events: '', url: '', enabled: 1, project_id: p.id });
+    const { secret } = await api(ada, `/api/webhooks/${hook.id}/secret`);
+    const definition = { when: { on: 'call', hook: hook.id, key: 'id' }, then: [{ do: 'task', title: '{body.name}' }, { do: 'tell', who: [{ kind: 'user', ref: lin.id }], text: 'New: {body.name}' }] };
+    const made = await rule(p, definition);
+    const send = (name: string) => raw({ cookie: '', id: '' }, `/api/hooks/${secret}`, { id: 'a', name });
+    const tried = async (extra: Record<string, unknown>) => (await api(ada, at('/rules/try'), { ...input(p, definition), body: { id: 'a', name: 'Disk 95 %' }, ...extra })).calls[0];
+    await send('Disk 90 %');
+    const [filed] = all<any>(`SELECT id FROM tasks WHERE project_id = ?`, p.id);
+    const again = await tried({ id: made.id });
+    assert.equal(again.task, filed.id);
+    assert.ok(!again.detail.filed && !again.detail.told && !again.texts, 'nothing is filed or said a second time');
+    await send('Disk 95 %');
+    assert.deepEqual(again.detail, runs(made.id).at(-1).detail, 'as the next call found');
+    const fresh = await tried({});
+    assert.equal(fresh.detail.filed.length, 1, 'and a new rule would start with it');
+  });
+
+  it('says of a rule that has stopped that it has, and of what somebody makes of it what that would do', async () => {
+    const [open, secret] = [await project(), await project({ visibility: 'private' })];
+    const outside = await template({ name: 'Check', title: 'One more task', target_project_id: open.id });
+    const definition = { when: { on: 'commented' }, then: [{ do: 'file', template: outside.id, who: [{ kind: 'user', ref: ada.id }] }] };
+    const made = await rule(secret, definition);
+    const mine = await task(secret);
+    await api(ada, `/api/templates/${outside.id}`, { title: 'Seen: {title}' }, 'PATCH');
+    const tried = async (extra: Record<string, unknown>) => (await api(ada, at('/rules/try'), { ...input(secret, definition), id: made.id, task_id: mine.id, ...extra })).outcome;
+    assert.deepEqual((await tried({})).detail.skipped, [{ index: 0, why: 'template_moved' }]);
+    const asked = await tool(await tokenOf(ada), 'test_rule', { rule: made.id, task: mine.identifier });
+    assert.equal(asked.would.did, 'nothing');
+    assert.match(JSON.stringify(asked.would), /A person has to read both and save the rule again/);
+    const changed = await tried({ definition: { v: 1, options: {}, ...definition, if: [{ project: [secret.id] }] } });
+    assert.equal(changed.detail.filed.length, 1, 'saved like that, somebody has read it');
   });
 
   it('tells an assistant the words as well', async () => {

@@ -12,7 +12,7 @@
  * finding that something it needs has gone.
  */
 import {
-  bare, definitionOf, isMissing, orderKey, readShape, refsOf, remapFilters, remapRule, checkFilters, respell, worksOffline,
+  bare, definitionOf, isMissing, orderKey, readShape, refsOf, remapFilters, remapRule, checkFilters, respell, wording, worksOffline,
   type EntityName, type Filters, type QueuedPress, type RefKind, type Remap, type RuleCondition, type RuleDefinition, type RuleMaker, type RuleProblem,
 } from '@kolibri/shared';
 import { all, get, run, tx, type Row } from '../../kernel/platform/db/index.ts';
@@ -134,31 +134,37 @@ class Back extends Error {}
  * for a commit ever leaves: no message, no call, no live nudge.
  */
 export function tryRule(workspaceId: string, userId: string, input: RuleInput, taskId: string | null, answers?: Record<string, string>, body?: unknown): Tried {
+  // Tried under its own name where it has one and whoever tries it could save
+  // it: "only once for each task" is a promise about what the rule has done,
+  // and an alert that has its task already is not filed a second time.
+  const found = input.id ? get<Row>(`SELECT * FROM automations WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL`, input.id, workspaceId) : undefined;
+  const saved = found && mayEditRule(found, userId) ? found : undefined;
   // As it would be stored, down to where its templates go: a preview that left
-  // that out said "files nothing" about a rule that files.
-  const definition = readDefinition(input.definition, input.project_id || null);
+  // that out said "files nothing" about a rule that files. But one that says
+  // what the saved one says is that one, and has been read by nobody since: a
+  // rule that has stopped is not shown at work.
+  const draft = readDefinition(input.definition, input.project_id || null);
+  const stored = saved && ((saved.project_id as string | null) ?? null) === (input.project_id || null) ? definitionFor(saved) : null;
+  const definition = stored && wording(stored) === wording(draft) ? stored : draft;
   guardDefinition(workspaceId, input.project_id || null, userId, definition);
   const row: Row = {
     id: `try:${uid()}`, workspace_id: workspaceId, project_id: input.project_id || null, name: input.name || 'Rule',
     saved_by: userId, saved_at: null, saved_role: roleOf(workspaceId, userId), enabled: 1, seq: 0,
     definition: JSON.stringify(definition),
   };
-  // Tried under its own name where it has one and whoever tries it could save
-  // it: "only once for each task" is a promise about what the rule has done.
-  const saved = input.id ? get<Row>(`SELECT * FROM automations WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL`, input.id, workspaceId) : undefined;
-  const own: Row = saved && mayEditRule(saved, userId) ? { ...row, id: saved.id } : row;
+  const own: Row = saved ? { ...row, id: saved.id } : row;
   const { when } = definition;
   if (when.on === 'call' && body !== undefined) {
     const hook = get<Row>(`SELECT * FROM webhooks WHERE id = ? AND workspace_id = ?`, when.hook, workspaceId);
-    const calls = hook ? takenBack(() => tryCall({ row, definition }, hook, body)
+    const calls = hook ? takenBack(() => tryCall({ row: own, definition }, hook, body)
       .map((answer) => (answer.task && !canSeeTask(userId, answer.task) ? { ...answer, title: null } : answer))) : [];
     return { checks: [], outcome: null, present: null, calls };
   }
   const clock = when.on === 'due' || when.on === 'waiting' || when.on === 'quiet';
-  const found = clock ? present(row, when).filter(({ task }) => canSeeTask(userId, String(task.id))) : null;
-  const already = found && {
-    count: found.length,
-    tasks: found.slice(0, 5).map(({ task }) => ({ id: String(task.id), identifier: String(task.identifier), title: String(task.title) })),
+  const due = clock ? present(row, when).filter(({ task }) => canSeeTask(userId, String(task.id))) : null;
+  const already = due && {
+    count: due.length,
+    tasks: due.slice(0, 5).map(({ task }) => ({ id: String(task.id), identifier: String(task.identifier), title: String(task.title) })),
   };
   if (!taskId) return { checks: [], outcome: null, present: already };
 
@@ -175,7 +181,7 @@ export function tryRule(workspaceId: string, userId: string, input: RuleInput, t
   const asks = !row.project_id && !isOpen(task.project_id);
   const outcome = takenBack(() => {
     if (asks) run(`UPDATE projects SET rules_let_in = ? WHERE id = ?`, JSON.stringify([{ rule: own.id, saved_at: null }]), task.project_id);
-    const days = found?.find((entry) => entry.task.id === taskId)?.days;
+    const days = due?.find((entry) => entry.task.id === taskId)?.days;
     return runRule({ row: own, definition }, { on: when.on, subject: task, ...(clock ? { days: days ?? 0 } : {}) }, {
       actorId: clock ? '' : userId, chain: newChain(), by: 'person', button: when.on === 'button', answers, trying: true,
     });

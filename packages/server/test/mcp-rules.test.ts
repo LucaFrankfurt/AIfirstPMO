@@ -384,6 +384,31 @@ describe('update_rule', () => {
     assert.equal((await task(p)).priority, 'high');
   });
 
+  it('takes a rule back as get_rule shows it, whatever it does', async () => {
+    const template = await api(ada, `/api/workspaces/${ws}/templates`, { kind: 'task', name: 'Check', title: 'Check {title}', project_id: open.id });
+    const out = await api(ada, `/api/workspaces/${ws}/webhooks`, { name: 'Chat', url: 'https://example.com/x', direction: 'out', events: [] });
+    const made = await saved(open, 'Everything', { when: { on: 'commented' }, options: { filed: false, once: true }, then: [
+      { do: 'move', state: open.states['In Progress'] }, { do: 'due', in_days: null }, { do: 'assign', how: 'if_nobody', who: [{ kind: 'actor' }] },
+      { do: 'file', template: template.id, who: [{ kind: 'user', ref: ada.id }], each: true, link: 'relates_to' }, { do: 'send', hook: out.id, text: '{title}' },
+    ] });
+    const shown = await tool(ada.token, 'get_rule', { rule: made.id });
+    assert.equal((await tool(ada.token, 'update_rule', { rule: made.id, saved_at: shown.saved_at, definition: shown.definition })).note, 'It says that already.');
+    const before = JSON.parse(stored(made.id).definition);
+    await tool(ada.token, 'update_rule', { rule: made.id, saved_at: shown.saved_at, definition: { ...shown.definition, if: [{ priority: ['high'] }] } });
+    assert.deepEqual(JSON.parse(stored(made.id).definition), { ...before, if: [{ priority: ['high'] }] });
+  });
+
+  it('hears a “no” as an answer', async () => {
+    const made = await saved(open, 'Lower', { when: { on: 'commented' }, if: [{ priority: ['high'] }], then: [{ do: 'priority', to: 'low' }] });
+    const only = [{ priority: ['high'], in_review: false }];
+    const answer = await tool(ada.token, 'update_rule', { rule: made.id, saved_at: made.saved_at, if: only });
+    assert.equal(answer.on, false);
+    assert.match(answer.says, /not in a review column/);
+    assert.deepEqual(JSON.parse(stored(made.id).definition).if, only);
+    const again = await tool(ada.token, 'update_rule', { rule: made.id, saved_at: answer.saved_at, if: [{ in_review: false, priority: ['high'] }] });
+    assert.equal(again.note, 'It says that already.', 'in whichever order');
+  });
+
   it('needs the version it was read at', async () => {
     const p = await project();
     const rule = await saved(p, 'Raced', { when: { on: 'created' }, then: [{ do: 'priority', to: 'high' }] });

@@ -232,6 +232,20 @@ export function bare(definition: RuleDefinition): RuleDefinition {
 }
 
 /**
+ * The same as one text, whoever typed it and in whatever order. Two rules say
+ * the same when these are equal: a "no" that somebody asked for counts, and an
+ * option that is off does not.
+ */
+export function wording(definition: RuleDefinition): string {
+  const sorted = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(sorted);
+    if (!value || typeof value !== 'object') return value;
+    return Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined).sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, entry]) => [key, sorted(entry)]));
+  };
+  return JSON.stringify(sorted(bare(readShape(definition, false).definition ?? definition)));
+}
+
+/**
  * The definition in this JSON, made of nothing but what is understood.
  *
  * `wrong` is the path of the first thing that is not what it should be, for
