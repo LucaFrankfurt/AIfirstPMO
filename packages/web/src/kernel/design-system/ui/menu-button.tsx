@@ -10,7 +10,7 @@ import { buttonVariants, hasText } from './button';
 import {
   Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger,
 } from './menu';
-import { isGroup, menuMatches, standingOn, stepFrom } from '../menu-search';
+import { exactFirst, isGroup, menuMatches, standingOn, stepFrom } from '../menu-search';
 import { useNarrow } from '../narrow';
 import { Input } from './field';
 import { cn } from '../cn';
@@ -317,9 +317,9 @@ function DrawerRows({ group, box, opened, onBack }: {
   const terms = useMemo(() => parseTerms(query), [query]);
   const rows = useMemo(
     () => (terms.length
-      ? group.items.filter((item) => matchesTerms(`${typeof item.label === 'string' ? item.label : ''} ${item.hint ?? ''}`, terms))
+      ? exactFirst(group.items.filter((item) => matchesTerms(`${typeof item.label === 'string' ? item.label : ''} ${item.hint ?? ''}`, terms)), query)
       : group.items),
-    [group.items, terms],
+    [group.items, terms, query],
   );
   if (!group.search) {
     return (
@@ -519,7 +519,7 @@ export function MenuButton({
    * words also stand on their own now, so "muller jorg" finds him too.
    */
   const terms = useMemo(() => parseTerms(query), [query]);
-  const filtered = useMemo(() => menuMatches(items, terms), [items, terms]);
+  const filtered = useMemo(() => exactFirst(menuMatches(items, terms), query), [items, terms, query]);
 
   /*
    * On a phone a drawer opens into the menu rather than beside it, so the menu

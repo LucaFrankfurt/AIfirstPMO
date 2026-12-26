@@ -17,7 +17,7 @@
  *
  * No React here on purpose: this is the part worth testing.
  */
-import { matchesTerms, type SearchTerm } from '@kolibri/shared';
+import { fold, matchesTerms, type SearchTerm } from '@kolibri/shared';
 
 export interface SearchableItem {
   id: string;
@@ -73,6 +73,21 @@ export const menuSize = <I>(entries: readonly Entry<I>[]): number =>
   entries.reduce((count, entry) => count + (isGroup(entry) ? entry.items.length : 1), 0);
 
 /* ------------------------------------------------------- the filter's row */
+
+/**
+ * The row that is exactly what was typed, ahead of the ones that only begin so.
+ *
+ * A word is matched from its start, which is what makes a list narrow while
+ * somebody types — and what makes `WEB-2` find `WEB-21` as well, wherever that
+ * one happens to stand. Enter takes the first row, so without this it linked the
+ * wrong task to whoever had typed the right one out in full.
+ */
+export function exactFirst<R extends { label: unknown }>(entries: readonly R[], query: string): R[] {
+  const typed = fold(query.trim());
+  if (!typed) return [...entries];
+  const exact = ({ label }: R): boolean => typeof label === 'string' && `${fold(label)} `.startsWith(`${typed} `);
+  return [...entries.filter(exact), ...entries.filter((entry) => !exact(entry))];
+}
 
 /**
  * Which row Enter would choose, or -1 for none.

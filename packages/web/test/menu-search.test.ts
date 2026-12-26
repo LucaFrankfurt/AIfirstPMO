@@ -12,7 +12,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { parseTerms } from '@kolibri/shared';
-import { isGroup, menuMatches, menuSize, standingOn, stepFrom, type Entry, type SearchableItem } from '../src/kernel/design-system/menu-search.ts';
+import { exactFirst, isGroup, menuMatches, menuSize, standingOn, stepFrom, type Entry, type SearchableItem } from '../src/kernel/design-system/menu-search.ts';
 
 const row = (id: string, label: string, hint?: string): SearchableItem => ({ id, label, hint });
 
@@ -125,6 +125,22 @@ describe('the row Enter would choose', () => {
   it('falls back when that row is gone', () => {
     assert.equal(standingOn(PEOPLE, 'alan', true), 0);
     assert.equal(standingOn(PEOPLE, 'alan', false), -1);
+  });
+});
+
+describe('the order of what a query leaves', () => {
+  const ordered = (query: string, ...labels: string[]) => ids(exactFirst(labels.map((label) => row(label, label)), query));
+
+  /** Typing a task's whole name and pressing Enter must not link another one. */
+  it('puts the row that is exactly what was typed first', () => {
+    assert.deepEqual(ordered('WEB-2', 'WEB-21 Stale label', 'WEB-20 Labels', 'WEB-2 Pricing page'),
+      ['WEB-2 Pricing page', 'WEB-21 Stale label', 'WEB-20 Labels']);
+    assert.deepEqual(ordered('jorg', 'Jörgensen', 'Jörg Müller'), ['Jörg Müller', 'Jörgensen']);
+  });
+
+  it('leaves the rest, and an untouched list, in the order they had', () => {
+    assert.deepEqual(ordered('web', 'Website', 'Webhooks', 'The web'), ['Website', 'Webhooks', 'The web']);
+    assert.deepEqual(ordered(' ', 'b', 'a'), ['b', 'a']);
   });
 });
 
