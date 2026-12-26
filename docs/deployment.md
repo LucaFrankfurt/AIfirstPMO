@@ -736,7 +736,9 @@ table in one transaction, which is what makes it possible at all while the proce
 open — and which turns out to be better in three ways besides:
 
 - **An older snapshot still restores.** Rows are copied through the columns the two databases have
-  in common, so a column added since takes its default instead of making the file unreadable.
+  in common, so a column added since takes its default instead of making the file unreadable. Then the
+  rows are given what the start of a newer server gives an older database, in the same transaction: when
+  each task came to its column, what each rule has already dealt with. No rule runs because of a restore.
 - **It is all or nothing.** A transaction lands or rolls back; there is no half-copied state.
 - **The uploads follow this instance's storage.** A snapshot taken on a disk instance restores into
   an S3 one, because the blobs are put through the storage layer rather than copied into a directory.

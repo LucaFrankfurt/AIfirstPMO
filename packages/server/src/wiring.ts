@@ -30,6 +30,7 @@ import { backfillTaskStamps } from './modules/work/stamps.ts';
 import { installNotifications } from './modules/notifications/effects.ts';
 import { installWebhookEvents } from './adapters/webhooks/effects.ts';
 import { installRuleSending } from './adapters/webhooks/rule-send.ts';
+import { onRestored } from './modules/operations/rehydrate.ts';
 import { installBackends } from './backends.ts';
 import { installPushDelivery } from './adapters/push/delivery.ts';
 import { installTelegramDelivery } from './adapters/telegram/delivery.ts';
@@ -41,6 +42,7 @@ import { installMailAuthProviders } from './adapters/oauth/mailbox.ts';
 import { installTelegramChores } from './adapters/telegram/chores.ts';
 import { installWebhookChores } from './adapters/webhooks/chores.ts';
 import { onEntity } from './kernel/write-path/repo.ts';
+import { tx } from './kernel/platform/db/index.ts';
 import { onSettingsChange } from './kernel/platform/settings.ts';
 import { releaseSenderSuppressions, startMailWorker, stopMailWorker } from './adapters/mail/mail.ts';
 import { reloadTelegram } from './adapters/telegram/telegram.ts';
@@ -132,33 +134,47 @@ export function installEffects(): void {
     shareRules, webhookRules, supportRules, dashboardRules, ruleRules,
   ]) onEntity(rule);
 
-  /*
-   * Not effects, and here because this is the one thing every entry point that
-   * can write already calls exactly once. A workspace made before environments
-   * or page statuses existed gets the same rows a new one is seeded with; one
-   * that already has any is left alone.
-   */
-  backfillEnvironments();
-  backfillPageStatuses();
-  backfillPageTypes();
-  // Each product's count over all its linked work — for links made before the
-  // server kept one, and as the net under `workCountRules`. Writes only what moved.
-  backfillWorkCounts();
-  // A date for the rungs set before the server kept one, from the stamp of the
-  // write that set them — so "since when" and the roadmap's rule can read it.
-  backfillStageStamps();
-  // When each task came to its column and was last touched, for the ones from
-  // before that was kept — before the rules, whose log it reads one thing from.
-  backfillTaskStamps();
-  upgradeRules();
-  // Pages that were given the column's default key instead of a place; see `order.ts`.
-  untiePageOrder();
-  // A widget's signing key, stored as typed before keys were sealed.
-  sealWidgetSecrets();
-  // Hooks whose whole address is still on members' devices, from before only
-  // administrators were sent it.
-  resendHookAddresses();
-  // Addresses put on the suppression list for a wrong password or key, before
-  // a failure said whose it was — and a password an old SMTP error carried.
-  releaseSenderSuppressions();
+  // Not effects, and here because this is the one thing every entry point that
+  // can write already calls exactly once.
+  bringUpToDate();
+  onRestored(bringUpToDate);
+}
+
+/**
+ * What a database written by an older version is given, at a start and again
+ * for the rows a restore brings in — one list, so that the second cannot miss
+ * what the first was taught.
+ *
+ * A workspace made before environments or page statuses existed gets the same
+ * rows a new one is seeded with; one that already has any is left alone. Every
+ * step asks the rows and not the instance whether it is needed, so running all
+ * of them again changes nothing. In one transaction: a start that is cut short
+ * has done none of it, and the next one begins again.
+ */
+function bringUpToDate(): void {
+  tx(() => {
+    backfillEnvironments();
+    backfillPageStatuses();
+    backfillPageTypes();
+    // Each product's count over all its linked work — for links made before the
+    // server kept one, and as the net under `workCountRules`. Writes only what moved.
+    backfillWorkCounts();
+    // A date for the rungs set before the server kept one, from the stamp of the
+    // write that set them — so "since when" and the roadmap's rule can read it.
+    backfillStageStamps();
+    // When each task came to its column and was last touched, for the ones from
+    // before that was kept — before the rules, whose log it reads one thing from.
+    backfillTaskStamps();
+    upgradeRules();
+    // Pages that were given the column's default key instead of a place; see `order.ts`.
+    untiePageOrder();
+    // A widget's signing key, stored as typed before keys were sealed.
+    sealWidgetSecrets();
+    // Hooks whose whole address is still on members' devices, from before only
+    // administrators were sent it.
+    resendHookAddresses();
+    // Addresses put on the suppression list for a wrong password or key, before
+    // a failure said whose it was — and a password an old SMTP error carried.
+    releaseSenderSuppressions();
+  });
 }

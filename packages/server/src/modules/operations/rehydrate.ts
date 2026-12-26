@@ -15,7 +15,9 @@
  *
  *   - **An older snapshot still restores.** Rows are copied through the
  *     columns the two databases have *in common*, so a column added since is
- *     left at its default rather than making the whole file unreadable.
+ *     left at its default rather than making the whole file unreadable. What a
+ *     default cannot say, the start of the server works out for a database it
+ *     has just been given: the same steps run here. See `onRestored`.
  *   - **It is all or nothing.** A transaction either lands or rolls back; a
  *     half-copied file is a thing somebody discovers later.
  *   - **The uploads follow the instance's own storage.** A snapshot taken on a
@@ -37,7 +39,7 @@
 import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { db, all, pluck, run, tx, type Row } from '../../kernel/platform/db/index.ts';
+import { db, all, pluck, run, settleOldRows, tx, type Row } from '../../kernel/platform/db/index.ts';
 import { env } from '../../kernel/platform/env.ts';
 import { applySettings, keepOwnSettings, storedSettings } from '../../kernel/platform/settings.ts';
 import { take } from './backups.ts';
@@ -79,6 +81,22 @@ const tablesIn = (schema: string): string[] =>
 
 const columnsOf = (schema: string, table: string): string[] =>
   (db.prepare(`PRAGMA ${schema}.table_info(${table})`).all() as { name: string }[]).map((column) => column.name);
+
+const steps: (() => void)[] = [];
+
+/**
+ * What a database from an older version is given before anything works with it.
+ *
+ * The start of the server does these for the file it opens. The rows a restore
+ * brings in meet a server that started long ago, and without this it went on
+ * with tasks that had no dates and rules that remembered nothing: the next
+ * sweep took every deadline there had ever been for one that had just come.
+ *
+ * @port what the rows of a restored snapshot are given, as at a start
+ */
+export function onRestored(step: () => void): void {
+  if (!steps.includes(step)) steps.push(step);
+}
 
 /** Whether this instance has anything somebody would miss. */
 export function isUnused(): boolean {
@@ -178,6 +196,10 @@ export function rehydrate(dir: string, options: { safetyBackup?: boolean } = {})
       // Inside the transaction, so a restore never lands without them: the
       // bucket somebody typed in to restore *from* is among what they keep.
       report.settingsKept = keepOwnSettings(ownSettings);
+      // Inside it as well: nothing may find these rows as an older version left
+      // them, and one that cannot be brought along is not restored at all.
+      settleOldRows();
+      for (const step of steps) step();
     });
   } finally {
     detach();

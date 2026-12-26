@@ -413,32 +413,6 @@ db.exec(`
   SELECT kind, ref_id, rowid FROM search_index
    WHERE NOT EXISTS (SELECT 1 FROM search_refs) AND EXISTS (SELECT 1 FROM search_index)`);
 
-/*
- * `attachments.checksum`, filled in for the rows that pre-date it being used.
- *
- * The column has existed since the table was written and nothing ever wrote
- * it. `canSeeFile` now joins on it to decide who may fetch a blob, so an
- * instance whose attachments all carry `NULL` would answer that question with
- * "nobody has attached this" for every file it already holds — which is the
- * old, open behaviour, silently.
- *
- * `url` is the source because on every row this can apply to it was written by
- * `storeFile` as `/files/<hash>/<name>`, and the sixty-four hex characters
- * between the two slashes *are* the checksum. The pattern is deliberately
- * exact: a row whose URL is anything else — a hand-written one, an import —
- * keeps `NULL` and grants nothing, which is the safe direction to be wrong in.
- *
- * `substr` rather than a regex because SQLite has no regex; the `GLOB` fixes
- * the shape and the length fixes the rest.
- */
-db.exec(`
-  UPDATE attachments
-     SET checksum = substr(url, 8, 64)
-   WHERE checksum IS NULL
-     AND url GLOB '/files/[0-9a-f]*'
-     AND substr(url, 72, 1) = '/'
-     AND substr(url, 8, 64) GLOB '[0-9a-f][0-9a-f]*'
-     AND length(replace(substr(url, 8, 64), '/', '')) = 64`);
 db.exec(`CREATE INDEX IF NOT EXISTS attachments_checksum ON attachments (checksum)`);
 
 /**
@@ -543,10 +517,45 @@ if (rebuilt) {
   // Dropping a table takes its indexes with it. The schema is `IF NOT EXISTS`
   // throughout, so running it again puts those back and changes nothing else.
   db.exec(readFileSync(join(here, 'schema.sql'), 'utf8'));
-  // And a conversation written before any of this belongs outside a workspace
-  // now, along with what was said in it — otherwise the same instance would
-  // hold two kinds of direct message and only the new ones would work.
+}
+
+/**
+ * What rows written by an older version are missing, beyond a column.
+ *
+ * A function rather than statements that run once here, because a restore puts
+ * rows from an older version into a process that has long since started: it asks
+ * for this again. Idempotent, and nothing on a database that has had it.
+ *
+ * `attachments.checksum`, for the rows that pre-date it being used. The column
+ * has existed since the table was written and nothing ever wrote it.
+ * `canSeeFile` now joins on it to decide who may fetch a blob, so an
+ * instance whose attachments all carry `NULL` would answer that question with
+ * "nobody has attached this" for every file it already holds — which is the
+ * old, open behaviour, silently.
+ *
+ * `url` is the source because on every row this can apply to it was written by
+ * `storeFile` as `/files/<hash>/<name>`, and the sixty-four hex characters
+ * between the two slashes *are* the checksum. The pattern is deliberately
+ * exact: a row whose URL is anything else — a hand-written one, an import —
+ * keeps `NULL` and grants nothing, which is the safe direction to be wrong in.
+ *
+ * `substr` rather than a regex because SQLite has no regex; the `GLOB` fixes
+ * the shape and the length fixes the rest.
+ *
+ * And a conversation written before a direct one belonged to nobody's workspace
+ * belongs outside one now, along with what was said in it — otherwise the same
+ * instance would hold two kinds of direct message and only the new ones would
+ * work.
+ */
+export function settleOldRows(): void {
   db.exec(`
+    UPDATE attachments
+       SET checksum = substr(url, 8, 64)
+     WHERE checksum IS NULL
+       AND url GLOB '/files/[0-9a-f]*'
+       AND substr(url, 72, 1) = '/'
+       AND substr(url, 8, 64) GLOB '[0-9a-f][0-9a-f]*'
+       AND length(replace(substr(url, 8, 64), '/', '')) = 64;
     UPDATE channels SET workspace_id = NULL WHERE kind = 'direct' AND workspace_id IS NOT NULL;
     UPDATE messages SET workspace_id = NULL
      WHERE workspace_id IS NOT NULL
@@ -556,6 +565,7 @@ if (rebuilt) {
        AND channel_id IN (SELECT id FROM channels WHERE kind = 'direct');
   `);
 }
+settleOldRows();
 
 /**
  * Work item types, removed.
