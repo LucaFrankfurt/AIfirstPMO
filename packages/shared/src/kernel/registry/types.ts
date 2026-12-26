@@ -2892,8 +2892,8 @@ export interface Purge extends Base {
   workspace_id: ID;
   entity: EntityName;
   row_id: ID;
-  /** `manual` if somebody pressed the button, `retention` if the clock did. */
-  reason: 'manual' | 'retention';
+  /** `manual` if somebody pressed the button, `retention` if the clock did, `role` if it is only gone for whoever is told. */
+  reason: 'manual' | 'retention' | 'role';
 }
 
 /* ---------------------------------------------------------------- support */

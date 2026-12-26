@@ -171,6 +171,13 @@ that widens visibility owes the same. So does anything that *narrows* what is in
 address is sent whole to admins and as its host to everybody else, and a change of role restamps the
 workspace's hooks, or a former admin's device would keep the address it had.
 
+Some rows reach a device because of a role: rates go to administrators, and meetings, incidents, reports
+from outside and the vault's labels to members and not to guests. A change of role restamps all of them,
+and so does another floor on an environment the labels in it. To somebody a restamped row is no longer
+for, it goes out as a `purge` with the reason `role`, which names the row and says nothing else, and the
+device drops its copy. `BY_ROLE` in `kernel/sync/by-role.ts` is the list, and what a new kind of row
+with a role in its pull filter has to be added to.
+
 ## Push: idempotent by construction
 
 Mutations have client-generated UUIDs. The server records applied ids in `applied_mutations` and

@@ -32,6 +32,7 @@ import { ENVIRONMENT_ROLES, type EnvironmentRole, type WorkspaceRole } from '@ko
 import { get, type Row } from '../../../kernel/platform/db/index.ts';
 import { badRequest, forbidden } from '../../../kernel/platform/http.ts';
 import { hasRole } from '../../../kernel/identity/auth.ts';
+import { resendRows } from '../../../kernel/sync/by-role.ts';
 import { type EntityRule, type WriteOpts } from '../../../kernel/write-path/repo.ts';
 
 const ROLES = new Set<string>(ENVIRONMENT_ROLES);
@@ -225,5 +226,10 @@ export const environmentRules = {
         + 'so a machine asking for one gets an answer rather than a choice.',
       );
     }
+  },
+
+  /** Another floor is another set of devices that may hold the names of what is in it, and none of those rows has moved. */
+  effects(entity, row, before) {
+    if (entity === 'environment' && before && before.min_role !== row.min_role) resendRows('secret', 'environment_id', String(row.id));
   },
 } satisfies EntityRule;

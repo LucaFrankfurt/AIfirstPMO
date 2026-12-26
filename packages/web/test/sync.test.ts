@@ -22,6 +22,8 @@ import { directFetch, installBrowser, net, settle } from './browser.ts';
 installBrowser();
 
 const { server } = await import('../../server/src/index.ts');
+const { writeEntity } = await import('../../server/src/kernel/write-path/repo.ts');
+const { serverClock } = await import('../../server/src/kernel/write-path/bootstrap.ts');
 const store = await import('../src/kernel/sync/store');
 const sync = await import('../src/kernel/sync/sync');
 const mutations = await import('../src/kernel/sync/mutations');
@@ -323,6 +325,22 @@ describe('a mirror an older app writes into as well', () => {
     assert.match(pulled[0], /since=0&/);
     // Once: what came down then is whole, and the next start goes on from there.
     assert.doesNotMatch((await again('beside=2'))[0], /since=0&/);
+  });
+});
+
+describe('a role that changes while the app is in use', () => {
+  it('takes what a guest is not sent off the screen and off the disk, and brings it back', async () => {
+    const meeting = await otherDevice(`/api/workspaces/${workspaceId}/meetings`, { title: 'Weekly', starts_at: Date.now() });
+    await sync.pull();
+    const own = store.list('member', (row) => row.user_id === userId)[0];
+    const become = async (role: string) => {
+      writeEntity('member', own.id, { role }, { workspaceId, actorId: userId, hlc: serverClock.now(), system: true });
+      await sync.pull();
+      const saved = (await idb.readAll('meeting')).map((row: { id: string }) => row.id);
+      return [store.byId('meeting', meeting.id)?.title, saved.includes(meeting.id)];
+    };
+    assert.deepEqual(await become('guest'), [undefined, false]);
+    assert.deepEqual(await become('owner'), ['Weekly', true]);
   });
 });
 

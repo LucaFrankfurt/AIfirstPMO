@@ -24,6 +24,7 @@ import { hasRole, requireAuth, requireWorkspace, type Auth } from '../../identit
 import { badRequest, forbidden, HttpError, notFound, readJson, type Ctx, type Router } from '../../platform/http.ts';
 import { canSeeProject, mayPointAt, serializeFor, visiblePageSql, visibleProjectsSql, visibleTaskSql, writeEntity, type Cause, type WriteResult } from '../../write-path/repo.ts';
 import { serverClock } from '../../write-path/bootstrap.ts';
+import { BY_ROLE, type ByRole } from '../by-role.ts';
 import { subscribe, subscribeUser, type BusEvent } from '../../platform/bus.ts';
 import { snapshot, subscribePresence, touch, visiblePeople } from '../../../modules/chat/presence.ts';
 import { tellUnheard } from '../../../modules/notifications/effects.ts';
@@ -71,6 +72,24 @@ const IS_MEMBER = `
   EXISTS (SELECT 1 FROM workspace_members wm
            WHERE wm.workspace_id = ?1 AND wm.user_id = ?2
              AND wm.role IN ('owner', 'admin', 'member') AND wm.deleted_at IS NULL)`;
+
+/** What `BY_ROLE` asks, in SQL: whether the caller's role lets a row of this kind onto their device. */
+const ROLE_CLAUSE: Record<ByRole, (table: string) => string> = {
+  rate: () => IS_ADMIN,
+  intake: () => IS_MEMBER,
+  meeting: () => IS_MEMBER,
+  agendaItem: () => IS_MEMBER,
+  application: () => IS_MEMBER,
+  incident: () => IS_MEMBER,
+  incidentUpdate: () => IS_MEMBER,
+  /* The environment's floor is the second half, and it is why a device
+     belonging to a member does not mirror the names of what is kept in an
+     admin-only production. It reads the rank out of `workspace_members`
+     itself rather than taking one passed in — see `openEnvironmentSql`,
+     which is the same rule the two read routes ask as a function. */
+  secret: (table) => `${IS_MEMBER} ${openEnvironmentSql(table, '?2')}`,
+  attachment: (table) => `(COALESCE(${table}.subject_kind, '') <> 'incident' OR ${IS_MEMBER})`,
+};
 
 /*
  * Read from `repo.ts` rather than written here, because REST asks the same
@@ -151,7 +170,7 @@ function filterFor(entity: EntityName, table: string = ENTITIES[entity].table): 
     // guests. It holds the address of whoever sent it and what they were written
     // back, and the form told them that only the team sees it.
     case 'intake':
-      return `AND ${table}.project_id IN (${VISIBLE_PROJECTS}) AND ${IS_MEMBER}`;
+      return `AND ${table}.project_id IN (${VISIBLE_PROJECTS}) AND ${ROLE_CLAUSE.intake(table)}`;
     case 'widget':
       // Support follows its project for the same reason intake does.
     case 'task':
@@ -291,7 +310,7 @@ function filterFor(entity: EntityName, table: string = ENTITIES[entity].table): 
      * would leave it sitting in the guest's IndexedDB.
      */
     case 'meeting':
-      return `AND ${IS_MEMBER}`;
+      return `AND ${ROLE_CLAUSE.meeting(table)}`;
     /*
      * An incident goes to the members of the workspace, and not to its guests.
      *
@@ -304,15 +323,15 @@ function filterFor(entity: EntityName, table: string = ENTITIES[entity].table): 
      */
     case 'application':
     case 'incident':
-      return `AND ${IS_MEMBER}`;
+      return `AND ${ROLE_CLAUSE[entity](table)}`;
     /* A timeline line inherits its incident's answer, `deleted_at` included. */
     case 'incidentUpdate':
-      return `AND ${IS_MEMBER}
+      return `AND ${ROLE_CLAUSE.incidentUpdate(table)}
               AND EXISTS (SELECT 1 FROM incidents i
                            WHERE i.id = ${table}.incident_id AND i.deleted_at IS NULL)`;
     /* A point inherits its meeting's answer, `deleted_at` included. */
     case 'agendaItem':
-      return `AND ${IS_MEMBER}
+      return `AND ${ROLE_CLAUSE.agendaItem(table)}
               AND EXISTS (SELECT 1 FROM meetings m
                            WHERE m.id = ${table}.meeting_id AND m.deleted_at IS NULL)`;
     /*
@@ -330,7 +349,7 @@ function filterFor(entity: EntityName, table: string = ENTITIES[entity].table): 
      * cost columns are empty rather than wrong.
      */
     case 'rate':
-      return `AND ${IS_ADMIN}`;
+      return `AND ${ROLE_CLAUSE.rate(table)}`;
     /*
      * A move tied to a project follows that project, the way everything else
      * tied to one does. Written here as well as in the REST list because the
@@ -372,15 +391,9 @@ function filterFor(entity: EntityName, table: string = ENTITIES[entity].table): 
      * yields a list of names.
      */
     case 'secret':
-      /* The environment's floor is the third clause, and it is why a device
-         belonging to a member does not mirror the names of what is kept in an
-         admin-only production. It reads the rank out of `workspace_members`
-         itself rather than taking one passed in — see `openEnvironmentSql`,
-         which is the same rule the two read routes ask as a function. */
-      return `AND ${IS_MEMBER}
+      return `AND ${ROLE_CLAUSE.secret(table)}
               AND (${table}.project_id IS NULL OR ${table}.project_id IN (${VISIBLE_PROJECTS}))
-              AND (${table}.access <> 'private' OR ${table}.created_by = ?2)
-              ${openEnvironmentSql(table, '?2')}`;
+              AND (${table}.access <> 'private' OR ${table}.created_by = ?2)`;
     // A conversation is visible when it is not private, or when the person is
     // named in it. A channel tied to a project follows that project as well:
     // an open channel inside a project people cannot see is still not theirs.
@@ -525,6 +538,20 @@ function workspaceClause(entity: EntityName, table: string): string {
 }
 
 /**
+ * A row the reader's role does not reach, as the word that it is gone.
+ *
+ * Said of every such row that moves, because the pull cannot know which of them
+ * this device was sent while its owner's role was another one. It is what a
+ * device is told of a row emptied out of the trash, so an app from before this
+ * drops it as well, and it names the row by its id and nothing else. Stored
+ * nowhere: with the role that changes back, the row itself is sent again.
+ */
+const takenBack = (entity: ByRole, row: Row): Row => ({
+  id: `${entity}:${row.id}`, workspace_id: row.workspace_id, entity, row_id: row.id, reason: 'role',
+  created_at: row.updated_at, updated_at: row.updated_at, seq: row.seq,
+});
+
+/**
  * What moved between two cursors, a page at a time.
  *
  * A page ends between two `seq`s and never inside one. The client goes on
@@ -536,26 +563,29 @@ function fetchChanges(scope: Scope, since: number, upto: number): { changes: Cha
   const raw = new Map<EntityName, Row[]>();
   let cursor = upto;
 
-  for (const entity of SYNCED) {
+  const page = (entity: EntityName, filter: string): Row[] => {
     const table = ENTITIES[entity].table;
     const ws = workspaceClause(entity, table);
     const read = (to: number, limit: number) => all<Row>(
       `SELECT ${table}.* FROM ${table}
-        WHERE ${table}.seq > ?3 AND ${table}.seq <= ?4 ${ws} ${filterFor(entity)}
+        WHERE ${table}.seq > ?3 AND ${table}.seq <= ?4 ${ws} ${filter}
         ORDER BY ${table}.seq LIMIT ?5`,
       scope.workspaceId, scope.userId, since, to, limit,
     );
-    let rows = read(upto, PAGE_SIZE + 1);
-    if (rows.length > PAGE_SIZE) {
-      // This entity is behind: stop the whole pull at its last complete seq so
-      // the client can simply ask again from the returned cursor.
-      const next = Number(rows[PAGE_SIZE].seq);
-      const whole = rows.filter((row) => Number(row.seq) < next);
-      rows = whole.length ? whole : read(next, -1);
-      cursor = Math.min(cursor, Number(rows[rows.length - 1].seq));
-    }
-    raw.set(entity, rows);
-  }
+    const rows = read(upto, PAGE_SIZE + 1);
+    if (rows.length <= PAGE_SIZE) return rows;
+    // This entity is behind: stop the whole pull at its last complete seq so
+    // the client can simply ask again from the returned cursor.
+    const next = Number(rows[PAGE_SIZE].seq);
+    const before = rows.filter((row) => Number(row.seq) < next);
+    const whole = before.length ? before : read(next, -1);
+    cursor = Math.min(cursor, Number(whole[whole.length - 1].seq));
+    return whole;
+  };
+  for (const entity of SYNCED) raw.set(entity, page(entity, filterFor(entity)));
+  // A device that begins now holds nothing that could be taken back from it.
+  if (since) raw.get('purge')!.push(...(Object.keys(BY_ROLE) as ByRole[]).flatMap((entity) =>
+    page(entity, `AND NOT (${ROLE_CLAUSE[entity](ENTITIES[entity].table)})`).map((row) => takenBack(entity, row))));
 
   const changes: ChangeSet = {};
   for (const [entity, rows] of raw) {

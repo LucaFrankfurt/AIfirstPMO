@@ -53,6 +53,7 @@ import { releaseSenderSuppressions, startMailWorker, stopMailWorker } from './ad
 import { reloadTelegram } from './adapters/telegram/telegram.ts';
 import { budgetRules } from './modules/budgets/rules/budgets.ts';
 import { productRules } from './modules/products/rules/products.ts';
+import { byRoleRules } from './kernel/sync/by-role.ts';
 import { dashboardRules } from './kernel/identity/dashboard.ts';
 import { backfillWorkCounts, workCountRules } from './modules/products/roadmap-world.ts';
 import { installRoadmapNotices } from './modules/products/roadmap-notices.ts';
@@ -147,7 +148,7 @@ export function installEffects(): void {
     workRules, pageRules, chatRules, planningRules, labelRules,
     budgetRules, productRules, workCountRules, rateRules, kpiRules, landscapeRules,
     mailRules, secretRules, environmentRules, decisionRules, meetingRules, incidentRules, artboardRules,
-    shareRules, webhookRules, supportRules, dashboardRules, ruleRules,
+    shareRules, webhookRules, supportRules, dashboardRules, ruleRules, byRoleRules,
   ]) onEntity(rule);
 
   // Not effects, and here because this is the one thing every entry point that
