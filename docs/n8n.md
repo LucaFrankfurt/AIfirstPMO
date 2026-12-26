@@ -11,7 +11,7 @@ instance does, `docs/api.md` is the reference and this is the tutorial.
 
 Add an n8n **Webhook** node, set its **HTTP Method** to `POST` — the default is `GET`, and a hook
 posts — then copy its *production* URL and make an outgoing hook with it. In the app that is
-*Settings → Data → Outgoing webhooks*; over the API:
+*Settings → Automation → Outgoing webhooks*; over the API:
 
 ```bash
 curl -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
@@ -57,8 +57,8 @@ That is the one setting this integration needs, and it is off by default on purp
 ### Checking the signature
 
 Every call carries `x-kolibri-signature: sha256=<hex>` — an HMAC-SHA256 of the exact bytes, with the
-hook's secret. Reveal and copy it under the hook in *Settings → Data* (or `GET /api/webhooks/:id/secret`,
-admin only) and keep it in n8n's credentials or environment. It is made when the hook is created and
+hook's secret. Reveal and copy it under the hook in *Settings → Automation* (or
+`GET /api/webhooks/:id/secret`, admin only) and keep it in n8n's credentials or environment. It is made when the hook is created and
 changes only when somebody presses *Renew* beside it, so editing the hook does not invalidate what n8n
 has.
 
@@ -99,16 +99,16 @@ already done the work is the ordinary case. Every attempt of one delivery carrie
 `x-kolibri-delivery` header, so the way to be safe is to key on it: a Redis/`Remove Duplicates`
 node, or an "already seen" check in whatever the workflow writes to.
 
-If it ran out of attempts anyway, the log is under the hook in *Settings → Data*, and
+If it ran out of attempts anyway, the log is under the hook in *Settings → Automation*, and
 *Send again* replays the event as it was recorded.
 
 ## A rule sends to n8n, and n8n answers
 
 A hook with events ticked tells n8n everything of that kind. For one thing under one condition, make a
-rule instead (*Settings → Templates & rules*) whose step is *Send it to another system*: the hook needs no
+rule instead (*Settings → Automation*) whose step is *Send it to another system*: the hook needs no
 events ticked for it. The body is `{ "event": "rule.sent", "data": { "rule", "text", "task", "vars" } }`.
 
-For the way back, create an incoming address under *Settings → Data* and a rule that starts when
+For the way back, create an incoming address under *Settings → Automation* and a rule that starts when
 another system calls it. Let the flow post there once: the rule's editor then lists the fields of that
 call, and you choose which one names the task. That needs no API token in n8n, and what the flow may
 do here is what the rule says.

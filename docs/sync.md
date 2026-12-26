@@ -199,6 +199,15 @@ to write, and an undo puts them back by its own trail. The device does the same 
 queueing it, so the lists to clear up from are right on a train too; the answer, when it comes, replaces
 the guess.
 
+**One kind of entry is no edit.** A button pressed without a connection changes the task on the device,
+and what only the server can do, a message, a new task, a call, stands behind those edits as a mutation
+with a `press` and an empty `patch`: the button, the task, the steps that are left, the answers, and in
+`after` the ids of the edits it belongs to. The server carries it out in the same transaction that
+remembers its id, so it happens once like everything else here. It is refused with the edit it belongs
+to, and when the button has been changed or switched off since. The app sends the same id with a press it
+hands over directly, so one whose answer was lost on the way can be queued without being done twice.
+An edit a press waits for is not coalesced away. See [`automation.md`](automation.md#buttons).
+
 ## Failure handling
 
 | Situation | Behaviour |

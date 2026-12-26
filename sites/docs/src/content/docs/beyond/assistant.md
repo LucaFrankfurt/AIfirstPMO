@@ -106,7 +106,7 @@ Describe what you want, *"when something has been in review for three days, tell
 and it writes the [rule](/automation/rules/), says it back as a sentence and tries it on one of your tasks.
 
 It cannot switch it on. Whatever an assistant writes is saved off, and the list under *Settings →
-Templates & rules* says *Drafted by an assistant, not on yet*. Read the sentence and switch it on
+Automation* says *Drafted by an assistant, not on yet*. Read the sentence and switch it on
 yourself. The same goes for a rule that was already running: once an assistant has changed what it says,
 it waits for you again.
 

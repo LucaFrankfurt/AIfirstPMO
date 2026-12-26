@@ -5,7 +5,7 @@ sidebar:
   order: 3
 ---
 
-*Settings → Templates & rules*, or the settings of a project.
+*Settings → Automation*, or the settings of a project.
 
 A **rule** does something by itself when something happens. A **button** does the same when somebody
 presses it. Every member can write both.
@@ -57,8 +57,11 @@ says so.
 A button can ask something first. *Accept* asks who takes it, moves the task to where it gets built and
 puts them on it. *Reject* asks for the reason, writes it down as a comment and closes the task.
 
+With a task open, ⌘K and the button's name presses it as well.
+
 You are the one who presses it, so it can do what you can do and no more. What it changes on the task can
-be undone, and works without a connection. A message it has sent cannot be taken back.
+be undone, and works without a connection. A message or a new task then waits on your device and goes out
+once you are back. A message it has sent cannot be taken back.
 
 ## Names in a text
 
@@ -81,7 +84,7 @@ Open **Log** in its menu. Every run is there, also the ones that did nothing, wi
 
 | It says | It means |
 |---|---|
-| *did not fit* | The task did not meet a condition, and it says which |
+| *did not fit: only if …* | The task did not meet a condition: what was asked for, and what the task had |
 | *nobody to give it to* | Nobody it names is there, or can open the project |
 | *once per task, and it had run before* | *Only once for each task* is on |
 | *a rule created this task* | This rule creates tasks, and leaves alone the ones a rule created |
@@ -112,7 +115,8 @@ from now on unless you say so, or a new rule about overdue work would write to e
 ## For every project
 
 A rule can apply to one project or to all of them. For all of them, a column means the column of that name
-in each project, and a project that has none is left alone. Such a rule is changed by whoever wrote it, or
+in each project, and a project that has none is left alone. The editor names those projects. To mean the
+same thing everywhere, choose the column by its kind instead: *the first column that counts as finished*. Such a rule is changed by whoever wrote it, or
 by an administrator.
 
 A **private project** is left out until somebody in it lets the rule in, in the project's settings. When the
@@ -124,8 +128,8 @@ An administrator can let other systems set a rule off, and send something out fr
 
 - **A pull request** that names a task, `WEB-42` in its title, its text or its branch, is about that task.
   *When it is merged, move it to Done* is the usual one.
-- **A call.** Under **Settings → Data**, make an incoming address and give it to the other system. When its
-  first call has arrived, start a rule with *Another system calls*. The editor shows what came in; point at
+- **A call.** Under **Settings → Automation**, below the rules, make an incoming address and give it to the other system. When its
+  first call has arrived, start a rule with *Another system sends a call*. The editor shows what came in; point at
   the fields that matter, and say which one tells what it is about. An alert then files one task, brings it
   up to date while it goes on, and finishes it when it is over.
 - **Sending** is a step like any other: *send it to another system*, to Slack, Discord or an address of

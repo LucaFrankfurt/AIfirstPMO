@@ -876,7 +876,8 @@ not on yet*. It is decided in `saveRule` by the door the save came through, not 
 
 **Names go where ids go.** `"states": ["In Review"]`, `"who": ["lead", "Lin", "team:Design"]`. They are
 looked up among what the token's owner may open, and what they may not open is answered like what does
-not exist, word for word.
+not exist, word for word. A step that moves a task takes a kind of column as well, `"group": "completed"`,
+which is what a rule for every project should say where the projects name their columns differently.
 
 **What cannot work is refused whole, with all of it said at once**: a field the trigger does not have, a
 step that cannot follow it, a name in a text nothing fills, a column that is not there with the ones that

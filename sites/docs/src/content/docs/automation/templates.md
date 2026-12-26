@@ -5,7 +5,7 @@ sidebar:
   order: 1
 ---
 
-*Settings → Templates & rules.* A template is a task you wrote once and file repeatedly.
+*Settings → Automation.* A template is a task you wrote once and file repeatedly.
 
 ## What it holds
 
@@ -24,7 +24,7 @@ them. They belong to whoever the task goes to.
 
 ## Three ways to file one
 
-**By hand** — from *Settings → Templates & rules*, or from the template picker in the quick-add
+**By hand** — from *Settings → Automation*, or from the template picker in the quick-add
 sheet.
 
 **By a rule** — see [rules and buttons](/automation/rules/). The step *Create a task from a template*
@@ -50,7 +50,7 @@ so a project without one is left alone. A private project gets a rule of its own
 for the whole workspace stops at its door.
 
 Workspaces from before had one rule per project. Where several of them say exactly the same,
-*Settings → Templates & rules* offers an administrator to replace them with one. It shows what the
+*Settings → Automation* offers an administrator to replace them with one. It shows what the
 one says and which projects it leaves out, and it switches nothing on that was off.
 
 ## Filed by hand, placeholders stay visible

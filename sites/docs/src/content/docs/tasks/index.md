@@ -50,7 +50,7 @@ The full table, including the relative offsets and what happens over MCP, is in
 
 ## The other five ways
 
-**From a template.** *Settings → Templates & rules*, or the template picker in the quick-add
+**From a template.** *Settings → Automation*, or the template picker in the quick-add
 sheet. A template is a task written in advance: title, description, priority and a checklist. See
 [task templates](/automation/templates/).
 

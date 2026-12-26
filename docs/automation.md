@@ -7,8 +7,9 @@ when it has waited too long.
 - A **button** does them when somebody presses it, on one task or on everything they have selected.
 - A **template** is a task written once. A rule can file one, and so can a person.
 
-All three are under **Settings → Templates & rules**; a project's own are in its settings too, and the
-search palette (⌘K) finds each of them by name. Every member can write them. A button and a
+All three are under **Settings → Automation**, with the webhooks a rule is set off by or sends out on
+below them; a project's own are in its settings too. The search palette (⌘K) finds each of them by name,
+and with a task open it presses a button on that task. Every member can write them. A button and a
 rule are the same thing with a different beginning, so nearly everything below is about both.
 
 ## What a rule says
@@ -50,6 +51,11 @@ In a rule for every project a column stands for its name. "To Be Reviewed" was p
 and means the column called the same in the next; a project without one is left alone. The definition
 keeps the names it was saved with, so that still holds after the project it was picked in is gone.
 
+A step that moves a task can name a kind of column too: *the first column for finished work*, whatever
+each project calls it. Projects name their columns in the language of whoever made them, so "Done" is
+soon beside "Erledigt", and what is suggested for every project says it this way. Where a step names a
+column that some projects do not have, the editor says which.
+
 The moments of other areas carry `{title}`, `{url}`, `{actor}` and `{details}`, which is the new status
 for a page and what came first in a vote. A vote is over when somebody closes it or when its deadline
 has passed; the second is noticed by the hourly look. Whatever is in this row, an outgoing webhook can
@@ -85,8 +91,9 @@ rule is for is said in its *when*.
 | **Write** | a comment · a new task from a template · a new task written in the rule |
 | **Other systems** | send it out over a connection |
 
-A move into another project lands in the column the step names; without one, in the column that project
-has set for its arrivals; without that, in the one that matches the column it left. Sub-tasks that go
+A move into another project lands in the column the step names, or the first of the kind it names;
+without either, in the column that project has set for its arrivals; without that, in the one that
+matches the column it left. Sub-tasks that go
 with it always go to the matching column.
 
 A column can ask for something before a task comes in, somebody on it, a due date, an estimate, and
@@ -96,7 +103,9 @@ stand.
 
 Steps run in order and each sees what the one before it did. One that comes to nothing, because the
 column does not exist there or somebody is on it already, is skipped and says so in the log; the others
-go on.
+go on. A run that did less than it was there for has a mark of its own in the log, neither the one for
+done nor the one for nothing, and a button says it right after the press. *If nobody is on it*, on a task
+somebody has, is not less: that is the step as it was written.
 
 *Ask for a review* takes the first of the people named who did not do the work.
 
@@ -134,14 +143,21 @@ name stays as it is written, so a gap is visible rather than a hole.
 
 A button appears on every task its conditions fit, and over a selection when it fits all of it. It can
 ask up to three things first, a person, a day or a line of text, and its steps
-use the answers.
+use the answers. A question somebody may leave open and does is written as "not said", so the sentence
+around it stays one.
 
 Pressing one is **somebody deciding**. It acts as that person, with their rights and every check in
 force, where a rule acts on its own authority. And what it does to the task itself is ordinary local
 editing: the browser plans it with the same `planSteps` the server would use, so it is on the screen at
-once, works on a train, and can be undone. Only a button that does something a browser cannot, tell
-somebody, file a task, send something out, goes to the server and needs a connection. The button says
-so when there is none.
+once, works on a train, and can be undone. A button that also does something a browser cannot, tell
+somebody, file a task, send something out, goes to the server whole while there is a connection.
+
+Without one it is parted. What it does to the task happens at once, and the rest stands in the queue
+behind it as one entry, which the server carries out **once** when the device is back, however often it
+is sent. The buttons say so while the connection is away, and the line after the press says it again.
+Until then *Undo* takes both back. The rest is not done when the change it belongs to is refused, or when
+somebody has changed the button or switched it off in the meantime: then it is listed with the changes
+that were not saved, and why.
 
 ## Why rules may move tasks
 
@@ -181,7 +197,8 @@ Nothing happens to a task when a date arrives, so once an hour the server looks.
 - **"n days or more", not "exactly n".** Asking for the one day meant a deadline pulled forward in the
   afternoon was never seen and a server that was off that day never caught up.
 - **One mark per task and date.** Move the due date and it is a new deadline; leave it and nobody hears
-  about it twice, however often the server restarts.
+  about it twice, however often the server restarts. *Three days in this column* speaks once for each stay
+  in it, and *touched by nobody* once until somebody touches it. The editor says so under the days.
 - **From now on.** Switching on "two days overdue" does not set it off for everything that has been
   overdue since spring. The editor counts the tasks that fit already and asks whether to take them as
   well; the switch in the list never does. The same goes for old work that comes to a rule: a copied
@@ -271,6 +288,9 @@ acted does not act again. A system that drops the header is stopped by count: te
 ten minutes, sixty where there is no task to count by. The log says so and whoever saved the rule is told
 once a day. The numbers are a first guess and not a measurement.
 
+The editor says about the last call what the server would: both read it with `readEntry`, the key first,
+then what it has to say, then the task it names.
+
 *Calls* on a connection's card lists those of the last fourteen days with what every rule made of each. That is the place
 to look when nothing happened.
 
@@ -292,7 +312,7 @@ for all of them; `GET /api/tasks/:id/rule-runs` answers for one task.
 
 | It says | Because |
 |---|---|
-| the conditions did not fit | the one that did not is named |
+| did not fit: only if … | a condition did not hold: what it asked for, and what the task had instead |
 | nobody to give it to | everyone it names is nobody here, or cannot open the project |
 | once per task, and it had run before | *Only once for each task* is on |
 | a rule created this task | and this rule creates tasks too |

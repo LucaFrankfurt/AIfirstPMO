@@ -131,7 +131,7 @@ One per hook, set by an admin and stored sealed. Nothing answers with it again: 
 entered for, so changing the address to another host removes it.
 
 **What you can subscribe to.** The list is `WEBHOOK_EVENTS` in `@kolibri/shared`, which is also what
-the checkboxes in *Settings → Data* are built from:
+the checkboxes in *Settings → Automation* are built from:
 
 | Event | Fires when | Worth knowing |
 |---|---|---|
@@ -448,11 +448,12 @@ Reading, switching, naming, ordering and deleting a rule are the ordinary routes
 POST /api/workspaces/:ws/rules               { name, project_id, definition, enabled?, include_present? }
 PUT  /api/rules/:id                          the same, and `base`: the `saved_at` it was edited from. `enabled` switches it with the save
 POST /api/workspaces/:ws/rules/try           { definition, project_id, task_id?, answers? }  changes nothing
-POST /api/rules/:id/press                    { task_ids, answers }  a button, as the person who asks
+POST /api/rules/:id/press                    { task_ids, answers, id? }  a button, as the person who asks
 ```
 
 `definition` is `RuleDefinition` in `packages/shared/src/kernel/registry/rules.ts`: `{ v: 1, when, if,
-then, options }`, with ids and never names. One that cannot work is a 400 whose `problems` name each part
+then, options }`, with ids and never names. A press with an `id` of your own is done once for each task,
+however often it is sent. One that cannot work is a 400 whose `problems` name each part
 and what is wrong with it, by code. A `base` that is no longer the rule's `saved_at` is a 409
 `rule_changed` with the `rule` as it is now. For a rule about time, `include_present` takes the tasks that
 fit already as well; without it, it starts from now on.
