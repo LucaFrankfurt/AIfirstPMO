@@ -273,7 +273,7 @@ async function attempt(row: Row, now: number): Promise<boolean> {
     // shape and also a 404 waiting to happen: an n8n webhook node answers POST
     // and nothing else. Nobody deduces that from "HTTP 404", so the sentence
     // says where the request ended up.
-    const where = response.redirectedTo ? ` after a redirect to ${response.redirectedTo}` : '';
+    const where = response.redirectedTo ? ` after a redirect to ${withoutKey(hook, response.redirectedTo)}` : '';
     const ok = response.status >= 200 && response.status < 300;
     if (ok) {
       run(
@@ -392,7 +392,7 @@ export async function testHook(hook: Row): Promise<{ ok: boolean; status: number
       body,
       timeoutMs: TIMEOUT_MS,
     });
-    const where = response.redirectedTo ? ` after a redirect to ${response.redirectedTo}` : '';
+    const where = response.redirectedTo ? ` after a redirect to ${withoutKey(hook, response.redirectedTo)}` : '';
     const ok = response.status >= 200 && response.status < 300;
     // The receiver's own words, when it had any: an n8n webhook that is not
     // listening says so in its body, and that sentence is worth more than the

@@ -21,7 +21,7 @@
  *   What it did says so: in the task's history, in the message, in the webhook.
  */
 import {
-  DEFAULT_RULE_CHANNELS,  actionSpec, checkFilters, definitionOf, fillText, meetsAny, planSteps, subjectOf,
+  DEFAULT_RULE_CHANNELS, actionSpec, checkFilters, definitionOf, fillText, meetsAny, planSteps, subjectOf, unfilled,
   type EntityName, type Filters, type Plan, type RuleDefinition, type RuleStep, type StateGroup,
 } from '@kolibri/shared';
 import { all, get, run, savepoint, type Row } from '../../kernel/platform/db/index.ts';
@@ -52,8 +52,8 @@ export interface Chain {
   writes: number;
   /** Set when another system set it off, which may be answering something said here. */
   outside?: boolean;
-  /** Rules that did something in this chain before it left and came back. */
-  acted?: ReadonlySet<string>;
+  /** `rule:task` pairs that had run in this chain before it left and came back. */
+  before?: ReadonlySet<string>;
 }
 
 export const newChain = (): Chain => ({ id: uid(), ran: new Set(), moved: new Set(), writes: 0 });
@@ -63,14 +63,18 @@ export const newChain = (): Chain => ({ id: uid(), ran: new Set(), moved: new Se
  *
  * Every call out carries its chain in `x-kolibri-chain`. A flow that hands it
  * back says "this is my answer to that", and then a rule that has done its part
- * in it stays quiet: that is how two systems that answer each other come to an
- * end. A sender that says nothing gets a chain of its own, and `tooOften`.
+ * for this task stays quiet: that is how two systems that answer each other come
+ * to an end. For this task and not for good, because one press on three tasks is
+ * three calls out and three answers. A sender that says nothing gets a chain of
+ * its own, and `tooOften`.
  */
 export function chainFromOutside(id?: string | null): Chain {
   const known = id && /^[\w-]{8,64}$/.test(id) ? id : null;
   if (!known) return { ...newChain(), outside: true };
-  const acted = all<Row>(`SELECT DISTINCT automation_id FROM automation_runs WHERE chain_id = ? AND skipped = ''`, known);
-  return { ...newChain(), id: known, outside: true, acted: new Set(acted.map((row) => String(row.automation_id))) };
+  const acted = all<Row>(
+    `SELECT DISTINCT automation_id, coalesce(json_extract(detail, '$.about'), task_id, page_id, '') AS what FROM automation_runs WHERE chain_id = ? AND skipped = ''`, known,
+  );
+  return { ...newChain(), id: known, outside: true, before: new Set(acted.map((row) => `${row.automation_id}:${row.what}`)) };
 }
 
 /** Rows one chain may write. A starting value rather than a measured one: the log says when it is hit. */
@@ -89,19 +93,26 @@ function spend(chain: Chain): void {
  *
  * Starting values rather than measured ones. A flow that answers itself passes
  * the first in under a minute, and nobody's alert changes its mind ten times in
- * ten minutes. The last is for a key that is new every time, which the first
- * would never notice.
+ * ten minutes. The third is for a key that is new every time, which the first
+ * would never notice, and the last for one chain that comes back with one.
  */
-const OFTEN = { window: 10 * 60_000, same: 10, loose: 60, all: 300 };
+const OFTEN = { window: 10 * 60_000, same: 10, loose: 60, all: 300, chain: 100 };
 
-/** The limit this rule has reached, or null. Only runs that did something count. */
-function tooOften(ruleId: string, taskId: string, about: string | undefined): number | null {
+/**
+ * The limit this rule has reached, or null. Only runs that did something count.
+ *
+ * `known` is a repeat about a task that is there already: a monitor that posts
+ * its number every minute is no loop, so that has the wider of the two.
+ */
+function tooOften(ruleId: string, chain: Chain, taskId: string, about: string | undefined, known: boolean): number | null {
   const since = Date.now() - OFTEN.window;
   const ran = (where: string, ...params: unknown[]): number => Number(get<Row>(
     `SELECT count(*) AS n FROM automation_runs WHERE automation_id = ? AND created_at > ? AND skipped = '' ${where}`, ruleId, since, ...params,
   )?.n ?? 0);
-  if (about && ran(`AND json_extract(detail, '$.about') = ?`, about) >= OFTEN.same) return OFTEN.same;
+  const same = known ? OFTEN.loose : OFTEN.same;
+  if (about && ran(`AND json_extract(detail, '$.about') = ?`, about) >= same) return same;
   if (!about && taskId && ran('AND task_id = ?', taskId) >= OFTEN.same) return OFTEN.same;
+  if (chain.before && ran('AND chain_id = ?', chain.id) >= OFTEN.chain) return OFTEN.chain;
   const most = about || taskId ? OFTEN.all : OFTEN.loose;
   return ran('') >= most ? most : null;
 }
@@ -189,6 +200,11 @@ export const within = (rule: Row, projectId: unknown): boolean =>
 const authorRole = (rule: Row): string | null => (get<Row>(
   `SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ? AND deleted_at IS NULL`, rule.workspace_id, rule.saved_by ?? '',
 )?.role ?? rule.saved_role ?? null) as string | null;
+
+/** Whether a rule may move work into this column on its author's authority. Asked before, where being refused is no failure of the rule. */
+export function mayFinish(rule: Row, stateId: string): boolean {
+  try { mayMoveInto(stateId, authorRole(rule)); return true; } catch { return false; }
+}
 
 export interface LetIn { rule: string; saved_at: number | null; by?: string }
 
@@ -342,6 +358,8 @@ export interface RunContext {
    * date then, and nothing else in the rule happens a second time.
    */
   known?: { task: Row; mine: readonly string[] };
+  /** Set when the thing is over. That happens once, and is said however much was said before. */
+  ending?: boolean;
 }
 
 /** Steps that file something, and so could answer themselves. */
@@ -378,7 +396,7 @@ export function runRule(rule: Rule, event: RuleEvent, context: RunContext): Outc
   };
 
   const key = `${row.id}:${what}`;
-  if (chain.acted?.has(String(row.id))) return nothing('loop');
+  if (chain.before?.has(key)) return nothing('loop');
   if (chain.ran.has(key)) return nothing('again');
   if (about === 'task' && event.subject.rule_id && !options.filed && files(definition)) return nothing('generated-task');
   if (options.once && what && !context.known && marked(String(row.id), `once:${what}`)) return nothing('already-run');
@@ -391,14 +409,15 @@ export function runRule(rule: Rule, event: RuleEvent, context: RunContext): Outc
       // Read again: the rule before this one may have changed it, or taken it
       // somewhere this one may not go.
       const subject = about === 'task' ? get<Row>(`SELECT * FROM tasks WHERE id = ?`, id) ?? event.subject : event.subject;
-      if (about === 'task' && !context.button && !within(row, subject.project_id)) return { skipped: 'left', detail: {}, createdTaskId: null } satisfies Outcome;
+      const at = about === 'task' ? subject.project_id : context.known?.task.project_id;
+      if (at && !context.button && !within(row, at)) return { skipped: 'left', detail: {}, createdTaskId: null } satisfies Outcome;
       if (about === 'task' && definition.if.length) {
         const missed = missedBy(rule, subject, actorId);
         if (missed) {
           return { skipped: 'conditions', detail: { missed }, createdTaskId: null } satisfies Outcome;
         }
       }
-      const often = chain.outside ? tooOften(String(row.id), about === 'task' ? id : '', event.about) : null;
+      const often = chain.outside && !context.ending ? tooOften(String(row.id), chain, about === 'task' ? id : '', event.about, !!context.known) : null;
       if (often) return { skipped: 'limit', detail: { often }, createdTaskId: null } satisfies Outcome;
       chain.ran.add(key);
       return act(rule, subject, event, context, context.answers);
@@ -556,9 +575,18 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
         case 'finish_subtasks': return finishSubtasks();
         case 'file': return fileTemplate(step);
         case 'task': {
-          if (known) return refresh(known, { title: text(step.title).slice(0, 500) || String(row.name), description: text(step.body) || null });
+          if (known) {
+            // Only what this call has something to say about: "acknowledged" often
+            // carries no title, and the one that is there is still right.
+            const says = (template: string | undefined) => !unfilled(template ?? '', vars, context.body).length;
+            return refresh(known, {
+              ...(says(step.title) ? { title: text(step.title).slice(0, 500) || String(row.name) } : {}),
+              ...(says(step.body) ? { description: text(step.body) || null } : {}),
+            });
+          }
           const projectId = step.project ?? home;
           if (!projectId) return 'no_project';
+          if (!takesWork(projectId)) return 'no_access';
           const made = writeEntity('task', uid(), {
             workspace_id: workspaceId, project_id: projectId, title: text(step.title).slice(0, 500) || String(row.name),
             description: text(step.body) || null, assignees: people(step.who ?? [], projectId),
@@ -585,8 +613,18 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
       }
     }
 
-    function refresh({ task: filed, mine }: NonNullable<RunContext['known']>, says: { title: string; description: string | null }): string | null {
-      const changed = (['title', 'description'] as const).filter((field) => mine.includes(field) && (filed[field] ?? null) !== says[field]);
+    /**
+     * Whether something may be filed there now. The save asked about this
+     * project as it was that day: it may have been closed since, or made
+     * private without anybody inside having let the rule in.
+     */
+    function takesWork(projectId: string): boolean {
+      return !!get(`SELECT 1 FROM projects WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL AND archived = 0 AND coalesce(is_container, 0) = 0`, projectId, workspaceId)
+        && (context.button || within(row, projectId));
+    }
+
+    function refresh({ task: filed, mine }: NonNullable<RunContext['known']>, says: { title?: string; description?: string | null }): string | null {
+      const changed = (['title', 'description'] as const).filter((field) => field in says && mine.includes(field) && (filed[field] ?? null) !== says[field]);
       if (!changed.length) return 'known';
       writeEntity('task', String(filed.id), Object.fromEntries(changed.map((field) => [field, says[field]])), opts());
       detail.changed = changed.map((field) => ({ field, from: filed[field] ?? null, to: says[field] }));
@@ -608,6 +646,7 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
       // A rule from before that was written down keeps to itself what is private.
       const agreed = step.target !== undefined ? step.target === target : !target || isOpen(target) && isOpen(task.project_id ?? row.project_id);
       if (!agreed) return 'template_moved';
+      if (!takesWork(projectId)) return 'no_access';
       const takers = people(step.who, projectId);
       // A ticket nobody is on is a ticket nobody reads.
       if (!takers.length) return 'nobody';

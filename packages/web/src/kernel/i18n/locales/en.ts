@@ -1943,6 +1943,9 @@ export const en = {
   'hooks.arrivedClosed_other': '{count} tasks finished',
   'hooks.arrivedHeld_one': '{count} task left open until the commit is on the main branch',
   'hooks.arrivedHeld_other': '{count} tasks left open until the commits are on the main branch',
+
+  'hooks.arrivedKept_one': '{count} task left open, because the finished column asks for something it does not have',
+  'hooks.arrivedKept_other': '{count} tasks left open, because the finished column asks for something they do not have',
   'hooks.arrivedNothingNew': 'its commits were on the tasks already',
   'hooks.arrivedNoTask': 'no commit in it named a task here',
   'hooks.arrivedNoCommits': 'no commits in it, and no rule was waiting for it',
@@ -4389,6 +4392,8 @@ export const en = {
   'rule.call.keyIn': 'Which one it is about is in',
   'rule.call.keyHint': 'The same value again updates the open task instead of creating another.',
   'rule.call.keyHintList': 'The rule runs once for each entry of this list. The same value again updates the open task instead of creating another.',
+
+  'rule.call.listHint': 'This field is in a list. The rule runs once for every entry that fits.',
   'rule.call.overWhen': 'It is over when',
   'rule.call.orValue': 'or …',
   'rule.call.anyValue': 'anything',
@@ -4509,6 +4514,10 @@ export const en = {
   'rule.why.lacks': 'did not fit: there is no {path} in it',
   'rule.why.no-task': 'it names no task here',
   'rule.why.not-open': 'it is over, and no open task was about it',
+
+  'rule.why.branch': 'it was merged into “{branch}”, not into the main branch',
+  'rule.why.cut_one': '{count} more entry was left out: one call may set a rule off {most} times',
+  'rule.why.cut_other': '{count} more entries were left out: one call may set a rule off {most} times',
   'rule.why.again': 'it had already run on this task in the same moment',
   'rule.why.already-run': 'once per task, and it had run before',
   'rule.why.generated-task': 'a rule created this task',

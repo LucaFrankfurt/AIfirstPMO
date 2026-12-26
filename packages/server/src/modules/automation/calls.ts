@@ -24,7 +24,7 @@ import {
 import { all, get, type Row } from '../../kernel/platform/db/index.ts';
 import { translatorFor } from '../../kernel/i18n/i18n.ts';
 import { tasksNamed } from '../work/named.ts';
-import { definitionFor, newChain, reaches, rulesOf, runRule, type Chain, type Outcome, type Rule, type RunContext } from './engine.ts';
+import { definitionFor, mayFinish, newChain, reaches, rulesOf, runRule, type Chain, type Outcome, type Rule, type RunContext } from './engine.ts';
 import { mark, marked, unmark, type RunDetail, type SkipReason } from './log.ts';
 
 /** A pull or merge request, in the same words whoever hosts it. */
@@ -35,6 +35,8 @@ export interface PullRequest {
   branch: string;
   body: string;
   author: string;
+  /** Where it was merged into, when that is not the main branch. */
+  aside?: string;
 }
 
 export interface Call {
@@ -59,9 +61,13 @@ export interface CallResult {
    * Why nothing came of it, empty when something did. Beside the log's own
    * reasons: `off`, `other` for a different moment of a pull request, `match`
    * when a field did not say what it should, `no-task` when no task is named
-   * where it should be, `not-open` when it is over and nothing was open.
+   * where it should be, `not-open` when it is over and nothing was open,
+   * `branch` for a pull request merged somewhere else than where finished work
+   * ends up, `cut` for the entries of a list beyond the most one rule runs for.
    */
-  skipped: SkipReason | 'off' | 'other' | 'match' | 'no-task' | 'not-open';
+  skipped: SkipReason | 'off' | 'other' | 'match' | 'no-task' | 'not-open' | 'branch' | 'cut';
+  /** For `cut`: how many. */
+  left?: number;
   missed?: { path: string; is: string[]; was: string | null };
   detail?: RunDetail;
   /** The task it was about, and the one it filed. */
@@ -128,6 +134,8 @@ const digest = (value: unknown): string => createHash('sha256').update(String(va
 function hearPull(rule: Rule, when: Waiting<'pull_request'>, call: Call, pull: PullRequest, say: Say): CallResult[] {
   if (when.what !== pull.what) return [say('other', { missed: { path: '', is: [when.what], was: pull.what } })];
   if (call.repeat) return [];
+  // The same question the commits are asked: onto a feature branch is not done yet.
+  if (pull.what === 'merged' && pull.aside) return [say('branch', { missed: { path: '', is: [], was: pull.aside } })];
   // An underscore is part of a word, and `KOL-12_login` is a common way to name a branch.
   const tasks = tasksNamed([pull.title, pull.branch.replace(/_/g, ' '), pull.body].join('\n'), scopeOf(call.hook))
     .filter((task) => reaches(rule.row, String(task.project_id)));
@@ -152,16 +160,20 @@ function hearPlain(rule: Rule, when: Waiting<'call'>, call: Call, say: Say): Cal
   const id = String(rule.row.id);
   const vars = { actor: String(call.hook.name ?? '') };
   const seen = new Set<string>();
+  const { entries, left } = entriesOf(call.body, when);
 
-  return entriesOf(call.body, when.key).flatMap((body): CallResult[] => {
-    const about = when.key ? valueAt(body, when.key)?.trim() : undefined;
+  const answers = entries.flatMap((body): CallResult[] => {
+    const value = when.key ? valueAt(body, when.key)?.trim() : undefined;
+    // A key is remembered for as long as the rule is. One that is a whole
+    // description, or an object, stands as its beginning and its digest.
+    const about = value && value.length > 120 ? `${value.slice(0, 80)}… ${digest(value)}` : value;
     // Whatever this is, it is not about one of the things the rule keeps apart.
     if (when.key && !about) return [say('match', { missed: { path: when.key, is: [], was: null } })];
-    const key = about && (about.length > 120 ? digest(about) : about);
+    const key = about;
     const filed = key ? marked(id, `call:${key}`) : undefined;
     const open = filed?.ref ? openTask(String(filed.ref)) : undefined;
     const over = !!when.done && fits(body, when.done);
-    const forget = () => { unmark(id, `call:${key}`); unmark(id, `said:${key}`); };
+    const forget = () => { for (const what of ['call', 'said', 'over']) unmark(id, `${what}:${key}`); };
 
     /*
      * Asked before the values, not after: the rule took this alert on when it
@@ -174,7 +186,7 @@ function hearPlain(rule: Rule, when: Waiting<'call'>, call: Call, say: Say): Cal
         forget();
         return [say('not-open', { task: String(filed.ref ?? '') || null })];
       }
-      return [finish(open, about, forget)];
+      return [finish(open, about, { said: !!marked(id, `over:${key}`), forget, keep: () => mark(id, `over:${key}`) })];
     }
     const asked = over ? when.match?.filter((entry) => entry.path !== when.done!.path) : when.match;
     const missed = misfit(body, asked);
@@ -191,6 +203,8 @@ function hearPlain(rule: Rule, when: Waiting<'call'>, call: Call, say: Say): Cal
 
     const subjects = named ?? [{ id: '', project_id: rule.row.project_id ?? null, workspace_id: rule.row.workspace_id }];
     return (open ? subjects.slice(0, 1) : subjects).map((subject) => {
+      // Back again while its task is still open: the next end is news once more.
+      if (open) unmark(id, `over:${key}`);
       const known = open && { task: open, mine: untouched(open, marked(id, `said:${key}`)) };
       const outcome = runRule(rule, { on: 'call', subject, about }, context(call, vars, { body, known }));
       if (key && outcome.createdTaskId) mark(id, `call:${key}`, outcome.createdTaskId);
@@ -198,20 +212,35 @@ function hearPlain(rule: Rule, when: Waiting<'call'>, call: Call, say: Say): Cal
       return ran(say, outcome, open ?? subject);
     });
   });
+  // "Does not fit" once, and not for each of the thirty alerts of a list that has no key to tell them apart by.
+  const misses = when.key ? [] : answers.filter((answer) => answer.skipped === 'match');
+  return [
+    // First, because a line of the list keeps thirty answers and this one is about all of them.
+    ...(left ? [say('cut', { left })] : []),
+    ...answers.filter((answer) => !misses.includes(answer) || (misses.length === answers.length && answer === misses[0])),
+  ];
 
-  /** It is over: the task goes to its project's first finished column and says why. */
-  function finish(task: Row, about: string | undefined, forget?: () => void): CallResult {
+  /**
+   * It is over: the task goes to its project's first finished column and says why.
+   *
+   * The column may ask for something the task does not have, or not be the
+   * author's to move work into. Then the task says it is over and stays, and
+   * the rule goes on knowing it: letting go of it filed the next alert as a
+   * second task beside the first, and the one after as a third.
+   */
+  function finish(task: Row, about: string | undefined, kept?: { said: boolean; forget: () => void; keep: () => void }): CallResult {
     const done = get<Row>(
       `SELECT id FROM states WHERE project_id = ? AND group_key = 'completed' AND deleted_at IS NULL ORDER BY sort_order LIMIT 1`, task.project_id,
     );
     const then: RuleStep[] = [
-      ...(done ? [{ do: 'move' as const, state: String(done.id) }] : []),
-      { do: 'comment', text: translatorFor(rule.row.saved_by ?? rule.row.created_by)('rule.callOver', { hook: String(call.hook.name || 'Webhook') }) },
+      ...(done && mayFinish(rule.row, String(done.id)) ? [{ do: 'move' as const, state: String(done.id) }] : []),
+      ...(kept?.said ? [] : [{ do: 'comment' as const, text: translatorFor(rule.row.saved_by ?? rule.row.created_by)('rule.callOver', { hook: String(call.hook.name || 'Webhook') }) }]),
     ];
     // The rule's other half, said about the task its first half filed: the same engine, guards, log and signature.
     const ending: RuleDefinition = { ...rule.definition, when: { ...when, tasks_in: [when.done!.path] }, if: [], then, options: {} };
-    const outcome = runRule({ row: rule.row, definition: ending }, { on: 'call', subject: task, about }, context(call, vars, { body: call.body }));
-    if (!STILL_TO_DO.has(outcome.skipped)) forget?.();
+    if (!then.length) return say('nothing', { task: String(task.id) });
+    const outcome = runRule({ row: rule.row, definition: ending }, { on: 'call', subject: task, about }, context(call, vars, { body: call.body, ending: true }));
+    if (!STILL_TO_DO.has(outcome.skipped)) (done && outcome.skipped === '' && openTask(String(task.id)) ? kept?.keep : kept?.forget)?.();
     return ran(say, outcome, task);
   }
 }

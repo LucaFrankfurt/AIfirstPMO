@@ -29,6 +29,10 @@ const written = (body: unknown): string => text(body).split('<!--').map((part, i
 
 const GITLAB: Record<string, PullRequest['what']> = { open: 'opened', reopen: 'opened', merge: 'merged', close: 'closed' };
 
+/** The branch it went into, where the sender names its main one and this is another. */
+const beside = (into: unknown, main: unknown): { aside?: string } =>
+  (typeof into === 'string' && typeof main === 'string' && into && main && into !== main ? { aside: into.slice(0, 200) } : {});
+
 export function pullRequestIn(raw: unknown): PullRequest | null {
   const body = raw as any;
   if (body?.object_kind === 'merge_request') {
@@ -41,6 +45,7 @@ export function pullRequestIn(raw: unknown): PullRequest | null {
       branch: text(request.source_branch, 500),
       body: written(request.description),
       author: text(body.user?.name ?? body.user?.username, 200),
+      ...beside(request.target_branch, body.project?.default_branch),
     };
   }
 
@@ -55,5 +60,6 @@ export function pullRequestIn(raw: unknown): PullRequest | null {
     branch: text(request.head?.ref, 500),
     body: written(request.body),
     author: text(request.user?.login ?? request.user?.name, 200),
+    ...beside(request.base?.ref, body.repository?.default_branch),
   };
 }

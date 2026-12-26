@@ -5,7 +5,7 @@
  * that has just arrived, and by the editor about the last one that did, so
  * that "this one would have set it off" is the same answer in both places.
  */
-import type { CallMatch } from '../../kernel/registry/rules.ts';
+import type { CallMatch, RuleWhen } from '../../kernel/registry/rules.ts';
 import { valueAt } from './vocabulary.ts';
 
 /** Entries of one list a rule runs for. A monitor with more to say than this has something else wrong. */
@@ -37,25 +37,35 @@ function placed(body: unknown, path: readonly string[], value: unknown): unknown
 }
 
 /**
- * A call as a rule reads it: once, or once for each entry of the list its key
- * goes through.
+ * A call as a rule reads it: once, or once for each entry of the list it was
+ * pointed into.
  *
- * Alertmanager and Grafana send several alerts in one call, and the key
+ * Alertmanager and Grafana send several alerts in one call, and the field
  * somebody picked is the first one's — `alerts.0.fingerprint`. Each entry then
  * takes the place of the picked one, so every other path in the rule goes on
- * meaning the alert it is about.
+ * meaning the alert it is about. The key says which list, and without one the
+ * first field that is asked for something: "only when it is critical" is asked
+ * of the second alert as well.
+ *
+ * `left` is how many there were beyond what one rule runs for.
  */
-export function entriesOf(body: unknown, key: string | undefined): unknown[] {
-  if (!key) return [body];
-  const path = key.split('.');
-  return path.reduce<unknown[]>((views, part, at) => {
+export function entriesOf(body: unknown, when: Pick<Extract<RuleWhen, { on: 'call' }>, 'key' | 'match' | 'tasks_in' | 'done'>): { entries: unknown[]; left: number } {
+  const path = (when.key ?? [...(when.match ?? []).map((entry) => entry.path), ...(when.tasks_in ?? []), ...(when.done ? [when.done.path] : [])]
+    .find((one) => one.split('.').some((part) => /^\d+$/.test(part))))?.split('.') ?? [];
+  let left = 0;
+  const entries = path.reduce<unknown[]>((views, part, at) => {
     if (!/^\d+$/.test(part)) return views;
-    return views.flatMap((view) => {
+    const all = views.flatMap((view) => {
       const list = path.slice(0, at).reduce<unknown>((inner, step) => (
         inner !== null && typeof inner === 'object' && Object.prototype.propertyIsEnumerable.call(inner, step) ? (inner as Record<string, unknown>)[step] : undefined
       ), view);
       if (!Array.isArray(list) || !(Number(part) < list.length)) return [view];
+      // Not placed before they are counted: a list of a million would be a million copies.
+      left += Math.max(0, list.length - MAX_ENTRIES);
       return list.slice(0, MAX_ENTRIES).map((entry) => placed(view, path.slice(0, at + 1), entry));
-    }).slice(0, MAX_ENTRIES);
+    });
+    left += Math.max(0, all.length - MAX_ENTRIES);
+    return all.slice(0, MAX_ENTRIES);
   }, [body]);
+  return { entries, left };
 }

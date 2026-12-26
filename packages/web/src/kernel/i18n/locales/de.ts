@@ -1935,6 +1935,9 @@ export const de: Catalogue = {
   'hooks.arrivedClosed_other': '{count} Aufgaben erledigt',
   'hooks.arrivedHeld_one': '{count} Aufgabe bleibt offen, bis der Commit im Hauptzweig ist',
   'hooks.arrivedHeld_other': '{count} Aufgaben bleiben offen, bis die Commits im Hauptzweig sind',
+
+  'hooks.arrivedKept_one': '{count} Aufgabe bleibt offen, weil ihr etwas fehlt, das die Spalte für Erledigtes verlangt',
+  'hooks.arrivedKept_other': '{count} Aufgaben bleiben offen, weil ihnen etwas fehlt, das die Spalte für Erledigtes verlangt',
   'hooks.arrivedNothingNew': 'die Commits standen schon an den Aufgaben',
   'hooks.arrivedNoTask': 'kein Commit darin nannte eine Aufgabe von hier',
   'hooks.arrivedNoCommits': 'keine Commits darin, und keine Regel hat darauf gewartet',
@@ -4381,6 +4384,8 @@ export const de: Catalogue = {
   'rule.call.keyIn': 'Um welchen Fall es geht, steht in',
   'rule.call.keyHint': 'Kommt derselbe Wert noch einmal, wird die offene Aufgabe aktualisiert statt eine neue angelegt.',
   'rule.call.keyHintList': 'Die Regel läuft einmal für jeden Eintrag dieser Liste. Kommt derselbe Wert noch einmal, wird die offene Aufgabe aktualisiert statt eine neue angelegt.',
+
+  'rule.call.listHint': 'Dieses Feld steht in einer Liste. Die Regel läuft einmal für jeden Eintrag, der passt.',
   'rule.call.overWhen': 'Es ist vorbei, wenn',
   'rule.call.orValue': 'oder …',
   'rule.call.anyValue': 'egal was',
@@ -4501,6 +4506,10 @@ export const de: Catalogue = {
   'rule.why.lacks': 'passte nicht: {path} fehlt darin',
   'rule.why.no-task': 'es wird keine Aufgabe von hier genannt',
   'rule.why.not-open': 'es ist vorbei, und keine offene Aufgabe ging darum',
+
+  'rule.why.branch': 'er wurde in „{branch}“ übernommen und nicht in den Hauptzweig',
+  'rule.why.cut_one': '{count} weiterer Eintrag wurde ausgelassen: Ein Aufruf löst eine Regel höchstens {most}-mal aus',
+  'rule.why.cut_other': '{count} weitere Einträge wurden ausgelassen: Ein Aufruf löst eine Regel höchstens {most}-mal aus',
   'rule.why.again': 'sie war im selben Moment schon an dieser Aufgabe gelaufen',
   'rule.why.already-run': 'einmal pro Aufgabe, und sie war schon gelaufen',
   'rule.why.generated-task': 'eine Regel hat diese Aufgabe angelegt',

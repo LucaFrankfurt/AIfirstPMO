@@ -1,5 +1,5 @@
 /** What a run came to, in one line: for the log, for "Try it", and for the toast after a button. */
-import { PRIORITIES, sayFilters, type Filters, type NameOf } from '@kolibri/shared';
+import { MAX_ENTRIES, PRIORITIES, sayFilters, type Filters, type NameOf } from '@kolibri/shared';
 import { priorityKey, type Locale, type Translate, type TranslationKey } from '../../kernel/i18n/i18n';
 import { sayNeeds } from '../planning/needs';
 import { shortDate } from '../../kernel/design-system/format';
@@ -68,6 +68,8 @@ export function reasons(skipped: string, detail: RunDetail | null | undefined, n
 export function answered(answer: CallAnswer, names: NameOf, locale: string, t: Translate): string {
   const { skipped, missed, detail } = answer;
   if (skipped === 'other') return t(`rule.why.other.${missed?.is[0] ?? 'merged'}` as TranslationKey);
+  if (skipped === 'branch') return t('rule.why.branch', { branch: missed?.was ?? '' });
+  if (skipped === 'cut') return t('rule.why.cut', { count: answer.left ?? 0, most: MAX_ENTRIES });
   if (skipped === 'match' && missed) {
     return missed.was === null ? t('rule.why.lacks', { path: missed.path }) : t('rule.why.match', { path: missed.path, was: missed.was });
   }
@@ -76,4 +78,4 @@ export function answered(answer: CallAnswer, names: NameOf, locale: string, t: T
 
 /** Red for what broke, grey for what was decided, green for what was done. */
 export const tone = (skipped: string): 'ok' | 'off' | 'bad' =>
-  (skipped === '' ? 'ok' : ['failed', 'broken', 'limit'].includes(skipped) ? 'bad' : 'off');
+  (skipped === '' ? 'ok' : ['failed', 'broken', 'limit', 'cut'].includes(skipped) ? 'bad' : 'off');

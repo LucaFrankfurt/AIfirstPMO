@@ -21,6 +21,9 @@ import { fieldsOf, useLastCall, type Field } from './samples';
 
 type CallWhen = Extract<RuleWhen, { on: 'call' }>;
 
+/** `alerts.0.status`: a field of the first entry, which stands for the same field of each. */
+const inList = (path: string): boolean => /(^|\.)\d+(\.|$)/.test(path);
+
 /** Fields shown before somebody searches. */
 const SHOWN = 24;
 
@@ -55,7 +58,7 @@ export function Call({ when, onChange }: { when: CallWhen; onChange: (when: Rule
       {when.key && (
         <Line
           label={t('rule.call.keyIn')} path={when.key} onRemove={() => onChange({ ...when, key: undefined })}
-          hint={t(/(^|\.)\d+(\.|$)/.test(when.key) ? 'rule.call.keyHintList' : 'rule.call.keyHint')}
+          hint={t(inList(when.key) ? 'rule.call.keyHintList' : 'rule.call.keyHint')}
         />
       )}
       {when.done && (
@@ -63,6 +66,9 @@ export function Call({ when, onChange }: { when: CallWhen; onChange: (when: Rule
           <span className="text-label text-soft">{t('rule.is')}</span>
           <Values path={when.done.path} values={when.done.is} onChange={(is) => onChange({ ...when, done: { path: when.done!.path, is } })} />
         </Line>
+      )}
+      {!when.key && [...match.map((entry) => entry.path), ...(when.tasks_in ?? []), ...(when.done ? [when.done.path] : [])].some(inList) && (
+        <p className="m-0 text-label text-muted">{t('rule.call.listHint')}</p>
       )}
       {when.hook && <Fields when={when} onChange={onChange} />}
     </>
@@ -189,9 +195,12 @@ function Fields({ when, onChange }: { when: CallWhen; onChange: (when: RuleWhen)
 function Verdict({ when, body }: { when: CallWhen; body: unknown }) {
   const t = useT();
   if (!when.match?.length && !when.done) return null;
-  const [first] = entriesOf(body, when.key);
-  const over = !!when.done && fits(first, when.done);
-  const missed = misfit(first, over ? when.match?.filter((entry) => entry.path !== when.done!.path) : when.match);
+  // Of a list the entry that fits, where one does: the rule runs for that one.
+  const [read] = entriesOf(body, when).entries.map((entry) => {
+    const over = !!when.done && fits(entry, when.done);
+    return { over, missed: misfit(entry, over ? when.match?.filter((asked) => asked.path !== when.done!.path) : when.match) };
+  }).sort((a, b) => Number(!!a.missed) - Number(!!b.missed));
+  const { over, missed } = read;
   return (
     <p role="status" className="m-0 mt-1 flex items-start gap-1.5 text-label">
       <Icon className={missed ? 'mt-0.5 flex-none text-muted' : 'mt-0.5 flex-none text-ok'} name={missed ? 'close' : 'check'} size={13} />

@@ -1938,6 +1938,9 @@ export const fr: Catalogue = {
   'hooks.arrivedClosed_other': '{count} tâches terminées',
   'hooks.arrivedHeld_one': '{count} tâche reste ouverte jusqu’à ce que le commit soit sur la branche principale',
   'hooks.arrivedHeld_other': '{count} tâches restent ouvertes jusqu’à ce que les commits soient sur la branche principale',
+
+  'hooks.arrivedKept_one': '{count} tâche reste ouverte : il lui manque ce que demande la colonne des tâches terminées',
+  'hooks.arrivedKept_other': '{count} tâches restent ouvertes : il leur manque ce que demande la colonne des tâches terminées',
   'hooks.arrivedNothingNew': 'ses commits étaient déjà sur les tâches',
   'hooks.arrivedNoTask': 'aucun commit n’y nommait une tâche d’ici',
   'hooks.arrivedNoCommits': 'aucun commit dedans, et aucune règle ne l’attendait',
@@ -4378,6 +4381,8 @@ export const fr: Catalogue = {
   'rule.call.keyIn': 'Le cas concerné est dans',
   'rule.call.keyHint': 'La même valeur met à jour la tâche ouverte au lieu d’en créer une autre.',
   'rule.call.keyHintList': 'La règle s’exécute une fois pour chaque élément de cette liste. La même valeur met à jour la tâche ouverte au lieu d’en créer une autre.',
+
+  'rule.call.listHint': 'Ce champ est dans une liste. La règle s’exécute une fois pour chaque élément qui convient.',
   'rule.call.overWhen': 'C’est terminé quand',
   'rule.call.orValue': 'ou …',
   'rule.call.anyValue': 'peu importe',
@@ -4498,6 +4503,10 @@ export const fr: Catalogue = {
   'rule.why.lacks': 'ne correspondait pas : {path} n’y figure pas',
   'rule.why.no-task': 'aucune tâche d’ici n’y est nommée',
   'rule.why.not-open': 'c’est terminé, et aucune tâche ouverte n’en parlait',
+
+  'rule.why.branch': 'elle a été fusionnée dans « {branch} », pas dans la branche principale',
+  'rule.why.cut_one': '{count} autre élément a été laissé de côté : un appel déclenche une règle {most} fois au plus',
+  'rule.why.cut_other': '{count} autres éléments ont été laissés de côté : un appel déclenche une règle {most} fois au plus',
   'rule.why.again': 'elle s’était déjà exécutée sur cette tâche au même moment',
   'rule.why.already-run': 'une fois par tâche, et c’était déjà fait',
   'rule.why.generated-task': 'cette tâche a été créée par une règle',

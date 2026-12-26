@@ -44,6 +44,12 @@ export function kindOf(headers: Record<string, unknown>, body: unknown): string 
 
 /** The body as it is kept: whole if it is small, otherwise its shape with the long parts cut short. */
 export function sampleOf(body: unknown): string | null {
+  // A body can be nested deeper than it can be written out again. It has done
+  // its work by now, and there is only no example of it.
+  try { return written(body); } catch { return null; }
+}
+
+function written(body: unknown): string | null {
   const whole = JSON.stringify(body ?? {});
   if (Buffer.byteLength(whole) <= MAX_SAMPLE) return whole;
   const cut = JSON.stringify(body, (_key, value: unknown) => (
@@ -101,7 +107,8 @@ function forReader(answer: CallResult, readerId: string): Row {
   const named = (id: string | null | undefined) => (id
     ? get<Row>(`SELECT id, identifier, title FROM tasks WHERE id = ? AND deleted_at IS NULL`, id) ?? null : null);
   const tasks = [answer.task, answer.created].filter(Boolean).map(String);
-  const hidden = (!!rule?.project_id && !canSeeProject(readerId, String(rule.project_id)))
+  // One that has left the trash cannot be asked any more, and may have been a private project's.
+  const hidden = !rule || (!!rule.project_id && !canSeeProject(readerId, String(rule.project_id)))
     || tasks.some((id) => !canSeeTask(readerId, id));
   if (hidden) return { rule: null, name: null, skipped: answer.skipped, hidden: true };
   return { ...answer, hidden: false, task: named(answer.task), created: named(answer.created) };

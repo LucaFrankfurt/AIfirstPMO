@@ -58,10 +58,34 @@ export function keyHeader(hook: Row): Record<string, string> {
   return { [String(hook.auth_header)]: value };
 }
 
-/** A receiver's answer, without our key in it: some of them repeat what they were sent. */
+/** Letters in a row that count as a piece of the key. A shorter key is one piece. */
+const PIECE = 8;
+
+/**
+ * What the far end said, without our key in it: some of them repeat what they
+ * were sent.
+ *
+ * Seldom as it was sent. An API answers "invalid key: sk_live_…" without the
+ * `Bearer` in front, a redirect carries it encoded in an address, a user and a
+ * password come back in the clear. So every piece of every form of it goes.
+ */
 export function withoutKey(hook: Row, said: string): string {
   const value = hook.auth_header ? unseal(PURPOSE, String(hook.auth_value ?? '')) : null;
-  return value ? said.split(value).join('•••') : said;
+  if (!value) return said;
+  const [scheme, ...rest] = value.split(/\s+/);
+  const key = rest.join(' ') || scheme;
+  const plain = Buffer.from(key, 'base64').toString('utf8');
+  const forms = [value, key, Buffer.from(key).toString('base64'), ...(/^basic$/i.test(scheme) ? [plain, ...plain.split(':')] : [])];
+  const hidden = new Array<boolean>(said.length).fill(false);
+  for (const form of new Set([...forms, ...forms.map(encodeURIComponent)])) {
+    if (!form) continue;
+    const size = Math.min(PIECE, form.length);
+    for (let at = 0; at + size <= form.length; at += 1) {
+      const piece = form.slice(at, at + size);
+      for (let found = said.indexOf(piece); found >= 0; found = said.indexOf(piece, found + 1)) hidden.fill(true, found, found + size);
+    }
+  }
+  return [...said].reduce((out, letter, at) => (hidden[at] ? (out.endsWith('•••') ? out : `${out}•••`) : out + letter), '');
 }
 
 const hostOf = (url: unknown): string => {

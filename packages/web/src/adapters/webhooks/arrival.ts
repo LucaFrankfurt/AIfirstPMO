@@ -7,6 +7,7 @@ export function arrivalWords(result: HookResult, t: Translate): string[] {
     result.linked ? t('hooks.arrivedLinked', { count: result.linked }) : '',
     result.closed ? t('hooks.arrivedClosed', { count: result.closed }) : '',
     result.held ? t('hooks.arrivedHeld', { count: result.held }) : '',
+    result.kept ? t('hooks.arrivedKept', { count: result.kept }) : '',
     result.rules ? t('hooks.arrivedRules', { count: result.rules }) : '',
   ].filter(Boolean);
   if (did.length) return did;

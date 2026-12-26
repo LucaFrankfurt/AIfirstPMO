@@ -17,14 +17,15 @@
  * and nothing that follows from a task being done had happened.
  */
 import { createHash } from 'node:crypto';
-import type { HookResult } from '@kolibri/shared';
+import type { HookResult, Task } from '@kolibri/shared';
 import { all, get, run, tx, type Row } from '../../kernel/platform/db/index.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 import { serverClock } from '../../kernel/write-path/bootstrap.ts';
-import { withCause, writeEntity } from '../../kernel/write-path/repo.ts';
+import { parseIds, withCause, writeEntity } from '../../kernel/write-path/repo.ts';
 import { hearCall } from '../../modules/automation/calls.ts';
 import { chainFromOutside, type Chain } from '../../modules/automation/engine.ts';
 import { REFERENCE } from '../../modules/work/named.ts';
+import { keptOut } from '../../modules/work/rules/work.ts';
 import { noteCall } from './inbox.ts';
 import { pullRequestIn } from './pulls.ts';
 import { noteOnHook } from './webhooks.ts';
@@ -223,6 +224,10 @@ function readPush(hook: Row, body: unknown, chain: Chain): HookResult {
       if (!done) continue;
       finished.add(String(task.id));
       if (!closes) { result.held++; continue; }
+      // The column asks a commit what it asks a card. The comment is there
+      // either way, so whoever has the task sees that the work is in.
+      const whole = get<Row>(`SELECT * FROM tasks WHERE id = ?`, task.id)!;
+      if (keptOut(String(done.id), { ...whole, assignees: parseIds(whole.assignees) } as unknown as Task).length) { result.kept = (result.kept ?? 0) + 1; continue; }
       writeEntity('task', String(task.id), { state_id: done.id }, opts());
       result.closed++;
     }

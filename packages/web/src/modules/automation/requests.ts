@@ -56,6 +56,8 @@ export interface Run {
 export interface CallAnswer {
   skipped: string;
   missed?: { path: string; is: string[]; was: string | null };
+  /** For `cut`: entries of the list nobody looked at. */
+  left?: number;
   detail?: RunDetail;
 }
 

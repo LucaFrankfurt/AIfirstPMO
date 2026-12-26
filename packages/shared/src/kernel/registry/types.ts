@@ -2782,6 +2782,8 @@ export interface HookResult {
   linked: number;
   closed: number;
   held: number;
+  /** Finished in a commit and still open, because the finished column asks for something the task does not have. Missing where there were none. */
+  kept?: number;
   /** Rules that did something about it. Missing where none did, and on older rows. */
   rules?: number;
   /** Rules that looked at it and left it, where none did anything. */

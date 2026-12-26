@@ -41,7 +41,8 @@ async function readArrival(ctx: Ctx): Promise<{ raw: Buffer; body: unknown }> {
   const raw = await readBody(ctx.req, MAX_BODY);
   const text = raw.toString('utf8');
   const json = type === 'application/x-www-form-urlencoded' ? new URLSearchParams(text).get('payload') : text;
-  if (!json) return { raw, body: {} };
+  // A form that is only a form: its fields are what it says.
+  if (!json) return { raw, body: Object.fromEntries(type === 'application/x-www-form-urlencoded' ? new URLSearchParams(text) : []) };
   try {
     return { raw, body: JSON.parse(json) };
   } catch {
@@ -51,10 +52,11 @@ async function readArrival(ctx: Ctx): Promise<{ raw: Buffer; body: unknown }> {
 
 export function registerInboundRoutes(router: Router): void {
   router.post('/api/hooks/:token', async (ctx: Ctx) => {
-    const hook = get<Row>(
+    const at = () => get<Row>(
       `SELECT * FROM webhooks WHERE secret = ? AND direction = 'in' AND enabled = 1 AND deleted_at IS NULL`,
       ctx.params.token,
     );
+    const hook = at();
     // Two allowances, because there are two callers. Whoever brings a token
     // nobody issued is guessing, and pays the strict one per address. A service
     // with the right one is only being paced, per hook: it used to share the
@@ -66,7 +68,11 @@ export function registerInboundRoutes(router: Router): void {
     enforce(ctx, [byValue(LIMITS.hook, 'hook', String(hook.id))]);
 
     const { raw, body } = await readArrival(ctx);
-    const { outcome, linked, closed, held, rules } = receive(hook, body, deliveryKey(ctx.req.headers, raw), Date.now(), {
+    // Asked again, because a body can take its time: a call that was begun before
+    // the address was renewed, or switched off, is one to the old address.
+    const still = at();
+    if (!still) throw notFound('No such hook');
+    const { outcome, linked, closed, held, rules } = receive(still, body, deliveryKey(ctx.req.headers, raw), Date.now(), {
       chain: String(ctx.req.headers['x-kolibri-chain'] ?? '').trim() || null,
       event: kindOf(ctx.req.headers, body),
     });

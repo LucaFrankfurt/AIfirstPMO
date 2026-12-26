@@ -180,7 +180,11 @@ export function placeholdersFor(when: RuleWhen): string[] {
   return names;
 }
 
-const PLACEHOLDER = /\{([A-Za-z_][\w.-]*)\}/g;
+/**
+ * A name in braces. One out of a call is whatever its sender calls the field:
+ * a form's questions come as `What is broken?`, and the editor offers them.
+ */
+const PLACEHOLDER = /\{(body\.[^{}\n]+|[A-Za-z_][\w.-]*)\}/g;
 
 /** Fill what is known and leave the rest as written, so a gap is visible rather than a hole. */
 export const fillText = (text: string, vars: Record<string, string>, body?: unknown): string =>
@@ -190,7 +194,12 @@ export const fillText = (text: string, vars: Record<string, string>, body?: unkn
     return match;
   });
 
-/** Names in a text nothing will fill. */
+/** The names in a text this call has nothing for. */
+export const unfilled = (text: string, vars: Record<string, string>, body?: unknown): string[] =>
+  [...text.matchAll(PLACEHOLDER)].map((match) => match[1])
+    .filter((name) => !(name in vars) && !(name.startsWith('body.') && valueAt(body, name.slice(5)) !== undefined));
+
+/** Names in a text nothing will ever fill. */
 export function unknownPlaceholders(text: string, when: RuleWhen): string[] {
   const known = new Set(placeholdersFor(when));
   return [...String(text ?? '').matchAll(PLACEHOLDER)]
@@ -226,7 +235,7 @@ export function pathsOf(body: unknown, limit = 200): { path: string; value: stri
     if (value !== null && typeof value === 'object') {
       if (depth >= 8) return;
       for (const [key, inner] of Object.entries(value).slice(0, Array.isArray(value) ? 1 : 50)) {
-        if (!key.includes('.')) walk(inner, path ? `${path}.${key}` : key, depth + 1);
+        if (!/[.{}\n]/.test(key)) walk(inner, path ? `${path}.${key}` : key, depth + 1);
       }
       return;
     }
