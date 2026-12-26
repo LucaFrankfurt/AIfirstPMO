@@ -4311,7 +4311,7 @@ export const fr: Catalogue = {
   'rule.editButton': 'Modifier le bouton',
   'rule.empty': 'Aucune règle pour le moment',
   'rule.blank': 'Partir de zéro',
-  'rule.startFrom': 'Partir de',
+  'rule.startFrom': 'Suggestions',
   'rule.orderHint': 'Elles s’exécutent dans cet ordre. Si deux d’entre elles devaient déplacer la même tâche, c’est la première qui le fait.',
 
   'rule.present_one': '{count} tâche correspond déjà.',

@@ -4322,7 +4322,7 @@ export const en = {
   'rule.editButton': 'Edit button',
   'rule.empty': 'No rules yet',
   'rule.blank': 'Start with nothing',
-  'rule.startFrom': 'Start from',
+  'rule.startFrom': 'Suggestions',
   'rule.orderHint': 'They run in this order. When two of them would move the same task, the first one does.',
 
   'rule.present_one': '{count} task fits already.',
