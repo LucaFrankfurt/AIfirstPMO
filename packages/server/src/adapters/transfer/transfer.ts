@@ -14,7 +14,7 @@
  */
 import {
   COLLECTIONS, definitionOf, ENTITIES, isPin, labelApplies, maySetColumnRoles, nameKey, refsOf, remapFilters,
-  type EntityName, type Filters, type Label, type RefKind, type Remap,
+  type EntityName, type Filters, type Label, type RefKind, type Remap, type RuleStep,
 } from '@kolibri/shared';
 import { all, get, run, tx, type Row } from '../../kernel/platform/db/index.ts';
 import { badRequest, forbidden, notFound } from '../../kernel/platform/http.ts';
@@ -139,6 +139,20 @@ export const cleanRule = (row: Row): Record<string, unknown> => {
   const { created_by: _by, saved_by: _saved, saved_role: _role, failures: _failures, last_run_day: _day, ...rest } = clean(row);
   return rest;
 };
+
+/**
+ * A template and a rule as one reader may take them along: not into which
+ * project one files that they cannot open. Nothing is lost by it: that project
+ * is not in the file, and a template that is read in files where it is then.
+ */
+const templateFor = (row: Row, readerId?: string): Record<string, unknown> =>
+  clean(readerId && !canSeeProject(readerId, row.target_project_id as string | null) ? { ...row, target_project_id: null } : row);
+function ruleFor(row: Row, readerId?: string): Record<string, unknown> {
+  const definition = definitionOf(row);
+  const closed = (step: RuleStep): boolean => step.do === 'file' && !!readerId && !canSeeProject(readerId, step.target);
+  if (!row.definition || !definition?.then.some(closed)) return cleanRule(row);
+  return cleanRule({ ...row, definition: JSON.stringify({ ...definition, then: definition.then.map((step) => (closed(step) ? { ...step, target: undefined } : step)) }) });
+}
 
 const live = (table: string, where: string, ...params: unknown[]): Row[] =>
   all<Row>(`SELECT * FROM ${table} WHERE ${where} AND deleted_at IS NULL`, ...params);
@@ -390,8 +404,8 @@ export function exportProject(workspaceId: string, projectId: string, options: E
     comments: comments.map(clean),
     pages: pages.map(clean),
     artboards: live('artboards', 'page_id IN (SELECT id FROM pages WHERE project_id = ?)', projectId).filter((board) => kept.has(String(board.page_id))).map(clean),
-    templates: templates.map(clean),
-    automations: rules.map(cleanRule),
+    templates: templates.map((row) => templateFor(row, readerId)),
+    automations: rules.map((row) => ruleFor(row, readerId)),
     views: views.map(clean),
     time_entries: live('time_entries', 'project_id = ?', projectId).map(clean),
     baselines: live('baselines', 'project_id = ?', projectId).map(clean),

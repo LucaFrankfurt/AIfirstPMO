@@ -71,6 +71,19 @@ describe('that there is a private project', () => {
     assert.deepEqual({ inTemplate, inRule }, { inTemplate: false, inRule: false });
   });
 
+  it('nor by what that rule said before, nor by the file its project is written into', async () => {
+    const [secret, open] = [await project({ visibility: 'private' }), await project()];
+    const made = await template({ project_id: open.id, title: 'Check', target_project_id: secret.id });
+    const mine = await rule(open, { when: { on: 'created' }, then: [{ do: 'file', template: made.id, who: [{ kind: 'creator' }] }] });
+    const handed = async (who: any) => [await api(who, `/api/rules/${mine.id}/versions`), await api(who, `/api/workspaces/${place.ws}/projects/${open.id}/export`)];
+    const [versions, file] = await handed(lin);
+    for (const one of [versions, file]) assert.ok(!JSON.stringify(one).includes(secret.id));
+    assert.equal(JSON.parse(versions[0].snapshot.definition).then[0].template, made.id);
+    assert.deepEqual([file.templates.length, file.automations.length], [1, 1]);
+    // Somebody who is in both takes along where it files, as they did.
+    assert.equal((await handed(ada))[1].templates[0].target_project_id, secret.id);
+  });
+
   it('is not told by which templates a filter on their target finds', async () => {
     const secret = await project({ visibility: 'private' });
     const a = await template({ project_id: null, name: 'plain' });

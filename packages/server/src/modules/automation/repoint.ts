@@ -9,9 +9,9 @@
 import { bare, remapFilters, remapRule, sameName, type Filters, type RefKind, type RuleDefinition } from '@kolibri/shared';
 import { all, get, type Row } from '../../kernel/platform/db/index.ts';
 import { badRequest, HttpError, notFound } from '../../kernel/platform/http.ts';
-import { canSeeProject, isWorkspaceAdmin } from '../../kernel/write-path/repo.ts';
+import { canSeeProject } from '../../kernel/write-path/repo.ts';
 import { TABLES } from './facts.ts';
-import { guardDefinition, mayEditRule } from './rules/automation.ts';
+import { guardDefinition, mayEditRule, mayEditTemplate } from './rules/automation.ts';
 import { replaceRefs, type RefChange } from './save.ts';
 
 export interface Repointed {
@@ -68,8 +68,8 @@ export function repoint(ws: string, userId: string, kind: RefKind, ids: { from: 
         if (Number(row.enabled) && (!row.project_id || canSeeProject(userId, String(row.project_id)))) left.push(String(row.name));
         return false;
       }
-      if (row.project_id) return canSeeProject(userId, String(row.project_id));
-      return entity === 'view' ? row.owner_id === userId || !!Number(row.shared) : row.created_by === userId || isWorkspaceAdmin(ws, userId);
+      if (entity === 'template') return mayEditTemplate(row, userId);
+      return row.project_id ? canSeeProject(userId, String(row.project_id)) : row.owner_id === userId || !!Number(row.shared);
     },
   });
   // One that named both already cannot be told apart from one that named only the first.

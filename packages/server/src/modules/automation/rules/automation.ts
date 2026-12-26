@@ -18,7 +18,7 @@ import { definitionOf, isMissing, needsAdmin, problemsOf, type RuleDefinition, t
 import { all, get, run, type Row } from '../../../kernel/platform/db/index.ts';
 import { badRequest, forbidden, notFound } from '../../../kernel/platform/http.ts';
 import { uid } from '../../../kernel/platform/ids.ts';
-import { canSeeProject, isWorkspaceAdmin, type EntityRule, type WriteOpts } from '../../../kernel/write-path/repo.ts';
+import { canSeeProject, isWorkspaceAdmin, withoutMarks, type EntityRule, type WriteOpts } from '../../../kernel/write-path/repo.ts';
 import { guardTaskFields, mayMoveInto } from '../../work/rules/work.ts';
 import { settle } from '../clock.ts';
 import { definitionFor, FLAT } from '../engine.ts';
@@ -45,6 +45,16 @@ export function mayEditRule(row: Row, userId: string): boolean {
   // Nothing recorded who wrote a rule before now, so an older one is the administrators'.
   return row.created_by === userId || isWorkspaceAdmin(String(row.workspace_id), userId);
 }
+
+/**
+ * Whether this person may change this template: who can open every project it
+ * names. Where it files is part of whose it is, because rewriting its text or
+ * its labels is writing into that project. One for the whole workspace is its
+ * author's and the administrators', like a rule.
+ */
+export const mayEditTemplate = (row: Row, userId: string): boolean =>
+  [row.project_id, row.target_project_id].every((project) => canSeeProject(userId, project as string | null))
+  && (!!row.project_id || row.created_by === userId || isWorkspaceAdmin(String(row.workspace_id), userId));
 
 /**
  * Refuse what a rule may not say, or its author may not have done.
@@ -101,10 +111,9 @@ export const ruleRules = {
       for (const project of [existing?.project_id, values.project_id, values.target_project_id]) {
         if (project && !canSeeProject(opts.actorId, String(project))) throw forbidden('That project is private');
       }
-      // Where it files is part of whose it is: rewriting its text is writing into that project.
-      if (existing?.target_project_id && !canSeeProject(opts.actorId, String(existing.target_project_id))) throw forbidden('You may not change this template');
-      if (existing && !existing.project_id && existing.created_by !== opts.actorId && !isWorkspaceAdmin(workspaceId, opts.actorId)) {
-        throw forbidden('A template for the whole workspace is changed by whoever wrote it or an administrator');
+      if (existing && !mayEditTemplate(existing, opts.actorId)) {
+        const theirs = !existing.project_id && existing.created_by !== opts.actorId && !isWorkspaceAdmin(workspaceId, opts.actorId);
+        throw forbidden(theirs ? 'A template for the whole workspace is changed by whoever wrote it or an administrator' : 'You may not change this template');
       }
       return;
     }
@@ -214,8 +223,15 @@ function keepVersion(row: Row, what: string, opts: WriteOpts): void {
   );
 }
 
+/** What a version said, as the rule itself is handed out: bringing one back reads the snapshot, and not this. */
+function shown(raw: unknown): Row {
+  const snapshot = JSON.parse(String(raw)) as Row;
+  const definition = typeof snapshot.definition === 'string' ? JSON.parse(snapshot.definition) : snapshot.definition;
+  return definition ? { ...snapshot, definition: JSON.stringify(withoutMarks('automation', 'definition', definition)) } : snapshot;
+}
+
 /** Without the versions from a project this reader cannot open: a rule that has moved out brings its past with it. */
 export const versionsOf = (ruleId: string, readerId: string): Row[] => all<Row>(
   `SELECT id, what, actor_id, via, snapshot, created_at FROM rule_versions WHERE rule_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 100`, ruleId,
-).map((row): Row => ({ ...row, snapshot: JSON.parse(String(row.snapshot)) }))
+).map((row): Row => ({ ...row, snapshot: shown(row.snapshot) }))
   .filter(({ snapshot }) => !(snapshot as Row).project_id || canSeeProject(readerId, String((snapshot as Row).project_id)));

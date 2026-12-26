@@ -24,6 +24,17 @@ describe('rules/replace', () => {
     assert.deepEqual(titlesIn(secret.id), [], `replace answered ${answer.status} ${JSON.stringify(answer.body)}; the private project now holds this`);
   });
 
+  it('leaves alone a template the asker may not change, whichever project of it they cannot open', async () => {
+    const [secret, open] = [await project({ visibility: 'private' }), await project()];
+    const [one, other] = [await label(ada, `One ${open.id}`, open.id), await label(ada, `Other ${open.id}`, open.id)];
+    const labels = async (extra: Record<string, unknown>) => template({ project_id: open.id, title: 'Check', labels: [one.id], ...extra });
+    const [theirs, both] = [await labels({ target_project_id: secret.id }), await labels({})];
+    assert.equal((await raw(lin, `/api/templates/${theirs.id}`, { labels: [other.id] }, 'PATCH')).status, 403);
+    assert.equal((await replace(lin, { kind: 'label', from: one.id, to: other.id })).status, 200);
+    const worn = (id: string) => JSON.parse(all<any>(`SELECT labels FROM templates WHERE id = ?`, id)[0].labels);
+    assert.deepEqual([worn(theirs.id), worn(both.id)], [[one.id], [other.id]]);
+  });
+
   it('nor an administrator’s rule at a column the member may not move work into', async () => {
     const open = await project();
     await lead(open);

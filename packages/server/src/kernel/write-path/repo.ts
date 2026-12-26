@@ -133,10 +133,7 @@ export function serialize(entity: EntityName, row: Row | undefined): Row | undef
       } catch {
         value = JSON.parse(JSON_DEFAULTS[field] ?? 'null');
       }
-      const unsaid = (def as { unsaid?: Record<string, { list: string; keys: readonly string[] }> }).unsaid?.[field];
-      if (unsaid && Array.isArray(value?.[unsaid.list])) {
-        value = { ...value, [unsaid.list]: value[unsaid.list].map((entry: Row) => Object.fromEntries(Object.entries(entry).filter(([key]) => !unsaid.keys.includes(key)))) };
-      }
+      value = withoutMarks(entity, field, value);
     }
     out[field] = value ?? null;
   }
@@ -145,6 +142,13 @@ export function serialize(entity: EntityName, row: Row | undefined): Row | undef
   out.deleted_at = row.deleted_at ?? null;
   out.seq = row.seq;
   return out;
+}
+
+/** A JSON column without what the server wrote into it for itself: the registry's `unsaid`. For every door that hands one out, an older version of it included. */
+export function withoutMarks(entity: EntityName, field: string, value: any): any {
+  const unsaid = (ENTITIES[entity] as { unsaid?: Record<string, { list: string; keys: readonly string[] }> }).unsaid?.[field];
+  if (!unsaid || !Array.isArray(value?.[unsaid.list])) return value;
+  return { ...value, [unsaid.list]: value[unsaid.list].map((entry: Row) => Object.fromEntries(Object.entries(entry).filter(([key]) => !unsaid.keys.includes(key)))) };
 }
 
 /**
