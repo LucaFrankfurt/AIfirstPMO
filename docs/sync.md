@@ -141,7 +141,9 @@ GET /api/sync/pull?workspace=<id>&since=<cursor>
 Clients persist the cursor next to the data. A fresh client starts at `0` and receives the whole
 workspace; a client that was offline for a week receives exactly what changed. If one entity has
 more than 2000 rows to send, the server truncates the whole response at the last fully-covered
-sequence and the client immediately asks again — so a page boundary can never hide a row.
+sequence and the client immediately asks again — so a page boundary can never hide a row. A page
+never ends inside a sequence either: rows written in one go may share one, and since the client goes
+on behind it, all of them travel together, however many they are.
 
 `hasMore` is **stated, not inferred**. The server asks for one row more than a page and so knows
 for certain whether it truncated; a client guessing from "was any page exactly full" is right until

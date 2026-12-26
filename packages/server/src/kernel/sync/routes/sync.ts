@@ -515,6 +515,14 @@ function workspaceClause(entity: EntityName, table: string): string {
   return `AND ${table}.workspace_id = ?1`;
 }
 
+/**
+ * What moved between two cursors, a page at a time.
+ *
+ * A page ends between two `seq`s and never inside one. The client goes on
+ * behind the last one it was given, so whatever of it had not fitted would be
+ * passed over for good — and several rows may share one: they were written in
+ * one go. Where one `seq` alone is more than a page, that page is longer.
+ */
 function fetchChanges(scope: Scope, since: number, upto: number): { changes: ChangeSet; cursor: number; hasMore: boolean } {
   const raw = new Map<EntityName, Row[]>();
   let cursor = upto;
@@ -522,16 +530,19 @@ function fetchChanges(scope: Scope, since: number, upto: number): { changes: Cha
   for (const entity of SYNCED) {
     const table = ENTITIES[entity].table;
     const ws = workspaceClause(entity, table);
-    const rows = all<Row>(
+    const read = (to: number, limit: number) => all<Row>(
       `SELECT ${table}.* FROM ${table}
         WHERE ${table}.seq > ?3 AND ${table}.seq <= ?4 ${ws} ${filterFor(entity)}
         ORDER BY ${table}.seq LIMIT ?5`,
-      scope.workspaceId, scope.userId, since, upto, PAGE_SIZE + 1,
+      scope.workspaceId, scope.userId, since, to, limit,
     );
+    let rows = read(upto, PAGE_SIZE + 1);
     if (rows.length > PAGE_SIZE) {
       // This entity is behind: stop the whole pull at its last complete seq so
       // the client can simply ask again from the returned cursor.
-      rows.length = PAGE_SIZE;
+      const next = Number(rows[PAGE_SIZE].seq);
+      const whole = rows.filter((row) => Number(row.seq) < next);
+      rows = whole.length ? whole : read(next, -1);
       cursor = Math.min(cursor, Number(rows[rows.length - 1].seq));
     }
     raw.set(entity, rows);
