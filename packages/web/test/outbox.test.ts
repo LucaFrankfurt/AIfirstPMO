@@ -432,6 +432,58 @@ describe('a pull while an edit is still queued (WEB-11)', () => {
   });
 });
 
+describe('news that comes in while a pull is on its way', () => {
+  it('is fetched by another one, once, and not left for the next minute', async () => {
+    const rows = [{ id: 'n1', workspace_id: 'ws-N', title: 'there already', seq: 1 }];
+    let release: (() => void) | null = null;
+    server.pulls.set('ws-N', async (since) => {
+      const answer = { changes: { task: rows.filter((row) => row.seq > since) }, cursor: rows.length };
+      // The server has looked; the answer takes its time.
+      if (release === null && since === 1) await new Promise<void>((done) => { release = done; });
+      return answer;
+    });
+    await sync.start('ws-N', 'ada');
+    server.requests.length = 0;
+    const slow = sync.pull();
+    await until(() => release !== null);
+    // Somebody files a task now, and the stream says so twice.
+    rows.push({ id: 'n2', workspace_id: 'ws-N', title: 'just filed', seq: 2 });
+    const news = Promise.all([sync.pull(), sync.pull()]);
+    release!();
+    await slow;
+    await news;
+    assert.equal(store.byId('task', 'n2')?.title, 'just filed');
+    assert.equal(server.requests.length, 2, 'two calls during one pull are one more pull');
+    sync.stop();
+  });
+});
+
+describe('one act over many tasks', () => {
+  it('is said once, saved in one go, and taken back the same way', async () => {
+    const tasks = Array.from({ length: 40 }, (_, at) => ({ id: `m${at}`, workspace_id: 'ws-M', title: `${at}`, priority: 'none', seq: at + 1 }));
+    server.pulls.set('ws-M', (since) => ({ changes: { task: since ? [] : tasks }, cursor: 40 }));
+    await sync.start('ws-M', 'ada');
+    net.online = false;
+    let said = 0;
+    const quiet = sync.subscribeSync(() => { said += 1; });
+    said = 0;
+    const { undo } = mutations.updateTasks(tasks.map((row) => store.byId('task', row.id)!), { priority: 'high' });
+    assert.equal(said, 1);
+    assert.equal(sync.getStatus().pending, 40);
+    await settle(10);
+    const saved = async () => (await idb.readAll('task')).filter((row: { priority: string }) => row.priority === 'high').length;
+    assert.deepEqual([await saved(), (await idb.readAll(idb.OUTBOX)).length], [40, 40]);
+    undo();
+    assert.equal(said, 2);
+    await settle(10);
+    // Never sent, so the way back takes the place of the change.
+    assert.deepEqual([await saved(), (await idb.readAll(idb.OUTBOX)).length, sync.getStatus().pending], [0, 40, 40]);
+    quiet();
+    net.online = true;
+    sync.stop();
+  });
+});
+
 // Chromium commits a transaction only after its success events ran; a reload right after Enter lost 14 of 40 quick-added tasks.
 describe('a page left right after a change (NEW-QUICKADD)', () => {
   it('saves the change with its row in one committed transaction, and beacons the queue on the way out', async () => {

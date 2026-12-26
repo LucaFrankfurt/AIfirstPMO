@@ -488,7 +488,8 @@ describe('taking a move back', () => {
   const project = (id: string) => ({ id, name: id, workspace_id: 'w', archived: 0, is_container: 0 });
   const task = (id: string, extra: Record<string, unknown> = {}) => ({
     id, title: id, identifier: id.toUpperCase(), workspace_id: 'w', project_id: 'web', parent_id: null, state_id: 'w-review',
-    labels: ['w-photo', 'customer'], cycle_id: 'sprint-12', module_id: 'checkout', assignees: [], sort_order: 'M', ...extra,
+    labels: ['w-photo', 'customer'], cycle_id: 'sprint-12', module_id: 'checkout', assignees: [], sort_order: 'M',
+    state_since: 900, touched_at: 1000, ...extra,
   });
   const field = (id: string, extra: Record<string, unknown> = {}) =>
     ({ id, workspace_id: 'w', name: id, kind: 'text', options: [], archived: 0, sort_order: 'V', project_id: 'web', projects: [], ...extra });

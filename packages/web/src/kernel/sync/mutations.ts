@@ -4,22 +4,36 @@
  * round trip, online or off.
  */
 import {
-  carryAnswers, compareOrder, comparePages, descendants, fieldValueId, leftBehind, orderKey, relocate,
+  carryAnswers, compareOrder, comparePages, descendants, fieldValueId, leftBehind, orderKey, relocate, touchedFields,
   type EntityName, type Field, type LeftBehind, type Page, type PageFormat, type Priority, type ProjectVocabulary,
   type Task,
 } from '@kolibri/shared';
 import { now } from './clock';
-import { byId, list, patchLocal, tables } from './store';
-import { currentWorkspace, enqueue } from './sync';
+import { applyChanges, byId, list, patchLocal, tables, together } from './store';
+import { currentWorkspace, enqueue, keepRow } from './sync';
 
 export function update(entity: EntityName, id: string, patch: Record<string, unknown>): void {
-  enqueue(entity, id, patch, 'upsert', patchLocal(entity, id, patch));
+  write(entity, id, patch, entity === 'task' ? touched(id, patch) : {});
+}
+
+/** `beside` is what this device shows with the change and does not send, because the server decides it. */
+function write(entity: EntityName, id: string, patch: Record<string, unknown>, beside: object = {}): void {
+  enqueue(entity, id, patch, 'upsert', patchLocal(entity, id, { ...patch, ...beside }));
 }
 
 export function create(entity: EntityName, patch: Record<string, unknown>, id: string = crypto.randomUUID()): string {
   const full = { workspace_id: currentWorkspace(), created_at: now(), deleted_at: null, ...patch, id };
-  enqueue(entity, id, full, 'upsert', patchLocal(entity, id, full));
-  return id;
+  return together(() => {
+    write(entity, id, full, entity === 'task' ? { state_since: now(), touched_at: now() } : {});
+    // Saying something about a task is touching it. Not a change of the row's own, so not a new date on it either.
+    const about = entity === 'comment' ? byId('task', patch.task_id as string | null) : undefined;
+    if (about) {
+      const row = { ...about, touched_at: now() };
+      applyChanges({ task: [row] });
+      keepRow('task', { ...row });
+    }
+    return id;
+  });
 }
 
 export function remove(entity: EntityName, id: string): void {
@@ -31,6 +45,25 @@ export function restore(entity: EntityName, id: string): void {
 }
 
 /* -------------------------------------------------------------------- tasks */
+
+/** The two dates about a task that the lists to clear up from are read by. The server keeps them. */
+type Dates = Pick<Task, 'touched_at' | 'state_since'>;
+const datesOf = (task: Task): Dates => ({ touched_at: task.touched_at ?? null, state_since: task.state_since ?? null });
+
+/**
+ * What a change does to those dates, until the server has said so itself.
+ *
+ * It says so with its answer, and on a train there is none: stuck work that
+ * somebody had just gone through stayed on the list of stuck work, "untouched
+ * for 20 days", until the evening.
+ */
+function touched(id: string, patch: Record<string, unknown>): Partial<Dates> {
+  const fields = touchedFields(tables.task.get(id) ?? {}, patch);
+  return {
+    ...(fields.length ? { touched_at: now() } : {}),
+    ...(fields.includes('state_id') ? { state_since: now() } : {}),
+  };
+}
 
 export interface NewTask {
   project_id: string;
@@ -115,25 +148,29 @@ const heldOf = (row: object, patch: Record<string, unknown>): Record<string, unk
 export function updateTasks(
   tasks: Task[], patch: Record<string, unknown> | ((task: Task) => Record<string, unknown>),
 ): { count: number; undo: () => void } {
-  const written: { id: string; set: Record<string, unknown>; was: Record<string, unknown>; finished: number | null }[] = [];
-  for (const task of tasks) {
-    const set = typeof patch === 'function' ? patch(task) : patch;
-    const was = heldOf(task, set);
-    if (same(was, set)) continue;
-    update('task', task.id, set);
-    written.push({ id: task.id, set, was, finished: task.completed_at ?? null });
-  }
+  const written: { id: string; set: Record<string, unknown>; was: Record<string, unknown>; finished: number | null; dates: Dates }[] = [];
+  together(() => {
+    for (const task of tasks) {
+      const set = typeof patch === 'function' ? patch(task) : patch;
+      const was = heldOf(task, set);
+      if (same(was, set)) continue;
+      written.push({ id: task.id, set, was, finished: task.completed_at ?? null, dates: datesOf(task) });
+      update('task', task.id, set);
+    }
+  });
   return {
     count: written.length,
-    undo: () => {
-      for (const { id, set, was, finished } of written) {
+    undo: () => together(() => {
+      for (const { id, set, was, finished, dates } of written) {
         const row = byId('task', id) as Record<string, unknown> | undefined;
         const back = Object.fromEntries(Object.entries(was).filter(([field]) => row && same(row[field], set[field])));
+        const whole = Object.keys(back).length === Object.keys(was).length;
         // The server dates a task the moment it is finished, and this one was before.
         if ('state_id' in back && finished) back.completed_at = finished;
-        if (Object.keys(back).length) update('task', id, back);
+        // A slip that was taken back is nobody having touched it. The server sees the same in its own trail.
+        if (Object.keys(back).length) write('task', id, back, whole ? dates : touched(id, back));
       }
-    },
+    }),
   };
 }
 
@@ -264,22 +301,25 @@ export function moveTasksToProject(taskIds: string[], projectId: string, also?: 
 
   const more = new Map(moving.map((row) => [row.id, (taskIds.includes(row.id) && also?.(row)) || {}]));
   const before = new Map(moving.map((row) => [row.id, { ...heldOf(row, more.get(row.id)!), ...filingOf(row) }]));
+  const dates = new Map(moving.map((row) => [row.id, datesOf(row)]));
   const carried = new Map<string, Carried>();
   const left: LeftBehind[] = [];
-  for (const row of moving) {
-    previous = orderKey(previous, top);
-    carried.set(row.id, carryFields(row, projectId));
-    left.push(leftBehind(row, from(row.project_id), to));
-    update('task', row.id, {
-      // Its parent is before it in this list and has been written by now.
-      ...relocate(row, from(row.project_id), to, followsParent(row, projectId)),
-      ...more.get(row.id),
-      project_id: projectId,
-      sort_order: previous,
-    });
-  }
+  together(() => {
+    for (const row of moving) {
+      previous = orderKey(previous, top);
+      carried.set(row.id, carryFields(row, projectId));
+      left.push(leftBehind(row, from(row.project_id), to));
+      update('task', row.id, {
+        // Its parent is before it in this list and has been written by now.
+        ...relocate(row, from(row.project_id), to, followsParent(row, projectId)),
+        ...more.get(row.id),
+        project_id: projectId,
+        sort_order: previous,
+      });
+    }
+  });
 
-  const undo = () => {
+  const undo = () => together(() => {
     const still = [...family].filter((id) => byId('task', id)?.project_id === projectId);
     /*
      * Parents first, and the ones that never moved as well, saying where they
@@ -287,12 +327,15 @@ export function moveTasksToProject(taskIds: string[], projectId: string, also?: 
      * parent back drags everything below it; each row's own write then lands
      * after the drag and says where that row belongs.
      */
-    for (const id of still) update('task', id, before.get(id) ?? filingOf(byId('task', id)!));
+    for (const id of still) {
+      const back = before.get(id) ?? filingOf(byId('task', id)!);
+      write('task', id, back, dates.get(id) ?? touched(id, back));
+    }
     // The answers after the tasks, because the server carries answers when a
     // task moves, and what stood in them is what has to be written last.
     for (const id of still) carried.get(id)?.answers();
     for (const id of still.reverse()) carried.get(id)?.fields();
-  };
+  });
   return { ids: moving.map((row) => row.id), left, undo };
 }
 
@@ -437,7 +480,9 @@ export function markNotificationRead(id: string, read = true): void {
 }
 
 export function markAllRead(userId: string): void {
-  for (const row of tables.notification.values()) {
-    if (row.user_id === userId && !row.read_at && !row.deleted_at) markNotificationRead(row.id);
-  }
+  together(() => {
+    for (const row of tables.notification.values()) {
+      if (row.user_id === userId && !row.read_at && !row.deleted_at) markNotificationRead(row.id);
+    }
+  });
 }

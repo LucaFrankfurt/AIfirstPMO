@@ -184,8 +184,20 @@ comes back.
 The outbox coalesces: a queued write to a row is dropped when a newer one rewrites every field it
 carries, so a page saved two hundred times offline is one CRDT state to push, not two hundred. A
 partial overlap is left alone, and so is the first queued write to a row the server has not sent
-yet, which may be its create. A push carries at most 200 mutations and 4 MiB, half the server's
+yet, which may be its create. So is everything before a write that stays, because that one may rest on
+it: a move into a column that asks for somebody is refused when the assignee written before it has been
+folded into one written after. A push carries at most 200 mutations and 4 MiB, half the server's
 body limit.
+
+**One act is one announcement.** A change to a selection is one write per task, and `together` in
+`kernel/sync/store.ts` holds back everything that follows from a write until the last of them: the screen
+is redrawn once, the queue and the rows are saved in one IndexedDB transaction, and the status is said
+once. Each write can be read right after it all the same.
+
+**What the server will decide is shown before it has.** `touched_at` and `state_since` are the server's
+to write, and an undo puts them back by its own trail. The device does the same to its copy, without
+queueing it, so the lists to clear up from are right on a train too; the answer, when it comes, replaces
+the guess.
 
 ## Failure handling
 
@@ -202,6 +214,7 @@ body limit.
 | Push refused as a whole (403) | Not a member any more, or a read-only token: the outbox is kept and not resent until the next start; the status pill says why |
 | Push too large (413) | The batch is halved until it fits, which also finds a proxy's lower limit. One mutation too large on its own is dropped like a rejection and reported, instead of blocking the queue behind it |
 | Tab in background | Polls every 60s; pulls immediately when it becomes visible again |
+| News while a pull is on the wire | One more pull follows it: what the news is about may have happened after the server answered |
 
 ## Deletion, and the end of it
 

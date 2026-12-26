@@ -15,7 +15,7 @@ import { now } from './clock';
 import { serverUrl, sessionToken } from './server';
 import * as idb from './idb';
 import { currentLocale, translate } from '../i18n/i18n';
-import { applyChanges, byId, forgetLocal, hydrate, notifyStore, purgedRows, reset, tables, type Unsent } from './store';
+import { afterwards, applyChanges, byId, forgetLocal, hydrate, notifyStore, purgedRows, reset, tables, together, type Unsent } from './store';
 
 export type SyncState = 'starting' | 'synced' | 'syncing' | 'offline' | 'error';
 
@@ -117,7 +117,7 @@ let outbox: Mutation[] = [];
 let stream: EventSource | null = null;
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
-let pulling: { generation: number; done: Promise<void> } | null = null;
+let pulling: { generation: number; done: Promise<void>; failed?: boolean; again?: Promise<void> } | null = null;
 let flushing: { generation: number; done: Promise<void>; again?: Promise<void> } | null = null;
 let retryDelay = 1000;
 
@@ -267,9 +267,21 @@ export async function unsentChanges(userId: string): Promise<number> {
 
 /* -------------------------------------------------------------------- pull */
 
+/**
+ * Fetch what has changed. One at a time; a call during a flight gets one
+ * follow-up after it.
+ *
+ * It used to get the flight itself, and what it had been called for may have
+ * happened after the server answered that one: a colleague's task then stayed
+ * away until the next minute's round, under a pill that said everything was
+ * there. A flight that failed is not followed up, since the retry is set by then.
+ */
 export function pull(): Promise<void> {
-  if (pulling?.generation === generation) return pulling.done;
-  const mine = { generation, done: Promise.resolve() };
+  const flight = pulling;
+  if (flight?.generation === generation) {
+    return (flight.again ??= flight.done.then(() => (flight.failed ? undefined : pull())));
+  }
+  const mine: NonNullable<typeof pulling> = { generation, done: Promise.resolve() };
   pulling = mine;
   mine.done = (async () => {
     try {
@@ -300,6 +312,7 @@ export function pull(): Promise<void> {
       retryDelay = 1000;
       setStatus({ state: outbox.length ? 'syncing' : 'synced', lastSyncedAt: Date.now(), message: undefined });
     } catch (err) {
+      mine.failed = true;
       if (mine.generation === generation) handleError(err);
     } finally {
       if (pulling === mine) pulling = null;
@@ -327,8 +340,34 @@ let pressing: string | null = null;
 /** Everything `work` changes is the button's doing, and the history will say so: a rule's id, or `SENT_BACK`. */
 export function asButton(id: string, work: () => void): void {
   pressing = id;
-  try { work(); } finally { pressing = null; }
+  try { together(work); } finally { pressing = null; }
 }
+
+/** What has been queued and not written to disk yet: one change, or the lot of one act. */
+let unsaved: { queue: Mutation[]; rows: Map<EntityName, Map<string, Record<string, unknown>>>; replaced: string[] } = { queue: [], rows: new Map(), replaced: [] };
+
+/** One transaction for the changes and their rows, so a page left right after keeps both or neither. */
+function saveQueued(): void {
+  const { queue, rows, replaced } = unsaved;
+  unsaved = { queue: [], rows: new Map(), replaced: [] };
+  void idb.putMany([
+    ...(queue.length ? [{ store: idb.OUTBOX, values: queue }] : []),
+    ...[...rows].map(([entity, held]) => ({ store: idb.storeFor(entity), values: [...held.values()] })),
+  ]);
+  // After the put, so a reload in between finds both rather than neither.
+  if (replaced.length) void idb.removeMany(idb.OUTBOX, replaced);
+}
+
+/** Have a row written down with whatever is saved next. For one this device changed beside the row a change is about. */
+export function keepRow(entity: EntityName, row: Record<string, unknown>): void {
+  unsaved.rows.set(entity, (unsaved.rows.get(entity) ?? new Map()).set(String(row.id), row));
+  afterwards(saveQueued);
+}
+
+const sayQueued = (): void => {
+  setStatus({ pending: outbox.length, state: 'syncing' });
+  scheduleFlush();
+};
 
 /** Queue a local change: store first, network whenever it comes back. `row` is the optimistic row to save with it. */
 export function enqueue(
@@ -346,22 +385,29 @@ export function enqueue(
   const replaced = op === 'upsert' ? supersededBy(mutation) : [];
   if (replaced.length) outbox = outbox.filter((queued) => !replaced.includes(queued));
   outbox.push(mutation);
-  setStatus({ pending: outbox.length, state: 'syncing' });
-  // One transaction for the change and its row, so a page left right after keeps both or neither.
-  void idb.putMany([{ store: idb.OUTBOX, values: [mutation] }, ...(row ? [{ store: idb.storeFor(entity), values: [row] }] : [])]);
-  // After the put, so a reload in between finds both rather than neither.
-  if (replaced.length) void idb.removeMany(idb.OUTBOX, replaced.map((queued) => queued.id));
-  scheduleFlush();
+  unsaved.queue.push(mutation);
+  unsaved.replaced.push(...replaced.map((queued) => queued.id));
+  if (row) unsaved.rows.set(entity, (unsaved.rows.get(entity) ?? new Map()).set(entityId, row));
+  afterwards(saveQueued);
+  afterwards(sayQueued);
 }
 
-/** Queued upserts this one fully supersedes; partial overlaps and a possible create stay. */
+/**
+ * Queued upserts this one fully supersedes; partial overlaps and a possible create stay.
+ *
+ * Only the latest ones of the row, up to the first that stays. What stays may
+ * rest on what came before it: somebody was put on a task, it was moved into a
+ * column that asks for somebody, and then it was to be somebody else. With the
+ * first of the three dropped, the server was asked for the move before anybody
+ * was on the task.
+ */
 function supersededBy(next: Mutation): Mutation[] {
   const keys = new Set(Object.keys(next.patch));
   const same = outbox.filter((queued) => queued.entity === next.entity && queued.entityId === next.entityId);
-  const deleted = same.findLastIndex((queued) => queued.op !== 'upsert');
   const known = !!tables[next.entity].get(next.entityId)?.seq;
-  return same.filter((queued, i) =>
-    i > deleted && (known || i > 0) && Object.keys(queued.patch).every((key) => keys.has(key)));
+  const stays = same.findLastIndex((queued, i) =>
+    queued.op !== 'upsert' || (!known && i === 0) || Object.keys(queued.patch).some((key) => !keys.has(key)));
+  return same.slice(stays + 1);
 }
 
 function scheduleFlush(delay = 250): void {

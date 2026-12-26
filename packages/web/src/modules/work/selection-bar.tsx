@@ -10,7 +10,7 @@ import { PRIORITIES, coversProject, labelApplies, mayEnter } from '@kolibri/shar
 import { priorityKey, useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { remove, restore } from '../../kernel/sync/mutations';
 import { useChangeTasks } from './use-gate';
-import { byId, list, useQuery } from '../../kernel/sync/store';
+import { byId, list, together, useQuery } from '../../kernel/sync/store';
 import { useMembers, useSession } from '../../kernel/identity/session';
 import type { Selection } from '../../kernel/design-system/selection';
 import { askable } from './review';
@@ -329,10 +329,10 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
               onSelect: async () => {
                 if (!(await confirm(t('select.deleteConfirm', { count })))) return;
                 const ids = selected.map((task) => task.id);
-                for (const id of ids) remove('task', id);
+                together(() => { for (const id of ids) remove('task', id); });
                 toast(t('select.deleted', { count }), {
                   label: t('action.undo'),
-                  run: () => { for (const id of ids) restore('task', id); },
+                  run: () => together(() => { for (const id of ids) restore('task', id); }),
                 });
                 selection.clear();
               },
