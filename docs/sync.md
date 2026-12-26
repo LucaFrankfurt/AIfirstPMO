@@ -204,7 +204,9 @@ and what only the server can do, a message, a new task, a call, stands behind th
 with a `press` and an empty `patch`: the button, the task, the steps that are left, the answers, and in
 `after` the ids of the edits it belongs to. The server carries it out in the same transaction that
 remembers its id, so it happens once like everything else here. It is refused with the edit it belongs
-to, and when the button has been changed or switched off since. The app sends the same id with a press it
+to, and when the button has been changed or switched off since. Whether the button is for the task is asked when
+the first edit of the press arrives, before it is written, because the press itself may take the task out of what
+the button is for. Nothing the device says takes the place of that. The app sends the same id with a press it
 hands over directly, so one whose answer was lost on the way can be queued without being done twice.
 An edit a press waits for is not coalesced away. See [`automation.md`](automation.md#buttons).
 

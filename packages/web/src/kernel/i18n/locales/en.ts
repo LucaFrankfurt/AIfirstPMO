@@ -54,6 +54,7 @@ export const en = {
   'error.columnNeeds': 'The column asks for something this task does not have yet, so the change was undone',
   'error.pressOff': 'The button was switched off before the rest of it could be done.',
   'error.pressChanged': 'Somebody changed the button before the rest of it could be done. Press it again if it still fits.',
+  'error.pressUnfit': 'The button is not for this task as it is now, so the rest of it was not done.',
   'error.pressRefused': 'The change to the task was refused, so the rest of the button was not done either.',
   'error.columnNeedsForbidden': 'Only the project’s lead or an admin can say what a task needs before it comes into a column, so the change was undone',
   'error.filedAtStart': 'The column did not take this task, so it is where new tasks start. Everything else is saved',

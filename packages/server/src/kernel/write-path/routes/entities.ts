@@ -4,7 +4,7 @@ import {
   type EntityName, type ImportField, type Mapping, type WorkspaceRole,
 } from '@kolibri/shared';
 import { all, get, limitOf, run, type Row } from '../../platform/db/index.ts';
-import { hasRole, requireAuth, requireWorkspace, type Auth } from '../../identity/auth.ts';
+import { doorOf, hasRole, requireAuth, requireWorkspace } from '../../identity/auth.ts';
 import { serverClock, createProject } from '../bootstrap.ts';
 import { badRequest, flag, forbidden, notFound, readJson, type Ctx, type Router } from '../../platform/http.ts';
 import { uid } from '../../platform/ids.ts';
@@ -19,7 +19,7 @@ import {
   canSeeBudget, canSeeChannel, canSeeField, canSeeKpi, canSeePage, canSeeProject, canSeeSubject, canSeeTask,
   coversProjectSql, deleteEntity, lineFor,
   inWriteScope, pageIsVisible, parseIds, quote, serialize, serializeFor, visiblePageSql, visibleProjectsSql, visibleTaskSql,
-  writeEntity, type Cause,
+  writeEntity, writtenTask,
 } from '../repo.ts';
 import { emptyTrash, purgeable } from '../../../modules/trash/trash.ts';
 import { listVersions, nameVersion } from '../../../modules/pages/rules/pages.ts';
@@ -326,9 +326,6 @@ function guardRow(ctx: Ctx, userId: string, entity: EntityName, row: Row, role: 
   if (entity === 'notification' && row.user_id !== userId) throw forbidden('Not your notification');
 }
 
-/** A token is a program acting under somebody's name; a session is the person. */
-const doorOf = (auth: Auth): { cause?: Cause } => (auth.tokenId ? { cause: { door: 'api' } } : {});
-
 export function registerEntityRoutes(router: Router): void {
   /* ----------------------------------------------------- audit log */
 
@@ -605,7 +602,7 @@ export function registerEntityRoutes(router: Router): void {
     const done = { status: verb === 'accept' ? 'accepted' : 'declined', handled_by: auth.userId, handled_at: Date.now() };
 
     if (verb === 'decline') {
-      writeEntity('intake', String(intake.id), done, { workspaceId: String(intake.workspace_id), actorId: auth.userId, hlc, system: true });
+      writeEntity('intake', String(intake.id), done, { workspaceId: String(intake.workspace_id), actorId: auth.userId, hlc, system: true, ...doorOf(auth) });
       return { intake: serialize('intake', get<Row>(`SELECT * FROM intakes WHERE id = ?`, intake.id)!) };
     }
 
@@ -625,14 +622,14 @@ export function registerEntityRoutes(router: Router): void {
       state_id: body.state_id,
       assignees: body.assignees ?? [],
       created_by: auth.userId,
-    }, { workspaceId: String(intake.workspace_id), actorId: auth.userId, hlc: serverClock.now() });
+    }, { workspaceId: String(intake.workspace_id), actorId: auth.userId, hlc: serverClock.now(), ...doorOf(auth) });
 
     writeEntity('intake', String(intake.id), { ...done, task_id: task.id }, {
-      workspaceId: String(intake.workspace_id), actorId: auth.userId, hlc, system: true,
+      workspaceId: String(intake.workspace_id), actorId: auth.userId, hlc, system: true, ...doorOf(auth),
     });
     return {
       intake: serialize('intake', get<Row>(`SELECT * FROM intakes WHERE id = ?`, intake.id)!),
-      task: serialize('task', task),
+      task: writtenTask(task, auth.userId),
     };
   });
 
@@ -898,7 +895,7 @@ export function registerEntityRoutes(router: Router): void {
       hlc: serverClock.now(),
       ...doorOf(auth),
     });
-    return serializeFor(entity, row, auth.userId);
+    return entity === 'task' ? writtenTask(row, auth.userId) : serializeFor(entity, row, auth.userId);
   });
 
   router.get('/api/:collection/:id', (ctx: Ctx) => {
@@ -925,7 +922,7 @@ export function registerEntityRoutes(router: Router): void {
       hlc: serverClock.now(),
       ...doorOf(auth),
     });
-    return serializeFor(entity, updated, auth.userId);
+    return entity === 'task' ? writtenTask(updated, auth.userId) : serializeFor(entity, updated, auth.userId);
   });
 
   router.delete('/api/:collection/:id', (ctx: Ctx) => {
@@ -1050,7 +1047,7 @@ export function registerEntityRoutes(router: Router): void {
       const version = get<Row>(`SELECT * FROM page_versions WHERE id = ? AND page_id = ?`, body.restore, ctx.params.id);
       if (!version) throw notFound('Version not found');
       const { row } = writeEntity('page', ctx.params.id, { content: version.content, title: version.title }, {
-        workspaceId: page.workspace_id, actorId: auth.userId, hlc: serverClock.now(),
+        workspaceId: page.workspace_id, actorId: auth.userId, hlc: serverClock.now(), ...doorOf(auth),
       });
       return serialize('page', row);
     }
@@ -1141,7 +1138,7 @@ export function registerEntityRoutes(router: Router): void {
     const version = get<Row>(`SELECT * FROM artboard_versions WHERE id = ? AND artboard_id = ?`, body.restore, ctx.params.id);
     if (!version) throw notFound('Version not found');
     const { row } = writeEntity('artboard', ctx.params.id, { content: version.content }, {
-      workspaceId: board.workspace_id, actorId: auth.userId, hlc: serverClock.now(),
+      workspaceId: board.workspace_id, actorId: auth.userId, hlc: serverClock.now(), ...doorOf(auth),
     });
     return serialize('artboard', row);
   });
@@ -1165,7 +1162,7 @@ export function registerEntityRoutes(router: Router): void {
         workspaceId: ctx.params.ws, actorId: auth.userId, hlc: serverClock.now(), ...doorOf(auth),
         op: body.op === 'delete' ? 'delete' : 'upsert',
       });
-      updated.push(serialize('task', row)!);
+      updated.push(writtenTask(row, auth.userId));
     }
     return { updated: updated.length, tasks: updated };
   });

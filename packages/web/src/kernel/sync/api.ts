@@ -51,6 +51,7 @@ const BY_CODE: Partial<Record<string, TranslationKey>> = {
   press_off: 'error.pressOff',
   press_changed: 'error.pressChanged',
   press_refused: 'error.pressRefused',
+  press_unfit: 'error.pressUnfit',
 };
 
 /** What a failed request says in the reader's language; the server writes English, so an English reader gets its words. */

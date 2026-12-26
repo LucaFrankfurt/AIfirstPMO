@@ -16,11 +16,11 @@
  */
 import { parseMailQuery, type MailFilter } from '@kolibri/shared';
 import { get, type Row } from '../../../kernel/platform/db/index.ts';
-import { requireAuth, requireWorkspace, requireWrite } from '../../../kernel/identity/auth.ts';
+import { doorOf, requireAuth, requireWorkspace, requireWrite } from '../../../kernel/identity/auth.ts';
 import { badRequest, forbidden, notFound, readJson, type Ctx, type Router } from '../../../kernel/platform/http.ts';
 import { env } from '../../../kernel/platform/env.ts';
 import { serverClock } from '../../../kernel/write-path/bootstrap.ts';
-import { canSeeProject, serialize } from '../../../kernel/write-path/repo.ts';
+import { canSeeProject, writtenTask } from '../../../kernel/write-path/repo.ts';
 import { contentDisposition } from '../../../kernel/files/mime.ts';
 import { randomBytes } from 'node:crypto';
 import { checkMailbox } from '../../../kernel/mail/mailbox.ts';
@@ -132,8 +132,8 @@ export function registerMailboxRoutes(router: Router): void {
     const task = fileMailAsTask(message, {
       projectId: String(project.id), title: body.title,
       assignees: Array.isArray(body.assignees) ? body.assignees.map(String) : [],
-    }, { workspaceId, actorId: auth.userId, hlc: serverClock.now(), ...(auth.tokenId ? { cause: { door: 'api' as const } } : {}) });
-    return { task: serialize('task', task) };
+    }, { workspaceId, actorId: auth.userId, hlc: serverClock.now(), ...doorOf(auth) });
+    return { task: writtenTask(task, auth.userId) };
   });
 
   /**

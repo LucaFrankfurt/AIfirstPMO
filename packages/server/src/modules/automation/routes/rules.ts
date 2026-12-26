@@ -9,15 +9,13 @@
 import type { RuleDefinition } from '@kolibri/shared';
 import { all, get, limitOf, type Row } from '../../../kernel/platform/db/index.ts';
 import { badRequest, flag, forbidden, notFound, readJson, type Ctx, type Router } from '../../../kernel/platform/http.ts';
-import { hasRole, requireAuth, requireWorkspace, type Auth } from '../../../kernel/identity/auth.ts';
-import { canSeeProject, canSeeTask, isWorkspaceAdmin, serialize, type Cause } from '../../../kernel/write-path/repo.ts';
+import { doorOf, hasRole, requireAuth, requireWorkspace, throughDoor, type Auth } from '../../../kernel/identity/auth.ts';
+import { canSeeProject, canSeeTask, isWorkspaceAdmin, serialize, writtenTask } from '../../../kernel/write-path/repo.ts';
 import { reaches } from '../engine.ts';
 import { runsFor } from '../log.ts';
 import { mayEditRule, versionsOf } from '../rules/automation.ts';
 import { adoptRules, pressButton, restoreVersion, saveRule, setLetIn, tryRule, type RuleInput } from '../save.ts';
 import { instantiateTemplate } from '../templates.ts';
-
-const causeOf = (auth: Auth): Cause | undefined => (auth.tokenId ? { door: 'api' } : undefined);
 
 /** Somebody who may write here at all: a member, with a token that may. */
 function writer(ctx: Ctx, workspaceId: string): Auth {
@@ -82,7 +80,7 @@ export function registerRuleRoutes(router: Router): void {
   router.post('/api/workspaces/:ws/rules', async (ctx: Ctx) => {
     const auth = writer(ctx, ctx.params.ws);
     const body = await readJson<RuleInput>(ctx);
-    return serialize('automation', saveRule(ctx.params.ws, auth.userId, null, body, causeOf(auth)));
+    return serialize('automation', saveRule(ctx.params.ws, auth.userId, null, body, doorOf(auth).cause));
   });
 
   /** Save a rule that exists. `base` is the `saved_at` it was edited from; a stale one is refused with what the rule says now. */
@@ -90,7 +88,7 @@ export function registerRuleRoutes(router: Router): void {
     const rule = ruleRow(ctx.params.id, ctx);
     const auth = writer(ctx, String(rule.workspace_id));
     const body = await readJson<RuleInput>(ctx);
-    return serialize('automation', saveRule(String(rule.workspace_id), auth.userId, ctx.params.id, body, causeOf(auth)));
+    return serialize('automation', saveRule(String(rule.workspace_id), auth.userId, ctx.params.id, body, doorOf(auth).cause));
   });
 
   /** What a rule would do to one task, or with one call (`body`), or how many a clock's rule matches today. Changes nothing. */
@@ -107,7 +105,7 @@ export function registerRuleRoutes(router: Router): void {
   router.post('/api/rules/:id/press', async (ctx: Ctx) => {
     const rule = ruleRow(ctx.params.id, ctx);
     const auth = writer(ctx, String(rule.workspace_id));
-    if (rule.deleted_at || !Number(rule.enabled)) throw badRequest('That button is switched off');
+    if (rule.deleted_at || Number(rule.enabled) !== 1) throw badRequest('That button is switched off');
     const body = await readJson<{ task_ids?: string[]; answers?: unknown; id?: unknown }>(ctx);
     const ids = Array.isArray(body.task_ids) ? body.task_ids.map(String) : [];
     if (!ids.length) throw badRequest('Name the tasks to press it on');
@@ -132,7 +130,7 @@ export function registerRuleRoutes(router: Router): void {
     if (!mayEditRule(rule, auth.userId)) throw forbidden('You may not change this rule');
     const version = get<Row>(`SELECT * FROM rule_versions WHERE id = ? AND rule_id = ?`, ctx.params.version, rule.id);
     if (!version) throw notFound('Version not found');
-    return serialize('automation', restoreVersion(rule, version, auth.userId));
+    return serialize('automation', throughDoor(auth, () => restoreVersion(rule, version, auth.userId)));
   });
 
   /** Rules somebody deleted lately, so they can be brought back. */
@@ -219,9 +217,9 @@ export function registerRuleRoutes(router: Router): void {
       // A template used by hand has no source task, so only the names that can
       // be known are filled; the rest stay as written rather than becoming holes.
       vars: { project: String(project.name ?? ''), actor: String(actor?.name ?? '') },
-      cause: causeOf(auth),
+      ...doorOf(auth),
     });
-    return serialize('task', task);
+    return writtenTask(task, auth.userId);
   });
 }
 

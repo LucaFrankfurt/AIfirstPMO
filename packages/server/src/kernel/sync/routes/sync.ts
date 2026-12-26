@@ -20,14 +20,14 @@ import {
   type StepShort,
 } from '@kolibri/shared';
 import { all, constraintFailure, currentSeq, get, run, savepoint, tx, type Row } from '../../platform/db/index.ts';
-import { hasRole, requireAuth, requireWorkspace } from '../../identity/auth.ts';
+import { hasRole, requireAuth, requireWorkspace, type Auth } from '../../identity/auth.ts';
 import { badRequest, forbidden, HttpError, notFound, readJson, type Ctx, type Router } from '../../platform/http.ts';
 import { canSeeProject, mayPointAt, serializeFor, visiblePageSql, visibleProjectsSql, visibleTaskSql, writeEntity, type Cause, type WriteResult } from '../../write-path/repo.ts';
 import { serverClock } from '../../write-path/bootstrap.ts';
 import { subscribe, subscribeUser, type BusEvent } from '../../platform/bus.ts';
 import { snapshot, subscribePresence, touch, visiblePeople } from '../../../modules/chat/presence.ts';
 import { tellUnheard } from '../../../modules/notifications/effects.ts';
-import { finishPress } from '../../../modules/automation/save.ts';
+import { finishPress, pressBegins } from '../../../modules/automation/save.ts';
 import { openEnvironmentSql } from '../../../modules/secrets/rules/environments.ts';
 
 /** Activities are history, not state: they are read on demand, never mirrored. */
@@ -637,7 +637,7 @@ export function registerSyncRoutes(router: Router): void {
         if (guest && !isGuestWritable(mutation?.entity as EntityName)) {
           throw forbidden('Guests cannot modify this workspace');
         }
-        const { row, created, short } = applyMutation(mutation, workspaceId, auth.userId, body.clientId);
+        const { row, created, short } = applyMutation(mutation, workspaceId, auth, body.clientId);
         if (short) refuse(mutation.id, short);
         else accepted.push(mutation.id);
         if (row) {
@@ -783,7 +783,8 @@ interface Applied {
   short?: HttpError;
 }
 
-function applyMutation(mutation: Mutation, workspaceId: string, actorId: string, clientId?: string): Applied {
+function applyMutation(mutation: Mutation, workspaceId: string, auth: Auth, clientId?: string): Applied {
+  const actorId = auth.userId;
   if (!mutation?.id || !mutation.entity || !mutation.entityId) throw badRequest('Malformed mutation');
   const def = entityDef(mutation.entity);
   if (!def) throw badRequest(`Unknown entity ${mutation.entity}`);
@@ -802,7 +803,7 @@ function applyMutation(mutation: Mutation, workspaceId: string, actorId: string,
       if (awaited(mutation).some((id) => !get(`SELECT 1 FROM applied_mutations WHERE id = ?`, id))) {
         throw new HttpError(409, 'The change this belongs to was refused, so the rest of the button was not done', 'press_refused');
       }
-      finishPress(mutation.entityId, workspaceId, actorId, press);
+      finishPress(mutation.entityId, workspaceId, actorId, press, auth.tokenId ? 'system' : 'person');
       return { row: null };
     }
 
@@ -828,6 +829,11 @@ function applyMutation(mutation: Mutation, workspaceId: string, actorId: string,
     const hlc = serverClock.admit(mutation.hlc, STAMP_LEEWAY);
     if (!hlc) throw badRequest('Malformed hlc');
 
+    // A program that syncs is one, whatever it says it did: its own door, with the button's name beside it.
+    const own = pressed(mutation, workspaceId, actorId).cause;
+    const through = auth.tokenId ? { cause: { ...own, door: 'api' as const } } : own ? { cause: own } : {};
+    if (own?.door === 'button') pressBegins(String(own.ref), entity === 'task' ? mutation.entityId : mutation.patch?.task_id, actorId);
+
     // Its parent was taken where this person cannot look while they were away.
     // The part they have written is theirs all the same, and stands by itself.
     const parent = entity === 'task' && !existing ? get<Row>(`SELECT id FROM tasks WHERE id = ?`, mutation.patch?.parent_id) : undefined;
@@ -839,7 +845,7 @@ function applyMutation(mutation: Mutation, workspaceId: string, actorId: string,
       hlc,
       op: mutation.op === 'delete' ? 'delete' : 'upsert',
       origin: clientId,
-      ...pressed(mutation, workspaceId, actorId),
+      ...through,
     }));
 
     // What the server settled goes back as it is, past `serializeFor` — so a

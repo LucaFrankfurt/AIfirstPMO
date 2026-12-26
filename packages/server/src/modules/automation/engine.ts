@@ -322,7 +322,8 @@ const STAMPS = new Set(['sort_order', 'state_since', 'touched_at', 'completed_at
  * used it. One run through the server says so itself, and brings its chain.
  */
 function pressedInApp(entity: EntityName, row: Row, before: Row | undefined, changed: Record<string, unknown>, opts: WriteOpts): void {
-  if (opts.cause?.door !== 'button' || !opts.cause.ref || opts.cause.chain) return;
+  // An app that syncs with a token comes through the token's door, and says which button it was all the same.
+  if ((opts.cause?.door !== 'button' && opts.cause?.door !== 'api') || !opts.cause.ref || opts.cause.chain) return;
   const about = entity === 'task' && before ? row : entity === 'comment' && !before ? get<Row>(`SELECT * FROM tasks WHERE id = ?`, row.task_id) : undefined;
   if (!about) return;
   const short = opts.cause.short?.length ? { skipped: opts.cause.short } : {};
@@ -446,6 +447,9 @@ function missedBy({ row, definition }: Rule, task: Row, actorId: string, by: Rul
   return meetsAny(read, conditions, at, by) ? null
     : conditions.flatMap((filters) => checkFilters(read, filters, at, by).filter((entry) => !entry.ok).map((entry) => entry.filter));
 }
+
+/** Whether a button is for this task, asked as pressing it asks. */
+export const fits = (rule: Rule, task: Row, userId: string): boolean => !missedBy(rule, task, userId, 'person');
 
 /**
  * Whether tasks meet a rule's conditions, for a clock that asks it of

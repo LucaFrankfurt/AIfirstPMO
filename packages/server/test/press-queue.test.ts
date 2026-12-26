@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { Clock, type Mutation, type QueuedPress } from '@kolibri/shared';
-import { ada, api, count, guest, lin, place, project, raw, read, row, rule, runs, task, told, type Who } from './rules-kit.ts';
+import { ada, api, count, DAY, guest, lin, place, project, raw, read, row, rule, run, runs, task, told, type Who } from './rules-kit.ts';
 
 let made = 0;
 const clock = new Clock('press-queue');
@@ -104,6 +104,54 @@ describe('what is left of a press', () => {
     // A task of another project that this press did not bring there is not the button's.
     const other = await task(into, {}, lin);
     assert.equal((await push(ada, rest(button, { task_id: other.id }))).rejected.length, 1);
+  });
+
+  it('asks what the button is for as pressing it online does, whatever the device says it has done', async () => {
+    const p = await project();
+    const hook = await api(ada, `/api/workspaces/${place.ws}/webhooks`, { name: 'Deploy', url: 'https://kolibri.invalid/deploy', events: '' });
+    const button = await rule(p, { when: { on: 'button' }, if: [{ state: [p.states.Done] }], then: [{ do: 'move', state: p.states.Todo }, { do: 'send', hook: hook.id, text: 'Deploy {title}' }] });
+    const sent = () => count(`SELECT count(*) AS n FROM webhook_deliveries WHERE webhook_id = ?`, hook.id);
+    const press = async (id: string, ...edits: Mutation[]) => (await push(lin, ...edits, rest(button, { task_id: id, after: edits.map((one) => one.id) }))).rejected.map((one: any) => one.code);
+    const t = await task(p);
+    assert.equal((await api(lin, `/api/rules/${button.id}/press`, { task_ids: [t.id] })).results[0].outcome.skipped, 'conditions');
+    assert.deepEqual(await press(t.id), ['press_unfit']);
+    // Nor does an edit that says it was the button's make the task one the button is for.
+    assert.deepEqual(await press(t.id, edit('task', t.id, { priority: 'low' }, button.id)), ['press_unfit']);
+    assert.equal(sent(), 0);
+
+    await api(ada, `/api/tasks/${t.id}`, { state_id: p.states.Done }, 'PATCH');
+    const moved = edit('task', t.id, { state_id: p.states.Todo }, button.id);
+    assert.deepEqual(await press(t.id, moved), [], 'the press took it out of Done itself');
+    assert.equal(sent(), 1);
+    // Once for that press: the same edits named again are not another.
+    assert.deepEqual((await push(lin, rest(button, { task_id: t.id, after: [moved.id] }))).rejected.map((one: any) => one.code), ['press_unfit']);
+    assert.equal(sent(), 1);
+
+    // One whose rest was taken back leaves nothing behind for a later one.
+    await api(ada, `/api/tasks/${t.id}`, { state_id: p.states.Done }, 'PATCH');
+    await push(lin, edit('task', t.id, { state_id: p.states.Todo }, button.id));
+    run(`UPDATE applied_mutations SET applied_at = applied_at - 60000 WHERE id LIKE 'offered:%'`);
+    assert.deepEqual(await press(t.id, edit('task', t.id, { priority: 'high' }, button.id)), ['press_unfit']);
+  });
+
+  it('is what the button is for as long as only the press itself has touched the task', async () => {
+    const p = await project();
+    const button = await rule(p, { when: { on: 'button' }, if: [{ quiet: 3 }], then: [{ do: 'comment', text: 'Still wanted?' }, { do: 'tell', who: [{ kind: 'creator' }], text: 'Asked' }] });
+    const t = await task(p, {}, lin);
+    run(`UPDATE tasks SET touched_at = ? WHERE id = ?`, Date.now() - 5 * DAY, t.id);
+    const said = edit('comment', crypto.randomUUID(), { workspace_id: place.ws, task_id: t.id, body: 'Still wanted?', author_id: ada.id }, button.id);
+    assert.deepEqual((await push(ada, said, rest(button, { task_id: t.id }))).rejected, []);
+    assert.equal(told(lin).at(-1).title, 'Asked');
+  });
+
+  it('is each step once and in its order, whatever numbers a device sends', async () => {
+    const p = await project();
+    const button = await rule(p, { when: { on: 'button' }, then: [{ do: 'priority', to: 'high' }, { do: 'tell', who: [{ kind: 'creator' }], text: 'First' }, { do: 'tell', who: [{ kind: 'creator' }], text: 'Second' }] });
+    const t = await task(p, {}, lin);
+    const before = told(lin).length;
+    const steps = [2, ...Array(20_000).fill(1), 2, 7, -1, 1.5, '1', null] as number[];
+    assert.deepEqual((await push(ada, rest(button, { task_id: t.id, steps }))).rejected, []);
+    assert.deepEqual(told(lin).slice(before).map((entry) => entry.title), ['First', 'Second']);
   });
 
   it('is logged under the numbers the steps have in the button', async () => {

@@ -177,6 +177,16 @@ export function serializeFor(entity: EntityName, row: Row | undefined, userId: s
   return out;
 }
 
+/**
+ * A task as the answer to whoever has just written it.
+ *
+ * A rule may have taken it on already, into a project they are not in. Then its
+ * key is all there is to say: the column it is in there, and who was put on it,
+ * are that project's.
+ */
+export const writtenTask = (row: Row, userId: string): Row => (canSeeProject(userId, String(row.project_id))
+  ? serialize('task', row)! : { id: row.id, workspace_id: row.workspace_id, identifier: row.identifier });
+
 export function readRaw(entity: EntityName, id: string): Row | undefined {
   return get<Row>(`SELECT * FROM ${ENTITIES[entity].table} WHERE id = ?`, id);
 }

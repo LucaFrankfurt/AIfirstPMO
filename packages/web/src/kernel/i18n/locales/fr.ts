@@ -62,6 +62,7 @@ export const fr: Catalogue = {
   'error.columnNeeds': 'La colonne demande quelque chose que cette tâche n’a pas encore. La modification a été annulée',
   'error.pressOff': 'Le bouton a été désactivé avant que le reste soit fait.',
   'error.pressChanged': 'Quelqu’un a modifié le bouton avant que le reste soit fait. Appuyez à nouveau s’il convient toujours.',
+  'error.pressUnfit': 'Le bouton ne convient plus à cette tâche : le reste n’a donc pas été fait.',
   'error.pressRefused': 'La modification de la tâche a été refusée : le reste du bouton n’a donc pas été fait non plus.',
   'error.columnNeedsForbidden': 'Seuls le responsable du projet ou un administrateur peuvent dire ce qu’il faut à une tâche pour entrer dans une colonne. La modification a été annulée',
   'error.filedAtStart': 'La colonne n’a pas accepté cette tâche. Elle se trouve là où commencent les nouvelles tâches. Tout le reste est enregistré',

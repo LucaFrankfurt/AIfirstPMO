@@ -20,7 +20,7 @@ import { all, get, run, tx, type Row } from '../../kernel/platform/db/index.ts';
 import { badRequest, forbidden, HttpError, notFound } from '../../kernel/platform/http.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 import { serverClock } from '../../kernel/write-path/bootstrap.ts';
-import { deleteEntity, isWorkspaceAdmin, parseIds, recordLine, writeEntity, type WriteOpts } from '../../kernel/write-path/repo.ts';
+import { currentCause, deleteEntity, isWorkspaceAdmin, parseIds, recordLine, writeEntity, type WriteOpts } from '../../kernel/write-path/repo.ts';
 import { keptOut, mayMoveInto } from './rules/work.ts';
 
 /** Everything that names a column and is not a task or the project, handed in by whoever may read it. */
@@ -66,8 +66,8 @@ const quiet = (state: Row, userId: string): WriteOpts => ({
 function place(task: Row, stateId: string, opts: WriteOpts, [since, completed]: [number | null, number | null] | [] = []): void {
   const { row } = writeEntity('task', String(task.id), { state_id: stateId, ...(completed ? { completed_at: completed } : {}) }, opts);
   run(`UPDATE tasks SET updated_at = ?, state_since = ? WHERE id = ?`, task.updated_at, since ?? row.state_since, task.id);
-  // Somebody's own line, with no door named: they did move it, all of them at once.
-  recordLine('task', row, 'updated', 'state_id', task.state_id, stateId, { ...opts, cause: undefined }, task);
+  // Somebody's own line, through the door they came in by: they did move it, all of them at once.
+  recordLine('task', row, 'updated', 'state_id', task.state_id, stateId, { ...opts, cause: currentCause() }, task);
 }
 
 /**

@@ -12,7 +12,7 @@
  * finding that something it needs has gone.
  */
 import {
-  bare, definitionOf, isMissing, orderKey, readShape, refsOf, remapFilters, remapRule, checkFilters, respell,
+  bare, definitionOf, isMissing, orderKey, readShape, refsOf, remapFilters, remapRule, checkFilters, respell, worksOffline,
   type EntityName, type Filters, type QueuedPress, type RefKind, type Remap, type RuleCondition, type RuleDefinition, type RuleMaker, type RuleProblem,
 } from '@kolibri/shared';
 import { all, get, run, tx, type Row } from '../../kernel/platform/db/index.ts';
@@ -23,7 +23,7 @@ import { canSeeProject, canSeeTask, onWrite, serialize, writeEntity, type Cause,
 import { tryCall } from './calls.ts';
 import { reasonOf, refused } from './carry.ts';
 import { present, settle, settleWork } from './clock.ts';
-import { definitionFor, letIn, newChain, reaches, runRule, tellOwners, type LetIn, type Outcome } from './engine.ts';
+import { definitionFor, fits, letIn, newChain, reaches, runRule, tellOwners, type LetIn, type Outcome } from './engine.ts';
 import { carried, columnIn, isOpen, labelIn, lookFor, lookup, remember, sayingOf, spellFor, stillNamed, taskOf } from './facts.ts';
 import { guardDefinition, mayEditRule, missingIn, onWordOf, roleOf } from './rules/automation.ts';
 
@@ -217,14 +217,14 @@ export function pressButton(
   /**
    * `id` is the app's own name for this press, under which it is done once
    * however often it arrives. `steps` are the ones to do, where the app has
-   * done the others; whether the button is for this task was asked when it was
-   * pressed, and the task has moved on since by that very press.
+   * done the others. `offered` says that the button was for this task when the
+   * press began: the task has moved on since by that very press.
    */
-  part: { id?: string; steps?: readonly number[] } = {},
+  part: { id?: string; steps?: readonly number[]; offered?: boolean } = {},
 ): { task_id: string; outcome: Outcome }[] {
-  const { steps } = part;
+  const { steps, offered } = part;
   const whole = definitionFor(rule);
-  const definition = whole && steps ? { ...whole, if: [], then: steps.flatMap((step) => whole.then[step] ?? []) } : whole;
+  const definition = whole && steps ? { ...whole, if: offered ? [] : whole.if, then: steps.map((step) => whole.then[step]) } : whole;
   if (!definition || definition.when.on !== 'button') throw badRequest('That rule is not a button');
   for (const question of definition.when.ask ?? []) {
     if (question.required && !answers[question.id]) throw badRequest(`“${question.label}” needs an answer`);
@@ -241,7 +241,7 @@ export function pressButton(
     // A button of one project, or one a private project has not let in, is not
     // offered here and does nothing here either: who presses it has not read it.
     // Unless the press itself took the task there, and this is the rest of it.
-    if (!task || !canSeeTask(userId, id) || !(reaches(rule, String(task.project_id)) || (steps && reaches(rule, carriedFrom(rule, task, userId))))) {
+    if (!task || !canSeeTask(userId, id) || !(offered || reaches(rule, String(task.project_id)))) {
       return { task_id: id, outcome: { skipped: 'not-found', detail: {}, createdTaskId: null } };
     }
     return tx(() => {
@@ -256,11 +256,31 @@ export function pressButton(
   });
 }
 
-/** The project this person's press of this button last took the task out of, by the task's own history. */
-const carriedFrom = (rule: Row, task: Row, userId: string): string => String(get<Row>(
-  `SELECT old_value FROM activities WHERE task_id = ? AND actor_id = ? AND field = 'project_id' AND via = 'button' AND cause_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`,
-  task.id, userId, rule.id,
-)?.old_value ?? '-');
+/** Under which it is remembered that this button was for this task when this person pressed it without a connection. */
+const offerOf = (ruleId: unknown, taskId: unknown, userId: string): string => `offered:${ruleId}:${taskId}:${userId}`;
+
+/**
+ * An edit of a press made without a connection, about to be written.
+ *
+ * What only the server can do arrives behind the edits, and by then the press
+ * itself may have taken the task out of what the button is for. So that is asked
+ * here, of the task as it still is, and kept for the rest: whether the button
+ * reaches the task, and its conditions. Asked on the device alone it would be
+ * the device's word, and the conditions are what a button that uses another
+ * system is limited by. A later edit of the same press asks again and changes
+ * nothing.
+ */
+export function pressBegins(ruleId: string, taskId: unknown, userId: string): void {
+  const rule = get<Row>(`SELECT * FROM automations WHERE id = ?`, ruleId);
+  const task = get<Row>(`SELECT * FROM tasks WHERE id = ? AND deleted_at IS NULL`, taskId);
+  const definition = rule && definitionFor(rule);
+  if (!rule || !task || !definition || definition.when.on !== 'button' || worksOffline(definition)) return;
+  if (!reaches(rule, String(task.project_id)) || !fits({ row: rule, definition }, task, userId)) return;
+  run(
+    `INSERT INTO applied_mutations (id, workspace_id, applied_at) VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET applied_at = excluded.applied_at`,
+    offerOf(ruleId, taskId, userId), rule.workspace_id, Date.now(),
+  );
+}
 
 /** Remembered where every change a device sends is, under the same kind of id, so a press handed over and one that waited in the queue are one press. */
 const firstTime = (id: string, workspaceId: unknown): boolean => {
@@ -273,21 +293,32 @@ const firstTime = (id: string, workspaceId: unknown): boolean => {
  * What was left of a press made without a connection, once there is one.
  *
  * The button as it was pressed or not at all: one that was changed or switched
- * off since is no longer what somebody read before they pressed it. Refused as
- * any queued change is, and then the app says so where it lists those.
+ * off since is no longer what somebody read before they pressed it, and one
+ * that was not for this task when the press arrived (`pressBegins`) is not for
+ * it now either. Refused as any queued change is, and then the app says so
+ * where it lists those.
  */
-export function finishPress(ruleId: string, workspaceId: string, userId: string, press: QueuedPress): void {
+export function finishPress(ruleId: string, workspaceId: string, userId: string, press: QueuedPress, by: RuleMaker): void {
   const rule = get<Row>(`SELECT * FROM automations WHERE id = ? AND workspace_id = ?`, ruleId, workspaceId);
-  const steps = Array.isArray(press.steps) ? press.steps.filter((step) => Number.isInteger(step)) : [];
-  if (!rule || rule.deleted_at || !Number(rule.enabled) || (rule.project_id && !canSeeProject(userId, String(rule.project_id)))) {
+  if (!rule || rule.deleted_at || Number(rule.enabled) !== 1 || (rule.project_id && !canSeeProject(userId, String(rule.project_id)))) {
     throw new HttpError(409, 'The button was switched off before the rest of it could be done', 'press_off');
   }
   if ((press.saved_at ?? null) !== ((rule.saved_at as number | null) ?? null)) {
     throw new HttpError(409, 'Somebody changed the button before the rest of it could be done', 'press_changed');
   }
   const answers = Object.fromEntries(Object.entries(press.answers ?? {}).map(([key, answer]) => [key, String(answer ?? '').slice(0, 2000)]));
-  const [{ outcome }] = pressButton(rule, userId, [String(press.task_id)], answers, 'person', { steps });
+  // Each step once and in its order, and only those the button has.
+  const named = new Set<unknown>(Array.isArray(press.steps) ? press.steps : []);
+  const steps = (definitionFor(rule)?.then ?? []).flatMap((_step, index) => (named.has(index) ? [index] : []));
+  const offer = offerOf(ruleId, press.task_id, userId);
+  // Of this press, and not left from one whose rest was taken back: no older than the first of its edits.
+  const began = get<Row>(`SELECT min(applied_at) AS at FROM applied_mutations WHERE id IN (SELECT value FROM json_each(?))`, JSON.stringify(press.after ?? []))?.at;
+  const offered = !!get(`SELECT 1 FROM applied_mutations WHERE id = ? AND applied_at >= ?`, offer, began ?? 0);
+  const [{ outcome }] = pressButton(rule, userId, [String(press.task_id)], answers, by, { steps, offered });
+  // For one press. The next begins with edits of its own.
+  if (offered) run(`DELETE FROM applied_mutations WHERE id = ?`, offer);
   if (outcome.skipped === 'not-found') throw notFound('Task not found');
+  if (outcome.skipped === 'conditions') throw new HttpError(409, 'The button is not for this task as it is now, so the rest of it was not done', 'press_unfit');
   if (outcome.detail.error) throw new HttpError(409, outcome.detail.error);
 }
 

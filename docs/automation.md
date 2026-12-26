@@ -167,9 +167,10 @@ somebody, file a task, send something out, goes to the server whole while there 
 Without one it is parted. What it does to the task happens at once, and the rest stands in the queue
 behind it as one entry, which the server carries out **once** when the device is back, however often it
 is sent. The buttons say so while the connection is away, and the line after the press says it again.
-Until then *Undo* takes both back. The rest is not done when the change it belongs to is refused, or when
-somebody has changed the button or switched it off in the meantime: then it is listed with the changes
-that were not saved, and why.
+Until then *Undo* takes both back. The rest is not done when the change it belongs to is refused, when
+somebody has changed the button or switched it off in the meantime, or when the button was no longer for that
+task by the time the press arrived, because somebody else had moved it on: then it is listed with the changes
+that were not saved, and why. The server asks all of that itself, and does each step once.
 
 ## Why rules may move tasks
 

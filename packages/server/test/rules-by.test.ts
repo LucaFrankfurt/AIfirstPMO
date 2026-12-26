@@ -5,8 +5,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { TRIGGERS, type RuleMaker } from '@kolibri/shared';
-import { tokenOf, tool, withToken } from './doors-kit.ts';
-import { ada, all, api, DAY, get, input, lin, max, patch, place, project, raw, read, rule, run, runs, task, told, type Project } from './rules-kit.ts';
+import { base, tokenOf, tool, withToken } from './doors-kit.ts';
+import { ada, all, api, DAY, get, input, lin, max, patch, place, project, raw, read, rule, run, runs, task, template, told, type Project } from './rules-kit.ts';
+
+const { serverClock } = await import('../src/kernel/write-path/bootstrap.ts');
+const { conversationFor, postVisitorMessage } = await import('../src/modules/support/support.ts');
 
 const at = (path: string) => `/api/workspaces/${place.ws}${path}`;
 const by = (...makers: RuleMaker[]) => [{ by: makers }];
@@ -33,6 +36,43 @@ describe('who made the change', () => {
     assert.deepEqual(taken(either.id, tasks), [true, false, true]);
     const [missed] = runs(made[0].id).filter((run) => run.skipped === 'conditions');
     assert.deepEqual(missed.detail.missed, [{ by: ['person'] }], 'and the log says that this is what did not fit');
+  });
+
+  it('is another system at every door a token has: a push, a report, a chat, a template, a button', async () => {
+    const p = await project();
+    await api(ada, `/api/workspaces/${place.ws}`, { features: { support: true } }, 'PATCH');
+    const script = await tokenOf(ada);
+    const call = async (path: string, body: unknown = {}) => (await withToken(script, path, body)).body;
+    const push = async (...mutations: Record<string, unknown>[]) => (await call('/api/sync/push', { workspaceId: place.ws, clientId: 'script', mutations: mutations.map((one) => ({ id: crypto.randomUUID(), op: 'upsert', hlc: serverClock.now(), ...one })) })).rejected;
+
+    const share = await api(ada, at('/shares'), { kind: 'intake', project_id: p.id, name: 'Report' });
+    await fetch(`${base()}/s/${share.token}`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ title: 'Broken' }), redirect: 'manual' });
+    const widget = await api(ada, at('/widgets'), { project_id: p.id, name: 'Help', identity: 'anonymous' });
+    const chat = conversationFor(get(`SELECT * FROM widgets WHERE id = ?`, widget.id)!, { id: 'v1', name: 'Grace', email: null, verified: false });
+    postVisitorMessage(chat, 'The printer is on fire');
+    const pushed = crypto.randomUUID();
+    assert.deepEqual(await push({ entity: 'task', entityId: pushed, patch: { project_id: p.id, title: 'By a script that syncs' } }), []);
+
+    const made = [
+      { id: pushed },
+      (await call(`/api/intakes/${get<any>(`SELECT id FROM intakes WHERE project_id = ?`, p.id).id}/accept`)).task,
+      (await call(`/api/conversations/${chat.id}/task`)).task,
+      await call(`/api/templates/${(await template({ project_id: p.id })).id}/apply`),
+    ];
+    const created = (id: string) => get<any>(`SELECT via FROM activities WHERE task_id = ? AND verb = 'created'`, id).via;
+    assert.deepEqual(made.map((one) => created(one.id)), ['api', 'api', 'api', 'api']);
+
+    // What is left of a press, and an edit that says it was one: the button's name, and the token's door.
+    const button = await rule(p, { when: { on: 'button' }, then: [{ do: 'priority', to: 'high' }, { do: 'tell', who: [{ kind: 'user', ref: lin.id }], text: 'Look' }, { do: 'finish_subtasks' }] }, { name: 'Now' });
+    const part = await task(p, { parent_id: made[1].id });
+    assert.deepEqual(await push(
+      { id: 'by-1', entity: 'task', entityId: made[1].id, patch: { priority: 'high' }, button: button.id },
+      { entity: 'automation', entityId: button.id, patch: {}, press: { task_id: made[1].id, steps: [1, 2], answers: {}, saved_at: button.saved_at, after: ['by-1'] } },
+    ), []);
+    const line = (id: string, field: string) => get<any>(`SELECT via, cause_name FROM activities WHERE task_id = ? AND field = ?`, id, field);
+    assert.deepEqual([line(made[1].id, 'priority'), line(part.id, 'state_id')].map(({ via, cause_name }) => [via, cause_name]), [['api', 'Now'], ['api', 'Now']]);
+    assert.match(told(lin).at(-1).body, /API token/);
+    assert.equal(runs(button.id).length, 2, 'and both are in the button’s log');
   });
 
   it('is a rule where one rule sets off another', async () => {

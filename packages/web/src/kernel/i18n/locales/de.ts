@@ -55,6 +55,7 @@ export const de: Catalogue = {
   'error.columnNeeds': 'Die Spalte verlangt etwas, das der Aufgabe noch fehlt. Die Änderung wurde zurückgenommen',
   'error.pressOff': 'Der Knopf wurde ausgeschaltet, bevor der Rest erledigt war.',
   'error.pressChanged': 'Jemand hat den Knopf geändert, bevor der Rest erledigt war. Drück ihn noch einmal, wenn er noch passt.',
+  'error.pressUnfit': 'Der Knopf passt nicht mehr zu dieser Aufgabe. Deshalb ist der Rest davon nicht passiert.',
   'error.pressRefused': 'Die Änderung an der Aufgabe wurde abgelehnt. Deshalb ist auch der Rest des Knopfs nicht passiert.',
   'error.columnNeedsForbidden': 'Nur die Projektleitung oder Admins können sagen, was eine Aufgabe für eine Spalte braucht. Die Änderung wurde zurückgenommen',
   'error.filedAtStart': 'Die Spalte hat diese Aufgabe nicht angenommen. Sie steht jetzt dort, wo neue Aufgaben anfangen. Alles andere ist gespeichert',
