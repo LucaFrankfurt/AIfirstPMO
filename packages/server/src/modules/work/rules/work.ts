@@ -9,11 +9,12 @@
 import {
   COMMENT_RESOLUTIONS, ENTITIES, ENTITY_NAMES, LINK_COLUMNS, type EntityName, attachmentSubject, carryAnswers, escapeHtml,
   fieldValueId, findAnchor, isAttachmentSubject, isDoneGroup, missingFor, orderKey, passageOf, PRIORITIES, refuses, type ColumnNeed,
-  type ProjectVocabulary, type State, type Task, relocate, soleLink, TASK_TITLE_MAX,
+  type ProjectVocabulary, type State, type Task, relocate, soleLink, TASK_TITLE_MAX, touchedFields,
 } from '@kolibri/shared';
 import { all, get, nextSeq, type Row, run } from '../../../kernel/platform/db/index.ts';
 import { badRequest, forbidden, HttpError } from '../../../kernel/platform/http.ts';
 import { hasOpenSubtasks, isBlocked } from '../open.ts';
+import { byHand, cameFrom, datesBefore } from '../takeback.ts';
 import {
   canSeePage, canSeeProject, canSeeSubject, canSeeTask, type EntityRule, isWorkspaceAdmin, parseIds, settleAuthored,
   settleProjectScope, wouldLoop, writeEntity, type WriteOpts,
@@ -36,8 +37,11 @@ const ROLE_RANK: Record<string, number> = { guest: 0, member: 1, admin: 2, owner
  * rolling a task forward is not a person moving a card. A rule is asked it all
  * the same, with the role its author had when it was saved — see `engine.ts` —
  * or writing one would be a way past every column's list.
+ *
+ * Nor to somebody putting back what they have just taken out: see `takeback.ts`.
  */
-function guardTransition(stateId: string, opts: WriteOpts): void {
+function guardTransition(stateId: string, existing: Row | undefined, opts: WriteOpts): void {
+  if (cameFrom(existing, stateId, opts)) return;
   mayMoveInto(stateId, get<Row>(
     `SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ? AND deleted_at IS NULL`,
     opts.workspaceId, opts.actorId,
@@ -90,8 +94,10 @@ const startOf = (project: Row): string | undefined => (project.default_state_id 
  * Not of an import, which files what was true somewhere else, nor of the
  * server's own writes. Nor of a sub-task that comes along when its parent
  * changes projects: it goes where the parent went, and leaving it behind would
- * split one job across two boards. And a new task may always be written down
- * where new tasks start: what it lacks is what it is there to be given.
+ * split one job across two boards. Nor of a task that goes back to where the
+ * same person took it out a moment ago: it was in there without. And a new task
+ * may always be written down where new tasks start: what it lacks is what it is
+ * there to be given.
  */
 function guardNeeds(id: string, values: Record<string, unknown>, existing: Row | undefined, opts: WriteOpts): void {
   if (opts.system || opts.cause?.door === 'import') return;
@@ -103,7 +109,7 @@ function guardNeeds(id: string, values: Record<string, unknown>, existing: Row |
   if (existing && next.parent_id && next.project_id !== existing.project_id
     && get(`SELECT 1 FROM tasks WHERE id = ? AND project_id = ? AND deleted_at IS NULL`, next.parent_id, next.project_id)) return;
   const missing = keptOut(stateId, { ...next, assignees: parseIds(next.assignees) } as unknown as Task);
-  if (!missing.length) return;
+  if (!missing.length || cameFrom(existing, stateId, opts)) return;
   const name = get<Row>(`SELECT name FROM states WHERE id = ?`, stateId)?.name;
   throw Object.assign(
     new HttpError(409, `“${name}” asks for ${missing.map((need) => NEED_WORDS[need]).join(', ')} first`, 'column_needs'),
@@ -170,12 +176,6 @@ export function guardTaskFields(values: Record<string, unknown>): void {
   }
 }
 
-/** Changes that are bookkeeping rather than somebody touching the task. */
-const UNTOUCHED = new Set(['sort_order', 'subscribers', 'completed_at', 'state_since', 'touched_at']);
-
-/** Doors somebody is behind, their own hands or a program working for them. */
-const HANDS = new Set(['person', 'button', 'assistant', 'api']);
-
 /**
  * When it came to its column, and when somebody last touched it.
  *
@@ -184,13 +184,18 @@ const HANDS = new Set(['person', 'button', 'assistant', 'api']);
  * missing for a task created with no column and for every move an assistant
  * made — and "in review for three days" began counting from the day an idea
  * was written down.
+ *
+ * A write that says what the task says already touches nothing, and one that
+ * takes a slip back puts the dates back with it: see `takeback.ts`.
  */
 function stampTask(values: Record<string, unknown>, existing: Row | undefined, forced: Record<string, unknown>, opts: WriteOpts): void {
   const now = Date.now();
-  const stamp = (field: 'state_since' | 'touched_at') => { values[field] = now; forced[field] = now; };
-  if (!existing || (values.state_id !== undefined && values.state_id !== existing.state_id)) stamp('state_since');
-  const byHand = !opts.system && HANDS.has(opts.cause?.door ?? 'person');
-  if (!existing || (byHand && Object.keys(values).some((field) => !UNTOUCHED.has(field)))) stamp('touched_at');
+  const stamp = (field: 'state_since' | 'touched_at', at = now) => { values[field] = at; forced[field] = at; };
+  const moved = !existing || (values.state_id !== undefined && values.state_id !== existing.state_id);
+  const touched = !existing || (byHand(opts) && touchedFields(existing, values).length > 0);
+  const { since, touched: before } = existing ? datesBefore(existing, values, opts) : {};
+  if (moved) stamp('state_since', since);
+  if (touched || before) stamp('touched_at', before);
 }
 
 function applyTaskInvariants(values: Record<string, unknown>, existing: Row | undefined, forced: Record<string, unknown>, opts: WriteOpts): void {
@@ -198,7 +203,7 @@ function applyTaskInvariants(values: Record<string, unknown>, existing: Row | un
   // naming one gets the project's default, and one moved to another project gets
   // the column that means the same there: neither was in the write the guard
   // read, and the app, which names the column itself, was refused both.
-  if (!opts.system && values.state_id && values.state_id !== existing?.state_id) guardTransition(String(values.state_id), opts);
+  if (!opts.system && values.state_id && values.state_id !== existing?.state_id) guardTransition(String(values.state_id), existing, opts);
   stampTask(values, existing, forced, opts);
   const stateId = (values.state_id ?? existing?.state_id) as string | undefined;
   if (values.state_id !== undefined && stateId) {
@@ -830,7 +835,8 @@ export const workRules = {
       guardProjectTarget(values, existing, opts);
       guardReviewer(values, existing);
     }
-    if (entity === 'task' && values.state_id !== undefined) guardTransition(String(values.state_id), opts);
+    // Not of a write that names the column it is in: nothing is moved.
+    if (entity === 'task' && values.state_id !== undefined && values.state_id !== existing?.state_id) guardTransition(String(values.state_id), existing, opts);
     if (entity === 'comment') guardCommentWrite(values, existing, opts);
     if (entity === 'attachment') guardAttachmentWrite(values, existing, opts);
   },

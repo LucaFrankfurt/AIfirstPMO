@@ -96,7 +96,7 @@ is: open AND cycle = none
 | `project` | | a key or a name |
 | `due` | | `overdue` `today` `week` `none` |
 | `blocked` | | `yes` or `no`: whether something unfinished stands in front of it. `is: blocked` works too |
-| `quiet` | `untouched` | whole days since a person last touched it: `quiet > 14` |
+| `quiet` | `untouched` | whole days since a person last touched it: `quiet > 14`. A change taken back within ten minutes does not count |
 | `waiting` | | whole days in the column it is in: `waiting > 3` |
 | `subtasks` | | `open` or `none`: whether a part of it is unfinished |
 | `text` | `title`, `summary` | anything |

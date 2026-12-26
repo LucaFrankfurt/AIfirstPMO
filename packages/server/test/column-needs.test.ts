@@ -200,7 +200,8 @@ describe('a column that says what it needs', () => {
     const mine = await task(p);
     assert.equal((await raw(ada, `/api/workspaces/${ws}/tasks`, { project_id: p.id, title: 'Work', state_id: p.states['In Progress'] })).status, 409);
     await api(ada, `/api/tasks/${mine.id}`, { state_id: p.states['In Progress'], assignees: [ada.id] }, 'PATCH');
-    assert.equal((await raw(ada, `/api/tasks/${mine.id}`, { state_id: mine.state_id, assignees: [] }, 'PATCH')).status, 409, 'moved back, it is asked like any other');
+    // Not by the person who has just taken it out: that is `takeback.test.ts`.
+    assert.equal((await raw(lin, `/api/tasks/${mine.id}`, { state_id: mine.state_id, assignees: [] }, 'PATCH')).status, 409, 'moved back, it is asked like any other');
   });
 
   it('lets an import through: what it brings was true somewhere else', async () => {

@@ -117,11 +117,13 @@ describe('tasks that were written in one go, under one seq', () => {
   /** Everything a device is sent from `since` on, the way the app asks for it. */
   const drain = async (since: number) => {
     const ids: string[] = [];
-    let [cursor, more, pages] = [since, true, 0];
+    let cursor = since;
+    let more = true;
+    let pages = 0;
     while (more) {
       const page = await api<PullResponse>(`/api/sync/pull?workspace=${workspaceId}&since=${cursor}`);
-      ids.push(...(page.changes.task ?? []).map((row) => row.id));
-      more = page.hasMore && page.cursor > cursor;
+      ids.push(...(page.changes.task ?? []).map((row) => String(row.id)));
+      more = !!page.hasMore && page.cursor > cursor;
       cursor = page.cursor;
       assert.ok(++pages < 10, 'and the loop terminates');
     }

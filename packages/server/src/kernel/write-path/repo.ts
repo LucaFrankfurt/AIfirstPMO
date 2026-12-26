@@ -826,11 +826,11 @@ const PRODUCT_TRACKED = new Set([
  */
 export function recordLine(
   entity: EntityName, row: Row, verb: string, field: string | null, oldValue: unknown, newValue: unknown,
-  opts: WriteOpts,
+  opts: WriteOpts, before?: Row,
 ): void {
   run(
-    `INSERT INTO activities (id, workspace_id, project_id, task_id, page_id, product_id, actor_id, verb, field, old_value, new_value, via, cause_id, cause_name, created_at, updated_at, seq, clocks)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}')`,
+    `INSERT INTO activities (id, workspace_id, project_id, task_id, page_id, product_id, actor_id, verb, field, old_value, new_value, via, cause_id, cause_name, was_since, was_touched, created_at, updated_at, seq, clocks)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}')`,
     uid(), opts.workspaceId,
     entity === 'project' ? row.id : entity === 'product' ? null : row.project_id ?? null,
     entity === 'task' ? row.id : null,
@@ -839,6 +839,7 @@ export function recordLine(
     opts.actorId,
     verb, field, oldValue == null ? null : String(oldValue), newValue == null ? null : String(newValue),
     opts.cause?.door ?? null, opts.cause?.ref ?? null, opts.cause?.name ?? null,
+    before?.state_since ?? null, before?.touched_at ?? null,
     Date.now(), Date.now(), nextSeq(),
   );
 }
@@ -847,7 +848,7 @@ function recordActivity(entity: EntityName, row: Row, before: Row | undefined, c
   if (entity !== 'task' && entity !== 'page' && entity !== 'project' && entity !== 'product') return;
   const tracked = entity === 'product' ? PRODUCT_TRACKED : TRACKED_FIELDS;
   const push = (verb: string, field: string | null, oldValue: unknown, newValue: unknown) =>
-    recordLine(entity, row, verb, field, oldValue, newValue, opts);
+    recordLine(entity, row, verb, field, oldValue, newValue, opts, before);
 
   if (!before) {
     push('created', null, null, row.title ?? row.name ?? null);

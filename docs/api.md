@@ -845,8 +845,10 @@ A state carries `needs`, a list out of `assignee`, `due_date`, `estimate`, `subt
 `reviewer`, and `needs_mode`: `warn` (the default) lets a task in and leaves saying so to the screen,
 `refuse` answers a write that would bring it in without them with a **409**, code `column_needs`, and
 `needs` naming what is missing. The question is asked of the task as the write leaves it, so
-one call may bring the column and what it asks for. Only the project's lead and the workspace's owners
-and admins may change the two fields.
+one call may bring the column and what it asks for. It is not asked of a task that goes back into a
+column the same person took it out of in the last ten minutes, and neither is `allowed_roles`, the roles
+a column is kept to: an undo is an ordinary write, and the server knows one by its own trail. Only the
+project's lead and the workspace's owners and admins may change the two fields.
 
 ```
 GET  /api/workspaces/:ws/trash          what is waiting to go; ?days=N asks of an age
