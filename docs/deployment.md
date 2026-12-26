@@ -48,7 +48,8 @@ first to sign up, or the one `KOLIBRI_ADMIN_EMAIL` created — and so can where
 the [backups](#backups) go: a bucket, an address, the hour. Each group has a
 button that tries it: a test message through the relay, `getMe` against the bot
 token, one question to the model, an object written to the backup bucket and a
-message with an attachment sent to the backup address.
+message sent to the backup address — with an attachment, unless that address
+only hears about failures. The backup test answers for each place on its own line.
 
 Two rules, both visible on the screen:
 
@@ -697,6 +698,15 @@ A snapshot over the limit, or one the provider refuses, arrives as a notice sayi
 snapshot is instead — and the night counts as failed. If there was nothing to send at all, because
 the backup itself failed, the address is told that too. Sent directly rather than through the mail
 queue, since the queue is a table and an attachment in it would ride along in the next night's backup.
+
+**Or only when a backup fails.** `KOLIBRI_BACKUP_EMAIL_ONLY_FAILURES`, a switch under the address in
+Settings → Server, sends it no snapshots and attaches nothing. It is written to when a bucket did not
+take its copy, when the snapshot could not be taken or did not open, and when there is nowhere left for
+one to go — at most once a night, and also for a failed *Back up now* or `kolibri backup`. That is the
+arrangement for a provider that refuses a `.zip`: with the attachment, every night would bring a
+refusal, and the one that mattered would look like all the others. The address is then no place for
+backups, so a bucket or a directory has to be. What no message can report is a server that is not
+running, or whose mail does not leave: silence means "no failure" only while both work.
 
 **The attachment is the whole database, unencrypted**, and the mailbox becomes exactly as sensitive
 as the server. Sessions, API tokens and recovery codes are stored hashed, and the vault's values and

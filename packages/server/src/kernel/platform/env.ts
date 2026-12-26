@@ -412,7 +412,9 @@ function storeOf(endpoint: string, bucket: string): string {
  *     uploads live. Typed into Settings → Server like the relay is, because a
  *     bucket is the kind of thing somebody sets up after the container runs.
  *   - **An address** (`KOLIBRI_BACKUP_EMAIL`), sent the database as an
- *     attachment through whichever transport mail already uses.
+ *     attachment through whichever transport mail already uses. With
+ *     `KOLIBRI_BACKUP_EMAIL_ONLY_FAILURES` it is none of the three: it is
+ *     written to when a backup fails, and something else has to hold them.
  *
  * The bucket borrows what it is not given. With no endpoint of its own and the
  * uploads already in S3, it is on the same provider and signed with the same
@@ -478,6 +480,8 @@ const computeBackup = () => {
     },
     email: {
       to: setting('KOLIBRI_BACKUP_EMAIL') ?? '',
+      /** Send it a word when a backup fails, and no copies of any. */
+      onlyFailures: bool(setting('KOLIBRI_BACKUP_EMAIL_ONLY_FAILURES'), false),
       /**
        * The largest attachment it will send. Ten megabytes because that is
        * where the strictest common relays stop; Scaleway's API stops at two,

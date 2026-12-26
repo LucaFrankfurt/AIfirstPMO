@@ -14,7 +14,7 @@
 import { get, type Row } from '../db/index.ts';
 import { env } from '../env.ts';
 import { requireInstanceAdmin } from '../../identity/auth.ts';
-import { badRequest, readJson, type Ctx, type Router } from '../http.ts';
+import { badRequest, readJson, send, type Ctx, type Router } from '../http.ts';
 import { flushQueue, queueTestMail } from '../../../adapters/mail/mail.ts';
 import { applySettings, describeSettings, instanceStatus, writeSettings } from '../settings.ts';
 import { call, linkedChat, sendTest } from '../../../adapters/telegram/telegram.ts';
@@ -33,7 +33,8 @@ const backupStatus = () => {
   const everywhere = places();
   return {
     dir: !!env.backup.dir,
-    places: everywhere.filter((place) => place.configured).map((place) => ({ kind: place.kind, where: place.where })),
+    places: everywhere.filter((place) => place.configured)
+      .map((place) => ({ kind: place.kind, where: place.where, notices: !!place.notices })),
     problems: everywhere.flatMap((place) => (place.problem ? [place.problem] : [])),
   };
 };
@@ -145,14 +146,22 @@ export function registerSettingsRoutes(router: Router): void {
      * written to the bucket and read back, a message with an attachment sent
      * to the address. The attachment is the point — a provider that refuses a
      * .zip says so now rather than at three in the morning.
+     *
+     * `tried` has every place and how it went, on a refusal as well. The
+     * sentence alone named what failed and nothing else, so a bucket that had
+     * just passed read as part of what the mail provider refused.
      */
     if (ctx.params.group === 'backup') {
       const tried = await testDestinations();
       if (!tried.length) throw badRequest('No bucket or address is set up to test');
       const failed = tried.filter((one) => !one.ok);
-      if (failed.length) throw badRequest(failed.map((one) => one.detail).join(' — '));
+      if (failed.length) {
+        send(ctx.res, 400, { error: 'bad_request', message: failed.map((one) => one.detail).join(' — '), tried });
+        return undefined;
+      }
       return {
         ok: true,
+        tried,
         detail: tried.map((one) => one.detail).join(', '),
         bucket: tried.find((one) => one.kind === 's3')?.detail,
         email: tried.find((one) => one.kind === 'email')?.detail,

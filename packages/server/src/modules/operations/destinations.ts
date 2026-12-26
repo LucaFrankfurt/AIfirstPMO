@@ -68,6 +68,20 @@ export interface DestinationState {
   where: string;
   /** Set up halfway, and what is missing. Said, rather than quietly off. */
   problem?: string;
+  /**
+   * It is written to when a backup fails and receives no copies.
+   *
+   * Not a destination that skips its work: one counted among them would switch
+   * the nightly run on with nowhere for a snapshot to go, and would report a
+   * night as arrived at a place nothing was sent to.
+   */
+  notices?: boolean;
+}
+
+/** A snapshot that was taken and opened, and the places that did not take it. */
+export interface Missed {
+  name: string;
+  sent: Delivery[];
 }
 
 export interface Destination {
@@ -83,8 +97,11 @@ export interface Destination {
   send(snapshot: Outgoing, earlier: Delivery[]): Promise<{ detail: string; bytes: number }>;
   /** Try the configuration without a snapshot, and say where it went. */
   test(): Promise<string>;
-  /** Tell whoever is at the other end that tonight's did not happen at all. */
-  failed?(problem: string, at: Date): Promise<void>;
+  /**
+   * Tell whoever is at the other end that there was no backup — or, with
+   * `missed`, that there is one and it did not get where it was going.
+   */
+  failed?(problem: string, at: Date, missed?: Missed): Promise<void>;
   /** The snapshots it holds, newest first — for a destination that can be read back. */
   list?(): Promise<string[]>;
   /**
@@ -114,3 +131,9 @@ export const destinations = (): Destination[] => [...registered.values()];
 
 /** The ones with enough configuration to try. */
 export const configured = (): Destination[] => destinations().filter((destination) => destination.state().configured);
+
+/** Of those, the ones a snapshot is sent to. */
+export const receiving = (): Destination[] => configured().filter((destination) => !destination.state().notices);
+
+/** And the ones that hear about it when that did not work. */
+export const listening = (): Destination[] => configured().filter((destination) => destination.state().notices && destination.failed);
