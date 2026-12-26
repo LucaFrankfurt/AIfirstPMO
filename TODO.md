@@ -1595,7 +1595,9 @@ would close them in — is in [`docs/comparison.md`](docs/comparison.md).
 - [x] **A shared task view shows what the view shows.** The filter set was read with the interface's
       names (`state`, `type`, `cycle`) against the table's (`state_id`…), so only `priority` ever
       applied and a shared link quietly showed *more* tasks than the view it was made from — a leak
-      by another name. Fixed, custom fields included.
+      by another name. Fixed, custom fields included — and since then not by translating the filters
+      a second time: the server puts every task through the function the list on the screen uses, as
+      the person whose link or feed it is, with their projects and their day.
 - [x] **Public share links** for a page or a saved task view. Rendered by the *server* as one
       small self-contained document rather than handed to the app: somebody outside the workspace
       has no session, a link that opens as a document works in any browser, and the smaller the

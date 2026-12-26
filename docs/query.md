@@ -117,8 +117,9 @@ until it did, `assignee = none` filtered every task away.
 ### What it deliberately cannot do
 
 `Filters` is a conjunction of *is one of* and *is not one of*. That is what a
-saved view stores, what the board reads, what a share link resolves and what the
-calendar feed queries — so the language is exactly that and no more:
+saved view stores and what the board reads, and a share link and the calendar
+feed put every task through the same function the board does (`viewFilter`) — so
+the language is exactly that and no more:
 
 - **`OR` between two different fields.** `assignee = me OR priority = urgent`
   cannot be a saved view. The error says so and suggests the form that works:

@@ -613,6 +613,14 @@ const args = (params: unknown[]): SqlValue[] => params.map(coerce);
 export const all = <T = Row>(sql: string, ...params: unknown[]): T[] =>
   prepare(sql).all(...args(params)) as T[];
 
+/**
+ * The rows one at a time, for a caller that decides in JavaScript when it has
+ * enough: `all` would build every row first. Statements are shared by their
+ * SQL, so the same query may not be started again before this one is finished.
+ */
+export const each = <T = Row>(sql: string, ...params: unknown[]): Iterable<T> =>
+  prepare(sql).iterate(...args(params)) as Iterable<T>;
+
 export const get = <T = Row>(sql: string, ...params: unknown[]): T | undefined =>
   prepare(sql).get(...args(params)) as T | undefined;
 

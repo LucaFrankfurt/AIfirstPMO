@@ -1,9 +1,9 @@
 import { Fragment, useMemo, useState } from 'react';
 import type { Field, Filters, Layout, StateGroup, Task } from '@kolibri/shared';
 import {
-  FIELD_ANSWERED, FIELD_EMPTY, coversProject, emptyValue, fieldChoices, fieldMatches, fieldValueId, labelApplies,
-  countFilters, formatFieldValue, isDoneGroup, isGroupable, matchesTerms, orderKey,
-  parseTerms, passesFilters, PRIORITIES, readFieldValue,
+  FIELD_ANSWERED, FIELD_EMPTY, coversProject, emptyValue, fieldChoices, fieldValueId, labelApplies,
+  countFilters, formatFieldValue, isDoneGroup, isGroupable, orderKey,
+  PRIORITIES, readFieldValue, viewFilter,
 } from '@kolibri/shared';
 import { byId, list, useQuery } from '../../kernel/sync/store';
 import { byOrder, create, update } from '../../kernel/sync/mutations';
@@ -80,53 +80,27 @@ export function useVisibleTasks(tasks: Task[], view: ViewConfig): Task[] {
     // repeated: the tile is a way into this list, and a count that disagreed
     // with the rows it opened would be worse than no tile at all.
     const horizon = shiftDay(day, HORIZON_DAYS);
-    // The clock and the state table, read once for the whole pass and handed
-    // to the shared predicate. `groupOf` goes through `byId` as it always did;
-    // what moved down is the arithmetic, not the lookup.
-    const at = { groupOf: (id: string) => byId('state', id)?.group_key as StateGroup | undefined, day, horizon };
     // Answers are read once for the whole pass rather than per task: a project
     // with a few hundred tasks and half a dozen fields is a few thousand rows,
     // and this runs on every keystroke in the search box.
-    const fieldFilters = Object.entries(filters.field ?? {}).filter(([, wanted]) => wanted?.length);
-    // Read once for the whole pass, like the field answers above: `parseTerms`
-    // is cheap and this is not the place to find out how cheap, with a few
-    // hundred tasks under it and a keystroke behind each one.
-    const terms = parseTerms(filters.text ?? '');
-    const answers = fieldFilters.length
+    const answers = Object.values(filters.field ?? {}).some((wanted) => wanted?.length)
       ? new Map(list('fieldValue').map((row) => [`${row.task_id}.${row.field_id}`, row.value]))
       : new Map<string, string | null>();
+    // Every clause — the structured ones, the text and the custom fields — read
+    // by the one function that knows what a view means, because the server asks
+    // it too: a shared link and a calendar feed have to hold these rows and no
+    // others. The clock and the lookups are handed in; the arithmetic is there.
+    const inView = viewFilter(filters, {
+      groupOf: (id) => byId('state', id)?.group_key as StateGroup | undefined,
+      day,
+      horizon,
+      kindOf: (id) => byId('field', id)?.kind,
+      answerTo: (taskId, fieldId) => answers.get(`${taskId}.${fieldId}`),
+    });
     const filtered = tasks.filter((task) => {
       if (task.archived) return false;
-      const state = byId('state', task.state_id);
-      if (!view.showDone && isDoneGroup(state?.group_key)) return false;
-      // Every structured clause, read by the one function that knows what a
-      // `Filters` means. It used to be written out here, and the search screen
-      // read three of its keys by hand — so "the same filter" meant two things
-      // depending on which box you had typed it into.
-      if (!passesFilters(task, filters, at)) return false;
-      // The same grammar the search box reads, rather than one `includes` over
-      // a lower-cased line. That is not a refinement: `prufen` did not find
-      // `prüfen`, `des rev` did not find `Design review`, and `FEE 1` did not
-      // find `FEE-1`, because every word had to be adjacent, in order and spelt
-      // exactly. `"eine wortfolge"` and `-nicht` work here now because they
-      // work there — one grammar, and this is a reader of it.
-      //
-      // One thing reads differently than it does on the search screen, and
-      // should: there, a query of nothing but exclusions is not a search and
-      // answers nothing. Here it is a filter over a list that already exists,
-      // so `-entwurf` means the same as ticking a box would — the rows without
-      // it — and leaving that to fall through as "no filter" would be wrong.
-      if (terms.length && !matchesTerms(`${task.identifier} ${task.title} ${task.description ?? ''}`, terms)) return false;
-      if (fieldFilters.length) {
-        for (const [fieldId, wanted] of fieldFilters) {
-          const field = byId('field', fieldId);
-          // A filter on a field that has since been deleted is ignored rather
-          // than obeyed: it would silently hide everything.
-          if (!field) continue;
-          if (!fieldMatches(field.kind, answers.get(`${task.id}.${fieldId}`), wanted)) return false;
-        }
-      }
-      return true;
+      if (!view.showDone && isDoneGroup(byId('state', task.state_id)?.group_key)) return false;
+      return inView(task);
     });
 
     const sorters: Record<string, (a: Task, b: Task) => number> = {

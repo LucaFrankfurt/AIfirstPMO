@@ -11,6 +11,7 @@ export * from './adapters/transfer/csv.ts';
 export * from './adapters/transfer/import.ts';
 export * from './modules/pages/diff.ts';
 export * from './modules/work/fields.ts';
+export * from './modules/work/view-filter.ts';
 export * from './modules/budgets/budget.ts';
 export * from './modules/products/product.ts';
 export * from './modules/products/roadmap.ts';

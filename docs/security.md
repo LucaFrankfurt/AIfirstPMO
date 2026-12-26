@@ -141,6 +141,14 @@ pictures attached to the board's own page: naming another page's file in a board
 image rather than publishing it. `test/board-shares.test.ts` asks each of these, and fails on each
 with its check taken out.
 
+**A saved view, outside the app.** A public link to a view and a view's calendar feed are read as
+somebody: the link's maker, the feed token's holder. `tasksMatching` takes that reader as a required
+argument and looks only into the projects they may open *now*, so a link made by somebody who has
+since left a project no longer shows it. What the view holds is decided by the function the task
+list filters with (`viewFilter`), one task at a time; the SQL in front of it only narrows. A link
+whose view has been deleted answers *gone* rather than falling back to the project.
+`test/viewquery.test.ts` compares the two over several hundred generated filters.
+
 ## What comes back in
 
 **HTML.** `renderMarkdown` escapes everything before generating any markup and emits a fixed set of

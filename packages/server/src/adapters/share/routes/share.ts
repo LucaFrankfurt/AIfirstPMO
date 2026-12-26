@@ -20,7 +20,7 @@ import { byAddress, enforce, LIMITS } from '../../../kernel/identity/ratelimit.t
 import { readBody, type Ctx, type Router } from '../../../kernel/platform/http.ts';
 import { readFilters, tasksMatching } from '../../../modules/work/viewquery.ts';
 import { buildFrameCsp } from '../../../kernel/platform/csp.ts';
-import { canSeeProject, pageIsVisible } from '../../../kernel/write-path/repo.ts';
+import { pageIsVisible } from '../../../kernel/write-path/repo.ts';
 import { boardDocument, sharedBoard, sharedBoards } from '../boards.ts';
 
 /** The policy a shared board is served under: the board frame's, opening its links itself. */
@@ -317,26 +317,34 @@ ${notice === 'problem' ? '<p class="warn">That did not go through. A note needs 
 </form></div>`;
 }
 
-/** The tasks a shared view resolves to, as a table. */
+/**
+ * The tasks a shared view resolves to, as a table.
+ *
+ * Read with the eyes of whoever made the link, as a shared page is: the
+ * projects they may open today, and their day. "Overdue" is a question about a
+ * day and a stranger's is not known here — this is rendered on the server for
+ * whoever holds the URL — so it is the day of the person who chose what the
+ * link shows, by the time zone in their profile. Two people opening one link
+ * on one day then read one list.
+ */
 function tasksBody(share: Row): string {
   const view = share.view_id
     ? get<Row>(`SELECT * FROM views WHERE id = ? AND deleted_at IS NULL`, share.view_id)
     : undefined;
+  // A link made from a view is a link to that view. Without it there is nothing
+  // left saying which tasks were meant, and "all of them" is not a default.
+  if (share.view_id && !view) return '';
+  // The same for a view that belongs to another project than the link does.
+  const projectId = share.project_id ?? view?.project_id ?? null;
+  if (view?.project_id && view.project_id !== projectId) return '';
 
-  const seen = new Map<string, boolean>();
-  const visible = (projectId: string): boolean => {
-    if (!seen.has(projectId)) seen.set(projectId, canSeeProject(String(share.created_by ?? ''), projectId));
-    return seen.get(projectId)!;
-  };
-  // The filter translation lives in `lib/viewquery.ts` — the calendar feed
-  // resolves the same views, and two copies of this is how a shared link and a
-  // subscribed calendar end up disagreeing about what a view contains.
   const tasks = tasksMatching({
     workspaceId: String(share.workspace_id),
-    projectId: share.project_id ? String(share.project_id) : null,
+    reader: String(share.created_by ?? ''),
+    projectId: projectId ? String(projectId) : null,
     filters: readFilters(view?.filters),
     includeDone: !!share.include_done,
-  }).filter((task) => visible(String(task.project_id ?? '')));
+  });
 
   const people = new Map(
     all<Row>(`SELECT id, name FROM users`).map((user) => [String(user.id), String(user.name)]),

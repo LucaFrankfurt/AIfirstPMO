@@ -171,8 +171,8 @@ export function dueWord(
 export const daysBetween = (from: string, to: string): number =>
   Math.round((Date.parse(`${to.slice(0, 10)}T00:00:00Z`) - Date.parse(`${from.slice(0, 10)}T00:00:00Z`)) / 86_400_000);
 
-/** How many days ahead "due soon" looks. */
-export const HORIZON_DAYS = 7;
+/** How many days ahead "due soon" looks. The number is `shared`'s, because the server reads the same views. */
+export { HORIZON_DAYS } from '@kolibri/shared';
 
 /** A day, shifted. The sum is on the calendar, so it does not drift over a clock change. */
 export function shiftDay(day: string, count: number): string {

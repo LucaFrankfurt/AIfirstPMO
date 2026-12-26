@@ -9,7 +9,10 @@
  * all its own box could produce. Making the two boxes speak one language is
  * only half a promise if the two screens then mean different things by it.
  *
- * Deliberately **not** here: the free text, and the custom fields.
+ * Deliberately **not** here: the free text, and the custom fields. A caller
+ * that wants a *whole* saved view answered asks `viewFilter` in
+ * `modules/work/view-filter.ts`, which is this and those two together; this
+ * function alone answers part of a stored view, and never says which part.
  *
  * - **The text** is `parseTerms` either way, but what an exclusion *on its own*
  *   means is not the same question on the two screens, and the comment at each
@@ -23,13 +26,23 @@
  */
 import type { Filters, StateGroup, Task } from '../registry/types.ts';
 
+/**
+ * How many days ahead "the coming week" looks: `due = week`, and the figure
+ * *My work* puts on the same question.
+ *
+ * Here rather than beside the screen that shows it, because the server resolves
+ * the same views — for a public link and a calendar — and two sevens are two
+ * numbers somebody will change one of.
+ */
+export const HORIZON_DAYS = 7;
+
 /** What the filters ask about that a task does not carry itself. */
 export interface FilterLookup {
   /** The group a state belongs to — what `is: open` and `group` ask. */
   groupOf: (stateId: string) => StateGroup | undefined;
   /** Today, as the reader's own clock sees it. */
   day: string;
-  /** The last day of `due = week`. The caller owns the horizon; see below. */
+  /** The last day of `due = week`: `day` plus `HORIZON_DAYS`. */
   horizon: string;
 }
 
@@ -57,6 +70,9 @@ export function passesFilters(task: Task, filters: Filters, at: FilterLookup): b
   if (filters.module?.length && !filters.module.includes(task.module_id ?? '')) return false;
   if (filters.assignee?.length && !holdsAny(task.assignees, filters.assignee)) return false;
   if (filters.label?.length && !holdsAny(task.labels, filters.label)) return false;
+  // Who asked for it, which is not who is on it. `''` is a task nobody is on
+  // record for: one a form or a webhook made.
+  if (filters.created_by?.length && !filters.created_by.includes(task.created_by ?? '')) return false;
 
   // The same questions the other way round. Written out beside the positive
   // ones rather than derived from them: a loop over field names would be
@@ -85,9 +101,9 @@ export function passesFilters(task: Task, filters: Filters, at: FilterLookup): b
   // and stays out of this one — "the coming week" is what somebody asking for
   // it means, and a task from last month is not an answer to it.
   //
-  // The horizon is passed in rather than counted here, because the figure on
-  // *My work*'s tile and the rows this opens have to be the same seven days;
-  // the tile owns the number and lends it.
+  // The horizon is passed in rather than counted here, because whose day it
+  // starts from is the caller's to know: the reader's own clock in the app,
+  // and on the server the clock of whoever the view is read as.
   if (filters.due === 'week' && !(task.due_date && task.due_date >= at.day && task.due_date <= at.horizon)) return false;
 
   return true;

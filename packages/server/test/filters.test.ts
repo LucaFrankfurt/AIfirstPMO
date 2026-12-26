@@ -71,6 +71,14 @@ describe('what a filter asks of a task', () => {
     assert.equal(passes({ module: ['m1'] }, { module_id: 'm1' }), true);
   });
 
+  it('knows who asked for it, which is not who is on it', () => {
+    assert.equal(passes({ created_by: ['u-me'] }), true);
+    assert.equal(passes({ created_by: ['u-ada'] }), false, 'Ada is on it and did not make it');
+    assert.equal(passes({ created_by: [''] }), false);
+    assert.equal(passes({ created_by: [''] }, { created_by: null as unknown as string }), true, 'a form made it, so nobody is on record');
+    assert.equal(passes({ created_by: [] }), true, 'an empty list asks nothing');
+  });
+
   /*
    * `assignee = none` parsed to `['']` from the start, and an empty list never
    * holds `''` — so "nobody is on it" filtered every task away, the unassigned
