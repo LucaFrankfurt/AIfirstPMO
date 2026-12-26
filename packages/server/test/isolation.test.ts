@@ -515,7 +515,7 @@ describe('a colleague outside a private project', () => {
       cookie: ada.cookie, body: { project_id: privateProject, name: 'Payslip run', title: 'Run the payslips' },
     });
     const automation = await call(`/api/workspaces/${ada.workspace}/automations`, {
-      cookie: ada.cookie, body: { project_id: privateProject, name: 'Payslip reminder', action_kind: 'set_fields' },
+      cookie: ada.cookie, body: { project_id: privateProject, name: 'Payslip reminder', trigger_kind: 'task_created', action_kind: 'set_fields', action_patch: { priority: 'low' } },
     });
     assert.equal(template.status, 200);
     assert.equal(automation.status, 200);

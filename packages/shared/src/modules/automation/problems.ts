@@ -1,0 +1,188 @@
+/**
+ * What is wrong with a rule, before anybody relies on it.
+ *
+ * Asked by the editor to say why *Save* is waiting, by the server to refuse
+ * the same thing through every other door, and once an hour of the rules that
+ * are already running — because a column can be deleted under one, and a rule
+ * that quietly never fires again looks exactly like a rule with nothing to do.
+ *
+ * A code and a place rather than a sentence: the same list is read in three
+ * languages and by an assistant.
+ */
+import {
+  RULE_FIELDS, RULE_MOMENTS, type RuleDefinition, type RuleStep, type RuleWhen,
+} from '../../kernel/registry/rules.ts';
+import type { ID, Recipient } from '../../kernel/registry/types.ts';
+import { refsOf, type RefKind } from './refs.ts';
+import { ACTIONS, actionSpec, allows, triggerSpec, unknownPlaceholders } from './vocabulary.ts';
+
+export type ProblemCode =
+  | 'unknown' | 'no_steps' | 'too_many' | 'state_needed' | 'days_needed' | 'field_needed' | 'hook_needed' | 'moment_needed'
+  | 'question_label' | 'pair' | 'admin' | 'people_needed' | 'person_needed' | 'text_needed' | 'template_needed'
+  | 'title_needed' | 'project_needed' | 'nothing' | 'placeholder' | 'answer' | 'gone' | 'foreign';
+
+export interface RuleProblem {
+  code: ProblemCode;
+  /** `when`, `if`, or the number of the step it is in. */
+  at: 'when' | 'if' | number;
+  /** What it is about: the placeholder, the kind of thing that is gone. */
+  what?: string;
+  id?: ID;
+}
+
+export interface RuleFacts {
+  /** The project the rule belongs to, or null for the whole workspace. */
+  project: ID | null;
+  admin: boolean;
+  /**
+   * What an id points at. `gone` for something deleted, undefined for
+   * something that was never here or is not this person's to name.
+   */
+  look?: (kind: RefKind, id: ID) => { gone?: boolean; project?: ID | null } | undefined;
+}
+
+export const MAX_STEPS = 10;
+export const MAX_CONDITIONS = 8;
+export const MAX_DAYS = 365;
+
+const days = (value: unknown): boolean => typeof value === 'number' && Number.isInteger(value) && Math.abs(value) <= MAX_DAYS;
+
+function whenProblems(when: RuleWhen, facts: RuleFacts): RuleProblem[] {
+  const out: RuleProblem[] = [];
+  const say = (code: ProblemCode, what?: string) => out.push({ code, at: 'when', ...(what ? { what } : {}) });
+  const spec = triggerSpec(when.on);
+  if (!spec) return [{ code: 'unknown', at: 'when', what: String(when.on) }];
+  if (spec.admin && !facts.admin) say('admin');
+  switch (when.on) {
+    case 'entered':
+      if (!when.states?.length && !when.groups?.length) say('state_needed');
+      break;
+    case 'waiting':
+      if (!when.states?.length && !when.groups?.length) say('state_needed');
+      if (!days(when.days) || when.days < 1) say('days_needed');
+      break;
+    case 'quiet':
+      if (!days(when.days) || when.days < 1) say('days_needed');
+      break;
+    case 'due':
+      if (!days(when.days)) say('days_needed');
+      break;
+    case 'changed':
+      if (!(RULE_FIELDS as readonly string[]).includes(when.field)) say('field_needed');
+      break;
+    case 'button':
+      for (const question of when.ask ?? []) {
+        if (!question.label?.trim()) say('question_label');
+        if (!/^[a-z][a-z0-9_]{0,30}$/.test(question.id) || !['person', 'date', 'text'].includes(question.kind)) say('unknown', question.id);
+      }
+      if ((when.ask?.length ?? 0) > 3) say('too_many', 'ask');
+      break;
+    case 'pull_request':
+      if (!when.hook) say('hook_needed');
+      if (!['opened', 'merged', 'closed'].includes(when.what)) say('unknown', String(when.what));
+      break;
+    case 'call':
+      if (!when.hook) say('hook_needed');
+      if ((when.match?.length ?? 0) > MAX_CONDITIONS) say('too_many', 'match');
+      break;
+    case 'moment':
+      if (!(RULE_MOMENTS as readonly string[]).includes(when.moment)) say('moment_needed');
+      break;
+    default:
+  }
+  return out;
+}
+
+function peopleProblems(who: Recipient[] | undefined, when: RuleWhen, at: number, needed = true): RuleProblem[] {
+  if (!who?.length) return needed ? [{ code: 'people_needed', at }] : [];
+  const asked = when.on === 'button' ? when.ask ?? [] : [];
+  return who.flatMap((entry): RuleProblem[] => {
+    if (['user', 'team', 'role'].includes(entry.kind) && !entry.ref) return [{ code: 'person_needed', at }];
+    if (entry.kind === 'answer' && !asked.some((question) => question.id === entry.ref && question.kind === 'person')) {
+      return [{ code: 'answer', at }];
+    }
+    return [];
+  });
+}
+
+function stepProblems(step: RuleStep, when: RuleWhen, at: number, facts: RuleFacts): RuleProblem[] {
+  const spec = actionSpec(step.do);
+  if (!spec) return [{ code: 'unknown', at, what: String(step.do) }];
+  const out: RuleProblem[] = [];
+  if (!allows(when, spec)) out.push({ code: 'pair', at });
+  if (spec.admin && !facts.admin) out.push({ code: 'admin', at });
+  const text = (value: string | undefined, code: ProblemCode, needed = true) => {
+    if (needed && !value?.trim()) out.push({ code, at });
+    for (const name of unknownPlaceholders(value ?? '', when)) out.push({ code: 'placeholder', at, what: name });
+  };
+  switch (step.do) {
+    case 'move': if (!step.project && !step.state) out.push({ code: 'nothing', at }); break;
+    case 'label': if (!step.add?.length && !step.remove?.length) out.push({ code: 'nothing', at }); break;
+    case 'due': if (step.in_days !== null && !days(step.in_days)) out.push({ code: 'days_needed', at }); break;
+    case 'assign': case 'review': out.push(...peopleProblems(step.who, when, at)); break;
+    case 'tell': out.push(...peopleProblems(step.who, when, at)); text(step.text, 'text_needed'); break;
+    case 'comment': text(step.text, 'text_needed'); break;
+    case 'file':
+      if (!step.template) out.push({ code: 'template_needed', at });
+      out.push(...peopleProblems(step.who, when, at));
+      break;
+    case 'task':
+      text(step.title, 'title_needed');
+      text(step.body, 'text_needed', false);
+      if (!step.project && !facts.project) out.push({ code: 'project_needed', at });
+      out.push(...peopleProblems(step.who, when, at, false));
+      break;
+    case 'send':
+      if (!step.hook) out.push({ code: 'hook_needed', at });
+      text(step.text, 'text_needed', false);
+      break;
+    default:
+  }
+  return out;
+}
+
+export function problemsOf(definition: RuleDefinition, facts: RuleFacts): RuleProblem[] {
+  const out = whenProblems(definition.when, facts);
+  if (!definition.then.length) out.push({ code: 'no_steps', at: 'when' });
+  if (definition.then.length > MAX_STEPS) out.push({ code: 'too_many', at: 'when', what: 'then' });
+  if (definition.if.length > MAX_CONDITIONS) out.push({ code: 'too_many', at: 'if' });
+  definition.then.forEach((step, index) => out.push(...stepProblems(step, definition.when, index, facts)));
+  if (facts.look) out.push(...goneFrom(definition, facts.look));
+  return out;
+}
+
+/** What a definition names that is no longer there, and where. */
+function goneFrom(definition: RuleDefinition, look: NonNullable<RuleFacts['look']>): RuleProblem[] {
+  const out: RuleProblem[] = [];
+  const check = (part: RuleDefinition, at: RuleProblem['at']) => {
+    for (const { kind, id } of refsOf(part)) {
+      const found = look(kind, id);
+      if (!found) out.push({ code: 'foreign', at, what: kind, id });
+      else if (found.gone) out.push({ code: 'gone', at, what: kind, id });
+    }
+  };
+  const empty = { ...definition, if: [], then: [] };
+  check(empty, 'when');
+  check({ ...empty, when: { on: 'created' }, if: definition.if }, 'if');
+  definition.then.forEach((step, index) => check({ ...empty, when: { on: 'created' }, then: [step] }, index));
+  return out;
+}
+
+/** Whether every step can run in a browser that is offline. Only a button is asked. */
+export const worksOffline = (definition: RuleDefinition): boolean =>
+  definition.then.every((step) => ACTIONS.find((spec) => spec.do === step.do)?.offline);
+
+/**
+ * Two rules that would push a task back and forth.
+ *
+ * Each moves it into the column the other waits for. The engine stops after
+ * one round either way; this is so somebody hears about it while they are
+ * still looking at the rule rather than from a log.
+ */
+export function pushesBack(a: RuleDefinition, b: RuleDefinition): boolean {
+  const into = (rule: RuleDefinition): Set<ID> => new Set(rule.then.flatMap((step) => (step.do === 'move' && step.state ? [step.state] : [])));
+  const waits = (rule: RuleDefinition): ID[] => (rule.when.on === 'entered' ? rule.when.states ?? [] : []);
+  const aInto = into(a);
+  const bInto = into(b);
+  return waits(b).some((state) => aInto.has(state)) && waits(a).some((state) => bInto.has(state));
+}

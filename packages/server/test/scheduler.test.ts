@@ -158,7 +158,7 @@ describe('repeating tasks', () => {
 });
 
 describe('a rule that fires because a date is coming', () => {
-  it('runs once a day and marks the day it ran', async () => {
+  it('runs once for a deadline, and again when the deadline moves', async () => {
     const template = await api(`/api/workspaces/${workspaceId}/templates`, { project_id: projectId, name: 'Chase it', title: 'Chase {identifier}', kind: 'task' });
     const rule = await api(`/api/workspaces/${workspaceId}/automations`, {
         project_id: projectId, name: 'Chase two days out', enabled: 1,
@@ -175,14 +175,17 @@ describe('a rule that fires because a date is coming', () => {
     const filed = chases();
     assert.ok(filed >= 1, 'and filed a task for each');
 
-    // A restart in the same day must not file them again.
-    assert.equal(sweep().rules, 0, 'the sweep remembers the day it ran');
+    // Neither a restart the same day nor a new day files them again: what is
+    // remembered is the deadline, not the day somebody looked.
+    assert.equal(sweep().rules, 0, 'the sweep remembers what it handled');
+    assert.equal(sweep(Date.now() + 86_400_000).rules, 0, 'tomorrow as well');
     assert.equal(chases(), filed, 'and nothing was filed twice');
 
-    // Tomorrow it may run again.
-    run(`UPDATE automations SET last_run_day = '2000-01-01' WHERE id = ?`, rule.id);
-    assert.ok(sweep().rules >= 1, 'a new day sweeps again');
-    assert.ok(chases() > filed, 'and files for the same tasks again, because it is a new day');
+    // A deadline pulled forward after today's look used to be missed for good.
+    const [task] = all<any>(`SELECT * FROM tasks WHERE title = 'Due in two days'`);
+    await api(`/api/tasks/${task.id}`, { due_date: day(1) }, 'PATCH');
+    assert.equal(sweep().rules, 1, 'a moved deadline is a new one');
+    assert.equal(all(`SELECT id FROM automation_runs WHERE automation_id = ? AND task_id = ? AND skipped = ''`, rule.id, task.id).length, 2);
   });
 });
 

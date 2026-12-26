@@ -1,0 +1,209 @@
+/**
+ * What a rule says, before anything runs it: the shared half.
+ *
+ * The browser, the server and the assistants' tools all read these functions,
+ * so what is pinned here is that they read the same thing — and that a rule
+ * written before definitions existed still says what it said.
+ */
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import {
+  actionsFor, allows, ACTIONS, definitionOf, fromLegacy, oneLine, pathsOf, planSteps, problemsOf, pushesBack, refsOf, remapFilters, remapRule,
+  RULE_ACTIONS, RULE_MOMENTS, RULE_TRIGGERS, sayRule, titleLabels, TRIGGERS, valueAt, fillText, unknownPlaceholders,
+  type PlanContext, type RuleDefinition, type RuleStep, type RuleWhen, type Task,
+} from '@kolibri/shared';
+import { de } from '../../shared/src/modules/automation/phrases/de.ts';
+import { en } from '../../shared/src/modules/automation/phrases/en.ts';
+import { fr } from '../../shared/src/modules/automation/phrases/fr.ts';
+
+const names = (_kind: string, id: string) => ({ s1: 'In Review', s2: 'Backlog', l1: 'bug', l2: 'legal', p1: 'Kolibri', u1: 'Ada', t1: 'Feedback', h1: 'Slack' } as Record<string, string>)[id];
+const facts = { project: 'p1', admin: true };
+const rule = (when: RuleWhen, then: RuleStep[], conditions: RuleDefinition['if'] = []): RuleDefinition => ({ v: 1, when, if: conditions, then });
+
+describe('the vocabulary', () => {
+  it('covers every trigger and action there is, once', () => {
+    assert.deepEqual(TRIGGERS.map((spec) => spec.on).sort(), [...RULE_TRIGGERS].sort());
+    assert.deepEqual(ACTIONS.map((spec) => spec.do).sort(), [...RULE_ACTIONS].sort());
+  });
+
+  it('never lets a stranger change a task that exists, or anything leave an administrator did not set up', () => {
+    const strangers: RuleWhen[] = [
+      { on: 'pull_request', hook: 'h1', what: 'opened' },
+      ...RULE_MOMENTS.filter((moment) => ['report_arrived', 'support_opened', 'mail_arrived'].includes(moment)).map((moment) => ({ on: 'moment' as const, moment })),
+    ];
+    for (const when of strangers) {
+      const may = actionsFor(when).map((spec) => spec.do);
+      assert.ok(may.length, JSON.stringify(when));
+      for (const never of ['move', 'assign', 'priority', 'due', 'label', 'archive', 'finish_subtasks', 'review']) assert.ok(!may.includes(never as never), `${JSON.stringify(when)} ${never}`);
+    }
+    // Merging proves somebody who may merge did; opening proves nothing.
+    assert.ok(allows({ on: 'pull_request', hook: 'h1', what: 'merged' }, ACTIONS.find((spec) => spec.do === 'move')!));
+    assert.ok(problemsOf(rule({ on: 'created' }, [{ do: 'send', hook: 'h1' }]), { ...facts, admin: false }).some((problem) => problem.code === 'admin'));
+  });
+
+  it('refuses a page trigger with a task’s action', () => {
+    assert.deepEqual(problemsOf(rule({ on: 'page_edited' }, [{ do: 'priority', to: 'high' }]), facts), [{ code: 'pair', at: 0 }]);
+  });
+});
+
+describe('a rule from before', () => {
+  const row = {
+    trigger_kind: 'state_entered', trigger_state_id: 's1', action_kind: 'file_template', template_id: 't1',
+    recipients: '[{"kind":"lead"}]', fan_out: 'each', exclude_actor: 1, link_kind: 'relates_to', apply_to_generated: 0, once: 1,
+  };
+  it('says the same as a definition', () => {
+    assert.deepEqual(fromLegacy(row), {
+      v: 1, when: { on: 'entered', states: ['s1'] }, if: [],
+      then: [{ do: 'file', template: 't1', who: [{ kind: 'lead' }], each: true, link: 'relates_to' }],
+      options: { once: true, skip_actor: true, filed: false },
+    });
+  });
+
+  it('is read whether its patch arrives as text or as an object, and adds people rather than replacing them', () => {
+    const patch = { priority: 'urgent', add_labels: ['l1'], assignees: ['u1'], due_in_days: 3 };
+    for (const action_patch of [patch, JSON.stringify(patch)]) {
+      assert.deepEqual(fromLegacy({ ...row, trigger_kind: 'due_in', trigger_days: 2, action_kind: 'set_fields', action_patch })?.then, [
+        { do: 'priority', to: 'urgent' }, { do: 'label', add: ['l1'] }, { do: 'assign', how: 'add', who: [{ kind: 'user', ref: 'u1' }] }, { do: 'due', in_days: 3 },
+      ]);
+    }
+    assert.deepEqual(fromLegacy({ ...row, trigger_kind: 'due_in', trigger_days: 2 })?.when, { on: 'due', days: -2 });
+  });
+
+  it('gives way to a definition, and an unknown one to nothing', () => {
+    const definition = rule({ on: 'created' }, [{ do: 'archive' }]);
+    assert.deepEqual(definitionOf({ ...row, definition: JSON.stringify(definition) }), definition);
+    assert.equal(definitionOf({ ...row, definition: { v: 2, when: {}, then: [] } }), null);
+    assert.equal(definitionOf({ trigger_kind: 'button' }), null);
+  });
+});
+
+describe('the ids in a rule', () => {
+  const everything = rule({ on: 'entered', states: ['s1'] }, [
+    { do: 'move', project: 'p1', state: 's2' }, { do: 'label', add: ['l1'], remove: ['l2'] },
+    { do: 'assign', how: 'add', who: [{ kind: 'user', ref: 'u1' }, { kind: 'lead' }] }, { do: 'file', template: 't1', who: [{ kind: 'team', ref: 'x1' }] },
+    { do: 'send', hook: 'h1' },
+  ], [{ label: ['l1', ''], not: { state: ['s2'] }, assignee: ['u1'], field: { f1: ['*'] } }]);
+
+  it('are all found and all replaced', () => {
+    assert.deepEqual(refsOf(everything).map((ref) => `${ref.kind}:${ref.id}`).sort(),
+      ['field:f1', 'label:l1', 'label:l2', 'project:p1', 'state:s1', 'state:s2', 'team:x1', 'template:t1', 'user:u1', 'webhook:h1']);
+    const { value, lost } = remapRule(everything, (kind, id) => (kind === 'template' ? null : `${id}'`));
+    assert.deepEqual(lost, [{ kind: 'template', id: 't1' }]);
+    const text = JSON.stringify(value);
+    for (const id of ['s1', 's2', 'l1', 'l2', 'p1', 'u1', 'h1', 'x1', 'f1']) assert.ok(!text.includes(`"${id}"`), `${id} is left`);
+    assert.ok(text.includes(`["l1'",""]`), 'and "no label" is not an id');
+  });
+
+  it('meet when two of them become one', () => {
+    assert.deepEqual(remapFilters({ label: ['l1', 'l2'] }, () => 'l3').value, { label: ['l3'] });
+  });
+});
+
+describe('planning', () => {
+  const task = {
+    id: 'x', project_id: 'p1', state_id: 's1', title: '[Calendoora][bug] Login', labels: ['l2'], assignees: ['u2'], priority: 'none', due_date: null,
+    cycle_id: 'c1', module_id: null, archived: 0, reviewer_id: null,
+  } as unknown as Task;
+  const at: PlanContext = {
+    today: '2026-12-30',
+    people: (who) => who.flatMap((entry) => (entry.kind === 'user' ? [entry.ref as string] : entry.kind === 'lead' ? ['u1'] : [])),
+    landing: (project) => (project === 'p2' ? { state_id: 's9', labels: [], cycle_id: null, module_id: null } : null),
+    column: (project, state) => (project === 'p2' ? 's8' : state), label: (_project, label) => label,
+    labelNamed: (_project, word) => (word.toLowerCase() === 'bug' ? 'l1' : null),
+  };
+
+  it('folds the steps into one change, in order', () => {
+    const plan = planSteps([
+      { do: 'label', add: ['l1'] }, { do: 'move', project: 'p2', state: 's2' }, { do: 'label_prefix' }, { do: 'assign', how: 'add', who: [{ kind: 'lead' }] },
+      { do: 'due', in_days: 3 }, { do: 'tell', who: [{ kind: 'lead' }], text: 'x' },
+    ], task, at);
+    assert.equal(plan.project?.id, 'p2');
+    assert.deepEqual(plan.patch, {
+      title: '[Calendoora] Login', state_id: 's8', labels: ['l1'], assignees: ['u2', 'u1'], cycle_id: null, due_date: '2027-01-02',
+    });
+    assert.deepEqual(plan.rest.map((entry) => entry.step.do), ['tell']);
+  });
+
+  it('says why a step came to nothing', () => {
+    const plan = planSteps([
+      { do: 'assign', how: 'if_nobody', who: [{ kind: 'lead' }] }, { do: 'priority', to: 'none' }, { do: 'move', project: 'p3' },
+      { do: 'review', who: [{ kind: 'user', ref: 'u2' }] }, { do: 'move', state: 's2' },
+    ], task, { ...at, mayMove: false });
+    assert.deepEqual(plan.skipped.map((entry) => entry.why), ['somebody', 'already', 'no_access', 'nobody', 'moved']);
+    assert.deepEqual(plan.patch, {});
+  });
+
+  it('asks somebody to review who did not do the work', () => {
+    assert.equal(planSteps([{ do: 'review', who: [{ kind: 'user', ref: 'u2' }, { kind: 'lead' }] }], task, at).patch.reviewer_id, 'u1');
+  });
+
+  it('reads the words at the start of a title that are labels, and leaves the rest', () => {
+    const named = (word: string) => ({ bug: 'l1', legal: 'l2' } as Record<string, string>)[word.toLowerCase()] ?? null;
+    assert.deepEqual(titleLabels('[Bug] [Legal] Terms', named), { title: 'Terms', labels: ['l1', 'l2'] });
+    assert.deepEqual(titleLabels('[Bug]', named), { title: '[Bug]', labels: ['l1'] });
+    assert.deepEqual(titleLabels('Array[0] is empty', named), { title: 'Array[0] is empty', labels: [] });
+  });
+});
+
+describe('a rule in words', () => {
+  it('has every clause in every language', () => {
+    for (const [language, phrases] of Object.entries({ de, fr })) {
+      assert.deepEqual(Object.keys(phrases).sort(), Object.keys(en).sort(), language);
+      for (const key of Object.keys(en) as (keyof typeof en)[]) {
+        const holes = (text: string) => [...text.matchAll(/\{\w+\}/g)].map((match) => match[0]).sort();
+        assert.deepEqual(holes(phrases[key]), holes(en[key]), `${language} ${key}`);
+      }
+    }
+  });
+
+  it('reads as somebody would say it', () => {
+    const definition = rule({ on: 'waiting', states: ['s1'], days: 3 }, [
+      { do: 'tell', who: [{ kind: 'reviewer' }], text: '{identifier} waits' }, { do: 'priority', to: 'high' },
+    ], [{ priority: ['urgent', 'high'], label: ['l1'] }, { assignee: [''] }]);
+    assert.equal(oneLine(sayRule(definition, 'x', names), 'en'),
+      'When a task has been in In Review for 3 days, only if its priority is urgent or high and it has the label bug or nobody is on it: tell the reviewer, otherwise the project lead: “{identifier} waits” and set the priority to high.');
+    assert.equal(oneLine(sayRule(rule({ on: 'entered', states: ['s1'] }, [{ do: 'move', project: 'p1', state: 's2' }]), 'x', names, 'de'), 'de'),
+      'Wenn eine Aufgabe nach In Review kommt: nach Kolibri, Backlog verschieben.');
+    assert.deepEqual(sayRule(rule({ on: 'entered', states: ['nope'] }, [{ do: 'archive' }]), 'x', names).when, 'a task enters a deleted column');
+  });
+
+  it('has words for every trigger, moment and action', () => {
+    const whens: RuleWhen[] = [
+      ...RULE_TRIGGERS.filter((on) => !['moment', 'pull_request', 'call', 'changed', 'due', 'waiting', 'quiet', 'entered', 'button'].includes(on)).map((on) => ({ on }) as RuleWhen),
+      ...RULE_MOMENTS.map((moment) => ({ on: 'moment' as const, moment })),
+      ...(['opened', 'merged', 'closed'] as const).map((what) => ({ on: 'pull_request' as const, hook: 'h1', what })),
+      { on: 'call', hook: 'h1', match: [{ path: 'a.b', is: ['c'] }] }, { on: 'due', days: -2 }, { on: 'due', days: 0 }, { on: 'due', days: 1 }, { on: 'quiet', days: 1 },
+      { on: 'entered', groups: ['started'] }, { on: 'waiting', groups: ['started'], days: 2 }, { on: 'button' },
+      ...(['priority', 'labels', 'due_date', 'cycle_id', 'module_id', 'estimate'] as const).map((field) => ({ on: 'changed' as const, field })),
+    ];
+    for (const when of whens) for (const locale of ['en', 'de', 'fr']) {
+      const said = sayRule(rule(when, [{ do: 'archive' }]), 'Accept', names, locale);
+      assert.ok(said.when && !/undefined|\{/.test(said.when), `${locale} ${JSON.stringify(when)}: ${said.when}`);
+    }
+  });
+});
+
+describe('somebody else’s JSON', () => {
+  const body = { alerts: [{ labels: { severity: 'critical' }, n: 0 }], ok: false, nothing: null };
+  it('is read by path, downwards only', () => {
+    assert.equal(valueAt(body, 'alerts.0.labels.severity'), 'critical');
+    assert.equal(valueAt(body, 'alerts.0.n'), '0');
+    assert.equal(valueAt(body, 'ok'), 'false');
+    for (const path of ['constructor', '__proto__.x', 'alerts.length', 'alerts.9.x', 'nothing.x']) assert.equal(valueAt(body, path), undefined, path);
+    assert.deepEqual(pathsOf(body).map((entry) => entry.path), ['alerts.0.labels.severity', 'alerts.0.n', 'ok', 'nothing']);
+  });
+
+  it('fills a text once, and what it contains is not filled again', () => {
+    assert.equal(fillText('{title}: {body.a} {nope}', { title: '{body.a}' }, { a: '{title}' }), '{body.a}: {title} {nope}');
+    assert.deepEqual(unknownPlaceholders('{title} {body.a} {who}', { on: 'button', ask: [{ id: 'who', kind: 'person', label: 'Who' }] }), ['body.a']);
+  });
+});
+
+describe('two rules at once', () => {
+  it('are noticed when each moves a task to where the other waits', () => {
+    const there = rule({ on: 'entered', states: ['s1'] }, [{ do: 'move', state: 's2' }]);
+    const back = rule({ on: 'entered', states: ['s2'] }, [{ do: 'move', state: 's1' }]);
+    assert.ok(pushesBack(there, back));
+    assert.ok(!pushesBack(there, there));
+  });
+});

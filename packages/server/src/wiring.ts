@@ -20,7 +20,11 @@
  */
 import { backfillEnvironments, backfillPageStatuses, backfillPageTypes } from './kernel/write-path/bootstrap.ts';
 import { untiePageOrder } from './modules/pages/order.ts';
-import { installAutomations } from './modules/automation/automation.ts';
+import { installRules } from './modules/automation/engine.ts';
+import { installGone } from './modules/automation/save.ts';
+import { ruleRules } from './modules/automation/rules/automation.ts';
+import { upgradeRules } from './modules/automation/upgrade.ts';
+import { backfillTaskStamps } from './modules/work/stamps.ts';
 import { installNotifications } from './modules/notifications/effects.ts';
 import { installWebhookEvents } from './adapters/webhooks/effects.ts';
 import { installBackends } from './backends.ts';
@@ -77,7 +81,8 @@ export const entryPoints = ['src/index.ts', 'src/seed.ts'] as const;
 export function installEffects(): void {
   if (installed) return;
   installed = true;
-  installAutomations();
+  installRules();
+  installGone();
   installNotifications();
   // A product changing rung tells its watchers — the products module's own rule on the same port.
   installRoadmapNotices();
@@ -109,7 +114,7 @@ export function installEffects(): void {
     workRules, pageRules, chatRules, planningRules,
     budgetRules, productRules, workCountRules, rateRules, kpiRules, landscapeRules,
     mailRules, secretRules, environmentRules, decisionRules, meetingRules, incidentRules, artboardRules,
-    shareRules, webhookRules, supportRules, dashboardRules,
+    shareRules, webhookRules, supportRules, dashboardRules, ruleRules,
   ]) onEntity(rule);
 
   /*
@@ -127,6 +132,10 @@ export function installEffects(): void {
   // A date for the rungs set before the server kept one, from the stamp of the
   // write that set them — so "since when" and the roadmap's rule can read it.
   backfillStageStamps();
+  // When each task came to its column and was last touched, for the ones from
+  // before that was kept — before the rules, whose log it reads one thing from.
+  backfillTaskStamps();
+  upgradeRules();
   // Pages that were given the column's default key instead of a place; see `order.ts`.
   untiePageOrder();
   // A widget's signing key, stored as typed before keys were sealed.

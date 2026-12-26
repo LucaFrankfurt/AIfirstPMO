@@ -4,7 +4,7 @@
 import { coversProject, orderKey, parseDuration, PROJECT_STATUS } from '@kolibri/shared';
 import { all, get, limitOf, type Row } from '../../../kernel/platform/db/index.ts';
 import { env } from '../../../kernel/platform/env.ts';
-import { instantiateTemplate } from '../../../modules/automation/automation.ts';
+import { instantiateTemplate } from '../../../modules/automation/templates.ts';
 import { canSeeProject, deleteEntity, visibleProjectIds, writeEntity } from '../../../kernel/write-path/repo.ts';
 import { uid } from '../../../kernel/platform/ids.ts';
 import { todayFor } from '../../../kernel/i18n/i18n.ts';

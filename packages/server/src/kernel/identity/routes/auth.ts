@@ -525,6 +525,9 @@ export function registerAuthRoutes(router: Router): void {
     if (typeof body.email_prefs === 'string' && ['all', 'important', 'none'].includes(body.email_prefs)) {
       run(`UPDATE users SET email_prefs = ? WHERE id = ?`, body.email_prefs, auth.userId);
     }
+    if (typeof body.rule_prefs === 'string' && ['project', 'inbox', 'off'].includes(body.rule_prefs)) {
+      run(`UPDATE users SET rule_prefs = ? WHERE id = ?`, body.rule_prefs, auth.userId);
+    }
     if (isTelegramPreference(body.telegram_prefs)) {
       run(`UPDATE users SET telegram_prefs = ? WHERE id = ?`, body.telegram_prefs, auth.userId);
     }

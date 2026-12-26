@@ -59,7 +59,7 @@ const ACTION_KEY: Record<string, TranslationKey> = {
   file_template: 'auto.actionFileTemplate',
   set_fields: 'auto.actionSetFields',
 };
-const RECIPIENT_KEY: Record<RecipientKind, TranslationKey> = {
+const RECIPIENT_KEY: Partial<Record<RecipientKind, TranslationKey>> = {
   user: 'auto.recipientUser', assignees: 'auto.recipientAssignees', creator: 'auto.recipientCreator',
   actor: 'auto.recipientActor', lead: 'auto.recipientLead', team: 'auto.recipientTeam', role: 'auto.recipientRole',
 };
@@ -79,7 +79,7 @@ function describe(rule: any, t: Translate): string {
     parts.push(t('auto.triggerCreated'));
   }
   parts.push(byId('template', rule.template_id)?.name ?? t('auto.skipNoTemplate'));
-  parts.push((rule.recipients ?? []).map((r: Recipient) => t(RECIPIENT_KEY[r.kind])).join(', ') || '—');
+  parts.push((rule.recipients ?? []).map((r: Recipient) => t(RECIPIENT_KEY[r.kind]!)).join(', ') || '—');
   return parts.join(' · ');
 }
 
@@ -611,7 +611,7 @@ function RuleEditor({
             value={recipient.kind}
             onChange={(e) => setRecipient(index, { kind: e.target.value as RecipientKind, ref: null })}
           >
-            {RECIPIENT_KINDS.map((kind) => <option key={kind} value={kind}>{t(RECIPIENT_KEY[kind])}</option>)}
+            {RECIPIENT_KINDS.filter((kind) => RECIPIENT_KEY[kind]).map((kind) => <option key={kind} value={kind}>{t(RECIPIENT_KEY[kind]!)}</option>)}
           </Select>
 
           {recipient.kind === 'user' && (

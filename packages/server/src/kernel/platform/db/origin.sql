@@ -1828,3 +1828,32 @@ CREATE TABLE dashboards (
   seq          INTEGER NOT NULL DEFAULT 0,
   clocks       TEXT NOT NULL DEFAULT '{}'
 );
+
+CREATE TABLE rule_marks (
+  rule_id    TEXT NOT NULL,
+  mark       TEXT NOT NULL,
+  -- The task a call's key was filed as, so the next call about it finds it.
+  ref        TEXT,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (rule_id, mark)
+);
+
+CREATE TABLE rule_versions (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  rule_id      TEXT NOT NULL,
+  -- 'saved' | 'on' | 'off' | 'deleted' | 'restored'
+  what         TEXT NOT NULL,
+  actor_id     TEXT,
+  via          TEXT,
+  snapshot     TEXT NOT NULL,
+  created_at   INTEGER NOT NULL
+);
+
+CREATE TABLE rule_waits (
+  rule_id    TEXT NOT NULL,
+  subject_id TEXT NOT NULL,
+  actor_id   TEXT,
+  due_at     INTEGER NOT NULL,
+  PRIMARY KEY (rule_id, subject_id)
+);

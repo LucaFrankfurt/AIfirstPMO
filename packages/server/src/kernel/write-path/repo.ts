@@ -30,7 +30,7 @@ import { publish } from '../platform/bus.ts';
  * so you are not told" was wrong in all three.
  */
 export const DOORS = [
-  'person', 'assistant', 'api', 'rule', 'hook', 'form', 'visitor', 'recurrence', 'import', 'cascade',
+  'person', 'button', 'assistant', 'api', 'rule', 'hook', 'form', 'visitor', 'recurrence', 'import', 'cascade',
 ] as const;
 export type Door = (typeof DOORS)[number];
 
@@ -99,7 +99,7 @@ export interface WriteResult {
   created: boolean;
 }
 
-const JSON_DEFAULTS: Record<string, string> = { assignees: '[]', labels: '[]', subscribers: '[]', reactions: '{}', filters: '{}', projects: '[]' };
+const JSON_DEFAULTS: Record<string, string> = { assignees: '[]', labels: '[]', subscribers: '[]', reactions: '{}', filters: '{}', projects: '[]', recipients: '[]', action_patch: '{}' };
 
 const isJsonField = (entity: EntityName, field: string): boolean =>
   ((ENTITIES[entity] as { json?: readonly string[] }).json ?? []).includes(field);

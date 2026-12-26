@@ -134,7 +134,14 @@ let epoch = 0;
 /** A generation whose pushes the server refused outright; nothing is resent until the next `start`. */
 let refused = -1;
 
-interface SyncMeta { workspaceId: string; cursor: number; epoch?: number }
+/**
+ * What this version understands that an older one did not. The server leaves
+ * the rest out of what it sends, so a mirror filled by a version that knew
+ * less is missing it: it is read again from the start, once.
+ */
+const KNOWS = 'rules';
+
+interface SyncMeta { workspaceId: string; cursor: number; epoch?: number; knows?: string }
 
 /** The meta key of a mirror's refused changes. */
 const REJECTED = 'rejected';
@@ -168,7 +175,7 @@ export async function start(id: string, userId: string): Promise<void> {
   if (mine !== generation) return;
   epoch = signOuts ?? 0;
   // A 401 since the last pull may mean a restored server: download again, keep the queue.
-  cursor = cached && (cached.epoch ?? 0) >= epoch ? cached.cursor : 0;
+  cursor = cached && (cached.epoch ?? 0) >= epoch && cached.knows === KNOWS ? cached.cursor : 0;
   ENTITY_NAMES.forEach((entity, i) => hydrate(entity, rows[i]));
   notifyStore();
   // Disk returns the queue by random id; the stamps are its order.
@@ -259,7 +266,7 @@ export function pull(): Promise<void> {
       setStatus({ state: 'syncing' });
       let more = true;
       while (more) {
-        const response = await api.get<PullResponse>(`/api/sync/pull?workspace=${ws}&since=${cursor}`, bounded());
+        const response = await api.get<PullResponse>(`/api/sync/pull?workspace=${ws}&since=${cursor}&knows=${KNOWS}`, bounded());
         if (mine.generation !== generation) return;
         if (response.reset && cursor === 0) {
           reset();
@@ -271,7 +278,7 @@ export function pull(): Promise<void> {
         if (mine.generation !== generation) return;
         const before = cursor;
         cursor = response.cursor;
-        await idb.setMeta('sync', { workspaceId: ws, cursor, epoch } satisfies SyncMeta, db);
+        await idb.setMeta('sync', { workspaceId: ws, cursor, epoch, knows: KNOWS } satisfies SyncMeta, db);
         // The server says whether it truncated. The `cursor > before` guard
         // stays: a server that ever answered without advancing would otherwise
         // spin here forever.
@@ -301,6 +308,15 @@ async function persist(changes: ChangeSet, db = idb.currentMirror()): Promise<vo
 
 /* -------------------------------------------------------------------- push */
 
+/** The button whose changes are being queued right now. */
+let pressing: string | null = null;
+
+/** Everything `work` changes is the button's doing, and the history will say so. */
+export function asButton(id: string, work: () => void): void {
+  pressing = id;
+  try { work(); } finally { pressing = null; }
+}
+
 /** Queue a local change: store first, network whenever it comes back. `row` is the optimistic row to save with it. */
 export function enqueue(
   entity: EntityName, entityId: string, patch: Record<string, unknown>, op: 'upsert' | 'delete' = 'upsert', row?: Record<string, unknown>,
@@ -312,6 +328,7 @@ export function enqueue(
     op,
     patch,
     hlc: clock.now(),
+    ...(pressing ? { button: pressing } : {}),
   };
   const replaced = op === 'upsert' ? supersededBy(mutation) : [];
   if (replaced.length) outbox = outbox.filter((queued) => !replaced.includes(queued));

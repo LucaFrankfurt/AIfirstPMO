@@ -191,9 +191,11 @@ describe('templates and automations', () => {
 
     const runs = (await api(`/api/automations/${rules[0].id}/runs?limit=50`))
       .filter((r: any) => r.task_id === task.id && r.skipped === '');
-    assert.equal(runs.length, 2, 'one run recorded per recipient');
+    // One run, because the rule ran once; it says which tasks it filed.
+    assert.equal(runs.length, 1, 'one run for one thing that happened');
+    assert.equal(runs[0].detail.filed.length, 2);
     const filed = await tasksIn();
-    const theirs = runs.map((r: any) => filed.find((row: any) => row.id === r.created_task_id).assignees);
+    const theirs = runs[0].detail.filed.map((id: string) => filed.find((row: any) => row.id === id).assignees);
     assert.deepEqual(theirs.map((a: string[]) => a.length), [1, 1], 'each task went to exactly one person');
     assert.deepEqual([...new Set(theirs.flat())].sort(), [adaId, linId].sort());
   });

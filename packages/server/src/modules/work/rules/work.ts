@@ -11,7 +11,7 @@ import {
   fieldValueId, findAnchor, isAttachmentSubject, isDoneGroup, orderKey, passageOf, PRIORITIES, type ProjectVocabulary,
   relocate, soleLink, TASK_TITLE_MAX,
 } from '@kolibri/shared';
-import { all, get, type Row, run } from '../../../kernel/platform/db/index.ts';
+import { all, get, nextSeq, type Row, run } from '../../../kernel/platform/db/index.ts';
 import { badRequest, forbidden } from '../../../kernel/platform/http.ts';
 import {
   canSeePage, canSeeProject, canSeeSubject, canSeeTask, type EntityRule, isWorkspaceAdmin, parseIds, settleAuthored,
@@ -31,10 +31,20 @@ const ROLE_RANK: Record<string, number> = { guest: 0, member: 1, admin: 2, owner
  * interface, because the interface is not the only way in: REST, MCP and a
  * phone that was offline all come through this function.
  *
- * Rules never apply to the server's own writes: an automation, an import or a
- * recurrence rolling a task forward is not a person moving a card.
+ * It does not apply to the server's own writes: an import or a recurrence
+ * rolling a task forward is not a person moving a card. A rule is asked it all
+ * the same, with the role its author had when it was saved — see `engine.ts` —
+ * or writing one would be a way past every column's list.
  */
 function guardTransition(stateId: string, opts: WriteOpts): void {
+  mayMoveInto(stateId, get<Row>(
+    `SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ? AND deleted_at IS NULL`,
+    opts.workspaceId, opts.actorId,
+  )?.role as string | undefined);
+}
+
+/** Refuses unless this role may move work into this column. */
+export function mayMoveInto(stateId: string, role: string | null | undefined): void {
   const state = get<Row>(`SELECT name, allowed_roles FROM states WHERE id = ?`, stateId);
   if (!state) return;
   let allowed: string[] = [];
@@ -44,10 +54,6 @@ function guardTransition(stateId: string, opts: WriteOpts): void {
   } catch { /* a column with an unreadable rule is a column with no rule */ }
   if (!allowed.length) return;
 
-  const role = get<Row>(
-    `SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ? AND deleted_at IS NULL`,
-    opts.workspaceId, opts.actorId,
-  )?.role as string | undefined;
   // A role that outranks every role named is allowed: naming "member" and
   // meaning "and not an owner" is not what anybody writes down.
   const bar = Math.min(...allowed.map((name) => ROLE_RANK[name] ?? 99));
@@ -74,10 +80,10 @@ function isDay(value: unknown): boolean {
   return !Number.isNaN(time) && new Date(time).toISOString().startsWith(value);
 }
 
-const TASK_IDS = ['state_id', 'parent_id', 'cycle_id', 'module_id'] as const;
+const TASK_IDS = ['state_id', 'parent_id', 'cycle_id', 'module_id', 'reviewer_id'] as const;
 
 /** The columns boards, sums and sorts read, refused rather than stored when nothing can read them. */
-function guardTaskFields(values: Record<string, unknown>): void {
+export function guardTaskFields(values: Record<string, unknown>): void {
   const refuse = (field: string, what: string): never => { throw badRequest(`task.${field} must be ${what}`); };
   const given = (field: string): boolean => values[field] !== undefined && values[field] !== null;
   if (values.title !== undefined && (typeof values.title !== 'string' || values.title.length > TASK_TITLE_MAX)) {
@@ -100,7 +106,31 @@ function guardTaskFields(values: Record<string, unknown>): void {
   }
 }
 
-function applyTaskInvariants(values: Record<string, unknown>, existing: Row | undefined, forced: Record<string, unknown>): void {
+/** Changes that are bookkeeping rather than somebody touching the task. */
+const UNTOUCHED = new Set(['sort_order', 'subscribers', 'completed_at', 'state_since', 'touched_at']);
+
+/** Doors somebody is behind, their own hands or a program working for them. */
+const HANDS = new Set(['person', 'button', 'assistant', 'api']);
+
+/**
+ * When it came to its column, and when somebody last touched it.
+ *
+ * Stamped here, after a move between projects has settled which column that
+ * is: the write's own patch often does not say, so a stamp on the patch was
+ * missing for a task created with no column and for every move an assistant
+ * made — and "in review for three days" began counting from the day an idea
+ * was written down.
+ */
+function stampTask(values: Record<string, unknown>, existing: Row | undefined, forced: Record<string, unknown>, opts: WriteOpts): void {
+  const now = Date.now();
+  const stamp = (field: 'state_since' | 'touched_at') => { values[field] = now; forced[field] = now; };
+  if (!existing || (values.state_id !== undefined && values.state_id !== existing.state_id)) stamp('state_since');
+  const byHand = !opts.system && HANDS.has(opts.cause?.door ?? 'person');
+  if (!existing || (byHand && Object.keys(values).some((field) => !UNTOUCHED.has(field)))) stamp('touched_at');
+}
+
+function applyTaskInvariants(values: Record<string, unknown>, existing: Row | undefined, forced: Record<string, unknown>, opts: WriteOpts): void {
+  stampTask(values, existing, forced, opts);
   const stateId = (values.state_id ?? existing?.state_id) as string | undefined;
   if (values.state_id !== undefined && stateId) {
     const state = get<{ group_key: string }>(`SELECT group_key FROM states WHERE id = ?`, stateId);
@@ -122,7 +152,7 @@ function applyTaskInvariants(values: Record<string, unknown>, existing: Row | un
  * is one shared function, so the two cannot drift apart about what "the same
  * column in another project" means.
  */
-function vocabularyOf(projectId: string): ProjectVocabulary {
+export function vocabularyOf(projectId: string): ProjectVocabulary {
   return {
     states: all<Row>(
       `SELECT id, group_key, sort_order FROM states WHERE project_id = ? AND deleted_at IS NULL`, projectId,
@@ -824,11 +854,16 @@ export const workRules = {
     }
     // A field is scoped the way a cycle is (KOL-15), and stored the one way.
     if (entity === 'field') settleProjectScope(values, forced);
-    if (entity === 'task') applyTaskInvariants(values, existing, forced);
+    if (entity === 'task') applyTaskInvariants(values, existing, forced, opts);
     if (entity === 'comment' && existing) settleAuthored('comment', values, existing, forced, opts, COMMENT_FIXED);
     if (entity === 'comment') settleResolution(values, existing, forced, opts);
   },
   effects(entity, row, before, changed, opts) {
+    // Writing on a task is touching it. Straight to the row: the comment's own
+    // write is the news, and this must not look like a second one.
+    if (entity === 'comment' && !before && row.task_id && !opts.system) {
+      run(`UPDATE tasks SET touched_at = ?, seq = ? WHERE id = ?`, Date.now(), nextSeq(), row.task_id);
+    }
     if (entity === 'field' && row.deleted_at && !before?.deleted_at) tombstoneValuesOf(row, opts);
     // A sub-task is filed where its parent is filed. The transition, not the
     // state, for the same reason the project cascade below reads `before`.

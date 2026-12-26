@@ -173,9 +173,11 @@ export const ENTITIES = {
     fields: [
       'workspace_id', 'team_id', 'parent_id', 'name', 'key', 'description', 'icon', 'color',
       'lead_id', 'start_date', 'target_date', 'status', 'visibility', 'archived',
-      'default_state_id', 'default_view_id', 'working_days', 'sort_order', 'is_container',
+      'default_state_id', 'default_view_id', 'arrival_state_id', 'rule_channels', 'working_days', 'sort_order', 'is_container',
     ],
-    json: ['working_days'],
+    /** Which workspace rules a private project lets in: written by its own route, which knows the version somebody read. */
+    serverOnly: ['rules_let_in'],
+    json: ['working_days', 'rule_channels', 'rules_let_in'],
   },
   projectMember: {
     table: 'project_members',
@@ -225,9 +227,9 @@ export const ENTITIES = {
       'workspace_id', 'project_id', 'title', 'description', 'state_id', 'priority',
       'assignees', 'labels', 'parent_id', 'cycle_id', 'module_id', 'estimate',
       'start_date', 'due_date', 'sort_order', 'completed_at', 'archived', 'created_by',
-      'subscribers', 'recurrence', 'recurred_from', 'agenda_item_id',
+      'subscribers', 'recurrence', 'recurred_from', 'agenda_item_id', 'reviewer_id',
     ],
-    serverOnly: ['number', 'identifier'],
+    serverOnly: ['number', 'identifier', 'state_since', 'touched_at', 'rule_id'],
     json: ['assignees', 'labels', 'subscribers'],
   },
   /**
@@ -726,7 +728,7 @@ export const ENTITIES = {
      * carrying a date in the past buried a real rewrite. The rule the two
      * docblocks in `work.ts` and `chat.ts` had always claimed is this line.
      */
-    serverOnly: ['edited_at', 'resolved_by', 'resolved_at'],
+    serverOnly: ['edited_at', 'resolved_by', 'resolved_at', 'rule_name'],
     json: ['reactions', 'anchor'],
   },
   /**
@@ -810,8 +812,9 @@ export const ENTITIES = {
     fields: [
       'workspace_id', 'project_id', 'name', 'kind', 'icon', 'title', 'description',
       'priority', 'labels', 'assignees', 'estimate', 'subtasks', 'target_project_id',
-      'due_in_days', 'archived', 'sort_order',
+      'due_in_days', 'as_subtasks', 'archived', 'sort_order',
     ],
+    serverOnly: ['created_by'],
     json: ['labels', 'assignees', 'subtasks'],
   },
   automation: {
@@ -822,7 +825,14 @@ export const ENTITIES = {
       'trigger_group', 'template_id', 'recipients', 'fan_out', 'exclude_actor',
       'link_kind', 'apply_to_generated', 'once', 'sort_order',
     ],
-    json: ['recipients'],
+    /**
+     * The definition is the server's to write, through its own route: merged
+     * field by field like everything else, two people's edits would become a
+     * rule neither of them wrote. The other five say who did and what became
+     * of it.
+     */
+    serverOnly: ['definition', 'created_by', 'saved_by', 'saved_at', 'paused_reason'],
+    json: ['recipients', 'action_patch', 'definition'],
   },
   webhook: {
     table: 'webhooks',

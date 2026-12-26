@@ -206,6 +206,15 @@ CREATE TABLE IF NOT EXISTS projects (
   is_container     INTEGER NOT NULL DEFAULT 0,
   default_state_id TEXT,
   default_view_id  TEXT,
+  -- Where work moved in from another project lands. Null: the column that
+  -- means the same as the one it left.
+  arrival_state_id TEXT,
+  -- Where the messages of this project's rules go, as a list of channels; null
+  -- until somebody decides. And the workspace rules a private project lets in,
+  -- each with the version that was read — kept here, on the row only this
+  -- project's people receive, so nobody else learns it exists.
+  rule_channels    TEXT,
+  rules_let_in     TEXT NOT NULL DEFAULT '[]',
   sort_order       TEXT NOT NULL DEFAULT 'V',
   next_number      INTEGER NOT NULL DEFAULT 1,
   created_at       INTEGER NOT NULL,
@@ -1215,6 +1224,17 @@ CREATE TABLE IF NOT EXISTS tasks (
   sort_order   TEXT NOT NULL DEFAULT 'V',
   completed_at INTEGER,
   archived     INTEGER NOT NULL DEFAULT 0,
+  -- Who is asked to look at it. One person: said to three it is said to nobody.
+  reviewer_id  TEXT,
+  -- When it came to its present column, and when a person last touched it.
+  -- Columns rather than a look at `clocks` or `updated_at`: a stamp in `clocks`
+  -- is the last write *to* a field and is missing where the server chose the
+  -- column, and every recount moves `updated_at`.
+  state_since  INTEGER,
+  touched_at   INTEGER,
+  -- The rule that filed it. Kept on the task because the rule's log is pruned
+  -- and a rule must go on knowing its own work.
+  rule_id      TEXT,
   created_by   TEXT,
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL,
@@ -1477,6 +1497,8 @@ CREATE TABLE IF NOT EXISTS comments (
   -- Who said it, when nobody here said it: a name typed into a public share
   -- link's comment box. Never verified, and shown as unverified.
   guest_name   TEXT,
+  -- The rule that wrote it, by name. `author_id` is whoever set the rule off.
+  rule_name    TEXT,
   reactions    TEXT NOT NULL DEFAULT '{}',
   -- The passage a comment is about, when it was made on a selection: the quote
   -- plus its surroundings, so it can be found again after an edit.
@@ -1739,6 +1761,11 @@ CREATE TABLE IF NOT EXISTS templates (
   subtasks          TEXT NOT NULL DEFAULT '[]',
   target_project_id TEXT,
   due_in_days       INTEGER,
+  -- Whether the checklist becomes tasks of its own or lines to tick in the
+  -- description. Lines are the default for a new one: a sub-task is work with
+  -- somebody on it, and three questions about a review are not.
+  as_subtasks       INTEGER NOT NULL DEFAULT 1,
+  created_by        TEXT,
   archived          INTEGER NOT NULL DEFAULT 0,
   sort_order        TEXT NOT NULL DEFAULT 'V',
   created_at        INTEGER NOT NULL,
@@ -1812,8 +1839,23 @@ CREATE TABLE IF NOT EXISTS automations (
   link_kind          TEXT NOT NULL DEFAULT 'relates_to',
   apply_to_generated INTEGER NOT NULL DEFAULT 0,
   once               INTEGER NOT NULL DEFAULT 0,
-  -- The last day a `due_in` rule swept, so a restart does not re-fire it.
+  -- The last day a `due_in` rule swept. Kept for a server that is rolled back;
+  -- `rule_marks` says what was handled now, per task rather than per day.
   last_run_day       TEXT,
+  -- The whole of the rule, as `RuleDefinition` in shared describes it. Null
+  -- for a rule nobody has saved since definitions existed: the columns above
+  -- are read as one then. Only the server writes it, so two people editing at
+  -- once cannot merge into a rule neither of them wrote.
+  definition         TEXT,
+  -- Who wrote it, who saved it last and when, and the role they had. The last
+  -- one is what the rule may do from then on, whoever has left since.
+  created_by         TEXT,
+  saved_by           TEXT,
+  saved_at           INTEGER,
+  saved_role         TEXT,
+  -- Failures in a row, and why it was switched off when nobody did.
+  failures           INTEGER NOT NULL DEFAULT 0,
+  paused_reason      TEXT,
   sort_order         TEXT NOT NULL DEFAULT 'V',
   created_at         INTEGER NOT NULL,
   updated_at         INTEGER NOT NULL,
@@ -1834,11 +1876,58 @@ CREATE TABLE IF NOT EXISTS automation_runs (
   created_task_id TEXT,
   actor_id        TEXT,
   skipped         TEXT NOT NULL DEFAULT '',
+  -- Where it ran, for whoever may only read some projects' work.
+  project_id      TEXT,
+  page_id         TEXT,
+  -- The run of rules it was part of, and what it did: fields with their old
+  -- and new values, tasks filed, people told, the condition that did not hold.
+  chain_id        TEXT,
+  detail          TEXT,
   created_at      INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS automation_runs_rule ON automation_runs (automation_id, created_at);
 CREATE INDEX IF NOT EXISTS automation_runs_task ON automation_runs (task_id);
 CREATE INDEX IF NOT EXISTS automation_runs_created ON automation_runs (created_task_id);
+CREATE INDEX IF NOT EXISTS automation_runs_recent ON automation_runs (workspace_id, created_at);
+
+-- What a rule has already dealt with, for as long as the rule exists.
+--
+-- Apart from the log on purpose. "At most once for any one task" and "this
+-- deadline has been handled" used to be read out of the log, and a log is
+-- pruned: ninety days later the rule would have started again on old work.
+CREATE TABLE IF NOT EXISTS rule_marks (
+  rule_id    TEXT NOT NULL,
+  mark       TEXT NOT NULL,
+  -- The task a call's key was filed as, so the next call about it finds it.
+  ref        TEXT,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (rule_id, mark)
+);
+
+-- A rule waiting for a quiet moment: a page is edited a letter at a time, and
+-- one sitting is one edit.
+CREATE TABLE IF NOT EXISTS rule_waits (
+  rule_id    TEXT NOT NULL,
+  subject_id TEXT NOT NULL,
+  actor_id   TEXT,
+  due_at     INTEGER NOT NULL,
+  PRIMARY KEY (rule_id, subject_id)
+);
+
+-- What a rule said, each time somebody changed it. Server-side like the log:
+-- a history to look at and go back to, not state a device needs.
+CREATE TABLE IF NOT EXISTS rule_versions (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  rule_id      TEXT NOT NULL,
+  -- 'saved' | 'on' | 'off' | 'deleted' | 'restored'
+  what         TEXT NOT NULL,
+  actor_id     TEXT,
+  via          TEXT,
+  snapshot     TEXT NOT NULL,
+  created_at   INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS rule_versions_rule ON rule_versions (rule_id, created_at);
 
 CREATE TABLE IF NOT EXISTS notifications (
   id           TEXT PRIMARY KEY,
@@ -1873,6 +1962,9 @@ CREATE TABLE IF NOT EXISTS notifications (
   -- ...or about an incident: somebody was put on one, or a P1 was opened. Read
   -- before `project_id` for the reason the three above are.
   incident_id  TEXT,
+  -- Where this one may be carried, when its sender decided: a JSON list. Null
+  -- leaves it to each person's own settings, as every other kind does.
+  channels     TEXT,
   actor_id     TEXT,
   read_at      INTEGER,
   archived_at  INTEGER,

@@ -1,0 +1,575 @@
+/**
+ * The rules: when something happens, only if it matches, do these things.
+ *
+ * Called from the write path for every write, synchronously and inside its
+ * transaction — `create_tasks_batch` promises every task or none, and that has
+ * to include what a rule files. What keeps that from being dangerous is four
+ * things, and each of them is here because it was missing once:
+ *
+ * - **A rule fails alone.** Each runs in a savepoint. One that cannot do its
+ *   job is rolled back and written down; the card somebody was moving moves.
+ *   It used to be refused, with an error about a project they had never opened.
+ * - **A chain ends.** Everything one write sets off shares a `Chain`. A rule
+ *   runs once per task in it, a task changes its column once in it, and it
+ *   writes so much and no more. A depth limit was the only guard before, and a
+ *   depth of three let one new task become eighty-five.
+ * - **A rule knows its own work.** A task carries the rule that filed it from
+ *   the moment it exists, sub-tasks included, so no rule files a follow-up to
+ *   its own follow-up unless somebody asks for exactly that.
+ * - **A rule acts under its own name.** What it may do was settled when it was
+ *   saved (`save.ts`) and does not change with who set it off or who has left.
+ *   What it did says so: in the task's history, in the message, in the webhook.
+ */
+import {
+  DEFAULT_RULE_CHANNELS,  actionSpec, checkFilters, definitionOf, fillText, meetsAny, planSteps, subjectOf,
+  type EntityName, type Filters, type Plan, type RuleDefinition, type RuleStep, type StateGroup,
+} from '@kolibri/shared';
+import { all, get, run, savepoint, type Row } from '../../kernel/platform/db/index.ts';
+import { env } from '../../kernel/platform/env.ts';
+import { translatorFor } from '../../kernel/i18n/i18n.ts';
+import { uid } from '../../kernel/platform/ids.ts';
+import { serverClock } from '../../kernel/write-path/bootstrap.ts';
+import {
+  canSeeTask, displayName, onWrite, parseIds, withCause, writeEntity, type WriteOpts,
+} from '../../kernel/write-path/repo.ts';
+import { createNotification } from '../notifications/notify.ts';
+import { guardTaskFields, mayMoveInto } from '../work/rules/work.ts';
+import { eventsOf, type RuleEvent } from './events.ts';
+import { lookup, planContextFor, spellFor, taskOf } from './facts.ts';
+import { mark, marked, record, type RunDetail, type SkipReason } from './log.ts';
+import { resolveRecipients } from './recipients.ts';
+import { instantiateTemplate, taskVars } from './templates.ts';
+
+/* ------------------------------------------------------------------- chains */
+
+/** Everything one write sets off, however many rules long. */
+export interface Chain {
+  id: string;
+  /** `rule:task` pairs that have run. */
+  ran: Set<string>;
+  /** Tasks whose column a rule has already chosen. */
+  moved: Set<string>;
+  writes: number;
+}
+
+export const newChain = (): Chain => ({ id: uid(), ran: new Set(), moved: new Set(), writes: 0 });
+
+/** Rows one chain may write. A starting value rather than a measured one: the log says when it is hit. */
+export const MAX_WRITES = 50;
+
+class LimitReached extends Error {}
+
+function spend(chain: Chain): void {
+  chain.writes += 1;
+  if (chain.writes > MAX_WRITES) throw new LimitReached(`More than ${MAX_WRITES} changes in one go`);
+}
+
+/* -------------------------------------------------------------- the rulebook */
+
+interface Rule {
+  row: Row;
+  definition: RuleDefinition;
+}
+
+/** Definitions by row and version of it: read once, not once a write. */
+const read = new Map<string, { seq: number; definition: RuleDefinition | null }>();
+
+export function definitionFor(row: Row): RuleDefinition | null {
+  const known = read.get(String(row.id));
+  if (known && known.seq === Number(row.seq)) return known.definition;
+  const definition = definitionOf(row);
+  read.set(String(row.id), { seq: Number(row.seq), definition });
+  return definition;
+}
+
+/** The rules that are on, in the order the list shows them. Buttons are pressed, not triggered. */
+export function rulesOf(workspaceId: string): Rule[] {
+  return all<Row>(
+    `SELECT * FROM automations WHERE workspace_id = ? AND enabled = 1 AND deleted_at IS NULL ORDER BY sort_order, created_at`,
+    workspaceId,
+  ).flatMap((row) => {
+    const definition = definitionFor(row);
+    return definition && definition.when.on !== 'button' ? [{ row, definition }] : [];
+  });
+}
+
+/**
+ * Whether a rule reaches into this project at all.
+ *
+ * One for the whole workspace covers the projects that are open to the whole
+ * workspace. It used to cover every one, and filing "Seen: {title}" somewhere
+ * public was then a way to read a private project — without anybody meaning
+ * it. A private project lets a rule in by naming it, and names the version it
+ * read: a rule that is changed afterwards has to be let in again, or its
+ * author could turn a harmless one into that.
+ */
+export function reaches(rule: Row, projectId: string | null | undefined): boolean {
+  if (rule.project_id) return rule.project_id === projectId;
+  if (!projectId) return true;
+  const project = get<Row>(`SELECT visibility, rules_let_in FROM projects WHERE id = ?`, projectId);
+  if (!project) return false;
+  if (project.visibility === 'public') return true;
+  return letIn(project).some((entry) => entry.rule === rule.id && entry.saved_at === (rule.saved_at ?? null));
+}
+
+export interface LetIn { rule: string; saved_at: number | null; by?: string }
+
+export function letIn(project: Row): LetIn[] {
+  try {
+    const parsed = JSON.parse(String(project.rules_let_in ?? '[]'));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch { return []; }
+}
+
+/** Whether this trigger is waiting for this. */
+function hears(rule: Rule, event: RuleEvent): boolean {
+  const { when } = rule.definition;
+  if (when.on !== event.on) return false;
+  switch (when.on) {
+    case 'entered': {
+      if (when.states?.length) {
+        if (when.states.includes(event.state!)) return true;
+        // In a rule for every project a column stands for its name.
+        return !rule.row.project_id && !!spelt(rule, String(event.subject.project_id), { state: when.states }).state?.includes(event.state!);
+      }
+      return !!event.group && !!when.groups?.includes(event.group as StateGroup);
+    }
+    case 'changed': {
+      if (when.field !== event.field) return false;
+      if (!when.to?.length) return true;
+      if (when.field === 'labels' && !rule.row.project_id) {
+        return !!spelt(rule, String(event.subject.project_id), { label: when.to }).label?.some((id) => event.to!.includes(id));
+      }
+      return when.to.some((value) => event.to!.includes(value));
+    }
+    default: return true;
+  }
+}
+
+const spelt = (rule: Rule, projectId: string, filters: Filters): Filters =>
+  (rule.row.project_id ? filters : spellFor(projectId, filters, rule.definition.names));
+
+/* ---------------------------------------------------------------- hearing */
+
+/** Doors whose writes start nothing: old data arriving, and a date moving because another did. */
+const DEAF = new Set(['import', 'cascade']);
+
+export function installRules(): void {
+  onWrite(hearWrite);
+}
+
+export function hearWrite(entity: EntityName, row: Row, before: Row | undefined, changed: Record<string, unknown>, opts: WriteOpts): void {
+  if (opts.op === 'delete' || row.deleted_at) return;
+  if (opts.cause && DEAF.has(opts.cause.door)) return;
+  if (entity !== 'task' && entity !== 'comment' && entity !== 'page') return;
+  if (entity === 'task' && before) pressedInApp(row, before, changed, opts);
+  const rules = rulesOf(String(row.workspace_id));
+  if (!rules.length) return;
+  const events = eventsOf(entity, row, before, changed, opts);
+  if (!events.length) return;
+  hearEvents(rules, events, opts.actorId, (opts.cause?.chain as Chain | undefined) ?? newChain(), byHand(opts));
+}
+
+/** Fields that follow from a change rather than being one. */
+const STAMPS = new Set(['sort_order', 'state_since', 'touched_at', 'completed_at', 'subscribers']);
+
+/**
+ * A button the app pressed by itself, for the log.
+ *
+ * It made the changes from the same plan and they arrive as somebody's own, so
+ * nothing here runs; without a line the button would look as if nobody ever
+ * used it. One run through the server says so itself, and brings its chain.
+ */
+function pressedInApp(row: Row, before: Row, changed: Record<string, unknown>, opts: WriteOpts): void {
+  if (opts.cause?.door !== 'button' || !opts.cause.ref || opts.cause.chain) return;
+  record({
+    rule: { id: opts.cause.ref, workspace_id: row.workspace_id }, taskId: String(row.id), projectId: String(row.project_id),
+    actorId: opts.actorId, skipped: '',
+    detail: { changed: Object.keys(changed).filter((field) => !STAMPS.has(field)).map((field) => ({ field, from: before[field] ?? null, to: row[field] ?? null })) },
+  });
+}
+
+/** Whether whoever is named as the actor did this with their own hands. */
+const byHand = (opts: WriteOpts): boolean => !opts.cause || opts.cause.door === 'person' || opts.cause.door === 'button';
+
+export function hearEvents(rules: Rule[], events: RuleEvent[], actorId: string, chain: Chain, hand = true): void {
+  for (const rule of rules) {
+    // One write is one thing that happened, however many ways a rule could
+    // have heard of it.
+    const event = events.find((candidate) => hears(rule, candidate) && reaches(rule.row, candidate.subject.project_id as string | null));
+    if (!event) continue;
+    if (event.on === 'page_edited') wait(rule.row, event.subject, actorId);
+    else runRule(rule, event, { actorId, chain, hand });
+  }
+}
+
+/**
+ * How long a page has to be left alone before its edit is one.
+ *
+ * The editor saves whenever typing pauses, and a rule that ran on each of
+ * those filed a ticket per pause.
+ */
+export const SITTING = 10 * 60_000;
+
+function wait(rule: Row, subject: Row, actorId: string): void {
+  run(
+    `INSERT INTO rule_waits (rule_id, subject_id, actor_id, due_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT (rule_id, subject_id) DO UPDATE SET actor_id = excluded.actor_id, due_at = excluded.due_at`,
+    rule.id, subject.id, actorId, Date.now() + SITTING,
+  );
+}
+
+/* ---------------------------------------------------------------- running */
+
+export interface RunContext {
+  actorId: string;
+  chain: Chain;
+  /** False when a program acted under the actor's name, who then has not seen it. */
+  hand?: boolean;
+  /** What a service sent, for `{body.…}`. */
+  body?: unknown;
+  /** What a text can name beside the task's own. */
+  vars?: Record<string, string>;
+  /** Set when a person pressed a button: it is their change, with their rights. */
+  button?: boolean;
+  /** What the button asked, by question. */
+  answers?: Record<string, string>;
+}
+
+/** Steps that file something, and so could answer themselves. */
+const files = (definition: RuleDefinition): boolean => definition.then.some((step) => step.do === 'file' || step.do === 'task');
+
+/** One rule against one thing that happened. Never throws: what goes wrong is written down. */
+export function runRule(rule: Rule, event: RuleEvent, context: RunContext): Outcome {
+  const { row, definition } = rule;
+  const about = subjectOf(definition.when);
+  const { chain, actorId } = context;
+  const id = String(event.subject.id ?? '');
+  const options = definition.options ?? {};
+  const where = {
+    rule: row, actorId, chainId: chain.id, projectId: (event.subject.project_id as string | null) ?? row.project_id ?? null,
+    ...(about === 'task' ? { taskId: id } : about === 'page' ? { pageId: id } : {}),
+  };
+  const nothing = (skipped: SkipReason, detail?: RunDetail): Outcome => {
+    record({ ...where, skipped, detail });
+    return { skipped, detail: detail ?? {}, createdTaskId: null };
+  };
+
+  const key = `${row.id}:${id}`;
+  if (chain.ran.has(key)) return nothing('again');
+  if (about === 'task' && event.subject.rule_id && !options.filed && files(definition)) return nothing('generated-task');
+  if (options.once && marked(String(row.id), `once:${id}`)) return nothing('already-run');
+
+  try {
+    const outcome = savepoint(() => {
+      // Read again: the rule before this one may have changed it.
+      const subject = about === 'task' ? get<Row>(`SELECT * FROM tasks WHERE id = ?`, id) ?? event.subject : event.subject;
+      if (about === 'task' && definition.if.length) {
+        const at = lookup(actorId || String(subject.created_by ?? ''));
+        const conditions = definition.if.map((filters) => spelt(rule, String(subject.project_id), filters));
+        const task = taskOf(subject);
+        if (!meetsAny(task, conditions, at)) {
+          const missed = conditions.flatMap((filters) => checkFilters(task, filters, at).filter((entry) => !entry.ok).map((entry) => entry.filter));
+          return { skipped: 'conditions', detail: { missed }, createdTaskId: null } satisfies Outcome;
+        }
+      }
+      chain.ran.add(key);
+      return act(rule, subject, event, context, context.answers);
+    });
+    // The clock asks again every hour, and "not yet" is not worth a line each time.
+    if (outcome.skipped === 'conditions' && event.days !== undefined) return outcome;
+    record({ ...where, skipped: outcome.skipped, detail: outcome.detail, createdTaskId: outcome.createdTaskId });
+    if (outcome.skipped === '') {
+      // Kept whether or not the rule says "once" today: somebody may say so
+      // tomorrow, and means the times before as well.
+      mark(String(row.id), `once:${id}`);
+      if (Number(row.failures ?? 0)) run(`UPDATE automations SET failures = 0 WHERE id = ?`, row.id);
+    }
+    return outcome;
+  } catch (error) {
+    const limit = error instanceof LimitReached;
+    const detail = { error: error instanceof Error ? error.message : String(error) };
+    record({ ...where, skipped: limit ? 'limit' : 'failed', detail });
+    // A person who may not do what their button does is not a rule that broke.
+    if (!limit && !context.button) failed(row, detail.error);
+    return { skipped: limit ? 'limit' : 'failed', detail, createdTaskId: null };
+  }
+}
+
+export interface Outcome {
+  skipped: SkipReason;
+  detail: RunDetail;
+  createdTaskId: string | null;
+}
+
+/** On whose behalf the steps are written: the rule's own, or the person who pressed a button. */
+function writing(context: RunContext, workspaceId: string): () => WriteOpts {
+  return () => {
+    spend(context.chain);
+    return {
+      workspaceId, actorId: context.actorId || 'system', hlc: serverClock.now(),
+      ...(context.button ? {} : { system: true, announce: true }),
+    };
+  };
+}
+
+/** Carry the steps out, in order. */
+export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunContext, answers?: Record<string, string>): Outcome {
+  const { row, definition } = rule;
+  const about = subjectOf(definition.when);
+  const { chain } = context;
+  const workspaceId = String(row.workspace_id);
+  const cause = context.button
+    ? { door: 'button' as const, ref: String(row.id), name: String(row.name), chain }
+    : { door: 'rule' as const, ref: String(row.id), name: String(row.name), chain };
+  const opts = writing(context, workspaceId);
+  const detail: RunDetail = {};
+  const filed: string[] = [];
+
+  return withCause(cause, () => {
+    let task = subject;
+    let rest: Plan['rest'] = definition.then.map((step, index) => ({ index, step }));
+    const skipped: { index: number; why: string }[] = [];
+
+    if (about === 'task') {
+      const plan = planSteps(definition.then, taskOf(subject), planContextFor(subject, {
+        actorId: context.actorId,
+        excludeActor: !!definition.options?.skip_actor,
+        answers,
+        names: definition.names,
+        mayMove: !chain.moved.has(String(subject.id)),
+        mayFile: () => true,
+      }));
+      rest = plan.rest;
+      skipped.push(...plan.skipped);
+      const patch: Record<string, unknown> = { ...plan.patch, ...(plan.project ? { project_id: plan.project.id } : {}) };
+      if (Object.keys(patch).length) {
+        guardTaskFields(patch);
+        if (patch.state_id && cause.door === 'rule') mayMoveInto(String(patch.state_id), row.saved_role as string | null);
+        detail.changed = Object.entries(patch).map(([field, to]) => ({ field, from: valueOf(subject, field), to }));
+        // Before the write, because the write is where the next rule hears of it.
+        if (patch.state_id || patch.project_id) chain.moved.add(String(subject.id));
+        task = writeEntity('task', String(subject.id), patch, opts()).row;
+      }
+    }
+
+    const project = get<Row>(`SELECT * FROM projects WHERE id = ?`, task.project_id ?? row.project_id);
+    const state = about === 'task' ? get<Row>(`SELECT * FROM states WHERE id = ?`, task.state_id) : undefined;
+    const actorName = context.actorId && context.actorId !== 'system' ? displayName(context.actorId) : '';
+    const vars: Record<string, string> = {
+      ...(about === 'task' ? taskVars(task, project, actorName, state, event.days ?? 0) : {}),
+      ...(about === 'page' ? { title: String(task.title ?? ''), project: String(project?.name ?? ''), actor: actorName, url: `${env.publicUrl || ''}/pages/${task.id}` } : {}),
+      ...(context.vars ?? {}),
+      ...named(definition, answers),
+    };
+    const text = (value: string | undefined): string => fillText(value ?? '', vars, context.body).trim();
+    const people = (who: Parameters<typeof resolveRecipients>[0], projectId: string | null, telling = false): string[] => resolveRecipients(who, {
+      workspaceId, task: about === 'task' ? task : undefined, project, actorId: context.actorId,
+      // Told is not given: whoever's assistant did it has not seen it happen.
+      excludeActor: !!definition.options?.skip_actor && (!telling || context.hand !== false),
+      targetProjectId: projectId, answers,
+    });
+
+    for (const { index, step } of rest) {
+      const why = doStep(step);
+      if (why) skipped.push({ index, why });
+    }
+    if (skipped.length) detail.skipped = skipped;
+    if (filed.length) detail.filed = filed;
+
+    const did = detail.changed || filed.length || detail.told || detail.commented || detail.sent;
+    const reason: SkipReason = did ? ''
+      : skipped.length && skipped.every((entry) => entry.why === 'nobody') ? 'no-recipients'
+        : skipped.some((entry) => entry.why === 'no_template') ? 'no-template' : 'nothing';
+    return { skipped: reason, detail, createdTaskId: filed[0] ?? null };
+
+    function doStep(step: RuleStep): string | null {
+      const home = (task.project_id as string | null) ?? (row.project_id as string | null) ?? null;
+      switch (step.do) {
+        case 'tell': {
+          const readers = people(step.who, home, true).filter((id) => about !== 'task' || canSeeTask(id, String(task.id)));
+          if (!readers.length) return 'nobody';
+          for (const userId of readers) {
+            // Somebody's own "off" comes before what the project decided.
+            const own = get<Row>(`SELECT rule_prefs FROM users WHERE id = ?`, userId)?.rule_prefs;
+            if (own === 'off') continue;
+            createNotification({
+              workspaceId, userId, kind: 'rule', title: text(step.text).slice(0, 300), body: String(row.name),
+              taskId: about === 'task' ? String(task.id) : null, pageId: about === 'page' ? String(task.id) : null,
+              projectId: about === 'none' ? home : null, channels: own === 'inbox' ? ['inbox'] : channelsOf(project),
+            });
+          }
+          detail.told = [...new Set([...(detail.told ?? []), ...readers])];
+          return null;
+        }
+        case 'comment':
+          writeEntity('comment', uid(), {
+            workspace_id: workspaceId, task_id: task.id, body: text(step.text),
+            author_id: context.actorId || row.saved_by || null,
+            ...(cause.door === 'rule' ? { rule_name: String(row.name) } : {}),
+          }, opts());
+          detail.commented = true;
+          return null;
+        case 'finish_subtasks': return finishSubtasks();
+        case 'file': return fileTemplate(step);
+        case 'task': {
+          const projectId = step.project ?? home;
+          if (!projectId) return 'no_project';
+          const made = writeEntity('task', uid(), {
+            workspace_id: workspaceId, project_id: projectId, title: text(step.title).slice(0, 500) || String(row.name),
+            description: text(step.body) || null, assignees: people(step.who ?? [], projectId),
+            created_by: context.actorId || row.saved_by || 'system',
+            ...(cause.door === 'rule' ? { rule_id: row.id } : {}),
+          }, opts()).row;
+          if (about === 'task') relate(made, 'relates_to');
+          filed.push(String(made.id));
+          return null;
+        }
+        case 'send': {
+          if (!senders.length) return 'no_connection';
+          const payload = {
+            rule: { id: String(row.id), name: String(row.name) }, chain: chain.id,
+            text: text(step.text), task: about === 'task' ? task : undefined, vars, projectId: home,
+          };
+          if (!senders.some((send) => send(String(step.hook), payload))) return 'no_connection';
+          detail.sent = [...(detail.sent ?? []), String(step.hook)];
+          return null;
+        }
+        // An edit of a task, asked of something that is not one. The save
+        // refuses the pair; a definition from elsewhere is stepped over.
+        default: return actionSpec(step.do) ? 'pair' : 'unknown';
+      }
+    }
+
+    function relate(made: Row, kind: string): void {
+      writeEntity('relation', uid(), { workspace_id: workspaceId, task_id: made.id, related_task_id: task.id, kind }, opts());
+    }
+
+    function fileTemplate(step: Extract<RuleStep, { do: 'file' }>): string | null {
+      const template = get<Row>(`SELECT * FROM templates WHERE id = ? AND deleted_at IS NULL`, step.template);
+      if (!template) return 'no_template';
+      const projectId = String(template.target_project_id ?? task.project_id ?? row.project_id ?? '');
+      if (!projectId) return 'no_project';
+      const takers = people(step.who, projectId);
+      // A ticket nobody is on is a ticket nobody reads.
+      if (!takers.length) return 'nobody';
+      for (const assignees of step.each ? takers.map((id) => [id]) : [takers]) {
+        opts();
+        const made = instantiateTemplate(template, {
+          workspaceId, actorId: context.actorId || String(row.saved_by ?? 'system'), projectId, assignees, vars, ruleId: String(row.id),
+        });
+        if (step.link && about === 'task') relate(made, step.link);
+        filed.push(String(made.id));
+      }
+      return null;
+    }
+
+    function finishSubtasks(): string | null {
+      const open = all<Row>(
+        `SELECT t.* FROM tasks t LEFT JOIN states s ON s.id = t.state_id
+          WHERE t.parent_id = ? AND t.deleted_at IS NULL AND (s.group_key IS NULL OR s.group_key NOT IN ('completed', 'cancelled'))`,
+        task.id,
+      );
+      if (!open.length) return 'already';
+      const changes = detail.changed ?? [];
+      for (const child of open) {
+        const done = get<Row>(
+          `SELECT id FROM states WHERE project_id = ? AND group_key = 'completed' AND deleted_at IS NULL ORDER BY sort_order LIMIT 1`, child.project_id,
+        );
+        if (!done) continue;
+        if (cause.door === 'rule') mayMoveInto(String(done.id), row.saved_role as string | null);
+        chain.moved.add(String(child.id));
+        writeEntity('task', String(child.id), { state_id: done.id }, opts());
+        changes.push({ field: `subtask:${child.id}`, from: child.state_id, to: done.id });
+      }
+      detail.changed = changes;
+      return null;
+    }
+  });
+}
+
+/** What a button was told, as words a text can use. */
+function named(definition: RuleDefinition, answers: Record<string, string> | undefined): Record<string, string> {
+  if (definition.when.on !== 'button' || !answers) return {};
+  return Object.fromEntries((definition.when.ask ?? []).map((question) => {
+    const answer = answers[question.id] ?? '';
+    return [question.id, question.kind === 'person' && answer ? displayName(answer) : answer];
+  }));
+}
+
+const LISTS = new Set(['assignees', 'labels']);
+const valueOf = (row: Row, field: string): unknown => (LISTS.has(field) ? parseIds(row[field]) : row[field] ?? null);
+
+/**
+ * Where a project wants what its rules say to go.
+ *
+ * Until somebody decides it is the inbox and Telegram, rather than each
+ * reader's own settings: those know what an "important" kind is, and a rule's
+ * message is whatever its author wrote.
+ */
+export function channelsOf(project: Row | undefined): string[] {
+  try {
+    const parsed = JSON.parse(String(project?.rule_channels ?? 'null'));
+    if (Array.isArray(parsed)) return parsed.map(String);
+  } catch { /* nobody has decided, then */ }
+  return [...DEFAULT_RULE_CHANNELS];
+}
+
+/* ----------------------------------------------------------------- sending */
+
+export interface Sending {
+  rule: { id: string; name: string };
+  chain: string;
+  text: string;
+  task?: Row;
+  vars: Record<string, string>;
+  projectId: string | null;
+}
+export type RuleSender = (connectionId: string, payload: Sending) => boolean;
+
+const senders: RuleSender[] = [];
+
+/** @port a connection a rule can send something out on */
+export function onRuleSend(send: RuleSender): void {
+  if (!senders.includes(send)) senders.push(send);
+}
+
+/* ----------------------------------------------------------------- failing */
+
+/** Failures in a row before a rule is switched off rather than left to fail for ever. */
+export const MAX_FAILURES = 5;
+
+/**
+ * A rule that failed, counted — and told to somebody, once a day.
+ *
+ * Whoever saved it last, or the workspace's administrators once they have
+ * left. A rule that fails in a log nobody opens is a rule that stopped working
+ * without a word, which is the state this whole file exists to end.
+ */
+function failed(row: Row, error: string): void {
+  const failures = Number(get<Row>(`SELECT failures FROM automations WHERE id = ?`, row.id)?.failures ?? 0) + 1;
+  const stop = failures >= MAX_FAILURES;
+  run(`UPDATE automations SET failures = ? WHERE id = ?`, failures, row.id);
+  if (stop) {
+    writeEntity('automation', String(row.id), { enabled: 0, paused_reason: 'failed' }, {
+      workspaceId: String(row.workspace_id), actorId: 'system', hlc: serverClock.now(), system: true,
+    });
+  }
+  const today = new Date().toISOString().slice(0, 10);
+  if (!stop && marked(String(row.id), `told:${today}`)) return;
+  mark(String(row.id), `told:${today}`);
+  tellOwners(row, stop ? 'notify.ruleStopped' : 'notify.ruleFailed', error);
+}
+
+export type OwnerNews = 'notify.ruleStopped' | 'notify.ruleFailed' | 'notify.ruleGone';
+
+export function tellOwners(row: Row, what: OwnerNews, body: string): void {
+  const workspaceId = String(row.workspace_id);
+  const present = get(`SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ? AND deleted_at IS NULL`, workspaceId, row.saved_by ?? row.created_by ?? '');
+  const owners = present ? [String(row.saved_by ?? row.created_by)] : all<Row>(
+    `SELECT user_id FROM workspace_members WHERE workspace_id = ? AND role IN ('owner', 'admin') AND deleted_at IS NULL`, workspaceId,
+  ).map((member) => String(member.user_id));
+  for (const userId of owners) {
+    createNotification({ workspaceId, userId, kind: 'rule_problem', title: translatorFor(userId)(what, { name: String(row.name) }), body, projectId: row.project_id ?? null });
+  }
+}

@@ -15,7 +15,8 @@ import { wakeApp } from './app.ts';
 import { notifyDevices } from './push.ts';
 
 /** Hung off notifications by `wiring.ts`. */
-export const installPushDelivery = (): void => onNotification(({ userId }) => {
+export const installPushDelivery = (): void => onNotification(({ userId, channels }) => {
+  if (channels && !channels.includes('push')) return;
   notifyDevices(userId);
   wakeApp(userId);
 });

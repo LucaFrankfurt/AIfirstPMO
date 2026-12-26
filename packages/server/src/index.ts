@@ -35,6 +35,7 @@ import { registerCalendarRoutes } from './adapters/calendar/routes/calendar.ts';
 import { registerShareRoutes } from './adapters/share/routes/share.ts';
 import { registerSyncRoutes } from './kernel/sync/routes/sync.ts';
 import { registerSupportRoutes } from './modules/support/routes/support.ts';
+import { registerRuleRoutes } from './modules/automation/routes/rules.ts';
 import { registerRoadmapRoutes } from './modules/products/routes/roadmap.ts';
 import { registerDashboardRoutes } from './kernel/identity/routes/dashboard.ts';
 import { registerWidgetRoutes } from './adapters/widget/routes/widget.ts';
@@ -89,6 +90,7 @@ registerSupportRoutes(router);
 // Before the generic routes: `/api/workspaces/:ws/roadmap-rule` is a setting,
 // not a collection called `roadmap-rule`.
 registerRoadmapRoutes(router);
+registerRuleRoutes(router);
 // Before the generic routes as well: `/api/workspaces/:ws/dashboard-default` is
 // a setting, not a collection called `dashboard-default`.
 registerDashboardRoutes(router);
@@ -245,7 +247,7 @@ function failed(req: IncomingMessage, res: ServerResponse, err: unknown, pathnam
     return;
   }
   if (err instanceof HttpError) {
-    send(res, err.status, { error: err.code ?? 'error', message: err.message });
+    send(res, err.status, { error: err.code ?? 'error', message: err.message, ...(err.details ?? {}) });
     return;
   }
   const refused = constraintFailure(err);

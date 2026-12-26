@@ -17,6 +17,7 @@ import { deliver } from './transport.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 import { isLocale, defaultLocale, translate, type Locale } from '../../kernel/i18n/i18n.ts';
 import { isImportantFor } from '@kolibri/shared';
+import { chosenFor } from '../../modules/notifications/notify.ts';
 
 export type EmailPreference = 'all' | 'important' | 'none';
 
@@ -290,7 +291,7 @@ export function batchNotifications(now = Date.now()): number {
       stamp();
       continue;
     }
-    const relevant = preference === 'all' ? pending : pending.filter((row) => important(String(row.kind)));
+    const relevant = pending.filter((row) => chosenFor(row, 'email') ?? (preference === 'all' || important(String(row.kind))));
     stamp();
     if (!relevant.length) continue;
 

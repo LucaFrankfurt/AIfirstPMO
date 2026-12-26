@@ -44,7 +44,22 @@ export interface FilterLookup {
   day: string;
   /** The last day of `due = week`: `day` plus `HORIZON_DAYS`. */
   horizon: string;
+  /** This moment, for what is counted in elapsed days. Left out, it is now. */
+  now?: number;
+  /**
+   * What only the neighbours of a task can answer. A caller that cannot look
+   * leaves them out, and then the two filters that ask match nothing: "I do
+   * not know" is not "no".
+   */
+  blocked?: (taskId: string) => boolean;
+  openSubtasks?: (taskId: string) => boolean;
 }
+
+const DAY = 86_400_000;
+
+/** How many whole days ago, or -1 for a moment nobody recorded. */
+export const daysSince = (at: number | null | undefined, now = Date.now()): number =>
+  (at ? Math.floor((now - at) / DAY) : -1);
 
 /**
  * Whether a field that holds a list answers any of `wanted`.
@@ -105,6 +120,11 @@ export function passesFilters(task: Task, filters: Filters, at: FilterLookup): b
   // starts from is the caller's to know: the reader's own clock in the app,
   // and on the server the clock of whoever the view is read as.
   if (filters.due === 'week' && !(task.due_date && task.due_date >= at.day && task.due_date <= at.horizon)) return false;
+
+  if (filters.quiet && daysSince(task.touched_at ?? task.updated_at, at.now) < filters.quiet) return false;
+  if (filters.waiting && daysSince(task.state_since, at.now) < filters.waiting) return false;
+  if (filters.blocked !== undefined && at.blocked?.(task.id) !== filters.blocked) return false;
+  if (filters.subtasks && at.openSubtasks?.(task.id) !== (filters.subtasks === 'open')) return false;
 
   return true;
 }

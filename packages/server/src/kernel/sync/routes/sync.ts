@@ -16,7 +16,7 @@ import {
 import { all, constraintFailure, currentSeq, get, run, tx, type Row } from '../../platform/db/index.ts';
 import { hasRole, requireAuth, requireWorkspace } from '../../identity/auth.ts';
 import { badRequest, forbidden, HttpError, notFound, readJson, type Ctx, type Router } from '../../platform/http.ts';
-import { canSeeProject, serializeFor, visiblePageSql, visibleProjectsSql, visibleTaskSql, writeEntity } from '../../write-path/repo.ts';
+import { canSeeProject, serializeFor, visiblePageSql, visibleProjectsSql, visibleTaskSql, writeEntity, type Cause } from '../../write-path/repo.ts';
 import { serverClock } from '../../write-path/bootstrap.ts';
 import { subscribe, subscribeUser, type BusEvent } from '../../platform/bus.ts';
 import { snapshot, subscribePresence, touch, visiblePeople } from '../../../modules/chat/presence.ts';
@@ -547,6 +547,19 @@ function fetchChanges(scope: Scope, since: number, upto: number): { changes: Cha
   return { changes, cursor, hasMore: cursor < upto };
 }
 
+/**
+ * For an app from before a rule was one definition.
+ *
+ * It would draw such a rule as an empty form, and saving that form would write
+ * the old columns over it. So a rule it cannot read reaches it as one that was
+ * deleted, which it knows how to show. A newer app says so when it asks — and
+ * asks from the beginning once, because these rows are behind its cursor.
+ */
+function withoutNewRules(changes: ChangeSet): void {
+  if (!changes.automation) return;
+  changes.automation = changes.automation.map((row) => (row.definition ? { ...row, definition: undefined, deleted_at: row.deleted_at ?? row.updated_at } : row));
+}
+
 export function registerSyncRoutes(router: Router): void {
   /** Delta pull. `since=0` bootstraps a fresh client. */
   router.get('/api/sync/pull', (ctx: Ctx) => {
@@ -556,6 +569,7 @@ export function registerSyncRoutes(router: Router): void {
     const since = Number(ctx.query.get('since') ?? 0) || 0;
     const upto = currentSeq();
     const { changes, cursor, hasMore } = fetchChanges({ workspaceId, userId: auth.userId }, since, upto);
+    if (!(ctx.query.get('knows') ?? '').split(',').includes('rules')) withoutNewRules(changes);
     const response: PullResponse = { changes, cursor, hasMore, now: Date.now(), reset: since === 0 };
     return response;
   });
@@ -696,6 +710,13 @@ export function registerSyncRoutes(router: Router): void {
   });
 }
 
+/** The button a queued change came from, by the name it has now. One that is not there is not a reason to lose the change. */
+function pressed(button: unknown, workspaceId: string): { cause?: Cause } {
+  if (typeof button !== 'string') return {};
+  const rule = get<Row>(`SELECT id, name FROM automations WHERE id = ? AND workspace_id = ?`, button, workspaceId);
+  return rule ? { cause: { door: 'button', ref: String(rule.id), name: String(rule.name) } } : {};
+}
+
 export function applyMutation(mutation: Mutation, workspaceId: string, actorId: string, clientId?: string): Row | null {
   if (!mutation?.id || !mutation.entity || !mutation.entityId) throw badRequest('Malformed mutation');
   const def = entityDef(mutation.entity);
@@ -734,6 +755,7 @@ export function applyMutation(mutation: Mutation, workspaceId: string, actorId: 
       hlc,
       op: mutation.op === 'delete' ? 'delete' : 'upsert',
       origin: clientId,
+      ...pressed(mutation.button, workspaceId),
     });
 
     return Object.keys(forced).length ? { id: row.id, ...forced, seq: row.seq, updated_at: row.updated_at } : null;

@@ -548,6 +548,961 @@
             "type": "number",
             "readOnly": true
           },
+          "created_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "readOnly": true
+          },
+          "definition": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "v": {
+                "type": "number",
+                "enum": [
+                  1
+                ]
+              },
+              "when": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "on": {
+                        "type": "string",
+                        "enum": [
+                          "created"
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "on": {
+                        "type": "string",
+                        "enum": [
+                          "entered"
+                        ]
+                      },
+                      "states": {
+                        "type": [
+                          "array",
+                          "null"
+                        ],
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "groups": {
+                        "type": [
+                          "array",
+                          "null"
+                        ],
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "backlog",
+                            "unstarted",
+                            "started",
+                            "completed",
+                            "cancelled"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "on": {
+                        "type": "string",
+                        "enum": [
+                          "sent_back"
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "on": {
+                        "type": "string",
+                        "enum": [
+                          "arrived"
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "on": {
+                        "type": "string",
+                        "enum": [
+                          "assigned"
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "on": {
+                        "type": "string",
+                        "enum": [
+                          "unassigned"
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "on": {
+                        "type": "string",
+                        "enum": [
+                          "changed"
+                        ]
+                      },
+                      "field": {
+                        "type": "string",
+                        "enum": [
+                          "priority",
+                          "labels",
+                          "due_date",
+                          "cycle_id",
+                          "module_id",
+                          "estimate"
+                        ]
+                      },
+                      "to": {
+                        "type": [
+                          "array",
+                          "null"
+                        ],
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "on": {
+                        "type": "string",
+                        "enum": [
+                          "commented"
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "on": {
+                        "type": "string",
+                        "enum": [
+                          "unblocked"
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "on": {
+                        "type": "string",
+                        "enum": [
+                          "subtasks_done"
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "on": {
+                        "type": "string",
+                        "enum": [
+                          "due"
+                        ]
+                      },
+                      "days": {
+                        "type": "number"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "on": {
+                        "type": "string",
+                        "enum": [
+                          "waiting"
+                        ]
+                      },
+                      "states": {
+                        "type": [
+                          "array",
+                          "null"
+                        ],
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "groups": {
+                        "type": [
+                          "array",
+                          "null"
+                        ],
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "backlog",
+                            "unstarted",
+                            "started",
+                            "completed",
+                            "cancelled"
+                          ]
+                        }
+                      },
+                      "days": {
+                        "type": "number"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "on": {
+                        "type": "string",
+                        "enum": [
+                          "quiet"
+                        ]
+                      },
+                      "days": {
+                        "type": "number"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "on": {
+                        "type": "string",
+                        "enum": [
+                          "page_edited"
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "on": {
+                        "type": "string",
+                        "enum": [
+                          "button"
+                        ]
+                      },
+                      "icon": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "ask": {
+                        "type": [
+                          "array",
+                          "null"
+                        ],
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {},
+                            "kind": {},
+                            "label": {},
+                            "required": {}
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "on": {
+                        "type": "string",
+                        "enum": [
+                          "pull_request"
+                        ]
+                      },
+                      "hook": {
+                        "type": "string"
+                      },
+                      "what": {
+                        "type": "string",
+                        "enum": [
+                          "opened",
+                          "merged",
+                          "closed"
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "on": {
+                        "type": "string",
+                        "enum": [
+                          "call"
+                        ]
+                      },
+                      "hook": {
+                        "type": "string"
+                      },
+                      "match": {
+                        "type": [
+                          "array",
+                          "null"
+                        ],
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "path": {},
+                            "is": {}
+                          }
+                        }
+                      },
+                      "tasks_in": {
+                        "type": [
+                          "array",
+                          "null"
+                        ],
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "key": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "done": {
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "is": {
+                            "type": "array",
+                            "items": {}
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "on": {
+                        "type": "string",
+                        "enum": [
+                          "moment"
+                        ]
+                      },
+                      "moment": {
+                        "type": "string",
+                        "enum": [
+                          "report_arrived",
+                          "support_opened",
+                          "support_assigned",
+                          "support_resolved",
+                          "incident_opened",
+                          "incident_resolved",
+                          "kpi_missed",
+                          "budget_over",
+                          "mail_arrived",
+                          "page_status"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              },
+              "if": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "group": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "backlog",
+                          "unstarted",
+                          "started",
+                          "completed",
+                          "cancelled"
+                        ]
+                      }
+                    },
+                    "priority": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "high",
+                          "medium",
+                          "low",
+                          "urgent",
+                          "none"
+                        ]
+                      }
+                    },
+                    "assignee": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "label": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "cycle": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "module": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "project": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "created_by": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "field": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "additionalProperties": {
+                        "type": "array",
+                        "items": {}
+                      },
+                      "description": "Custom field answers: the field's id, then the answers that pass. Two reserved tokens let a filter ask about a field with no list of options — `''` is \"nothing here\" and `'*'` is \"something here\". See `fields.ts`."
+                    },
+                    "text": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "due": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "enum": [
+                        "none",
+                        "overdue",
+                        "today",
+                        "week",
+                        null
+                      ]
+                    },
+                    "blocked": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ],
+                      "description": "Whether something unfinished stands in its way."
+                    },
+                    "quiet": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "description": "Touched by no person for at least this many days. A rule's own change does not count."
+                    },
+                    "waiting": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "description": "In its present column for at least this many days."
+                    },
+                    "subtasks": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "enum": [
+                        "open",
+                        "none",
+                        null
+                      ],
+                      "description": "Whether it still has unfinished sub-tasks."
+                    },
+                    "not": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "state": {},
+                        "group": {},
+                        "priority": {},
+                        "assignee": {},
+                        "label": {},
+                        "cycle": {},
+                        "module": {},
+                        "project": {}
+                      },
+                      "description": "The same questions, asked the other way round. `Filters` is otherwise a conjunction of \"is one of\", which cannot say *not* — and \"everything except the done column\" is the second thing anybody wants from a filter. A field named here excludes rather than includes; for a field that holds a list (assignees, labels) a task is excluded when **any** of its values is named."
+                    }
+                  }
+                },
+                "description": "Any one of these is enough. Empty means always."
+              },
+              "then": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "do": {
+                          "type": "string",
+                          "enum": [
+                            "move"
+                          ]
+                        },
+                        "project": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "state": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "do": {
+                          "type": "string",
+                          "enum": [
+                            "assign"
+                          ]
+                        },
+                        "how": {
+                          "type": "string",
+                          "enum": [
+                            "add",
+                            "replace",
+                            "if_nobody"
+                          ]
+                        },
+                        "who": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "kind": {},
+                              "ref": {
+                                "description": "User id for `user`, team id for `team`, role name for `role`, the question's id for `answer`."
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "do": {
+                          "type": "string",
+                          "enum": [
+                            "review"
+                          ]
+                        },
+                        "who": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "kind": {},
+                              "ref": {
+                                "description": "User id for `user`, team id for `team`, role name for `role`, the question's id for `answer`."
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "do": {
+                          "type": "string",
+                          "enum": [
+                            "priority"
+                          ]
+                        },
+                        "to": {
+                          "type": "string",
+                          "enum": [
+                            "high",
+                            "medium",
+                            "low",
+                            "urgent",
+                            "none"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "do": {
+                          "type": "string",
+                          "enum": [
+                            "due"
+                          ]
+                        },
+                        "in_days": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "do": {
+                          "type": "string",
+                          "enum": [
+                            "label"
+                          ]
+                        },
+                        "add": {
+                          "type": [
+                            "array",
+                            "null"
+                          ],
+                          "items": {}
+                        },
+                        "remove": {
+                          "type": [
+                            "array",
+                            "null"
+                          ],
+                          "items": {}
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "do": {
+                          "type": "string",
+                          "enum": [
+                            "label_prefix"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "do": {
+                          "type": "string",
+                          "enum": [
+                            "archive"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "do": {
+                          "type": "string",
+                          "enum": [
+                            "finish_subtasks"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "do": {
+                          "type": "string",
+                          "enum": [
+                            "comment"
+                          ]
+                        },
+                        "text": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "do": {
+                          "type": "string",
+                          "enum": [
+                            "tell"
+                          ]
+                        },
+                        "who": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "kind": {},
+                              "ref": {
+                                "description": "User id for `user`, team id for `team`, role name for `role`, the question's id for `answer`."
+                              }
+                            }
+                          }
+                        },
+                        "text": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "do": {
+                          "type": "string",
+                          "enum": [
+                            "file"
+                          ]
+                        },
+                        "template": {
+                          "type": "string"
+                        },
+                        "who": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "kind": {},
+                              "ref": {
+                                "description": "User id for `user`, team id for `team`, role name for `role`, the question's id for `answer`."
+                              }
+                            }
+                          }
+                        },
+                        "each": {
+                          "type": [
+                            "boolean",
+                            "null"
+                          ]
+                        },
+                        "link": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "enum": [
+                            "",
+                            "blocks",
+                            "blocked_by",
+                            "relates_to",
+                            "duplicates",
+                            "duplicated_by",
+                            null
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "do": {
+                          "type": "string",
+                          "enum": [
+                            "task"
+                          ]
+                        },
+                        "project": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "body": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "who": {
+                          "type": [
+                            "array",
+                            "null"
+                          ],
+                          "items": {}
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "do": {
+                          "type": "string",
+                          "enum": [
+                            "send"
+                          ]
+                        },
+                        "hook": {
+                          "type": "string"
+                        },
+                        "text": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "do": {
+                          "type": "string",
+                          "enum": [
+                            "set"
+                          ]
+                        },
+                        "patch": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              "options": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "once": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ],
+                    "description": "At most once for any one task, whatever happens to it."
+                  },
+                  "skip_actor": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ],
+                    "description": "Leave out whoever set it off — you rarely review your own work."
+                  },
+                  "filed": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ],
+                    "description": "Also for tasks another rule filed. Off, so a rule cannot feed itself."
+                  }
+                }
+              },
+              "names": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "What the columns and labels it names were called when it was saved. In a rule for every project an id *stands* for its name, and has to go on doing so after the project it was picked in is gone."
+              }
+            },
+            "description": "Null on a rule nobody has saved since, and missing on one a device holds from before.",
+            "readOnly": true
+          },
           "deleted_at": {
             "type": [
               "number",
@@ -592,6 +1547,14 @@
             "type": "number",
             "description": "Fire at most once per task, rather than on every entry."
           },
+          "paused_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it was switched off, when nobody did it: `failed`, or what it needs is gone.",
+            "readOnly": true
+          },
           "project_id": {
             "type": [
               "string",
@@ -613,7 +1576,10 @@
                     "actor",
                     "lead",
                     "team",
-                    "role"
+                    "role",
+                    "responsible",
+                    "reviewer",
+                    "answer"
                   ]
                 },
                 "ref": {
@@ -621,10 +1587,25 @@
                     "string",
                     "null"
                   ],
-                  "description": "User id for `user`, team id for `team`, role name for `role`."
+                  "description": "User id for `user`, team id for `team`, role name for `role`, the question's id for `answer`."
                 }
               }
             }
+          },
+          "saved_at": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "readOnly": true
+          },
+          "saved_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Whoever saved it last. The rule can do no more than they could.",
+            "readOnly": true
           },
           "seq": {
             "type": "number",
@@ -829,9 +1810,9 @@
           "status": {
             "type": "string",
             "enum": [
+              "closed",
               "draft",
-              "active",
-              "closed"
+              "active"
             ]
           },
           "updated_at": {
@@ -1355,9 +2336,9 @@
           "notify": {
             "type": "string",
             "enum": [
+              "none",
               "all",
-              "mentions",
-              "none"
+              "mentions"
             ]
           },
           "seq": {
@@ -1541,6 +2522,14 @@
               "null"
             ],
             "description": "Who settled it, and when. The server's to stamp.",
+            "readOnly": true
+          },
+          "rule_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The rule that wrote it, by name; `author_id` is whoever set the rule off. Missing on older rows.",
             "readOnly": true
           },
           "seq": {
@@ -2443,14 +3432,14 @@
             "type": "string",
             "enum": [
               "number",
+              "person",
+              "date",
               "text",
               "long_text",
               "select",
               "multi_select",
-              "date",
               "checkbox",
-              "url",
-              "person"
+              "url"
             ]
           },
           "name": {
@@ -4123,8 +5112,8 @@
           "kind": {
             "type": "string",
             "enum": [
-              "draft",
               "review",
+              "draft",
               "final",
               "superseded"
             ]
@@ -5051,6 +6040,13 @@
           "archived": {
             "type": "number"
           },
+          "arrival_state_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where work moved in from another project lands. Null: the column that means the same as the one it left, which is right for a hand-over between two teams and wrong for an accepted idea that was \"in review\" as an idea."
+          },
           "color": {
             "type": [
               "string",
@@ -5119,6 +6115,50 @@
               "null"
             ],
             "description": "The project this one sits under. Nesting is for reading, not for access."
+          },
+          "rule_channels": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "enum": [
+                "inbox",
+                "telegram",
+                "push",
+                "email"
+              ]
+            },
+            "description": "Where the messages of this project's rules go. Null until somebody decides; see `RULE_CHANNELS`."
+          },
+          "rules_let_in": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "rule": {
+                  "type": "string"
+                },
+                "saved_at": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "by": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "The workspace rules this private project lets in, each with the version somebody here read.",
+            "readOnly": true
           },
           "seq": {
             "type": "number",
@@ -5370,6 +6410,8 @@
               "user",
               "team",
               "member",
+              "move",
+              "label",
               "channel",
               "application",
               "teamMember",
@@ -5394,9 +6436,7 @@
               "dashboard",
               "rate",
               "vendor",
-              "move",
               "share",
-              "label",
               "relation",
               "kpiTarget",
               "kpiReading",
@@ -6019,8 +7059,8 @@
               "high",
               "medium",
               "low",
-              "none",
-              "urgent"
+              "urgent",
+              "none"
             ]
           },
           "project_id": {
@@ -6040,6 +7080,21 @@
             ],
             "description": "How this repeats, if it does: `daily`, `weekly:2`, `monthly`. The next one is created when this one is finished, not on a calendar. A weekly task nobody did four times is one task that is late, not four."
           },
+          "reviewer_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who is asked to look at it. One person, because \"somebody should review this\" said to three is said to nobody. Missing on rows a device synced before it existed, like the three below: read them defensively."
+          },
+          "rule_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The rule that filed it, when one did — so a rule can tell its own work from a person's.",
+            "readOnly": true
+          },
           "seq": {
             "type": "number",
             "description": "Server-assigned, workspace-monotonic sync cursor.",
@@ -6057,6 +7112,14 @@
           "state_id": {
             "type": "string"
           },
+          "state_since": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "When it came to its present column. The server's to say, whichever way it moved.",
+            "readOnly": true
+          },
           "subscribers": {
             "type": "array",
             "items": {
@@ -6065,6 +7128,14 @@
           },
           "title": {
             "type": "string"
+          },
+          "touched_at": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "When a person last changed it or wrote on it. A rule, a recount and a cascade do not count.",
+            "readOnly": true
           },
           "updated_at": {
             "type": "number",
@@ -6184,6 +7255,13 @@
           "archived": {
             "type": "number"
           },
+          "as_subtasks": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Whether the checklist becomes sub-tasks, or lines to tick in the description. Missing means sub-tasks."
+          },
           "assignees": {
             "type": "array",
             "items": {
@@ -6193,6 +7271,13 @@
           },
           "created_at": {
             "type": "number",
+            "readOnly": true
+          },
+          "created_by": {
+            "type": [
+              "string",
+              "null"
+            ],
             "readOnly": true
           },
           "deleted_at": {
@@ -6256,8 +7341,8 @@
               "high",
               "medium",
               "low",
-              "none",
-              "urgent"
+              "urgent",
+              "none"
             ]
           },
           "project_id": {
@@ -6513,8 +7598,8 @@
                     "high",
                     "medium",
                     "low",
-                    "none",
-                    "urgent"
+                    "urgent",
+                    "none"
                   ]
                 }
               },
@@ -6604,6 +7689,39 @@
                   null
                 ]
               },
+              "blocked": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "Whether something unfinished stands in its way."
+              },
+              "quiet": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Touched by no person for at least this many days. A rule's own change does not count."
+              },
+              "waiting": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "In its present column for at least this many days."
+              },
+              "subtasks": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "open",
+                  "none",
+                  null
+                ],
+                "description": "Whether it still has unfinished sub-tasks."
+              },
               "not": {
                 "type": [
                   "object",
@@ -6646,8 +7764,8 @@
                         "high",
                         "medium",
                         "low",
-                        "none",
-                        "urgent"
+                        "urgent",
+                        "none"
                       ]
                     }
                   },
@@ -6891,9 +8009,9 @@
           "assistant": {
             "type": "string",
             "enum": [
+              "answer",
               "off",
-              "suggest",
-              "answer"
+              "suggest"
             ]
           },
           "assistant_budget": {
@@ -8728,7 +9846,7 @@
       "get": {
         "operationId": "getAutomationsRuns",
         "summary": "GET /api/automations/:id/runs",
-        "description": "Defined in `packages/server/src/kernel/write-path/routes/entities.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "description": "Defined in `packages/server/src/modules/automation/routes/rules.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
         "tags": [
           "hand-written"
         ],
@@ -14892,6 +16010,32 @@
         }
       }
     },
+    "/api/me/rule-messages": {
+      "get": {
+        "operationId": "getMeRuleMessages",
+        "summary": "GET /api/me/rule-messages",
+        "description": "Defined in `packages/server/src/modules/automation/routes/rules.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/meetings/{id}": {
       "get": {
         "operationId": "getMeeting",
@@ -18894,6 +20038,74 @@
         }
       }
     },
+    "/api/projects/{id}/let-in": {
+      "get": {
+        "operationId": "getProjectsLetIn",
+        "summary": "GET /api/projects/:id/let-in",
+        "description": "Defined in `packages/server/src/modules/automation/routes/rules.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "postProjectsLetIn",
+        "summary": "POST /api/projects/:id/let-in",
+        "description": "Defined in `packages/server/src/modules/automation/routes/rules.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/promotions/{id}": {
       "get": {
         "operationId": "getPromotion",
@@ -19978,6 +21190,154 @@
           },
           "404": {
             "description": "No such row — or one this caller may not see, which answers the same on purpose.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rules/{id}": {
+      "put": {
+        "operationId": "putRulesById",
+        "summary": "PUT /api/rules/:id",
+        "description": "Defined in `packages/server/src/modules/automation/routes/rules.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rules/{id}/press": {
+      "post": {
+        "operationId": "postRulesPress",
+        "summary": "POST /api/rules/:id/press",
+        "description": "Defined in `packages/server/src/modules/automation/routes/rules.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rules/{id}/versions": {
+      "get": {
+        "operationId": "getRulesVersions",
+        "summary": "GET /api/rules/:id/versions",
+        "description": "Defined in `packages/server/src/modules/automation/routes/rules.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rules/{id}/versions/{version}/restore": {
+      "post": {
+        "operationId": "postRulesVersionsRestore",
+        "summary": "POST /api/rules/:id/versions/:version/restore",
+        "description": "Defined in `packages/server/src/modules/automation/routes/rules.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
             "content": {
               "application/json": {
                 "schema": {
@@ -21136,6 +22496,41 @@
         }
       }
     },
+    "/api/tasks/{id}/rule-runs": {
+      "get": {
+        "operationId": "getTasksRuleRuns",
+        "summary": "GET /api/tasks/:id/rule-runs",
+        "description": "Defined in `packages/server/src/modules/automation/routes/rules.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/team-members/{id}": {
       "get": {
         "operationId": "getTeamMember",
@@ -21823,7 +23218,7 @@
       "post": {
         "operationId": "postTemplatesApply",
         "summary": "POST /api/templates/:id/apply",
-        "description": "Defined in `packages/server/src/kernel/write-path/routes/entities.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "description": "Defined in `packages/server/src/modules/automation/routes/rules.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
         "tags": [
           "hand-written"
         ],
@@ -33992,6 +35387,181 @@
           },
           "403": {
             "description": "Authenticated, and not allowed to do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workspaces/{ws}/rule-runs": {
+      "get": {
+        "operationId": "getWorkspacesRuleRuns",
+        "summary": "GET /api/workspaces/:ws/rule-runs",
+        "description": "Defined in `packages/server/src/modules/automation/routes/rules.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "ws",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workspaces/{ws}/rules": {
+      "post": {
+        "operationId": "postWorkspacesRules",
+        "summary": "POST /api/workspaces/:ws/rules",
+        "description": "Defined in `packages/server/src/modules/automation/routes/rules.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "ws",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workspaces/{ws}/rules/deleted": {
+      "get": {
+        "operationId": "getWorkspacesRulesDeleted",
+        "summary": "GET /api/workspaces/:ws/rules/deleted",
+        "description": "Defined in `packages/server/src/modules/automation/routes/rules.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "ws",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workspaces/{ws}/rules/try": {
+      "post": {
+        "operationId": "postWorkspacesRulesTry",
+        "summary": "POST /api/workspaces/:ws/rules/try",
+        "description": "Defined in `packages/server/src/modules/automation/routes/rules.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "ws",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workspaces/{ws}/rules/unowned": {
+      "get": {
+        "operationId": "getWorkspacesRulesUnowned",
+        "summary": "GET /api/workspaces/:ws/rules/unowned",
+        "description": "Defined in `packages/server/src/modules/automation/routes/rules.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "ws",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
             "content": {
               "application/json": {
                 "schema": {

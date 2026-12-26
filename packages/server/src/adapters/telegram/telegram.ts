@@ -28,6 +28,7 @@ import { all, get, run, type Row } from '../../kernel/platform/db/index.ts';
 import { env } from '../../kernel/platform/env.ts';
 import { isImportantFor } from '@kolibri/shared';
 import { translate, localeOf, type ServerKey } from '../../kernel/i18n/i18n.ts';
+import { chosenFor } from '../../modules/notifications/notify.ts';
 
 export type TelegramPreference = 'all' | 'important' | 'none';
 
@@ -192,7 +193,8 @@ export async function deliverNotification(notificationId: string): Promise<'sent
 
   const preference = (isPreference(row.prefs) ? row.prefs : 'all') as TelegramPreference;
   if (!row.chat_id || preference === 'none') return 'skipped';
-  if (preference === 'important' && !important(String(row.kind))) return 'skipped';
+  const chosen = chosenFor(row, 'telegram');
+  if (chosen === false || (chosen === null && preference === 'important' && !important(String(row.kind)))) return 'skipped';
   if (Number(row.telegram_attempts ?? 0) >= env.telegram.maxAttempts) return 'skipped';
 
   const chatId = String(row.chat_id);

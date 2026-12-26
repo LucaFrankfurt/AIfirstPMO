@@ -13,7 +13,7 @@
  * adapters, and *which* channels exist is not this module's business. It knows
  * one row was written, for this person, and says so.
  */
-import { afterCommit, nextSeq, run } from '../../kernel/platform/db/index.ts';
+import { afterCommit, nextSeq, run, type Row } from '../../kernel/platform/db/index.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 
 
@@ -35,6 +35,8 @@ export interface NewNotification {
   incidentId?: string | null;
   productId?: string | null;
   actorId?: string | null;
+  /** The only channels it may be carried on, when whoever sends it decided. Unset: each person's own settings. */
+  channels?: string[] | null;
 }
 
 /**
@@ -44,13 +46,29 @@ export interface NewNotification {
  * needs the title reads the row it has just been told about, which keeps one
  * copy of what a notification says.
  */
-export type Delivery = (notification: { id: string; userId: string }) => void;
+export type Delivery = (notification: { id: string; userId: string; channels: string[] | null }) => void;
 
 const carriers: Delivery[] = [];
 
 /** @port a channel a notification is carried on */
 export function onNotification(deliver: Delivery): void {
   if (!carriers.includes(deliver)) carriers.push(deliver);
+}
+
+/**
+ * Whether whoever sent this one chose the channel for it.
+ *
+ * True or false where they did, and null where they left it to the person:
+ * then the carrier's own question — is this important enough for you — is the
+ * one to ask. Somebody's own "none" is asked before either.
+ */
+export function chosenFor(row: Row, channel: string): boolean | null {
+  if (!row.channels) return null;
+  try {
+    return (JSON.parse(String(row.channels)) as string[]).includes(channel);
+  } catch {
+    return null;
+  }
 }
 
 /** For a test that wants the row written and nothing carried. */
@@ -65,19 +83,20 @@ export function createNotification(input: NewNotification): string {
   run(
     `INSERT INTO notifications
        (id, workspace_id, user_id, kind, title, body, task_id, page_id, project_id, channel_id,
-        decision_id, meeting_id, conversation_id, incident_id, product_id, actor_id, created_at, updated_at, seq, clocks)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}')`,
+        decision_id, meeting_id, conversation_id, incident_id, product_id, actor_id, channels, created_at, updated_at, seq, clocks)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}')`,
     id, input.workspaceId, input.userId, input.kind, input.title, input.body ?? null,
     input.taskId ?? null, input.pageId ?? null, input.projectId ?? null, input.channelId ?? null,
     input.decisionId ?? null, input.meetingId ?? null, input.conversationId ?? null, input.incidentId ?? null,
-    input.productId ?? null, input.actorId ?? null,
+    input.productId ?? null, input.actorId ?? null, input.channels ? JSON.stringify(input.channels) : null,
     now, now, nextSeq(),
   );
 
   // None of them may sit in the path of somebody's edit — see each carrier for
   // how it makes sure of that. And none may go out for a row that is then taken
   // back: a phone that rang about it cannot be un-rung.
-  for (const carry of carriers) afterCommit(() => carry({ id, userId: input.userId }));
+  const channels = input.channels ?? null;
+  for (const carry of carriers) afterCommit(() => carry({ id, userId: input.userId, channels }));
 
   return id;
 }
