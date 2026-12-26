@@ -45,6 +45,7 @@ describe('any other change', () => {
       { entity: 'comment', entityId: 'c', patch: { task_id: 't1', body: 'Finished' } },
       { entity: 'page', entityId: 'p', patch: { title: 'Handbook' } },
       { entity: 'view', entityId: 'v', patch: { name: 'Mine' } },
-    ).map((line) => line.what), ['WEB-1 Till', 'Two hours of notes', 'Kommentar · WEB-2 · Finished', 'Seite · Handbook', 'Mine']);
+      { entity: 'timeEntry', entityId: 'h', patch: { task_id: 't2', minutes: 240, note: 'New bulb' } },
+    ).map((line) => line.what), ['WEB-1 Till', 'Two hours of notes', 'Kommentar · WEB-2 · Finished', 'Seite · Handbook', 'Mine', 'Zeiteintrag · WEB-3 · 4h · New bulb']);
   });
 });

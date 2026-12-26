@@ -80,6 +80,12 @@ export interface WriteOpts {
    * to a webhook it is a write like any other. Nobody's inbox hears of it.
    */
   part?: boolean;
+  /**
+   * Out of a device's queue: what it names may have gone out of its writer's
+   * reach since they wrote it, and they are not there to write it again. So it
+   * is written without that, where the rest of it stands by itself. See `leaveOut`.
+   */
+  queued?: boolean;
   /** How the write came about, when it was not a person at a screen. Inherited — see `withCause`. */
   cause?: Cause;
 }
@@ -275,12 +281,19 @@ export function writeEntity(entity: EntityName, id: string, patch: Record<string
       return { row: existing!, forced: {}, created: false };
     }
 
+    const forced: Record<string, unknown> = {};
     if (!opts.system) {
+      // First, or a module's own guard refuses the row for what it does without.
+      if (opts.queued) {
+        Object.assign(forced, leaveOut(entity, values, existing, opts));
+        const before = safeJson(String(existing?.clocks ?? '{}'));
+        for (const field of Object.keys(forced)) if (values[field] === undefined) clocks[field] = before[field];
+      }
       for (const rule of rulesFor(entity)) rule.guards?.(entity, id, values, existing, opts);
       guardReferences(entity, values, existing, opts);
     }
 
-    const forced = created ? applyCreateDefaults(entity, id, values, opts) : {};
+    if (created) Object.assign(forced, applyCreateDefaults(entity, id, values, opts));
     // What the server enforces regardless of what a client sent. It used to be
     // a 194-line switch here; the rules belong to the modules that own the
     // entities now, and this is the whole of what is left of the dispatch.
@@ -444,33 +457,122 @@ const calledIn = (table: string): string => ENTITY_NAMES.find((name) => ENTITIES
  * exist, because anything else would say that it does.
  */
 function guardReferences(entity: EntityName, values: Record<string, unknown>, existing: Row | undefined, opts: WriteOpts): void {
-  const def = entityDef(entity);
-  if (!def) return;
-  const refuseUnseen = (column: string, table: string, id: string, known: boolean): void => {
-    const row = get<Row>(`SELECT workspace_id FROM ${table} WHERE id = ?`, id);
-    // A row that is not there is somebody else's error to report — a dangling
-    // reference is a 404 elsewhere, not a leak. Only a row that exists *and*
-    // lives in another workspace is refused here.
-    if (!row) return;
-    // `null` is a workspace of its own: a direct conversation belongs to none,
-    // and nothing in a workspace may point into one.
-    if (row.workspace_id !== opts.workspaceId) {
-      if (NARROWED.has(entity) && column in LISTED_REFERENCES) return;
-      throw badRequest(`${entity}.${column} refers to another workspace`);
+  for (const { column, table, ids, known, listed } of referencesOf(entity, values, existing, opts.workspaceId)) {
+    for (const id of ids) {
+      const row = get<Row>(`SELECT workspace_id FROM ${table} WHERE id = ?`, id);
+      // A row that is not there is somebody else's error to report — a dangling
+      // reference is a 404 elsewhere, not a leak. Only a row that exists *and*
+      // lives in another workspace is refused here.
+      if (!row) continue;
+      // `null` is a workspace of its own: a direct conversation belongs to none,
+      // and nothing in a workspace may point into one.
+      if (row.workspace_id !== opts.workspaceId) {
+        if (listed && NARROWED.has(entity)) continue;
+        throw badRequest(`${entity}.${column} refers to another workspace`);
+      }
+      if (!known.has(id) && !mayPointAt(opts.actorId, table, id)) throw noSuch(table);
     }
-    if (!known && !mayPointAt(opts.actorId, table, id)) throw notFound(`There is no such ${calledIn(table)}`);
-  };
+  }
+}
+
+const noSuch = (table: string): Error => notFound(`There is no such ${calledIn(table)}`);
+
+/** The rows this write points at, by the column that says so, and those of them it said before. */
+function* referencesOf(
+  entity: EntityName, values: Record<string, unknown>, existing: Row | undefined, workspaceId: string,
+): Generator<{ column: string; table: string; ids: string[]; known: Set<unknown>; listed: boolean }> {
+  const own = ENTITIES[entity].table;
   for (const [column, referenced] of Object.entries(SCOPED_REFERENCES)) {
     const value = values[column];
     if (value === undefined || value === null || value === '') continue;
-    refuseUnseen(column, referenced || def.table, String(value), String(value) === existing?.[column]);
+    yield { column, table: referenced || own, ids: [String(value)], known: new Set([existing?.[column]]), listed: false };
   }
+  // A point of an agenda goes on from another one, and everybody who is sent
+  // meetings reads there what that one names. Said again it is no news.
+  const from = values.carried_from ?? existing?.carried_from;
+  const source = from ? get<Row>(`SELECT * FROM ${own} WHERE id = ? AND workspace_id = ?`, from, workspaceId) : undefined;
   for (const [column, table] of Object.entries(LISTED_REFERENCES)) {
     if (values[column] === undefined || !isJsonField(entity, column)) continue;
     // One project of its own and a list of one say the same, so an owner is no news in the list.
-    const known = new Set([...listedIds(column, existing?.[column]), ...(table === 'projects' ? [existing?.project_id] : [])]);
-    for (const id of listedIds(column, values[column])) refuseUnseen(column, table, id, known.has(id));
+    const known = new Set([...listedIds(column, existing?.[column]), ...listedIds(column, source?.[column]), ...(table === 'projects' ? [existing?.project_id] : [])]);
+    yield { column, table, ids: listedIds(column, values[column]), known, listed: true };
   }
+}
+
+/**
+ * What a row names beside what it is about, by entity.
+ *
+ * A comment is about its task, an invoice about its budget, and a row that is
+ * filed in a project is that project's: without it they are nothing, or
+ * everybody's, so they are refused with it. The parent of a page, the sprint
+ * of a task and the task an hour was spent on are said about something that is
+ * worth keeping without them.
+ *
+ * Named, and what is missing here is refused. A share without the view it was
+ * made of would show more than was meant, and an old rule without its column
+ * would do more. The column of a task is `filed`'s, in `sync.ts`.
+ */
+const BESIDE: Partial<Record<EntityName, readonly string[]>> = {
+  project: ['parent_id', 'default_state_id', 'arrival_state_id', 'default_view_id'],
+  task: ['parent_id', 'cycle_id', 'module_id', 'agenda_item_id'],
+  timeEntry: ['task_id'],
+  page: ['parent_id'],
+  comment: ['parent_id'],
+  decision: ['task_id'],
+  meeting: ['minutes_page_id'],
+  agendaItem: ['projects'],
+  incident: ['tasks', 'pages'],
+  budgetLine: ['allocations'],
+  budgetActual: ['line_id', 'allocations'],
+  kpiTarget: ['module_id'],
+  component: ['line_id', 'projects'],
+  template: ['target_project_id'],
+  cycle: ['projects'],
+  module: ['projects'],
+  field: ['projects'],
+  budget: ['projects'],
+  kpi: ['projects'],
+};
+
+/** Whose list of projects says who reads it, and an empty one says everybody. */
+const SCOPED_BY_LIST: ReadonlySet<EntityName> = new Set<EntityName>(['cycle', 'module', 'field', 'budget', 'kpi']);
+
+/**
+ * Take off what a row out of a queue names in passing and its writer may not
+ * read any more, and answer with what stands there instead, for the device.
+ *
+ * Somebody writes two hours of notes on a train, and meanwhile the sprint, the
+ * page above it or the task it is about has gone where they cannot look. They
+ * wrote it in good faith and are not there to be told that there is no such
+ * thing. It says nothing about the other row then, which is all that whoever
+ * is not in good faith could have gained from naming it.
+ *
+ * A new row has nothing in that column, and one that is edited what it had. An
+ * edit that was about nothing else is refused, like at every other door: then
+ * it stays on the device with its reason.
+ */
+function leaveOut(entity: EntityName, values: Record<string, unknown>, existing: Row | undefined, opts: WriteOpts): Record<string, unknown> {
+  const told: Record<string, unknown> = {};
+  let unseen = '';
+  for (const { column, table, ids, known, listed } of referencesOf(entity, values, existing, opts.workspaceId)) {
+    if (!BESIDE[entity]?.includes(column)) continue;
+    const seen = ids.filter((id) => known.has(id) || mayPointAt(opts.actorId, table, id));
+    if (seen.length === ids.length) continue;
+    // Left without a project it would be everybody's, which nobody said.
+    if (SCOPED_BY_LIST.has(entity) && !seen.length) continue;
+    unseen ||= table;
+    // The shares of a cost add up to all of it, so one of them cannot go alone.
+    const kept = !listed ? null : column === 'allocations' ? [] : seen;
+    if (existing && !kept?.length) {
+      delete values[column];
+      told[column] = listed ? asJson(existing[column]) : existing[column] ?? null;
+    } else {
+      values[column] = listed ? JSON.stringify(kept) : null;
+      told[column] = kept;
+    }
+  }
+  if (unseen && existing && !Object.keys(values).some((field) => values[field] !== existing[field])) throw noSuch(unseen);
+  return told;
 }
 
 export function deleteEntity(entity: EntityName, id: string, opts: Omit<WriteOpts, 'op'>): WriteResult {

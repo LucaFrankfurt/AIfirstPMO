@@ -80,11 +80,14 @@ And only rows its writer may read. What a row points at is changed by it: a sub-
 of a column, a link moves the dates at its other end, a field is asked on every task of its project, an
 hour or an invoice is added up where it is filed. So `guardReferences` asks who may see the row for every
 column that names one, and for each entry of a list of them (`projects`, `allocations`, an incident's
-`tasks` and `pages`), and answers 404 as for one that does not exist. Three things are let through. What
+`tasks` and `pages`), and answers 404 as for one that does not exist. Four things are let through. What
 the row named before the write stays editable by somebody who cannot see it. A task somebody has made in
-the last ten minutes may still be given its parts and links after a rule has taken it elsewhere. And a
-sub-task written offline under a task that has gone somewhere private meanwhile is filed by itself, with
-`parent_id` taken off. `labels` are not asked: a label changes nothing but the row that wears it. A link
+the last ten minutes may still be given its parts and links after a rule has taken it elsewhere. A point
+carried into the next meeting names the projects the one it goes on from names, which every member reads
+there already. And a row out of a device's queue is written without what it names in passing, a parent or a
+sprint, where that has gone out of its writer's reach meanwhile; it is refused where that is what it is
+about. The other row hears of it as little as it would of a refusal. See [`sync.md`](sync.md#failure-handling).
+`labels` are not asked: a label changes nothing but the row that wears it. A link
 between two tasks can have its kind or its lag changed only by somebody who can open both.
 
 **The address of an outgoing webhook is the administrators'.** For Slack, Discord and n8n it is the

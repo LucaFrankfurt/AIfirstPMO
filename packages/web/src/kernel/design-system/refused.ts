@@ -5,7 +5,7 @@
  * rows: a change to an "automation", or two of them that read the same because
  * one button had been pressed on two tasks and neither line said which.
  */
-import type { EntityName } from '@kolibri/shared';
+import { duration, type EntityName } from '@kolibri/shared';
 import type { Translate, TranslationKey } from '../i18n/i18n';
 import { byId } from '../sync/store';
 import type { RejectedChange } from '../sync/sync';
@@ -39,11 +39,13 @@ const words = (value: unknown): string => (typeof value === 'string' ? value : '
  */
 function about({ entity, entityId, patch }: RejectedChange, t: Translate): string {
   const row = byId(entity, entityId) as Record<string, unknown> | undefined;
-  const text = words(patch.title ?? patch.name ?? patch.content ?? patch.body ?? row?.title ?? row?.name);
+  const text = words(patch.title ?? patch.name ?? patch.content ?? patch.body ?? patch.note ?? row?.title ?? row?.name);
   if (entity === 'task') return [words(row?.identifier), text].filter(Boolean).join(' ') || t('trash.kindTask');
   const word = WORDS[entity];
   const on = byId('task', words(patch.task_id ?? row?.task_id))?.identifier;
-  return [word ? t(word) : on || text ? '' : entity, on, text].filter(Boolean).join(' · ');
+  // Hours are what somebody has to book again, and nowhere else says how many they were.
+  const hours = patch.minutes ? duration(Number(patch.minutes)) : '';
+  return [word ? t(word) : on || text ? '' : entity, on, hours, text].filter(Boolean).join(' · ');
 }
 
 /** One line for each change, and one for a button however many tasks it was pressed on: it was pressed once. */

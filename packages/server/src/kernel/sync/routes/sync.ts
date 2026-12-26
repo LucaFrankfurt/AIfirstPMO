@@ -22,7 +22,7 @@ import {
 import { all, constraintFailure, currentSeq, get, run, savepoint, tx, type Row } from '../../platform/db/index.ts';
 import { hasRole, requireAuth, requireWorkspace, type Auth } from '../../identity/auth.ts';
 import { badRequest, forbidden, HttpError, notFound, readJson, type Ctx, type Router } from '../../platform/http.ts';
-import { canSeeProject, mayPointAt, serializeFor, visiblePageSql, visibleProjectsSql, visibleTaskSql, writeEntity, type Cause, type WriteResult } from '../../write-path/repo.ts';
+import { canSeeProject, serializeFor, visiblePageSql, visibleProjectsSql, visibleTaskSql, writeEntity, type Cause, type WriteResult } from '../../write-path/repo.ts';
 import { serverClock } from '../../write-path/bootstrap.ts';
 import { BY_ROLE, type ByRole } from '../by-role.ts';
 import { subscribe, subscribeUser, type BusEvent } from '../../platform/bus.ts';
@@ -868,17 +868,13 @@ function applyMutation(mutation: Mutation, workspaceId: string, auth: Auth, clie
     const through = auth.tokenId ? { cause: { ...own, door: 'api' as const } } : own ? { cause: own } : {};
     if (own?.door === 'button') pressBegins(String(own.ref), entity === 'task' ? mutation.entityId : mutation.patch?.task_id, actorId);
 
-    // Its parent was taken where this person cannot look while they were away.
-    // The part they have written is theirs all the same, and stands by itself.
-    const parent = entity === 'task' && !existing ? get<Row>(`SELECT id FROM tasks WHERE id = ?`, mutation.patch?.parent_id) : undefined;
-    const alone = !!parent && !mayPointAt(actorId, 'tasks', String(parent.id));
-    const said = { ...mutation.patch, ...(alone ? { parent_id: null } : {}) };
-    const { written: { row, forced, created }, short } = filed(entity, existing, said, (patch) => writeEntity(entity, mutation.entityId, patch, {
+    const { written: { row, forced, created }, short } = filed(entity, existing, { ...mutation.patch }, (patch) => writeEntity(entity, mutation.entityId, patch, {
       workspaceId,
       actorId,
       hlc,
       op: mutation.op === 'delete' ? 'delete' : 'upsert',
       origin: clientId,
+      queued: true,
       ...through,
     }));
 
@@ -886,7 +882,6 @@ function applyMutation(mutation: Mutation, workspaceId: string, auth: Auth, clie
     // secret minted on create is taken out here, or the device that made a
     // webhook keeps its signing key with the row.
     for (const field of def.secret ?? []) delete forced[field];
-    if (alone) forced.parent_id = null;
     return {
       row: Object.keys(forced).length ? { id: row.id, ...forced, seq: row.seq, updated_at: row.updated_at } : null,
       created, ...(short ? { short } : {}),
