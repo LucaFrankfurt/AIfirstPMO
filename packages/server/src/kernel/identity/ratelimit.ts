@@ -136,6 +136,14 @@ export const LIMITS = {
   widgetMessage: { burst: 15, everySeconds: 4 },
   /** A visitor sending a screenshot. Bytes on the server's disk, so tight. */
   widgetUpload: { burst: 5, everySeconds: 60 },
+  /**
+   * A service posting to an incoming hook whose token is right, counted per
+   * hook. Nothing is being guessed any more, and pacing a program is not
+   * keeping it out: the strict limit answered a busy build server's
+   * twenty-first post with a wait and then made the wait longer for every post
+   * that ran into it. A token nobody issued still gets the strict one.
+   */
+  hook: { burst: 120, everySeconds: 0.5, deepens: false },
   /** "Typing" signals and read marks: cheap, frequent, and still not unbounded. */
   widgetSignal: { burst: 60, everySeconds: 1, deepens: false },
 } as const satisfies Record<string, Limit>;
@@ -266,8 +274,9 @@ export function enforce(ctx: Ctx, checks: Check[]): void {
   const refused = results.filter((result) => !result.allowed);
   if (!refused.length) return;
 
-  // Whichever refused wants the longest wait decides what we promise.
-  const seconds = Math.max(...refused.map((result) => result.check.limit.everySeconds));
+  // Whichever refused wants the longest wait decides what we promise. In whole
+  // seconds, because that is all `Retry-After` can say.
+  const seconds = Math.ceil(Math.max(...refused.map((result) => result.check.limit.everySeconds)));
   ctx.res.setHeader('retry-after', String(seconds));
   throw new HttpError(429, `Too many attempts — wait ${seconds} seconds and try again`, 'rate_limited');
 }

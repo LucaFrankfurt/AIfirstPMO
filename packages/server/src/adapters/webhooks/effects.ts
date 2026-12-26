@@ -14,7 +14,7 @@ import type { EntityName } from '@kolibri/shared';
 import { all, get, type Row } from '../../kernel/platform/db/index.ts';
 import { env } from '../../kernel/platform/env.ts';
 import {
-  displayName, onCommitted, parseIds, type WriteOpts,
+  displayName, onCommitted, parseIds, type Door, type WriteOpts,
 } from '../../kernel/write-path/repo.ts';
 import { dispatch } from './webhooks.ts';
 
@@ -128,9 +128,16 @@ function fireWebhooks(
   }
 
   if (entity === 'comment' && !before) {
+    // A comment has no project of its own. This used to say so — `null` — and a
+    // hook narrowed to one project therefore never heard a comment in it.
+    const on = row.task_id
+      ? get<Row>(`SELECT identifier, title, project_id FROM tasks WHERE id = ?`, row.task_id)
+      : get<Row>(`SELECT title, project_id FROM pages WHERE id = ?`, row.page_id);
     dispatch(workspaceId, 'comment.created', {
       id: row.id, task_id: row.task_id, page_id: row.page_id, author_id: row.author_id,
-      body: String(row.body ?? '').slice(0, 500), project_id: null,
+      // What it was written on: the task's identifier and title, or the page's title.
+      identifier: on?.identifier ?? null, title: on?.title ?? null,
+      body: String(row.body ?? '').slice(0, 500), project_id: on?.project_id ?? null,
       // Where a person would go to read it, which is the task or the page — not
       // the comment, which has no screen of its own.
       url: env.publicUrl
@@ -170,7 +177,7 @@ function fireWebhooks(
     dispatch(workspaceId, before ? `${entity}.updated` : `${entity}.created`, {
       id: row.id,
       name: row.name,
-      project_id: row.project_id,
+      ...scope(row),
       status: row.status ?? null,
       start_date: row.start_date ?? null,
       end_date: row.end_date ?? row.target_date ?? null,
@@ -184,7 +191,7 @@ function fireWebhooks(
     dispatch(workspaceId, before ? 'budget.updated' : 'budget.created', {
       id: row.id,
       name: row.name,
-      project_id: row.project_id,
+      ...scope(row),
       currency: row.currency,
       approved: Number(row.approved ?? 0),
       status: row.status ?? null,
@@ -200,14 +207,18 @@ function fireWebhooks(
   // paid is the event a ledger is waiting for, and correcting an amount is the
   // event an approval workflow is.
   if (entity === 'budgetActual' && !row.deleted_at) {
+    const budget = get<Row>(`SELECT name, currency, project_id, projects FROM budgets WHERE id = ?`, row.budget_id);
     dispatch(workspaceId, 'budget.spent', {
       id: row.id,
       budget_id: row.budget_id,
+      budget: budget?.name ?? null,
+      // The budget's, for the reason a comment has its task's.
+      ...scope(budget),
       line_id: row.line_id ?? null,
       description: row.description ?? '',
       category: row.category,
       amount: Number(row.amount ?? 0),
-      currency: get<Row>(`SELECT currency FROM budgets WHERE id = ?`, row.budget_id)?.currency ?? null,
+      currency: budget?.currency ?? null,
       spent_on: row.spent_on,
       stage: row.stage,
       vendor: row.vendor ?? null,
@@ -219,8 +230,11 @@ function fireWebhooks(
   }
 
   if (entity === 'timeEntry' && !before) {
+    const task = row.task_id ? get<Row>(`SELECT identifier, title FROM tasks WHERE id = ?`, row.task_id) : undefined;
     dispatch(workspaceId, 'time.logged', {
       id: row.id, task_id: row.task_id, project_id: row.project_id, user_id: row.user_id,
+      identifier: task?.identifier ?? null, title: task?.title ?? null,
+      project: row.project_id ? get<Row>(`SELECT name FROM projects WHERE id = ?`, row.project_id)?.name ?? null : null,
       minutes: row.minutes, spent_on: row.spent_on, billable: row.billable ?? 0,
       note: String(row.note ?? '').slice(0, 200) || null,
       ...who(opts),
@@ -228,9 +242,32 @@ function fireWebhooks(
   }
 }
 
-/** Who did it: the id for a workflow, the name for a chat window. */
-const who = (opts: WriteOpts): { actor_id: string; actor: string } =>
-  ({ actor_id: opts.actorId, actor: displayName(opts.actorId) });
+/**
+ * Who did it, and how: the id for a workflow, the name for a chat window.
+ *
+ * `cause` is the half `actor` cannot say. A rule, a commit and an assistant all
+ * act under somebody's name, and a receiver that writes back needs to tell a
+ * change a person made from one it brought about itself — without that, two
+ * systems that answer each other go on answering. `person` is said outright
+ * rather than left out, so a filter can be written on it.
+ */
+const who = (opts: WriteOpts): { actor_id: string; actor: string; cause: { door: Door; name: string | null } } => ({
+  actor_id: opts.actorId,
+  actor: displayName(opts.actorId),
+  cause: { door: opts.cause?.door ?? 'person', name: opts.cause?.name ?? null },
+});
+
+/**
+ * Which projects a cycle, a milestone or a budget is about.
+ *
+ * These may be one project's own or cover a named few, and then `project_id` is
+ * empty: `project_ids` names them either way, and a hook narrowed to any of
+ * them hears it. Empty means the whole workspace, which is no project's news.
+ */
+function scope(row: Row | undefined): { project_id: string | null; project_ids: string[] } {
+  const own = (row?.project_id as string | null | undefined) ?? null;
+  return { project_id: own, project_ids: own ? [own] : parseIds(row?.projects) };
+}
 
 /**
  * A task as a receiver sees it.

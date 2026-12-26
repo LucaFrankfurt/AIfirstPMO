@@ -938,7 +938,7 @@ the database on the private network, the cloud metadata service on
 
 So the address is resolved **before** the connection rather than during it,
 every address the name answers with is checked, and the socket is then pinned to
-the address that passed. Pinning is the part that matters: without it a name can
+the addresses that passed. Pinning is the part that matters: without it a name can
 answer publicly for the check and privately a moment later for the connection.
 Redirects are followed by hand, three at most, with the same check each time and
 without the original headers — a public URL that `302`s to the metadata service
@@ -947,7 +947,8 @@ carrier-grade NAT, multicast, and every way IPv6 has of spelling an IPv4 address
 (`::ffff:127.0.0.1`, NAT64, 6to4) are all refused, and so is any scheme that is
 not `http` or `https`.
 
-`KOLIBRI_ALLOW_PRIVATE_WEBHOOKS=1` turns the check off. Set it when posting to
+`KOLIBRI_ALLOW_PRIVATE_WEBHOOKS=1` turns the check for private addresses off and
+leaves the rest as it is. Set it when posting to
 `http://n8n:5678` on your own docker network is the point — that is a normal
 thing to want. It is not a safe default for the instance that has not thought
 about it, particularly one where anybody may sign up and make a workspace of

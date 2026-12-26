@@ -333,7 +333,7 @@ function Hook({ hook, onRemove }: { hook: Webhook; onRemove: (id: string, name: 
                 }
               }}
             >
-              <Icon name="key" size={13} /> {t('hooks.inReveal')}
+              <Icon name="secret" size={13} /> {t('hooks.inReveal')}
             </Button>
           </div>
         </>
@@ -378,9 +378,56 @@ function Hook({ hook, onRemove }: { hook: Webhook; onRemove: (id: string, name: 
   );
 }
 
+/** What a hook last did: the call it made, or what arrived at it. */
+function LastDelivery({ hook }: { hook: Webhook }) {
+  const t = useT();
+  return (
+    <div className="text-muted text-caption mt-1.5">
+      {hook.direction === 'in' ? <LastArrival hook={hook} /> : (
+        <>
+          {t('hooks.lastResult')}:{' '}
+          {hook.last_sent_at
+            ? `${hook.last_status ?? '—'} ${hook.last_error ? `· ${hook.last_error}` : ''} · ${relativeTime(hook.last_sent_at)}`
+            : t('hooks.never')}
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * When something last arrived, and what came of it.
+ *
+ * Whoever sets one of these up presses a button at GitHub and looks here. The
+ * question is always the same — did it not arrive, or did it arrive and do
+ * nothing — and the answer to the second is a sentence, not a status code.
+ * Both fields are missing on a row this device had before they existed.
+ */
+function LastArrival({ hook }: { hook: Webhook }) {
+  const t = useT();
+  const result = hook.last_result;
+  if (!hook.last_received_at || !result) return <>{t('hooks.arrivedNever')}</>;
+  const came = result.outcome === 'repeat' ? [t('hooks.arrivedRepeat')]
+    : result.outcome === 'no-commits' ? [t('hooks.arrivedNoCommits')]
+      : result.outcome === 'no-task' ? [t('hooks.arrivedNoTask')]
+        : [
+            result.linked ? t('hooks.arrivedLinked', { count: result.linked }) : '',
+            result.closed ? t('hooks.arrivedClosed', { count: result.closed }) : '',
+            result.held ? t('hooks.arrivedHeld', { count: result.held }) : '',
+          ].filter(Boolean);
+  return (
+    <>
+      {t('hooks.lastArrival')}: {relativeTime(hook.last_received_at)}
+      {' · '}{came.length ? came.join(', ') : t('hooks.arrivedNothingNew')}
+    </>
+  );
+}
+
 interface Delivery {
   id: string;
   event: string;
+  /** What it was about, in words. Null where this administrator may not read that. */
+  subject: string | null;
   status: number | null;
   attempts: number;
   last_error: string | null;
@@ -420,20 +467,26 @@ function Deliveries({ hookId }: { hookId: string }) {
           if (next) await load().catch(() => setRows([]));
         }}
       >
-        <Icon name={open ? 'chevron-down' : 'chevron-right'} size={13} /> {t('hooks.deliveries')}
+        <Icon name={open ? 'chevronDown' : 'chevronRight'} size={13} /> {t('hooks.deliveries')}
       </Button>
       {open && (
         <ul className="list-none p-0 m-0 mt-1">
           {rows?.length === 0 && <li className="text-muted text-caption">{t('hooks.deliveriesEmpty')}</li>}
           {(rows ?? []).map((row) => (
             <li key={row.id} className="flex items-center gap-2 text-caption" style={{ padding: '3px 0' }}>
-              <span className="flex-1 min-w-0 truncate">{row.event}</span>
-              <span className="text-muted whitespace-nowrap">
-                {row.sent_at
-                  ? `${row.status ?? '—'} · ${relativeTime(row.sent_at)}`
-                  : row.failed_at
-                    ? `${t('hooks.deliveriesGaveUp')} · ${t('hooks.attempts', { count: row.attempts })}`
-                    : `${t('hooks.deliveriesWaiting')} · ${t('hooks.attempts', { count: row.attempts })}`}
+              {/* The subject first: ten lines that all say task.created are ten
+                  lines nobody can tell apart. */}
+              <span className="flex-1 min-w-0">
+                {row.subject && <span className="block truncate">{row.subject}</span>}
+                <span className="block text-muted">
+                  {row.event}{' · '}
+                  {row.sent_at
+                    ? `${row.status ?? '—'} · ${relativeTime(row.sent_at)}`
+                    : row.failed_at
+                      ? `${t('hooks.deliveriesGaveUp')} · ${t('hooks.attempts', { count: row.attempts })}`
+                      : `${t('hooks.deliveriesWaiting')} · ${t('hooks.attempts', { count: row.attempts })}`}
+                </span>
+                {!row.sent_at && row.last_error && <span className="block text-danger" style={{ overflowWrap: 'anywhere' }}>{row.last_error}</span>}
               </span>
               <Button
                 variant="ghost" size="sm"

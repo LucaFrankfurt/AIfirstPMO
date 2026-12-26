@@ -2742,6 +2742,21 @@ export const WEBHOOK_EVENTS = [
 ] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
 
+/**
+ * What came of the last thing an incoming hook was sent, for its card.
+ *
+ * Counts and a word rather than a sentence, because the reader's language is
+ * not known where it is written. `held` is the tasks a commit would have
+ * finished, had it been on the repository's main branch — the one outcome that
+ * otherwise looks like the hook not working.
+ */
+export interface HookResult {
+  outcome: 'done' | 'no-task' | 'no-commits' | 'repeat';
+  linked: number;
+  closed: number;
+  held: number;
+}
+
 export interface Webhook extends Base {
   workspace_id: ID;
   project_id: ID | null;
@@ -2755,6 +2770,9 @@ export interface Webhook extends Base {
   last_status: number | null;
   last_error: string | null;
   last_sent_at: number | null;
+  /** When something last arrived at an incoming hook, and what came of it. Missing on older rows. */
+  last_received_at?: number | null;
+  last_result?: HookResult | null;
   /** Incoming hooks only, and only for the person who can already see the row. */
   secret?: string;
 }

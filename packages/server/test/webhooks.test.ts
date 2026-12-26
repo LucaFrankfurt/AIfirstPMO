@@ -467,6 +467,31 @@ describe('calling out', () => {
     behaviour = 'ok';
   });
 
+  it('waits out a name that does not resolve, and gives up at once on a forbidden address', async () => {
+    const [hook] = await api(`/api/workspaces/${workspaceId}/webhooks`);
+    const hear = async (url: string) => {
+      await api(`/api/webhooks/${hook.id}`, { events: 'task.created', url }, 'PATCH');
+      run(`DELETE FROM webhook_deliveries`);
+      await api(`/api/workspaces/${workspaceId}/tasks`, { project_id: projectId, title: 'Where to?' });
+      await settle();
+      return (await api(`/api/webhooks/${hook.id}/deliveries`)).deliveries[0];
+    };
+    try {
+      const nowhere = await hear('http://kolibri-does-not-exist.invalid/hook');
+      assert.match(nowhere.last_error, /does not resolve/);
+      assert.equal(nowhere.failed_at, null, 'a container being replaced has no address for a moment');
+      assert.ok(nowhere.send_after > Date.now());
+
+      env.outbound.allowPrivate = false;
+      const forbidden = await hear(receiverUrl);
+      assert.match(forbidden.last_error, /^Refused:/);
+      assert.ok(forbidden.failed_at);
+    } finally {
+      env.outbound.allowPrivate = true;
+      await api(`/api/webhooks/${hook.id}`, { url: receiverUrl }, 'PATCH');
+    }
+  });
+
   it('replays the event as it was, not the task as it has become', async () => {
     const [hook] = await api(`/api/workspaces/${workspaceId}/webhooks`);
     await api(`/api/webhooks/${hook.id}`, { events: 'task.created' }, 'PATCH');
@@ -501,6 +526,59 @@ describe('calling out', () => {
     }
     assert.equal(pruneDeliveries(Date.now()), 5);
     assert.equal((await api(`/api/webhooks/${hook.id}/deliveries`)).deliveries.length, 0);
+  });
+
+  it('never clears away a call that has not been made, and keeps a failure its two weeks', async () => {
+    const [hook] = await api(`/api/workspaces/${workspaceId}/webhooks`);
+    run(`DELETE FROM webhook_deliveries`);
+    const now = Date.now();
+    const day = 86_400_000;
+    const put = (id: string, created: number, sent: number | null, failed: number | null) => run(
+      `INSERT INTO webhook_deliveries (id, workspace_id, webhook_id, event, body, send_after, created_at, sent_at, failed_at)
+       VALUES (?, ?, ?, 'task.created', '{}', ?, ?, ?, ?)`,
+      id, workspaceId, hook.id, now + day, created, sent, failed,
+    );
+    // A bulk edit while the receiver is down: more waiting than the log keeps.
+    for (let i = 0; i < 130; i++) put(`waiting-${i}`, now - i, null, null);
+    put('waiting-long', now - 20 * day, null, null);
+    for (let i = 0; i < 120; i++) put(`sent-${i}`, now - 1000 - i, now, null);
+    put('failed-older-than-all-of-them', now - 3 * day, null, now - 3 * day);
+    put('failed-last-month', now - 30 * day, null, now - 30 * day);
+
+    pruneDeliveries(now);
+    const left = (like: string) => Number(get<any>(`SELECT count(*) AS n FROM webhook_deliveries WHERE id LIKE ?`, like).n);
+    assert.equal(left('waiting%'), 131, 'a waiting call is not a line in a log');
+    assert.equal(left('sent%'), 100, 'and it does not push arrived ones out of it either');
+    assert.equal(left('failed-older%'), 1);
+    assert.equal(left('failed-last%'), 0);
+    run(`DELETE FROM webhook_deliveries`);
+  });
+
+  it('hands out everything that is due in one pass, however much has piled up', async () => {
+    const [hook] = await api(`/api/workspaces/${workspaceId}/webhooks`);
+    run(`DELETE FROM webhook_deliveries`);
+    for (let i = 0; i < 120; i++) {
+      run(
+        `INSERT INTO webhook_deliveries (id, workspace_id, webhook_id, event, body, send_after, created_at)
+         VALUES (?, ?, ?, 'task.created', '{}', 0, ?)`,
+        `due-${i}`, workspaceId, hook.id, Date.now(),
+      );
+    }
+    assert.deepEqual(await flushDeliveries(), { sent: 120, failed: 0 });
+    run(`DELETE FROM webhook_deliveries`);
+  });
+
+  it('tells the screens how the last call went, not only the database', async () => {
+    const [hook] = await api(`/api/workspaces/${workspaceId}/webhooks`);
+    await api(`/api/webhooks/${hook.id}`, { events: 'task.created' }, 'PATCH');
+    run(`UPDATE webhooks SET last_sent_at = NULL, last_status = NULL WHERE id = ?`, hook.id);
+    const { seq } = get<any>(`SELECT seq FROM webhooks WHERE id = ?`, hook.id);
+    await api(`/api/workspaces/${workspaceId}/tasks`, { project_id: projectId, title: 'Say so on the card' });
+    await settle();
+    // A device pulls rows whose `seq` moved; without that the card said "Never
+    // sent" until somebody edited the hook.
+    const pulled = await api(`/api/sync/pull?workspace=${workspaceId}&since=${seq}`);
+    assert.match(JSON.stringify(pulled), /"last_status":204/);
   });
 
   it('shows the log to an admin and to nobody else', async () => {

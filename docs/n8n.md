@@ -11,7 +11,7 @@ instance does, `docs/api.md` is the reference and this is the tutorial.
 
 Add an n8n **Webhook** node, set its **HTTP Method** to `POST` — the default is `GET`, and a hook
 posts — then copy its *production* URL and make an outgoing hook with it. In the app that is
-*Settings → Integrations → Add a webhook*; over the API:
+*Settings → Data → Outgoing webhooks*; over the API:
 
 ```bash
 curl -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
@@ -26,8 +26,14 @@ thing to hand a workflow. The body is:
 ```json
 { "event": "task.moved", "at": 1767225600000, "instance": "https://kolibri.example.com",
   "data": { "identifier": "WEB-42", "title": "…", "from": { "name": "In progress", "group": "started" },
-            "to": { "name": "In review", "group": "started" }, "…": "…" } }
+            "to": { "name": "In review", "group": "started" },
+            "actor": "Ada", "cause": { "door": "person", "name": null }, "…": "…" } }
 ```
+
+**If the workflow writes back, look at `cause` first.** It says how the change came about: `person`,
+`api` (a token over REST), `assistant` (a token over MCP), `rule`, `hook`, and a few more. A workflow
+that updates a task on `task.updated` hears its own update as well, and an IF node that lets through
+only the doors it means to answer is what stops it from answering itself.
 
 Which events exist, and what each payload carries, is the table in
 [`api.md`](api.md#integrations). Two of them are the reason this is a trigger and not a poll:
@@ -44,13 +50,14 @@ So a URL like `http://n8n:5678/webhook/kolibri` needs:
 KOLIBRI_ALLOW_PRIVATE_WEBHOOKS=1
 ```
 
+The host may be a name or an address; either way it is looked up once and the connection goes there.
 That is the one setting this integration needs, and it is off by default on purpose. See
 [`deployment.md`](deployment.md#what-the-server-does-to-protect-itself).
 
 ### Checking the signature
 
 Every call carries `x-kolibri-signature: sha256=<hex>` — an HMAC-SHA256 of the exact bytes, with the
-hook's secret. Reveal and copy it from *Settings → Integrations* (or `GET /api/webhooks/:id/secret`,
+hook's secret. Reveal and copy it under the hook in *Settings → Data* (or `GET /api/webhooks/:id/secret`,
 admin only) and keep it in n8n's credentials or environment. It is minted when the hook is created
 and does not change afterwards, so editing the hook does not invalidate what n8n has.
 
@@ -78,16 +85,16 @@ building on if the raw body is one checkbox away.
 
 ### Retries, and not acting twice
 
-A delivery that fails is tried five times over about half an hour: a 429 or a 5xx is a bad moment,
-anything else in the 4xx range is this request and is given up on at once. So an n8n that is
-restarting does not cost you the event.
+A delivery that fails is tried five times over about half an hour: a 429, a 5xx, a timeout or a name
+that does not resolve just now is a bad moment, anything else in the 4xx range is this request and is
+given up on at once. So an n8n that is restarting does not cost you the event.
 
 Which means a workflow can see the same delivery twice — the far end timing out after having
 already done the work is the ordinary case. Every attempt of one delivery carries the same
 `x-kolibri-delivery` header, so the way to be safe is to key on it: a Redis/`Remove Duplicates`
 node, or an "already seen" check in whatever the workflow writes to.
 
-If it ran out of attempts anyway, the log is under the hook in *Settings → Integrations*, and
+If it ran out of attempts anyway, the log is under the hook in *Settings → Data*, and
 *Send again* replays the event as it was recorded.
 
 ## n8n → Kolibri: reading and writing
@@ -147,12 +154,13 @@ Then, in the order these actually go wrong:
 - **The event you are waiting for is not the one that fires.** Moving a task fires `task.moved`
   *and* `task.updated`; finishing it fires `task.moved` *and* `task.completed`. Editing a page's
   title is not `page.updated` — only its text is.
-- **It arrived and the workflow did nothing.** Open *Deliveries* under the hook: a `204` next to the
-  event means n8n took it, and the problem is inside the workflow. A row that says *gave up* has
-  the reason beside it and a *Send again* button.
+- **It arrived and the workflow did nothing.** Open *Deliveries* under the hook: each row names the
+  task it was about, and a `204` next to the event means n8n took it, and the problem is inside the
+  workflow. A row that says *gave up* or *waiting* has the reason under it and a *Send again* button.
 
 Once the far end is fixed, the events it missed are still there: *Deliveries* lists them, and *Send
-again* replays each one with the body it had at the time. A failure is kept for two weeks.
+again* replays each one with the body it had at the time. A failure is kept for two weeks, and one
+still waiting for its next attempt is never cleared away.
 
 ## A sprint report, end to end
 

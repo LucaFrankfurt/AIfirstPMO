@@ -683,7 +683,8 @@ would close them in — is in [`docs/comparison.md`](docs/comparison.md).
       to admins; every other member is shown its host.
       Every call out is a row in `webhook_deliveries`: five attempts over about half an hour when
       the far end has a bad moment, given up on at once when the request itself is the problem, and
-      readable afterwards under the hook with a *Send again* beside each one. Receivers get
+      readable afterwards under the hook — which task, how it ended and why not — with a *Send
+      again* beside each one. One that is still waiting is never cleared away. Receivers get
       `x-kolibri-delivery`, stable across the attempts of one delivery, which is what makes
       retrying safe for them to act on.
       Fourteen events rather than five, listed once in `@kolibri/shared` and read from there by both
@@ -696,7 +697,8 @@ would close them in — is in [`docs/comparison.md`](docs/comparison.md).
       Discord's shape instead of the signed Kolibri envelope — the transport is unchanged and only
       the body differs, which is the whole of what a named integration needs to be. Incoming: a hook
       can be given a URL to *receive* on, and a commit message naming a task gets commented on it —
-      `fixes SRV-12` moves it to Done. Reads GitHub and GitLab push payloads, and anything sending
+      `fixes SRV-12` moves it to Done once it is on the default branch, and the trail, the people on
+      the task, the rules and the outgoing hooks hear about it like about any other change. Reads GitHub and GitLab push payloads, and anything sending
       the same three fields; a payload it does not recognise is accepted and ignored, because
       answering with an error trains people to turn the integration off.
       Which is also the whole of the n8n story: a webhook out, a token in, and MCP for the reports
@@ -1168,7 +1170,7 @@ would close them in — is in [`docs/comparison.md`](docs/comparison.md).
       word "integration" suggests:
       **Already working, today, with no GitHub-specific code.** An *incoming* hook is a URL you give
       GitHub as a webhook; a commit message naming a task gets commented on that task, and
-      `fixes SRV-12` moves it to Done. GitHub's and GitLab's push payload shapes are both read, and a
+      `fixes SRV-12` moves it to Done once it is on the default branch. GitHub's and GitLab's push payload shapes are both read, and a
       payload neither recognises is accepted and ignored rather than answered with an error — an
       integration that returns 500 is an integration somebody switches off. An *outgoing* hook posts
       task and comment events anywhere, signed with HMAC-SHA256, and can wear Slack's or Discord's

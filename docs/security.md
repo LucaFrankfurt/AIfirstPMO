@@ -102,8 +102,9 @@ beside it, the database on the private network, the metadata service on `169.254
 `adapters/webhooks/outbound.ts` is the only way out:
 
 - scheme restricted to `http`/`https`; a URL with credentials in it is refused;
-- the name is resolved **before** the connection and *every* address it answers with is checked;
-- the socket is then **pinned** to the address that passed. Without pinning a name can answer
+- the name is resolved **before** the connection and *every* address it answers with is checked. A
+  name that does not resolve is a bad moment and tried again; a forbidden address is refused for good;
+- the socket is then **pinned** to the addresses that passed. Without pinning a name can answer
   publicly for the check and privately a moment later for the connection, and the check was theatre;
 - redirects are followed by hand, three at most, re-checked at each hop and **without the original
   headers**, so a public URL that `302`s to the metadata service does not carry the signature or
@@ -119,8 +120,17 @@ connects to the address that passed, and every refusal reads the same — a name
 resolve and one that resolves somewhere private get one sentence — so the screen maps nothing.
 `mail-parsing.test.ts` asks loopback, `localhost`, `::1` and the metadata service.
 
-`KOLIBRI_ALLOW_PRIVATE_WEBHOOKS=1` turns the check off, for the instance that genuinely posts to
-`http://n8n:5678` on its own docker network or reads mail from a server on it. Off by default.
+`KOLIBRI_ALLOW_PRIVATE_WEBHOOKS=1` turns off the check for private addresses, for the instance that
+genuinely posts to `http://n8n:5678` on its own docker network or reads mail from a server on it. The
+scheme, the credentials, the redirects and the pinning stay as they are. Off by default.
+
+**A chat message quotes people.** A hook that posts to Slack or Discord carries a comment's words and
+the title of a report a stranger typed into a public form, so nothing in it may address the channel:
+Slack's control characters are escaped, `@channel` and its relatives are broken up, and Discord is told
+to ring nobody.
+
+**The delivery log names tasks**, and running a workspace is not being in every project of it. An admin
+sees that a call went out and how it ended; what it was about only when they could open it.
 
 **A model.** Three features send a workspace's own words to whichever provider the operator
 configured, and all three are gated twice — a model on the server *and* *AI assistance* switched on
@@ -228,8 +238,8 @@ uploaded SVG downloads from the bucket exactly as it downloads from disk.
 ## Rate limits
 
 On the routes where guessing is the attack: signing in, registering, looking up an invite code,
-opening a share link, posting to an intake form, opening or writing in a support widget, dynamic client registration, the calendar feed, the
-inbound webhook, the bounce endpoint, and the two places a session is asked to re-confirm its
+opening a share link, posting to an intake form, opening or writing in a support widget, dynamic client registration, the calendar feed, an
+incoming webhook's address that nobody issued, the bounce endpoint, and the two places a session is asked to re-confirm its
 password. Token buckets in memory; a refusal costs a token too, so hammering after a `429` does not
 reset the clock.
 
@@ -241,6 +251,12 @@ Because `KOLIBRI_TRUST_PROXY` is on by default, the socket address is charged as
 wider bucket, so an instance published without a proxy cannot have a client invent a fresh allowance
 per request. That wider bucket carries every setting of the one it stands behind, including whether
 refusals deepen.
+
+**A service with the right webhook address is paced, not kept out.** It has a bucket per hook — 120 posts
+at once, then two a second — and a refusal does not deepen it: an alert storm that waits as told gets
+through. The strict limit is for tokens nobody issued, per address, and the two do not share: a guesser
+cannot use up what a real hook may have. What makes guessing hopeless is the token, 24 random bytes; the
+limit keeps the attempt from being noise.
 
 **Changing a password and turning two-factor off** are limited per account. Both re-ask for the
 current password, which is the point of them — and that check is a guessing surface the sign-in

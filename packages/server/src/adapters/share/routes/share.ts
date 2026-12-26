@@ -617,6 +617,7 @@ export function registerShareRoutes(router: Router): void {
       reporter: String(fields.reporter ?? '').trim().slice(0, 120) || null,
       actor_id: null,
       actor: null,
+      cause: { door: 'form', name: String(share.name ?? '') || null },
     });
 
     // Redirect rather than render, so a refresh does not send it twice.

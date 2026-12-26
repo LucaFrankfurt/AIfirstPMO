@@ -118,7 +118,7 @@ GET /api/webhooks/:id/secret   → { "secret": "…", "url": null }
 Verify a delivery with `x-kolibri-signature: sha256=<hex>`, an HMAC-SHA256 of the raw body.
 
 **What you can subscribe to.** The list is `WEBHOOK_EVENTS` in `@kolibri/shared`, which is also what
-the checkboxes in *Settings → Integrations* are built from:
+the checkboxes in *Settings → Data* are built from:
 
 | Event | Fires when | Worth knowing |
 |---|---|---|
@@ -126,16 +126,34 @@ the checkboxes in *Settings → Integrations* are built from:
 | `task.moved` | its state changed | *also* fires, alongside whichever of the three above did. Carries `from` and `to`, each with the state's `id`, `name` and `group` |
 | `task.deleted` | a task is deleted | the only event whose row cannot be read back afterwards. **Not** fired for a task the cascade below took |
 | `project.deleted` | a project is deleted | one message per project, nested ones included, with `deleted: { tasks, pages }` — the counts that deletion took |
-| `comment.created` | somebody comments | body trimmed at 500 characters |
+| `comment.created` | somebody comments | body trimmed at 500 characters, with the task's `identifier` and `title`, or the page's `title` |
 | `page.created` · `page.updated` | a page is written or its text changes | moving a page in the tree is not an update |
 | `cycle.created` · `cycle.updated` · `module.created` · `module.updated` | a sprint or a milestone | `changed` lists which fields did |
 | `time.logged` | a time entry is written | minutes, the day, whether it is billable |
 | `intake.created` | somebody submits a public form | no email address in it |
+| `budget.created` · `budget.updated` · `budget.spent` | a budget, and money recorded against it | amounts are whole cents, with `currency` beside them; `budget.spent` names its budget |
 
 A task payload carries the state's name beside its group, the project's name, labels by name, the
 dates, the estimate, the cycle and the module — enough to build a report without calling back. Names
 of people are not in it: `assignee_ids` and `actor_id` resolve through
 `GET /api/workspaces/:id/members`.
+
+**Every payload says how it came about.** `cause` is `{ "door": "…", "name": "…" }`. The door is
+`person` for somebody at a screen, `assistant` for one working over MCP, `api` for a token over REST,
+`rule` and `hook` for a rule and an incoming hook — `name` is then what it is called — and `form`,
+`visitor`, `recurrence`, `import` or `cascade` for the rest. `actor` alone cannot tell you: a rule and
+an assistant both act under somebody's name. A receiver that writes back filters on it, or it answers
+its own changes.
+
+**A hook with a `project_id`** hears what happens in that project and nothing else. A comment belongs
+to its task's or its page's project, spending to its budget's. A budget, a cycle or a module may cover
+several projects: then `project_id` is null, `project_ids` names them, and a hook of any of them hears
+it. One that covers the whole workspace is no project's news and goes to hooks without a project.
+
+**In Slack and Discord** the message is a sentence rather than the envelope: what happened, to what, by
+whom, then the part that matters — from which column to which, the comment's words, the amount — and a
+link. It is written in the language of whoever set the hook up. Nothing in it can ring the channel: an
+`@channel` somebody typed arrives as text.
 
 **If you mirror tasks, subscribe to `project.deleted` as well as `task.deleted`.** Deleting a
 project takes its tasks and pages with it, and none of them fire an event of their own: the cascade
@@ -147,7 +165,8 @@ counts are there so you can reconcile what you drop against what the server says
 trusting your own bookkeeping.
 
 **Deliveries.** Every call out is a row, retried five times over about half an hour when the far end
-has a bad moment — 429 and 5xx — and given up on immediately when the request itself is the problem.
+has a bad moment — 429, 5xx, a timeout, a name that does not resolve — and given up on immediately when
+the request itself is the problem or the address is one this server does not call.
 Receivers get `x-kolibri-delivery`, which is stable across the attempts of one delivery and is what
 makes retrying safe to act on. Admins can read the log and send one again:
 
@@ -157,7 +176,11 @@ POST /api/webhooks/:id/deliveries/:delivery/replay
 POST /api/webhooks/:id/test                          → { ok, detail } | 400 with the reason
 ```
 
-A replay sends the body as it was recorded — the event, not the row as it has since become.
+A replay sends the body as it was recorded — the event, not the row as it has since become. Each line
+has a `subject`, the task or whatever else it was about, and `last_error` when it did not arrive; the
+subject is null for an admin who is not in the project it came from. Of the calls that arrived the
+hundred newest per hook are kept, one that failed is kept for two weeks, and one that is still waiting
+is never cleared away.
 
 **Incoming.** A hook with `"direction":"in"` gets a URL to be posted *to*. The same endpoint hands
 back the URL, and the token in it is the whole of the authorisation:
@@ -165,13 +188,25 @@ back the URL, and the token in it is the whole of the authorisation:
 ```
 GET /api/webhooks/:id/secret   → { "secret": "…", "url": "https://…/api/hooks/<token>" }
 POST /api/hooks/<token>        ← a GitHub or GitLab push payload
+                               → { "ok": true, "linked": 1, "closed": 0, "held": 1 }
 ```
 
 Commit messages are read for task identifiers. A mention adds a comment linking the commit;
 `fixes SRV-12`, `closes`, `resolves` (or `behebt`, `erledigt`) also moves the task to the project's
-first Done column. A hook scoped to a project cannot touch tasks outside it, one push leaves one
-comment per task however many commits mention it, and a payload with no commits in it is answered
-`200` and ignored.
+first Done column — **when the push is on the repository's default branch**. On any other branch it only
+leaves the comment, and `held` counts the tasks that would have been finished. A sender that does not
+say which branch is the default is taken at its word and closes. A hook scoped to a project cannot
+touch tasks outside it, one push leaves one comment per task however often a commit names it, and a
+payload with no commits in it is answered `200` and ignored.
+
+What it writes is news like anybody's: the trail says it came through the hook, the people on the task
+are told, and rules and outgoing hooks hear it with `cause.door` set to `hook`.
+
+The same delivery sent twice has one effect. It is recognised by `X-GitHub-Delivery`,
+`X-Gitlab-Event-UUID`, `webhook-id` or `Idempotency-Key`, and without any of them by an identical body
+within ten minutes; the second answer says `"repeat": true`. Both content types GitHub offers are read:
+JSON, and a form with the JSON in a field called `payload`. When something last arrived and what came
+of it is on the hook's card, and on its row as `last_received_at` and `last_result`.
 
 **n8n, Make, and anything else with a webhook node.** Both directions work with no vendor-specific
 code, and the recipes — signature check, the report workflow, the MCP node — are in

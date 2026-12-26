@@ -19,11 +19,13 @@
  */
 import { createHmac } from 'node:crypto';
 import type { AttachmentSubject, WebhookEvent } from '@kolibri/shared';
-import { all, get, run, type Row } from '../../kernel/platform/db/index.ts';
+import { afterCommit, all, get, nextSeq, run, tx, type Row } from '../../kernel/platform/db/index.ts';
+import { publish } from '../../kernel/platform/bus.ts';
 import { env } from '../../kernel/platform/env.ts';
 import { uid } from '../../kernel/platform/ids.ts';
-import { canSeeBudget, canSeeProject, canSeeSubject, canSeeTask } from '../../kernel/write-path/repo.ts';
+import { canSeeBudget, canSeeProject, canSeeSubject, canSeeTask, parseIds } from '../../kernel/write-path/repo.ts';
 import { BlockedAddress, send } from './outbound.ts';
+import { chatMessage, subjectOf, type Payload } from './wording.ts';
 
 // The list itself is in `@kolibri/shared`: the screen that offers the
 // checkboxes and the code that fires them have to agree, and they used to
@@ -56,27 +58,37 @@ export const sign = (secret: string, body: string): string =>
  * there is one, so a rollback takes the queue back with the writes — and the
  * sending starts right after, off the caller's thread.
  */
-export function dispatch(workspaceId: string, event: WebhookEvent, payload: Record<string, unknown>): void {
+export function dispatch(workspaceId: string, event: WebhookEvent, payload: Payload): void {
+  // A hook that belongs to a project goes into the trash with it, in the same
+  // transaction — so by the time its deletion is announced, the one hook that
+  // was about nothing else is gone. It hears this one thing still.
   const hooks = all<Row>(
     `SELECT * FROM webhooks
-      WHERE workspace_id = ? AND enabled = 1 AND direction = 'out' AND deleted_at IS NULL`,
-    workspaceId,
+      WHERE workspace_id = ? AND enabled = 1 AND direction = 'out'
+        AND (deleted_at IS NULL
+             OR (? = 'project.deleted' AND deleted_at >= (SELECT p.deleted_at FROM projects p WHERE p.id = webhooks.project_id)))`,
+    workspaceId, event,
   ).filter((hook) => String(hook.events ?? '').split(',').map((name) => name.trim()).includes(event));
   if (!hooks.length) return;
 
-  const projectId = payload.project_id;
+  // One project for nearly everything; several for a cycle, a milestone or a
+  // budget that covers a named few.
+  const projects = new Set([payload.project_id, ...parseIds(payload.project_ids)]);
+  const about = JSON.stringify(Object.fromEntries(
+    ['id', 'project_id', 'task_id', 'budget_id'].filter((key) => payload[key]).map((key) => [key, payload[key]]),
+  ));
   const queued: string[] = [];
   for (const hook of hooks) {
     // A hook scoped to a project only hears about that project.
-    if (hook.project_id && hook.project_id !== projectId) continue;
+    if (hook.project_id && !projects.has(hook.project_id)) continue;
     // A hook hears what the administrator who made it may read; one from before `created_by` is left as it was.
     if (hook.created_by && !mayHear(String(hook.created_by), event, payload)) continue;
     const now = Date.now();
     const id = uid();
     run(
-      `INSERT INTO webhook_deliveries (id, workspace_id, webhook_id, event, body, send_after, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      id, workspaceId, hook.id, event, bodyFor(hook, event, payload), now, now,
+      `INSERT INTO webhook_deliveries (id, workspace_id, webhook_id, event, body, subject, about, send_after, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id, workspaceId, hook.id, event, bodyFor(hook, event, payload), subjectOf(payload).slice(0, 200) || null, about, now, now,
     );
     queued.push(id);
   }
@@ -92,13 +104,28 @@ const SUBJECT: Record<string, AttachmentSubject> = {
 };
 
 /** Whether this person may read what an event is about. */
-function mayHear(userId: string, event: WebhookEvent, payload: Record<string, unknown>): boolean {
+function mayHear(userId: string, event: WebhookEvent, payload: Payload): boolean {
+  if (event === 'project.deleted' && wentWithProject(userId, String(payload.id))) return true;
   const kind = event === 'budget.spent' ? undefined : SUBJECT[event.split('.')[0]];
   return (!kind || canSeeSubject(userId, kind, String(payload.id)))
     && (!payload.project_id || canSeeProject(userId, String(payload.project_id)))
     && (!payload.task_id || canSeeTask(userId, String(payload.task_id)))
     && (!payload.budget_id || canSeeBudget(userId, String(payload.budget_id)));
 }
+
+/**
+ * Whether this person was on a project until it was deleted.
+ *
+ * Who is on a private project is a row in it, and the deletion takes those rows
+ * too: asked afterwards, nobody ever was, and nobody's hook heard about it.
+ */
+const wentWithProject = (userId: string, projectId: string): boolean => !!get(
+  `SELECT 1 FROM projects p
+     JOIN project_members m ON m.project_id = p.id AND m.user_id = ?1 AND m.deleted_at >= p.deleted_at
+     JOIN workspace_members w ON w.workspace_id = p.workspace_id AND w.user_id = ?1 AND w.deleted_at IS NULL
+    WHERE p.id = ?2`,
+  userId, projectId,
+);
 
 /**
  * What the message looks like on the other side.
@@ -108,40 +135,12 @@ function mayHear(userId: string, event: WebhookEvent, payload: Record<string, un
  * changes — which is the whole of what "a named integration" means here, and a
  * great deal less than one client library per service.
  */
-function bodyFor(hook: Row, event: WebhookEvent, payload: Record<string, unknown>): string {
+function bodyFor(hook: Row, event: WebhookEvent, payload: Payload): string {
   const format = String(hook.format ?? 'kolibri');
-  if (format === 'kolibri') {
-    return JSON.stringify({ event, at: Date.now(), instance: env.publicUrl || null, data: payload });
-  }
-
-  const title = String(payload.title ?? payload.name ?? '');
-  const identifier = payload.identifier ? `${payload.identifier} ` : '';
-  const link = payload.url ? `\n${payload.url}` : '';
-  const who = payload.actor ? ` — ${payload.actor}` : '';
-  const text = `*${LABEL[event] ?? event}*: ${identifier}${title}${who}${link}`;
-
-  // Slack and Mattermost read `text`; Discord reads `content`. Both ignore the
-  // other, so one object suits both and neither needs a special case.
-  return JSON.stringify(format === 'discord' ? { content: text } : { text });
+  return JSON.stringify(format === 'kolibri'
+    ? { event, at: Date.now(), instance: env.publicUrl || null, data: payload }
+    : chatMessage(hook, format, event, payload));
 }
-
-/** How each event reads to a human in a chat window. */
-const LABEL: Partial<Record<WebhookEvent, string>> = {
-  'task.created': 'New task',
-  'task.updated': 'Task updated',
-  'task.moved': 'Task moved',
-  'task.completed': 'Task finished',
-  'task.deleted': 'Task deleted',
-  'comment.created': 'New comment',
-  'page.created': 'New page',
-  'page.updated': 'Page updated',
-  'cycle.created': 'New cycle',
-  'cycle.updated': 'Cycle updated',
-  'module.created': 'New module',
-  'module.updated': 'Module updated',
-  'time.logged': 'Time logged',
-  'intake.created': 'New report',
-};
 
 /* ------------------------------------------------------------- the sending */
 
@@ -183,30 +182,41 @@ const sendInBackground = (id: string, now?: number): void => {
 };
 
 /**
- * One worker pass: everything that is due, at the same time.
+ * One worker pass: everything that is due, `atOnce` of them side by side.
  *
  * Called by the scheduler's hourly sweep, so a process that restarted in the
  * middle of a backoff picks the retry up again. Nothing here is exclusive with
  * a delivery being sent right now — the claim above settles that.
+ *
+ * Everything, rather than the first fifty: the sweep comes once an hour, and
+ * now that waiting calls are no longer cut to a hundred, a restart in the
+ * middle of a long outage would hand the rest out over half a day.
  */
-export async function flushDeliveries(now = Date.now(), limit = 50): Promise<{ sent: number; failed: number }> {
+export async function flushDeliveries(now = Date.now(), atOnce = 50): Promise<{ sent: number; failed: number }> {
   const due = all<Row>(
     `SELECT id FROM webhook_deliveries
       WHERE sent_at IS NULL AND failed_at IS NULL AND send_after <= ?
-      ORDER BY send_after LIMIT ?`,
-    now, limit,
+      ORDER BY send_after`,
+    now,
   );
 
-  const results = await Promise.all(due.map((row) => sendOne(String(row.id), now)));
+  const results: boolean[] = [];
+  for (let from = 0; from < due.length; from += atOnce) {
+    // The hour the pass began is minutes old by the last of them, and a claim
+    // made with it would have run out before it was taken.
+    const at = Math.max(now, Date.now());
+    results.push(...await Promise.all(due.slice(from, from + atOnce).map((row) => sendOne(String(row.id), at))));
+  }
   return { sent: results.filter(Boolean).length, failed: results.filter((ok) => !ok).length };
 }
 
 /** True if it arrived. Everything a caller needs to know is on the row after. */
 async function attempt(row: Row, now: number): Promise<boolean> {
-  const hook = get<Row>(`SELECT * FROM webhooks WHERE id = ? AND deleted_at IS NULL`, row.webhook_id);
+  const hook = get<Row>(`SELECT * FROM webhooks WHERE id = ?`, row.webhook_id);
   // The hook was deleted or switched off while this sat in the queue. Not a
-  // failure — somebody decided — so the row is closed rather than retried.
-  if (!hook || !hook.enabled) {
+  // failure — somebody decided — so the row is closed rather than retried. The
+  // word that its own project is gone still goes out: see `dispatch`.
+  if (!hook || !hook.enabled || (hook.deleted_at && !(hook.project_id && row.event === 'project.deleted'))) {
     run(`UPDATE webhook_deliveries SET failed_at = ?, last_error = ? WHERE id = ?`, now, 'Hook is gone', row.id);
     return false;
   }
@@ -256,7 +266,8 @@ async function attempt(row: Row, now: number): Promise<boolean> {
   } catch (error) {
     // A refused *address* is said plainly and never retried: nothing about the
     // next attempt would be different, and "connection failed" would send
-    // somebody hunting a firewall for a rule this instance made up.
+    // somebody hunting a firewall for a rule this instance made up. A name that
+    // does not resolve is not that — see `BlockedAddress`.
     const blocked = error instanceof BlockedAddress;
     const message = blocked
       ? `Refused: ${error.message}`
@@ -289,12 +300,40 @@ function giveUpOrRetry(
 }
 
 /** The hook's own summary line, which is what the settings screen reads. */
-const record = (id: unknown, status: number | null, error: string | null): void => {
-  run(
-    `UPDATE webhooks SET last_status = ?, last_error = ?, last_sent_at = ? WHERE id = ?`,
-    status, error, Date.now(), id,
-  );
-};
+const record = (id: unknown, status: number | null, error: string | null): void =>
+  noteOnHook(id, 'last_sent_at', { last_status: status, last_error: error });
+
+/** How stale the time on a card may be, so a busy hook is not a row sent out per call. */
+const CARD_MS = 60_000;
+
+/**
+ * Write what last happened on the hook's row, and send the row out.
+ *
+ * With a new `seq`, because a device only pulls rows whose `seq` has moved.
+ * This used to write the columns and leave the number, so the server knew and
+ * the card went on saying "Never sent" until somebody edited the hook.
+ *
+ * The same result again within a minute is left as it is: the card says how
+ * long ago in minutes, and a hook that hears every change would otherwise send
+ * its own row to every open screen beside each of them.
+ */
+export function noteOnHook(
+  id: unknown, at: 'last_sent_at' | 'last_received_at', result: Record<string, string | number | null>,
+): void {
+  tx(() => {
+    const hook = get<Row>(`SELECT * FROM webhooks WHERE id = ?`, id);
+    if (!hook) return;
+    const now = Date.now();
+    const names = Object.keys(result);
+    if (names.every((name) => (hook[name] ?? null) === result[name]) && now - Number(hook[at] ?? 0) < CARD_MS) return;
+    const seq = nextSeq();
+    run(
+      `UPDATE webhooks SET ${names.map((name) => `${name} = ?`).join(', ')}, ${at} = ?, seq = ? WHERE id = ?`,
+      ...names.map((name) => result[name]), now, seq, id,
+    );
+    afterCommit(() => publish({ workspaceId: String(hook.workspace_id), seq, kind: 'webhook' }));
+  });
+}
 
 /* -------------------------------------------------------------- the test */
 
@@ -352,13 +391,30 @@ export async function testHook(hook: Row): Promise<{ ok: boolean; status: number
 
 /* --------------------------------------------------------------- the log */
 
+const DELIVERY_COLUMNS =
+  'id, event, subject, about, status, attempts, last_error, send_after, sent_at, failed_at, created_at';
+
 /** The last so many calls out, newest first. Admins only — see the route. */
-export const deliveriesOf = (webhookId: string, limit = 20): Row[] =>
+export const deliveriesOf = (webhookId: string, readerId: string, limit = 20): Row[] =>
   all<Row>(
-    `SELECT id, event, status, attempts, last_error, send_after, sent_at, failed_at, created_at
+    `SELECT ${DELIVERY_COLUMNS}
        FROM webhook_deliveries WHERE webhook_id = ? ORDER BY created_at DESC LIMIT ?`,
     webhookId, Math.min(Math.max(1, limit), 100),
-  );
+  ).map((row) => forReader(row, readerId));
+
+/**
+ * A line of the log as one administrator may read it.
+ *
+ * Running the workspace is not being in every project, and a hook hears what
+ * the person who set it up may — so a colleague opening its log would read the
+ * titles of a private project off it. They see that a call went out and how it
+ * ended, without what it was about.
+ */
+function forReader(row: Row, readerId: string): Row {
+  const { about, ...line } = row;
+  const ids = about ? JSON.parse(String(about)) as Payload : null;
+  return { ...line, subject: ids && mayHear(readerId, row.event as WebhookEvent, ids) ? row.subject : null };
+}
 
 /**
  * Send one again, on purpose.
@@ -368,9 +424,8 @@ export const deliveriesOf = (webhookId: string, limit = 20): Row[] =>
  * attempt count carries on rather than resetting, so the row still says how
  * much trouble this delivery has been.
  */
-export function replayDelivery(id: string): Row | undefined {
-  const row = get<Row>(`SELECT * FROM webhook_deliveries WHERE id = ?`, id);
-  if (!row) return undefined;
+export function replayDelivery(id: string, readerId: string): Row | undefined {
+  if (!get(`SELECT id FROM webhook_deliveries WHERE id = ?`, id)) return undefined;
   // Due a moment ago rather than exactly now: the claim asks for `send_after <=
   // now`, and two calls to `Date.now()` a microsecond apart are not ordered the
   // way that reads.
@@ -380,7 +435,7 @@ export function replayDelivery(id: string): Row | undefined {
     now - 1, id,
   );
   sendInBackground(id, now);
-  return get<Row>(`SELECT * FROM webhook_deliveries WHERE id = ?`, id);
+  return forReader(get<Row>(`SELECT ${DELIVERY_COLUMNS} FROM webhook_deliveries WHERE id = ?`, id)!, readerId);
 }
 
 /**
@@ -388,16 +443,29 @@ export function replayDelivery(id: string): Row | undefined {
  *
  * A busy workspace with a chatty hook writes thousands of these a week, and
  * none of them is worth keeping once somebody has had the chance to look. Two
- * weeks, or the hundred newest per hook, whichever leaves less.
+ * weeks, or the hundred newest per hook, whichever leaves less — for a call
+ * that **arrived**.
+ *
+ * One that failed stays the two weeks, however many came after it: it is the
+ * one somebody will want to send again. And one still waiting is not a line in
+ * a log at all but a call that has not been made; it is never taken here, and
+ * it does not push finished ones out either. It used to be counted like the
+ * rest, so a bulk edit while the receiver was down lost everything past the
+ * hundredth event without a word.
  */
 export function pruneDeliveries(now = Date.now(), days = 14, keepPerHook = 100): number {
   const before = now - days * 86_400_000;
-  const cleared = run(`DELETE FROM webhook_deliveries WHERE created_at < ?`, before).changes ?? 0;
+  const cleared = run(
+    `DELETE FROM webhook_deliveries
+      WHERE (sent_at IS NOT NULL OR failed_at IS NOT NULL) AND max(created_at, coalesce(failed_at, 0)) < ?`,
+    before,
+  ).changes ?? 0;
   const trimmed = run(
     `DELETE FROM webhook_deliveries WHERE id IN (
-       SELECT id FROM webhook_deliveries d
-        WHERE (SELECT count(*) FROM webhook_deliveries n
-                WHERE n.webhook_id = d.webhook_id AND n.created_at > d.created_at) >= ?
+       SELECT id FROM (
+         SELECT id, sent_at, row_number() OVER (PARTITION BY webhook_id ORDER BY created_at DESC) AS nth
+           FROM webhook_deliveries WHERE sent_at IS NOT NULL OR failed_at IS NOT NULL
+       ) WHERE nth > ? AND sent_at IS NOT NULL
      )`,
     keepPerHook,
   ).changes ?? 0;

@@ -1801,6 +1801,11 @@ CREATE TABLE IF NOT EXISTS webhooks (
   last_status  INTEGER,
   last_error   TEXT,
   last_sent_at INTEGER,
+  -- The incoming half: when something last arrived, and what came of it as the
+  -- JSON of `HookResult` — a card that says "never" about a hook that hears a
+  -- push a day sends people looking for a fault at the sender.
+  last_received_at INTEGER,
+  last_result  TEXT,
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL,
   deleted_at   INTEGER,
@@ -2282,6 +2287,10 @@ CREATE TABLE IF NOT EXISTS webhook_deliveries (
   webhook_id   TEXT NOT NULL,
   event        TEXT NOT NULL,
   body         TEXT NOT NULL,
+  -- What it was about, in words, for the log — and the ids behind the words,
+  -- because the log is read by administrators who may not be in that project.
+  subject      TEXT,
+  about        TEXT,
   status       INTEGER,
   attempts     INTEGER NOT NULL DEFAULT 0,
   last_error   TEXT,
@@ -2292,6 +2301,16 @@ CREATE TABLE IF NOT EXISTS webhook_deliveries (
 );
 CREATE INDEX IF NOT EXISTS webhook_deliveries_pending ON webhook_deliveries (sent_at, failed_at, send_after);
 CREATE INDEX IF NOT EXISTS webhook_deliveries_hook ON webhook_deliveries (webhook_id, created_at);
+
+-- What an incoming hook has already acted on, so the same delivery sent again
+-- — a retry, a click on "Redeliver" — has one effect. Only the ones that had
+-- an effect: one that did nothing the first time may be tried again freely.
+CREATE TABLE IF NOT EXISTS webhook_arrivals (
+  webhook_id   TEXT NOT NULL,
+  delivery     TEXT NOT NULL,
+  arrived_at   INTEGER NOT NULL,
+  PRIMARY KEY (webhook_id, delivery)
+);
 
 -- One-time codes that connect a Kolibri account to a Telegram chat.
 --
