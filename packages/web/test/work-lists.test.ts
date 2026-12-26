@@ -25,10 +25,10 @@ installBrowser();
 const { server } = await import('../../server/src/index.ts');
 const { all, run, tx } = await import('../../server/src/kernel/platform/db/index.ts');
 const { tasksMatching, readFilters } = await import('../../server/src/modules/work/viewquery.ts');
-const { addDays, dashboardTileSpec, parseQuery, printQuery, todayIn, WORK_LISTS } = await import('@kolibri/shared') as any;
+const { addDays, dashboardTileSpec, parseQuery, printQuery, todayIn, WORK_LISTS, workList } = await import('@kolibri/shared') as any;
 const store = await import('../src/kernel/sync/store');
 const sync = await import('../src/kernel/sync/sync');
-const { asks, filtersOf, visibleTasks, waitingOnOthers, workListTasks, workOf } = await import('../src/modules/work/visible');
+const { asks, visibleTasks, waitingOnOthers, workListTasks, workOf } = await import('../src/modules/work/visible');
 
 const DAY = 86_400_000;
 let w = '';
@@ -139,7 +139,7 @@ describe('the ready lists', () => {
   it('count the same on the tile, on the screen, in a saved view on the server and over MCP', async () => {
     const open = visibleTasks(workOf(w), { filters: {}, showDone: false, orderBy: 'manual' }).length;
     for (const list of WORK_LISTS) {
-      const filters = filtersOf(list, w);
+      const filters = workList(list);
       const tile = workListTasks(list, w);
       const screen = visibleTasks(workOf(w), { filters, showDone: false, orderBy: 'priority' });
       const saved = tasksMatching({ workspaceId: w, reader: ada, filters: readFilters(JSON.stringify(filters)), limit: 2000 });
@@ -178,10 +178,28 @@ describe('the ready lists', () => {
     assert.deepEqual([...names].sort(), ['In Review', 'Zur Prüfung']);
   });
 
-  it('hold nothing, rather than everything, where no column is for reviews', async () => {
-    const { workList } = await import('@kolibri/shared');
-    const nowhere = workList('review', [{ id: 's', name: 'Doing', group_key: 'started' }]);
-    assert.equal(visibleTasks(workOf(w), { filters: nowhere, showDone: true, orderBy: 'manual' }).length, 0);
+  it('hold nothing, rather than everything, where no column is for reviews', () => {
+    const elsewhere = workOf(w).filter((task) => !['In Review', 'Zur Prüfung'].includes(store.byId('state', task.state_id)!.name!));
+    assert.equal(visibleTasks(elsewhere, { filters: workList('review'), showDone: true, orderBy: 'manual' }).length, 0);
+  });
+
+  it('go on asking the same of a project made after somebody saved one as a view', async () => {
+    // What "Save as a new view" on the tab writes, before there is the project.
+    const saved = JSON.stringify(workList('review'));
+    const later = await call(`/api/workspaces/${w}/projects`, { name: 'Later', key: 'LAT' });
+    const columns: any[] = await call(`/api/workspaces/${w}/states?project_id=${later.id}`);
+    const { id } = await call(`/api/workspaces/${w}/tasks`, { project_id: later.id, title: 'Look at this', state_id: columns.find((one) => one.name === 'In Review').id });
+    await sync.pull();
+    try {
+      const view = visibleTasks(workOf(w), { filters: JSON.parse(saved), showDone: false, orderBy: 'quiet' });
+      assert.ok(ids(view).includes(id));
+      assert.deepEqual(ids(view), ids(workListTasks('review', w)), 'and the tab it was saved from');
+      assert.deepEqual(ids(tasksMatching({ workspaceId: w, reader: ada, filters: readFilters(saved), limit: 2000 })), ids(view), 'and the link to it');
+      assert.ok(asks(JSON.parse(saved), workList('review')), 'its tab is still lit');
+    } finally {
+      await directFetch(`${net.base}/api/projects/${later.id}`, { method: 'DELETE', headers: { cookie: net.cookie } });
+      await sync.pull();
+    }
   });
 
   it('move when a link or a column does, not only when a task does', () => {
@@ -212,7 +230,7 @@ describe('the ready lists', () => {
   });
 
   it('stay lit while they are narrowed, and not once they ask something else', () => {
-    const stuck = filtersOf('stuck', w);
+    const stuck = workList('stuck');
     assert.ok(asks({ ...stuck, assignee: [ada] }, stuck));
     assert.ok(!asks({ ...stuck, quiet: 30 }, stuck));
     assert.ok(!asks({}, stuck));

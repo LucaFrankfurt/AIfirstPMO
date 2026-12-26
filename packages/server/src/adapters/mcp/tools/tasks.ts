@@ -119,7 +119,7 @@ export const taskTools: ToolDef[] = [
           type: 'string',
           description:
             'A line in the app\'s filter language. Plain words search title and description; clauses join with AND: '
-            + '`created_by = me AND assignee != me`, `state in ("In Review", Done)`, `is != done`, `blocked = yes`, `quiet > 14` '
+            + '`created_by = me AND assignee != me`, `state in ("In Review", Done)`, `is: open` (unfinished), `blocked = yes`, `is: review`, `quiet > 14` '
             + '(untouched for 14 days), `waiting > 3` (in its column for 3 days), `subtasks = open`, `due = overdue`, `priority = high`. '
             + 'A filter word that does not exist is an error, not a search.',
         },
@@ -206,19 +206,21 @@ export const taskTools: ToolDef[] = [
        * urgent. Every sentence that is wrong with the line goes back at once.
        */
       const asked: Filters[] = [];
-      const words = args.query || args.list !== undefined ? queryVocabulary(workspaceId, ctx.auth.userId) : {};
       if (args.query) {
-        const { filters, errors } = parseQuery(String(args.query), words);
+        const { filters, errors } = parseQuery(String(args.query), queryVocabulary(workspaceId, ctx.auth.userId));
         if (errors.length) throw new McpError(errors.map((error) => error.message).join('. '));
         asked.push(filters);
       }
       if (args.list !== undefined) {
         if (!isWorkList(args.list)) throw new McpError(`There is no list called "${args.list}" — one of: ${WORK_LISTS.join(', ')}`);
-        asked.push(workList(args.list, (words.states ?? []) as Parameters<typeof workList>[1]));
+        asked.push(workList(args.list));
         where.push(`NOT EXISTS (SELECT 1 FROM states s WHERE s.id = t.state_id AND s.deleted_at IS NULL AND s.group_key IN ('completed', 'cancelled'))`);
       }
       // An archived project is put away; its tasks are there for whoever names it.
-      if (!project) where.push(`NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = t.project_id AND p.archived = 1)`);
+      if (!project) {
+        where.push(`NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = t.project_id AND p.archived = 1 AND p.id NOT IN (SELECT value FROM json_each(?)))`);
+        params.push(JSON.stringify(asked.flatMap((filters) => filters.project ?? [])));
+      }
       const holds = asked.map((filters) => viewFilter(filters, viewLookup(workspaceId, ctx.auth.userId, filters)));
 
       // In the query, not after it: a LIMIT spent on hidden rows returns a short or empty list.

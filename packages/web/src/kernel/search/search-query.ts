@@ -264,7 +264,7 @@ export function readQuery(input: string, options: FacetOption[], vocabulary: Que
  */
 export const onlyWorkCanAnswer = (filters: Filters): boolean =>
   WORK_KEYS.some((key) => filters[key]?.length || filters.not?.[key]?.length)
-  || !!filters.created_by?.length || !!filters.due || filters.blocked !== undefined
+  || !!filters.created_by?.length || !!filters.due || filters.blocked !== undefined || filters.in_review !== undefined
   || !!filters.quiet || !!filters.waiting || !!filters.subtasks;
 
 const WORK_KEYS = ['state', 'group', 'priority', 'cycle', 'module', 'assignee', 'reviewer', 'label'] as const;

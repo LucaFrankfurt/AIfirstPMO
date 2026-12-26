@@ -12,9 +12,8 @@
  * the same for all five: work that is open, in the projects somebody may look
  * into, without the projects that have been put away.
  */
-import type { Filters, ID, StateGroup, Task } from '../../kernel/registry/types.ts';
+import type { Filters, Task } from '../../kernel/registry/types.ts';
 import { byDueDate } from './due.ts';
-import { isReviewColumn } from './review.ts';
 
 export const WORK_LISTS = ['unassigned', 'stuck', 'blocked', 'review', 'overdue'] as const;
 export type WorkList = (typeof WORK_LISTS)[number];
@@ -22,24 +21,14 @@ export type WorkList = (typeof WORK_LISTS)[number];
 /** Work somebody has begun and nobody has touched for this many days is stuck. */
 export const STUCK_DAYS = 14;
 
-/**
- * What one of the lists asks.
- *
- * `states` is every column the reader has: which of them hold work that waits
- * for a review is read off their names, since nothing else says it.
- */
-export function workList(list: WorkList, states: { id: ID; name: string; group_key?: StateGroup | null }[]): Filters {
+/** What one of the lists asks. */
+export function workList(list: WorkList): Filters {
   switch (list) {
     case 'unassigned': return { assignee: [''] };
     case 'stuck': return { group: ['started'], quiet: STUCK_DAYS };
     case 'blocked': return { blocked: true };
     case 'overdue': return { due: 'overdue' };
-    case 'review': {
-      const waiting = states.filter((state) => isReviewColumn({ name: state.name, group_key: state.group_key ?? null })).map((state) => state.id);
-      // An empty list asks nothing, and nothing asked is every task there is.
-      // The empty answer is the one no task gives: they all have a column.
-      return { state: waiting.length ? waiting : [''] };
-    }
+    case 'review': return { in_review: true };
   }
 }
 

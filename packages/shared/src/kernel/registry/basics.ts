@@ -70,6 +70,14 @@ export interface Filters {
   due?: 'overdue' | 'today' | 'week' | 'none';
   /** Whether something unfinished stands in its way. */
   blocked?: boolean;
+  /**
+   * Whether it stands in a column for reviews, by the column's name.
+   *
+   * A question of its own, and not the ids of the columns that are called so
+   * today: a view holding those would leave out the reviews of every project
+   * made after it was saved.
+   */
+  in_review?: boolean;
   /** Touched by no person for at least this many days. A rule's own change does not count. */
   quiet?: number;
   /** In its present column for at least this many days. */

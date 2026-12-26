@@ -159,6 +159,12 @@ describe('draft_rule', () => {
     assert.equal(version.via, 'assistant', 'and the history says how it came about');
   });
 
+  it('asks whether something waits for a review, as yes or no', async () => {
+    const draft = (in_review: unknown) => tool(ada.token, 'draft_rule', { name: 'Reviews', project: open.key, when: 'commented', if: { in_review }, then: ['archive'] });
+    assert.match((await draft(true)).says, /only if it is in a review column/);
+    await assert.rejects(draft('yes'), /`in_review` is true or false/);
+  });
+
   it('says the sentence and the place of the switch in the language its owner reads the app in', async () => {
     await api(ada, '/api/me', { locale: 'de' }, 'PATCH');
     const answer = await tool(ada.token, 'draft_rule', { name: 'Hoch', project: open.key, when: 'created', then: [{ do: 'priority', to: 'high' }] });

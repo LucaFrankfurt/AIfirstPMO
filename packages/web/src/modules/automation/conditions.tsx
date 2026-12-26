@@ -25,11 +25,11 @@ const LISTS = ['state', 'group', 'priority', 'assignee', 'label', 'cycle', 'modu
 type ListKey = (typeof LISTS)[number];
 /** The ones that can be asked the other way round. */
 const NEGATED = new Set<ListKey>(['state', 'group', 'priority', 'assignee', 'label', 'cycle', 'module', 'reviewer', 'project']);
-const SINGLES = ['due', 'blocked', 'subtasks', 'waiting', 'quiet', 'text'] as const;
+const SINGLES = ['due', 'blocked', 'in_review', 'subtasks', 'waiting', 'quiet', 'text'] as const;
 type SingleKey = (typeof SINGLES)[number];
 
 const FRESH: Record<SingleKey, Filters> = {
-  due: { due: 'overdue' }, blocked: { blocked: true }, subtasks: { subtasks: 'none' }, waiting: { waiting: 3 }, quiet: { quiet: 14 }, text: { text: '' },
+  due: { due: 'overdue' }, blocked: { blocked: true }, in_review: { in_review: true }, subtasks: { subtasks: 'none' }, waiting: { waiting: 3 }, quiet: { quiet: 14 }, text: { text: '' },
 };
 
 export function Conditions({ value, projectId, onChange }: { value: Filters[]; projectId: string | null; onChange: (value: Filters[]) => void }) {
@@ -215,6 +215,13 @@ function SingleLine({ name, filters, onChange }: { name: SingleKey; filters: Fil
         <Select className="w-auto" aria-label={label} value={filters.blocked ? 'yes' : 'no'} onChange={(event) => onChange({ ...filters, blocked: event.target.value === 'yes' })}>
           <option value="yes">{t('rule.blockedYes')}</option>
           <option value="no">{t('rule.blockedNo')}</option>
+        </Select>
+      );
+    case 'in_review':
+      return (
+        <Select className="w-auto" aria-label={label} value={filters.in_review ? 'yes' : 'no'} onChange={(event) => onChange({ ...filters, in_review: event.target.value === 'yes' })}>
+          <option value="yes">{t('rule.inReviewYes')}</option>
+          <option value="no">{t('rule.inReviewNo')}</option>
         </Select>
       );
     case 'subtasks':

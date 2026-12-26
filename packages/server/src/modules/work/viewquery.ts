@@ -24,7 +24,8 @@
  * here, and a view read outside the app has both in it.
  *
  * A project that has been archived is put away, and work across the workspace
- * leaves its tasks out, as *All work* does. Naming the project still reads it.
+ * leaves its tasks out, as *All work* does. Naming the project still reads it,
+ * as the one the view belongs to or in its filters.
  *
  * **Every view is read by somebody.** `reader` is required, and it answers two
  * questions the filters cannot: which projects may be looked into, and whose
@@ -32,7 +33,7 @@
  * each caller because a caller can forget a filter.
  */
 import {
-  addDays, HORIZON_DAYS, isDoneGroup, labelApplies, viewFilter, waitOf,
+  addDays, HORIZON_DAYS, isDoneGroup, isReviewColumn, labelApplies, viewFilter, waitOf,
   type FieldKind, type Filters, type QueryVocabulary, type StateGroup, type Task, type ViewLookup,
 } from '@kolibri/shared';
 import { todayFor } from '../../kernel/i18n/i18n.ts';
@@ -111,6 +112,7 @@ export const readFilters = (raw: unknown): Filters => {
     ...(typeof parsed.text === 'string' ? { text: parsed.text } : {}),
     ...(typeof parsed.due === 'string' ? { due: parsed.due as Filters['due'] } : {}),
     ...(typeof parsed.blocked === 'boolean' ? { blocked: parsed.blocked } : {}),
+    ...(typeof parsed.in_review === 'boolean' ? { in_review: parsed.in_review } : {}),
     ...(parsed.subtasks === 'open' || parsed.subtasks === 'none' ? { subtasks: parsed.subtasks } : {}),
     ...daysOf(parsed),
   };
@@ -163,15 +165,15 @@ export function viewLookup(workspaceId: string, reader: string, filters: Filters
   const day = todayFor(reader);
   const once = <T>(make: () => T) => { let made: T | undefined; return () => (made ??= make()); };
   // A column that was deleted has no group on any device, so it has none here.
-  const groups = once(() => new Map(
-    all<Row>(`SELECT id, group_key FROM states WHERE workspace_id = ? AND deleted_at IS NULL`, workspaceId)
-      .map((row) => [String(row.id), row.group_key as StateGroup]),
+  const columns = once(() => new Map(
+    all<Row>(`SELECT id, name, group_key FROM states WHERE workspace_id = ? AND deleted_at IS NULL`, workspaceId)
+      .map((row) => [String(row.id), { name: String(row.name ?? ''), group_key: row.group_key as StateGroup }]),
   ));
   const unfinished = once(() => {
     const mine = new Set(opened(workspaceId, reader).map((row) => String(row.id)));
     return new Map(all<Row>(
       `SELECT id, project_id, parent_id, state_id FROM tasks WHERE workspace_id = ? AND deleted_at IS NULL AND archived = 0`, workspaceId,
-    ).filter((row) => mine.has(String(row.project_id)) && !isDoneGroup(groups().get(String(row.state_id))))
+    ).filter((row) => mine.has(String(row.project_id)) && !isDoneGroup(columns().get(String(row.state_id))?.group_key))
       .map((row) => [String(row.id), row]));
   });
   const blocked = once(() => new Set(
@@ -181,7 +183,8 @@ export function viewLookup(workspaceId: string, reader: string, filters: Filters
   ));
   const parents = once(() => new Set([...unfinished().values()].map((row) => String(row.parent_id ?? ''))));
   return {
-    groupOf: (stateId) => groups().get(stateId),
+    groupOf: (stateId) => columns().get(stateId)?.group_key,
+    inReview: (stateId) => isReviewColumn(columns().get(stateId)),
     day,
     horizon: addDays(day, HORIZON_DAYS),
     blocked: (taskId) => blocked().has(taskId),
@@ -230,7 +233,7 @@ export function tasksMatching(query: ViewQuery): Row[] {
   // not open neither reaches the result nor uses up a place in the limit.
   const projects = query.projectId
     ? [query.projectId].filter((id) => canSeeProject(reader, id))
-    : opened(workspaceId, reader).filter((row) => !row.archived).map((row) => String(row.id));
+    : opened(workspaceId, reader).filter((row) => !row.archived || filters.project?.includes(String(row.id))).map((row) => String(row.id));
   if (!projects.length) return [];
 
   // Lists go in as one JSON parameter: the statement stays the same however

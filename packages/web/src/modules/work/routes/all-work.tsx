@@ -18,7 +18,7 @@
  */
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { isWorkList, WORK_LISTS, workList, type Filters, type WorkList } from '@kolibri/shared';
+import { isWorkList, WORK_LISTS, workList, type WorkList } from '@kolibri/shared';
 import { Header } from '../../../kernel/design-system/chrome';
 import { today } from '../../../kernel/design-system/format';
 import { useMinute } from '../../../kernel/design-system/minute';
@@ -31,7 +31,7 @@ import { useMe, useSession } from '../../../kernel/identity/session';
 import { useT, type TranslationKey } from '../../../kernel/i18n/i18n';
 import { readQuery } from '../../../kernel/search/search-query';
 import { useFacetOptions, useVocabulary } from '../../../kernel/search/search-box';
-import { list, useQuery } from '../../../kernel/sync/store';
+import { useQuery } from '../../../kernel/sync/store';
 import { NewTaskButton, PhoneTools } from '../new-task';
 import { SelectionBar } from '../selection-bar';
 import { DEFAULT_VIEW, type ViewConfig } from '../task-parts';
@@ -74,9 +74,6 @@ export function AllWork() {
   const options = useFacetOptions();
   const vocabulary = useVocabulary();
 
-  const states = useQuery(() => list('state', (state) => state.workspace_id === workspaceId), [workspaceId]);
-  const filtersOf = (one: WorkList): Filters => workList(one, states);
-
   /**
    * What the address asks for, or nothing — with a project where a tile was
    * narrowed to one. Every one of these is a list of open work, so finished
@@ -90,7 +87,7 @@ export function AllWork() {
     if (!isWorkList(one) && !text && !project) return undefined;
     return {
       filters: {
-        ...(isWorkList(one) ? filtersOf(one) : text ? readQuery(text, options, vocabulary).filters : {}),
+        ...(isWorkList(one) ? workList(one) : text ? readQuery(text, options, vocabulary).filters : {}),
         ...(project ? { project: [project] } : {}),
       },
       showDone: false,
@@ -111,15 +108,15 @@ export function AllWork() {
   const all = useQuery(() => workOf(workspaceId), [workspaceId]);
   const visible = useVisibleTasks(all, view);
   const counts = useQuery(
-    () => Object.fromEntries(WORK_LISTS.map((one) => [one, visibleTasks(all, { ...START, filters: workList(one, states) }).length])),
-    [all, states, today(), minute],
+    () => Object.fromEntries(WORK_LISTS.map((one) => [one, visibleTasks(all, { ...START, filters: workList(one) }).length])),
+    [all, today(), minute],
   ) as Record<WorkList, number>;
   const open = useQuery(() => visibleTasks(all, START).length, [all]);
 
-  const active = WORK_LISTS.find((one) => asks(view.filters, filtersOf(one)));
+  const active = WORK_LISTS.find((one) => asks(view.filters, workList(one)));
   const strip = useTabStrip(active ?? 'all');
   const press = (one: WorkList | null) => {
-    setView({ ...view, filters: one ? filtersOf(one) : {}, showDone: false });
+    setView({ ...view, filters: one ? workList(one) : {}, showDone: false });
     setParams(one ? { list: one } : {}, { replace: true });
     selection.clear();
   };

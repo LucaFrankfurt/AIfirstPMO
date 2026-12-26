@@ -107,6 +107,7 @@ export const IF: Fields<Filters, never> = {
   text: 'Words the title or description holds',
   due: 'overdue, today, week or none',
   blocked: 'true or false',
+  in_review: 'true or false: whether its column is one for reviews, by the name of the column',
   quiet: 'Touched by no person for at least this many days',
   waiting: 'In its present column for at least this many days',
   subtasks: 'open or none',

@@ -78,6 +78,8 @@ export const fr: Phrases = {
   'if.due.none': 'elle n’a pas d’échéance',
   'if.blocked': 'quelque chose la bloque',
   'if.unblocked': 'rien ne la bloque',
+  'if.inReview': 'elle est dans une colonne de relecture',
+  'if.notInReview': 'elle n’est pas dans une colonne de relecture',
   'if.quiet': 'personne n’y a touché depuis {x} jours',
   'if.waiting': 'elle est dans sa colonne depuis {x} jours',
   'if.subtasks.open': 'elle a des sous-tâches ouvertes',

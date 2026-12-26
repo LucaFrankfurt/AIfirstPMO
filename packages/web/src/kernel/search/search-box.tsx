@@ -28,7 +28,7 @@ import {
   applySuggestion, suggest,
   type FacetKind, type FacetOption,
 } from './search-query';
-import { coversProject, labelApplies, type QueryError, type QueryVocabulary } from '@kolibri/shared';
+import { coversProject, fold, labelApplies, type QueryError, type QueryVocabulary } from '@kolibri/shared';
 
 export const FACET_LABEL: Record<FacetKind, TranslationKey> = {
   person: 'search.facetPerson', label: 'search.facetLabel', project: 'search.facetProject',
@@ -91,7 +91,9 @@ export function useFacetOptions(projectId?: string | null): FacetOption[] {
     const byName = new Map<string, FacetOption>();
     const add = (option: FacetOption) => {
       if (!option.name.trim()) return;
-      const key = `${option.kind}:${option.name.toLowerCase()}`;
+      // Folded, as everything that reads a name does: "Café" and "Cafe" are one
+      // word here, and two chips would have been a choice nobody could keep.
+      const key = `${option.kind}:${fold(option.name)}`;
       const existing = byName.get(key);
       if (existing) existing.ids.push(...option.ids);
       else byName.set(key, option);

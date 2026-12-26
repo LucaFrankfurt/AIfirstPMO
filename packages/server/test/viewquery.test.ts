@@ -19,7 +19,7 @@ import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import { after, before, describe, it } from 'node:test';
 import {
-  addDays, fieldMatches, HORIZON_DAYS, matchesTerms, parseTerms, passesFilters, todayIn,
+  addDays, fieldMatches, HORIZON_DAYS, isReviewColumn, matchesTerms, parseTerms, passesFilters, todayIn,
   type FieldKind, type Filters, type StateGroup, type Task,
 } from '@kolibri/shared';
 
@@ -120,7 +120,9 @@ before(() => tx(() => {
 
   for (const project of [...OPEN, 'p-closed']) {
     for (const group of GROUPS) {
-      insert('states', { id: `s-${group}-${project}`, workspace_id: 'w', project_id: project, name: group, group_key: group });
+      // Two of the three projects have a column for reviews, and call it something of their own.
+      const name = group === 'started' && project !== 'p-site' ? { 'p-shop': 'In Review', 'p-closed': 'Abnahme' }[project]! : group;
+      insert('states', { id: `s-${group}-${project}`, workspace_id: 'w', project_id: project, name, group_key: group });
     }
     // A column somebody deleted with tasks still in it.
     insert('states', {
@@ -175,11 +177,14 @@ const ids = (rows: { id?: unknown }[]): string[] => rows.map((row) => String(row
 /** The rows a device would show: everything it holds, asked one task at a time. */
 function onTheScreen(filters: Filters, includeDone: boolean, projectId: string | null): string[] {
   const live = <T extends Record<string, any>>(table: string): T[] => all<T>(`SELECT * FROM ${table} WHERE deleted_at IS NULL`);
-  const groups = new Map(live('states').map((row) => [String(row.id), row.group_key as StateGroup]));
+  const columns = new Map(live('states').map((row) => [String(row.id), row as { name: string; group_key: StateGroup }]));
+  const groups = new Map([...columns].map(([id, row]) => [id, row.group_key]));
   const kinds = new Map(live('custom_fields').map((row) => [String(row.id), row.kind as FieldKind]));
   const answers = new Map(live('field_values').map((row) => [`${row.task_id}.${row.field_id}`, row.value as string | null]));
   const day = today();
-  const at = { groupOf: (id: string) => groups.get(id), day, horizon: addDays(day, HORIZON_DAYS) };
+  const at = {
+    groupOf: (id: string) => groups.get(id), inReview: (id: string) => isReviewColumn(columns.get(id)), day, horizon: addDays(day, HORIZON_DAYS),
+  };
   const terms = parseTerms(filters.text ?? '');
   return ids(live('tasks')
     .map((row) => serialize('task', row) as unknown as Task)
@@ -216,6 +221,7 @@ function somebodysFilter({ chance, pick, some }: ReturnType<typeof seeded>): Fil
   if (chance(0.15)) filters.created_by = some(['u-ada', 'u-lin', 'u-far', ''], 2);
   if (chance(0.1)) filters.quiet = pick([3, 14]);
   if (chance(0.1)) filters.waiting = pick([3, 14]);
+  if (chance(0.1)) filters.in_review = chance(0.5);
   if (Object.keys(not).length) filters.not = not;
   if (chance(0.2)) filters.due = pick(['overdue', 'today', 'week', 'none']);
   if (chance(0.15)) filters.text = pick(['prufen', '-entwurf', '"design review"', 'des rev', 'late', 'T-1', 'late -invoice']);
@@ -254,7 +260,7 @@ describe('a view on the server and on the screen', () => {
       { state: ['s-started-p-site'] }, { group: ['started'] }, { priority: ['urgent'] }, { assignee: ['u-ada'] },
       { label: ['l-bug'] }, { cycle: ['c-1'] }, { cycle: [''] }, { module: ['m-1'] }, { project: ['p-shop'] },
       { created_by: ['u-ada'] }, { created_by: [''] }, { reviewer: ['u-ada'] }, { reviewer: [''] }, { not: { reviewer: [''] } },
-      { quiet: 14 }, { waiting: 3 }, { due: 'overdue' }, { due: 'today' }, { due: 'week' }, { due: 'none' }, { text: 'late' }, { text: '-late' },
+      { in_review: true }, { in_review: false }, { quiet: 14 }, { waiting: 3 }, { due: 'overdue' }, { due: 'today' }, { due: 'week' }, { due: 'none' }, { text: 'late' }, { text: '-late' },
       ...Object.keys(KINDS).filter((field) => field !== 'f-gone').map((field) => ({ field: { [field]: ['*'] } })),
       { not: { group: ['started'] } }, { not: { cycle: [''] } }, { not: { assignee: ['u-ada'] } },
     ];
@@ -276,10 +282,10 @@ describe('a view on the server and on the screen', () => {
     assert.deepEqual(one.assignee, ['u-ada'], 'one answer written without its brackets is still that answer');
     assert.deepEqual(one.not?.label, ['l-bug']);
     // Dropped, each of these made a shared link show more than the view does.
-    const asked = { blocked: false, quiet: 14, waiting: 3, subtasks: 'open' };
+    const asked = { blocked: false, in_review: true, quiet: 14, waiting: 3, subtasks: 'open' };
     const { not: _not, field: _field, ...kept } = readFilters(JSON.stringify(asked));
     assert.deepEqual(kept, asked);
-    assert.deepEqual(readFilters('{"blocked":"yes","quiet":"soon","waiting":-1,"subtasks":7}'), { not: {}, field: {} });
+    assert.deepEqual(readFilters('{"blocked":"yes","in_review":1,"quiet":"soon","waiting":-1,"subtasks":7}'), { not: {}, field: {} });
   });
 });
 
@@ -303,6 +309,7 @@ describe('who is reading', () => {
     try {
       assert.ok(!ids(read('u-ada')).includes(id));
       assert.ok(ids(read('u-ada', { projectId: 'p-days' })).includes(id));
+      assert.ok(ids(read('u-ada', { filters: { project: ['p-days'] } })).includes(id), 'a filter names it too');
     } finally {
       run(`UPDATE projects SET archived = 0 WHERE id = 'p-days'`);
     }

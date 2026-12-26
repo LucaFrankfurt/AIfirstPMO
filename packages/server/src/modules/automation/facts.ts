@@ -7,7 +7,7 @@
  * from the run is worse than none.
  */
 import {
-  fieldValueId, HORIZON_DAYS, addDays, refsOf, relocate, sameName, widen,
+  fieldValueId, HORIZON_DAYS, addDays, isReviewColumn, refsOf, relocate, sameName, widen,
   type FieldKind, type Filters, type NameOf, type PlanContext, type Recipient, type RefKind, type RuleDefinition, type Scoped, type StateGroup, type Task, type ViewLookup,
 } from '@kolibri/shared';
 import { createHash } from 'node:crypto';
@@ -25,15 +25,17 @@ export const taskOf = (row: Row): Task => serialize('task', row) as unknown as T
 /** The filters' questions, answered out of the database for whoever's day this is. */
 export function lookup(whose: string, now = Date.now()): ViewLookup {
   const day = todayFor(whose, now);
-  const groups = new Map<string, StateGroup | undefined>();
+  const columns = new Map<string, Row | undefined>();
+  const column = (id: string): Row | undefined => {
+    if (!columns.has(id)) columns.set(id, get<Row>(`SELECT name, group_key FROM states WHERE id = ?`, id));
+    return columns.get(id);
+  };
   return {
     day,
     horizon: addDays(day, HORIZON_DAYS),
     now,
-    groupOf: (stateId) => {
-      if (!groups.has(stateId)) groups.set(stateId, get<Row>(`SELECT group_key FROM states WHERE id = ?`, stateId)?.group_key as StateGroup | undefined);
-      return groups.get(stateId);
-    },
+    groupOf: (stateId) => column(stateId)?.group_key as StateGroup | undefined,
+    inReview: (stateId) => isReviewColumn(column(stateId) as Parameters<typeof isReviewColumn>[0]),
     kindOf: (fieldId) => get<Row>(`SELECT kind FROM custom_fields WHERE id = ? AND deleted_at IS NULL`, fieldId)?.kind as FieldKind | undefined,
     answerTo: (taskId, fieldId) => get<Row>(
       `SELECT value FROM field_values WHERE id = ? AND deleted_at IS NULL`, fieldValueId(taskId, fieldId),

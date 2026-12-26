@@ -58,14 +58,9 @@ export function workOf(workspaceId: string, projectId?: string | null): Task[] {
     && (projectId ? task.project_id === projectId : !byId('project', task.project_id)?.archived));
 }
 
-/** The columns a ready list looks at — all of them, so the filter it makes can be written down by name. */
-const columns = (workspaceId: string) => list('state', (state) => state.workspace_id === workspaceId);
-
-export const filtersOf = (one: WorkList, workspaceId: string) => workList(one, columns(workspaceId));
-
 /** One ready list, in the order a tile shows it and an assistant is answered. */
 export function workListTasks(one: WorkList, workspaceId: string, projectId?: string | null): Task[] {
-  return visibleTasks(workOf(workspaceId, projectId), { filters: filtersOf(one, workspaceId), showDone: false, orderBy: 'quiet' })
+  return visibleTasks(workOf(workspaceId, projectId), { filters: workList(one), showDone: false, orderBy: 'quiet' })
     .sort(one === 'overdue' ? byDueDate : byUntouched);
 }
 

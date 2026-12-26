@@ -268,6 +268,15 @@ describe('a rule for every project', () => {
     const name = get<any>(`SELECT name FROM states WHERE id = ?`, read(mine.id).state_id).name;
     assert.equal(name, 'In Review');
   });
+
+  it('asks about a review by what each project calls the column for it, also in one made later', async () => {
+    await rule(null, { when: { on: 'commented' }, if: [{ in_review: true }], then: low });
+    const later = await project();
+    await api(ada, `/api/states/${later.states['In Review']}`, { name: 'Zur Abnahme' }, 'PATCH');
+    const [asked, begun] = [await task(later, { state_id: later.states['In Review'] }), await task(later, { state_id: later.states['In Progress'] })];
+    for (const one of [asked, begun]) await api(lin, `/api/workspaces/${place.ws}/comments`, { task_id: one.id, body: 'Seen' });
+    assert.deepEqual([read(asked.id).priority, read(begun.id).priority], ['low', 'none']);
+  });
 });
 
 describe('odd ends', () => {

@@ -176,6 +176,8 @@ describe('a rule in words', () => {
     assert.deepEqual(only('en', { reviewer: ['', 'u1'] }), ['nobody is asked to review it or Ada is asked to review it']);
     assert.deepEqual(only('de', { reviewer: [''], not: { reviewer: ['u1'] } }), ['niemand sie prüfen soll', 'Ada sie nicht prüfen soll']);
     assert.deepEqual(only('fr', { not: { reviewer: [''] } }), ['quelqu’un doit la relire']);
+    assert.deepEqual(only('en', { in_review: true }), ['it is in a review column']);
+    assert.deepEqual(only('de', { in_review: false }), ['sie in keiner Spalte zur Prüfung steht']);
   });
 
   it('says what a call has to hold, and that the rule finishes what it filed', () => {
@@ -246,7 +248,7 @@ describe('what arrives as a rule', () => {
   // the door below would be refused, which is the better of the two mistakes.
   const filters: Required<Omit<RuleDefinition['if'][number], never>> = {
     state: ['s1'], group: ['started'], priority: ['low'], assignee: [''], label: ['l1'], cycle: ['c'], module: ['m'], project: ['p1'], created_by: ['u1'], reviewer: ['u1'],
-    field: { f1: ['*'] }, text: 'till', due: 'overdue', blocked: false, quiet: 14, waiting: 3, subtasks: 'none',
+    field: { f1: ['*'] }, text: 'till', due: 'overdue', blocked: false, in_review: false, quiet: 14, waiting: 3, subtasks: 'none',
     not: { state: ['s1'], group: ['started'], priority: ['low'], assignee: ['u1'], label: ['l1'], cycle: ['c'], module: ['m'], project: ['p1'], reviewer: ['u1'] },
   };
 
@@ -266,7 +268,7 @@ describe('what arrives as a rule', () => {
       [{ ...base, when: { on: 'changed', field: 'priority', to: 'urgent' } }, 'when.to'], [{ ...base, when: { on: 'entered', groups: { length: 1 } } }, 'when.groups'],
       [{ ...base, when: { on: 'entered', states: [1] } }, 'when.states.0'], [{ ...base, when: { on: 'due', days: '3' } }, 'when.days'],
       [{ ...base, if: {} }, 'if'], [{ ...base, if: [{ label: 'x' }] }, 'if.0.label'], [{ ...base, if: [{ colour: ['blue'] }] }, 'if.0.colour'],
-      [{ ...base, if: [{ not: { due: ['today'] } }] }, 'if.0.not.due'], [{ ...base, if: [{ blocked: 'yes' }] }, 'if.0.blocked'],
+      [{ ...base, if: [{ not: { due: ['today'] } }] }, 'if.0.not.due'], [{ ...base, if: [{ blocked: 'yes' }] }, 'if.0.blocked'], [{ ...base, if: [{ in_review: 'yes' }] }, 'if.0.in_review'],
       [{ ...base, then: 'archive' }, 'then'], [{ ...base, then: [{ do: 'fly' }] }, 'then.0.do'], [{ ...base, then: [{ do: 'tell', who: 'me', text: 'x' }] }, 'then.0.who'],
       [{ ...base, then: [{ do: 'set', patch: [] }] }, 'then.0.patch'],
     ];

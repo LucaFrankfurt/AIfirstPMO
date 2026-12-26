@@ -64,6 +64,7 @@ of those filed a ticket per pause.
 The task list's own filters, read by the task list's own function: a rule and a saved view that both
 say "urgent, and nobody on it" mean one thing. Inside one alternative everything has to hold; there may
 be several alternatives, and any one of them is enough. Leave it out and the rule counts for every task.
+What such a filter can ask is in [query.md](./query.md).
 
 Conditions are asked of a task, so a rule about a page or another area's moment has none; which calls a
 rule is for is said in its *when*.

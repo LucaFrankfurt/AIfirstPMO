@@ -78,6 +78,8 @@ export const de: Phrases = {
   'if.due.none': 'sie kein Fälligkeitsdatum hat',
   'if.blocked': 'etwas sie blockiert',
   'if.unblocked': 'nichts sie blockiert',
+  'if.inReview': 'sie in einer Spalte zur Prüfung steht',
+  'if.notInReview': 'sie in keiner Spalte zur Prüfung steht',
   'if.quiet': 'sie seit {x} Tagen niemand angefasst hat',
   'if.waiting': 'sie seit {x} Tagen in ihrer Spalte liegt',
   'if.subtasks.open': 'sie offene Teilaufgaben hat',

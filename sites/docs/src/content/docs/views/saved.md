@@ -19,6 +19,7 @@ appears in the project's header beside the others.
 | *Ready to pick up* | `state = Todo AND assignee = none` |
 | *Stuck* | `is: started AND quiet > 14` |
 | *Held up* | `blocked = yes` |
+| *Waiting for review* | `is: review` |
 | *This week* | `due = week AND is: open` |
 | *Needs an estimate* | Everything in the cycle with no estimate — the pre-planning check |
 

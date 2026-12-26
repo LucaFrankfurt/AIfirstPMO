@@ -48,10 +48,12 @@ export interface FilterLookup {
   now?: number;
   /**
    * What only the neighbours of a task can answer. A caller that cannot look
-   * leaves them out, and then the two filters that ask match nothing: "I do
-   * not know" is not "no".
+   * leaves them out, and then the filters that ask match nothing: "I do not
+   * know" is not "no".
    */
   blocked?: (taskId: string) => boolean;
+  /** Whether a column is the one work stands in to be looked at. Its name says so and nothing else does — see `isReviewColumn`. */
+  inReview?: (stateId: string) => boolean;
   openSubtasks?: (taskId: string) => boolean;
 }
 
@@ -126,6 +128,7 @@ export function passesFilters(task: Task, filters: Filters, at: FilterLookup): b
   if (filters.quiet && daysSince(task.touched_at ?? task.updated_at, at.now) < filters.quiet) return false;
   if (filters.waiting && daysSince(task.state_since, at.now) < filters.waiting) return false;
   if (filters.blocked !== undefined && at.blocked?.(task.id) !== filters.blocked) return false;
+  if (filters.in_review !== undefined && at.inReview?.(task.state_id) !== filters.in_review) return false;
   if (filters.subtasks && at.openSubtasks?.(task.id) !== (filters.subtasks === 'open')) return false;
 
   return true;

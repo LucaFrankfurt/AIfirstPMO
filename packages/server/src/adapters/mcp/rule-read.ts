@@ -187,7 +187,9 @@ function readIf(read: Reader, given: unknown, at: Place): Filters[] {
     for (const key of ['quiet', 'waiting']) {
       if (filters[key] !== undefined && !(Number.isInteger(filters[key]) && filters[key] > 0)) read.no('if', `\`${key}\` has to be a whole number of days`);
     }
-    if (filters.blocked !== undefined && typeof filters.blocked !== 'boolean') read.no('if', '`blocked` is true or false');
+    for (const key of ['blocked', 'in_review']) {
+      if (filters[key] !== undefined && typeof filters[key] !== 'boolean') read.no('if', `\`${key}\` is true or false`);
+    }
     return [remapFilters(filters as Filters, (kind, id) => read.find('if', kind, id, at.projectId)).value];
   });
 }

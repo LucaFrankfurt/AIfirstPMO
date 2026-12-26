@@ -87,6 +87,8 @@ export const en = {
   'if.due.none': 'it has no due date',
   'if.blocked': 'something blocks it',
   'if.unblocked': 'nothing blocks it',
+  'if.inReview': 'it is in a review column',
+  'if.notInReview': 'it is not in a review column',
   'if.quiet': 'nobody has touched it for {x} days',
   'if.waiting': 'it has been in its column for {x} days',
   'if.subtasks.open': 'it has open sub-tasks',

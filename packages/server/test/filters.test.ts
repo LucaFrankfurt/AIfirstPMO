@@ -24,6 +24,7 @@ const at: FilterLookup = {
   groupOf: (id) => GROUPS[id],
   day: '2026-03-10',
   horizon: '2026-03-17',
+  inReview: (id) => id === 's-doing',
 };
 
 const task = (): Task => ({
@@ -87,6 +88,15 @@ describe('what a filter asks of a task', () => {
     assert.equal(passes({ reviewer: [''] }, { reviewer_id: 'u-ada' }), false);
     assert.equal(passes({ not: { reviewer: ['u-ada'] } }, { reviewer_id: 'u-ada' }), false);
     assert.equal(passes({ not: { reviewer: [''] } }), false);
+  });
+
+  it('asks the column whether it is one for reviews, and does not guess where nobody can say', () => {
+    assert.equal(passes({ in_review: true }, { state_id: 's-doing' }), true);
+    assert.equal(passes({ in_review: true }), false);
+    assert.equal(passes({ in_review: false }), true);
+    assert.equal(passes({ in_review: false }, { state_id: 's-doing' }), false);
+    const { inReview: _nobody, ...blind } = at;
+    for (const in_review of [true, false]) assert.equal(passesFilters(task(), { in_review }, blind), false);
   });
 
   /*

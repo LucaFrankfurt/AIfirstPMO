@@ -129,7 +129,7 @@ class Reader {
       else if (key === 'due') out[key] = this.word(entry, ['overdue', 'today', 'week', 'none'], where);
       else if (key === 'subtasks') out[key] = this.word(entry, ['open', 'none'], where);
       else if (key === 'quiet' || key === 'waiting') out[key] = this.whole(entry, where);
-      else if (key === 'blocked' && typeof entry === 'boolean') out[key] = entry;
+      else if ((key === 'blocked' || key === 'in_review') && typeof entry === 'boolean') out[key] = entry;
       else throw new Wrong(where);
     }
     return out as Filters;

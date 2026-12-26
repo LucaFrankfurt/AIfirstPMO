@@ -365,6 +365,10 @@ export function ViewControls({
       id: `blocked-${blocked}`, label: t(blocked ? 'view.blockedYes' : 'view.blockedNo'),
       selected: view.filters.blocked === blocked, onSelect: () => choose('blocked', blocked), keepOpen: true,
     }))),
+    drawer('f-review', t('work.review'), [true, false].map((review) => ({
+      id: `review-${review}`, label: t(review ? 'view.inReviewYes' : 'view.inReviewNo'),
+      selected: view.filters.in_review === review, onSelect: () => choose('in_review', review), keepOpen: true,
+    }))),
     drawer('f-quiet', t('view.quiet'), spans('quiet')),
     drawer('f-waiting', t('view.waiting'), spans('waiting')),
     drawer('f-subtasks', t('task.subtasks'), (['open', 'none'] as const).map((which) => ({

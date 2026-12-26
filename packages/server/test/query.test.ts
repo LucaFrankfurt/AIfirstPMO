@@ -14,7 +14,7 @@
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { countFilters, matchesTerms, parseQuery, parseTerms, printQuery, type QueryVocabulary } from '@kolibri/shared';
+import { countFilters, matchesTerms, parseQuery, parseTerms, printQuery, termsKey, type Filters, type QueryVocabulary } from '@kolibri/shared';
 
 const vocabulary: QueryVocabulary = {
   meId: 'u-me',
@@ -85,7 +85,8 @@ describe('what a query can ask', () => {
 
   it('reads `is:` as a state group, in the words people use', () => {
     assert.deepEqual(parse('is: done').filters.group, ['completed']);
-    assert.deepEqual(parse('is: open').filters.group, ['unstarted']);
+    assert.deepEqual(parse('is: open').filters.group, ['backlog', 'unstarted', 'started'], 'what nobody has finished, begun or not');
+    assert.deepEqual(parse('is != open').filters.not?.group, ['backlog', 'unstarted', 'started']);
     assert.deepEqual(parse('is != done').filters.not?.group, ['completed']);
   });
 
@@ -93,6 +94,7 @@ describe('what a query can ask', () => {
     assert.equal(parse('due = overdue').filters.due, 'overdue');
     assert.equal(parse('due < today').filters.due, 'overdue');
     assert.equal(parse('due <= 7d').filters.due, 'week');
+    assert.equal(parse('due in (today)').filters.due, 'today', 'a list of one is one answer');
     assert.equal(parse('due = none').filters.due, 'none');
   });
 
@@ -101,6 +103,9 @@ describe('what a query can ask', () => {
     assert.equal(parse('blocked: no').filters.blocked, false);
     assert.equal(parse('is: blocked').filters.blocked, true, 'which is how people ask for it');
     assert.equal(parse('is != blocked').filters.blocked, false);
+    assert.equal(parse('in_review = yes').filters.in_review, true);
+    assert.equal(parse('in_review: no').filters.in_review, false);
+    assert.deepEqual(parse('is: review').filters, { in_review: true });
     // Elapsed time: past fourteen days and at least fourteen days part ways for
     // an instant, and both are the fourteen whole days the filter counts.
     for (const said of ['quiet > 14', 'quiet >= 14', 'quiet: 14', 'untouched > 14d', 'quiet > 2w']) {
@@ -137,11 +142,32 @@ describe('what a query can ask', () => {
     assert.equal(parse('rechnung "design review" -entwurf').filters.text, 'rechnung "design review" -entwurf');
   });
 
+  it('keeps the minus with the phrase it is in front of', () => {
+    // Apart, the minus is nothing and the phrase is what the list then shows.
+    assert.equal(parse('rechnung -"design review"').filters.text, 'rechnung -"design review"');
+    assert.equal(parse('title ~ -"design review"').filters.text, '-"design review"');
+  });
+
+  it('adds what a clause searches for to the words around it', () => {
+    assert.equal(parse('rechnung title ~ entwurf').filters.text, 'rechnung entwurf');
+  });
+
+  it('takes an apostrophe for a letter of the word it stands in', () => {
+    for (const word of ["l'équipe", "aujourd'hui", "it's", "Anna's"]) assert.equal(parse(word).filters.text, word);
+    assert.equal(parse("'l'équipe de vente'").filters.text, `"l'équipe de vente"`, 'and at the start of one it still quotes');
+    assert.deepEqual(parse("state='In Progress'").filters.state, ['s-doing']);
+  });
+
   it('lets a quoted word be a word rather than a connector', () => {
     // `and` joins clauses; `"and"` is something somebody is looking for. The
     // check could not tell them apart and ate the second one.
     assert.equal(parse('"and"').filters.text, '"and"');
     assert.equal(parse('salt and pepper').filters.text, 'salt pepper');
+  });
+
+  it('takes an exclamation mark for a mark of the word it ends', () => {
+    for (const text of ['wow!', '!', 'Achtung! Baustelle', '!!! a !b']) assert.deepEqual(parse(text), { filters: { text }, errors: [] });
+    assert.deepEqual(parse('Achtung! state!=Done').filters, { text: 'Achtung!', not: { state: ['s-done'] } });
   });
 
   it('does not need spaces around the operator', () => {
@@ -230,6 +256,30 @@ describe('what it refuses, and how', () => {
     assert.deepEqual(wrong('blocked = maybe'), ['yesNo']);
     assert.deepEqual(wrong('subtasks = 3'), ['subtasks']);
     assert.deepEqual(wrong('created_by != me'), ['exclude']);
+    assert.deepEqual(wrong('in_review = me'), ['yesNo']);
+  });
+
+  it('refuses a question it would answer with the opposite, or with half of it', () => {
+    const wrong = (text: string) => {
+      const { filters, errors } = parse(text);
+      assert.deepEqual(filters, {}, `${text} asked something all the same`);
+      assert.equal(errors.length, 1, text);
+      return [errors[0].code, errors[0].vars.like];
+    };
+    assert.deepEqual(wrong('due != none'), ['exclude', 'due = overdue']);
+    assert.deepEqual(wrong('due not in (overdue)'), ['exclude', 'due = overdue']);
+    assert.deepEqual(wrong('due in (overdue, today)'), ['single', undefined]);
+    assert.deepEqual(wrong('due > today'), ['compare', 'due = today']);
+    assert.deepEqual(wrong('due <= today'), ['compare', 'due = today'], 'which would be the late ones too');
+    assert.deepEqual(wrong('priority >= high'), ['compare', 'priority in (urgent, high)']);
+    assert.deepEqual(wrong('state < Done'), ['compare', 'state = Done']);
+    assert.deepEqual(wrong('label ~ design'), ['compare', 'label = design']);
+    assert.deepEqual(wrong('title != Entwurf'), ['minus', '-Entwurf']);
+    assert.deepEqual(wrong('title != "design review"'), ['minus', '-"design review"']);
+    assert.deepEqual(wrong('title in (a, b)'), ['single', undefined], 'two words are both, and `in` is either');
+    assert.match(parse('priority >= high').errors[0].message, /^`priority` does not go with `>=` — name .* `priority in \(urgent, high\)`$/);
+    // A minus belongs to the search. In front of a name it is part of the name.
+    assert.deepEqual(parse('label = -"design"').errors.map((error) => error.vars.value), ['-design']);
   });
 
   it('notices a clause with nothing after the operator', () => {
@@ -279,6 +329,8 @@ describe('printing one back', () => {
       'created_by in (me, none) AND blocked = yes AND quiet > 14 AND waiting > 3 AND subtasks = none',
     );
     round('blocked = no AND created_by = "Ada Lovelace"');
+    assert.equal(round('is: open AND is: review'), 'group = open AND in_review = yes');
+    round('in_review = no AND is != open');
   });
 
   it('survives it with a search in it, quotes and minus and all', () => {
@@ -290,6 +342,24 @@ describe('printing one back', () => {
     assert.equal(round('state != Done AND "design review"'), 'state != Done AND "design review"');
     assert.equal(round('assignee = me AND WEB-12'), 'assignee = me AND WEB-12');
     round('"and"');
+    assert.equal(round('"salt and pepper" -"to do"'), '"salt and pepper" -"to do"', 'an `and` inside a phrase is in no danger');
+    round("l'équipe AND state = Todo");
+  });
+
+  it('gives back words that look like a filter as the words they are', () => {
+    // Saved before there was a filter called `waiting`, or stored by a screen
+    // that only knew text. Read as a clause they would be an error, and the
+    // list would show everything.
+    for (const text of ['Waiting : customer', 'Stage = prod', 'due : friday', 'priorty : high', 'blocked in ( review )', 'login "waiting" > 3']) {
+      const printed = printQuery({ text }, vocabulary);
+      const again = parse(printed);
+      assert.deepEqual(again.errors, [], printed);
+      assert.deepEqual(Object.keys(again.filters), ['text'], printed);
+      assert.equal(termsKey(parseTerms(again.filters.text!)).replace(/\*/g, ''), termsKey(parseTerms(text)).replace(/\*/g, ''), printed);
+      assert.equal(printQuery(again.filters, vocabulary), printed, 'and settles there');
+    }
+    assert.equal(printQuery({ text: 'Waiting : customer' }, vocabulary), 'Waiting ":" customer');
+    assert.equal(parse('Waiting ":" customer').filters.text, 'Waiting : customer', 'nothing about the stored words has changed');
   });
 
   it('does not hand a connector back to the parser as a join', () => {
@@ -350,6 +420,7 @@ describe('the text a filter searches for', () => {
   it('does not need the words adjacent, or in order', () => {
     assert.ok(finds('marketing dark', TASK));
     assert.ok(finds('des rev', 'WEB-4 Design review'));
+    assert.ok(finds("l'équip", "WEB-5 Planning de l'équipe"), 'and a word is found before it is complete, apostrophe or not');
   });
 
   it('does need them adjacent and in order when they are quoted', () => {
@@ -485,5 +556,63 @@ describe('printing a name two rows answer to', () => {
 
   it('round-trips a mixture', () => {
     assert.deepEqual(back({ cycle: ['c-web', 'c-old'] }).cycle, ['c-web', 'c-old']);
+  });
+});
+
+/**
+ * A name that is something else as well.
+ *
+ * What a menu ticks is printed into the box and read back out of it a moment
+ * later, so a name that comes back as another row, or as a word of the language
+ * itself, turned the filter into a different one under the reader's hands.
+ */
+describe('a name that also means something else', () => {
+  const words: QueryVocabulary = {
+    meId: 'u-ada',
+    // "Website" got the key WEB when it was made; "Web" came later.
+    projects: [{ id: 'p-website', key: 'WEB', name: 'Website' }, { id: 'p-web', key: 'WB2', name: 'Web' }],
+    labels: [{ id: 'l-none', name: 'None' }, { id: 'l-bug', name: 'Bug' }, { id: 'l-mark', name: ',' }, { id: 'l-both', name: `5" 'wide'` }],
+    people: [
+      { id: 'u-ada', name: 'Ada', email: 'ada@example.com' }, { id: 'u-me', name: 'Me', email: 'me@example.com' },
+      { id: 'u-jo', name: 'José', email: 'jo@example.com' }, { id: 'u-jose', name: 'Jose', email: 'jose@example.com' },
+    ],
+  };
+  const there = (filters: Filters, printed: string) => {
+    assert.equal(printQuery(filters, words), printed);
+    const back = parseQuery(printed, words);
+    assert.deepEqual(back.errors, [], printed);
+    assert.deepEqual(back.filters, filters, printed);
+  };
+
+  it('comes back as what was ticked', () => {
+    there({ project: ['p-web'] }, 'project = Web');
+    there({ project: ['p-website'] }, 'project = Website');
+    there({ label: ['l-none'] }, 'label = "None"');
+    there({ label: [''] }, 'label = none');
+    there({ label: ['l-none', '', 'l-mark'] }, 'label in ("None", none, ",")');
+    there({ assignee: ['u-me'] }, 'assignee = "Me"');
+    there({ assignee: ['u-ada'] }, 'assignee = me');
+    there({ label: ['l-both'] }, 'label = l-both');
+  });
+
+  it('is told apart by an address or a key where two rows are called the same', () => {
+    there({ assignee: ['u-jose'] }, 'assignee = jose@example.com');
+    there({ assignee: ['u-jo', 'u-jose'] }, 'assignee = "José"');
+    const twins = { projects: [{ id: 'p-a', key: 'CAF', name: 'Café' }, { id: 'p-b', key: 'CAF2', name: 'Cafe' }] };
+    assert.equal(printQuery({ project: ['p-b'] }, twins), 'project = CAF2');
+    assert.deepEqual(parseQuery('project = CAF2', twins).filters.project, ['p-b']);
+  });
+
+  it('is the row spelt exactly like that, and otherwise the name', () => {
+    const asked = (text: string) => parseQuery(text, words).filters.project;
+    assert.deepEqual(asked('project = WEB'), ['p-website'], 'the key, as it is written');
+    assert.deepEqual(asked('project = Web'), ['p-web']);
+    assert.deepEqual(asked('project = web'), ['p-web']);
+    assert.deepEqual(asked('project = wb2'), ['p-web']);
+  });
+
+  it('is the word of the language in quotes too, where nothing is called that', () => {
+    assert.deepEqual(parseQuery('assignee = "none"', words).filters.assignee, ['']);
+    assert.deepEqual(parseQuery('assignee = "me"', { ...words, people: [] }).filters.assignee, ['u-ada']);
   });
 });

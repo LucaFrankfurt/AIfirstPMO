@@ -21,7 +21,7 @@ is: open AND cycle = none
 | Field | Also spelled | Values |
 |---|---|---|
 | `state` | `status` | A state's name |
-| `is` | `group` | `backlog` `unstarted` `started` `completed` `cancelled`, or `done` / `open` |
+| `is` | `group` | `backlog` `unstarted` `started` `completed` `cancelled`, or `done` / `open`. `open` is everything nobody has finished: the first three |
 | `priority` | `p` | `urgent` `high` `medium` `low` `none` |
 | `assignee` | `assigned` | A name, an email address, or `me` |
 | `reviewer` | | Whoever is asked to look at it: a name, an email address, or `me` |
@@ -31,7 +31,8 @@ is: open AND cycle = none
 | `module` | `milestone` | A module's name |
 | `project` | | A key or a name |
 | `due` | | `overdue` `today` `week` `none` |
-| `blocked` | | `yes` or `no`: whether something unfinished stands in front of it |
+| `blocked` | | `yes` or `no`: whether something unfinished stands in front of it. `is: blocked` works too |
+| `in_review` | | `yes` or `no`: whether it is in a column for reviews, by the column's name. `is: review` works too |
 | `quiet` | `untouched` | Whole days since somebody last touched it: `quiet > 14` |
 | `waiting` | | Whole days in the column it is in: `waiting > 3` |
 | `subtasks` | | `open` or `none`: whether a part of it is still open |
@@ -42,11 +43,14 @@ is: open AND cycle = none
 | | |
 |---|---|
 | `=` `:` | is |
-| `!=` | is not |
+| `!=` | is not. For `created_by`, `due` and `text` it is refused; a word is left out with a minus, `-draft` |
 | `in (a, b)` | is one of |
 | `not in (a, b)` | is none of |
 | `~` | contains — text only |
 | `>` | at least so many whole days — `quiet` and `waiting` only |
+
+An operator a filter does not take is an error that says what to write instead: `priority >= high`
+answers with `priority in (urgent, high)`.
 
 ## Joining clauses
 
@@ -55,7 +59,11 @@ Clauses join with `AND`, and **writing it is optional**: `state = Todo priority 
 A **bare word with no operator is a text search**, which is what somebody typing into a filter
 box means nine times in ten.
 
-`none` — or `empty`, or `nobody` — is the empty answer. `assignee = none` is the unassigned ones.
+`none` — or `empty`, or `nobody` — is the empty answer. `assignee = none` is the unassigned ones. A
+label that is really called *None* goes in quotes: `label = "None"`.
+
+A name means everything that is called that, in every project. Capitals and accents make no
+difference.
 
 ## What it deliberately cannot do
 
@@ -69,7 +77,7 @@ view. The error says so and suggests the form that works: several answers to *on
 
 **A date comparison.** `due < 2026-09-01` is not one of the four buckets a view holds.
 `due < today` and `due <= 7d` are accepted as ways of writing `overdue` and `week`, because those
-are what people type meaning them.
+are what people type meaning them. `due <= today` is two buckets, and refused.
 
 **Sorting.** `ORDER BY` is a separate control on the view.
 

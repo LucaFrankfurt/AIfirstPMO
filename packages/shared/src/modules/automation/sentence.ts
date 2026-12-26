@@ -148,6 +148,7 @@ class Speaker {
     if (filters.text) out.push(this.say('if.text', { x: filters.text }));
     if (filters.due) out.push(this.say(`if.due.${filters.due}`));
     if (filters.blocked !== undefined) out.push(this.say(filters.blocked ? 'if.blocked' : 'if.unblocked'));
+    if (filters.in_review !== undefined) out.push(this.say(filters.in_review ? 'if.inReview' : 'if.notInReview'));
     if (filters.quiet) out.push(this.say('if.quiet', { x: filters.quiet }));
     if (filters.waiting) out.push(this.say('if.waiting', { x: filters.waiting }));
     if (filters.subtasks) out.push(this.say(`if.subtasks.${filters.subtasks}`));
