@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { after, beforeEach, describe, it } from 'node:test';
 import { quoting } from '@kolibri/shared';
 import { base } from './doors-kit.ts';
-import { ada, all, api, get, guest, input, lin, max, place, project, raw, rule, run, runs, task, template, told, type Project } from './rules-kit.ts';
+import { ada, all, api, get, guest, input, lin, max, place, project, raw, rule, run, runs, task, template, told, type Project, type Who } from './rules-kit.ts';
 
 const { resetRateLimits } = await import('../src/kernel/identity/ratelimit.ts');
 const { mailFetcher, pollMailbox, registerMailFetcher } = await import('../src/modules/mail/poll.ts');
@@ -20,8 +20,8 @@ const named = (): number => [lin, max, guest].reduce((sum, who) => sum + told(wh
 const seen = (text: string): string => text.replaceAll('\u2060', '');
 
 /** Somebody fills in the public form of a project. */
-async function report(p: Project, fields: Record<string, string>): Promise<void> {
-  const share = await api(ada, at('/shares'), { kind: 'intake', project_id: p.id, name: 'Report' });
+async function report(p: Project, fields: Record<string, string>, who = ada): Promise<void> {
+  const share = await api(who, at('/shares'), { kind: 'intake', project_id: p.id, name: 'Report' });
   const answer = await fetch(`${base()}/s/${share.token}`, {
     method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(fields).toString(),
   });
@@ -111,6 +111,13 @@ describe('words from outside, written into a task', () => {
     assert.equal(named(), 0);
   });
 
+  it('nor when the handle is taken apart, by a line’s owner written into it', async () => {
+    const p = await project();
+    await report(p, { title: 'It is broken', body: 'Ask @{@x}lin about it, or @li{@x}n' });
+    await api(ada, `/api/intakes/${get<any>(`SELECT id FROM intakes WHERE project_id = ?`, p.id).id}/accept`, {});
+    assert.equal(named(), 0);
+  });
+
   it('nor when somebody makes a task from a mail, or from a chat', async () => {
     const p = await project();
     await mails(1, { body: WORDS });
@@ -136,6 +143,33 @@ describe('words from outside, written into a task', () => {
     assert.equal(pushed.status, 200);
     assert.match(seen(get<any>(`SELECT body FROM comments WHERE task_id = ?`, mine.id).body), /thanks @lin\n\nhttps:\/\/git\.example\/a$/);
     assert.equal(named(), 0);
+  });
+});
+
+describe('a report from outside', () => {
+  const heard = (who: Who) => told(who, 'intake').map(({ body }) => body);
+
+  it('is told to those of the team who may read it, and to no guest who leads', async () => {
+    const p = await project();
+    await api(ada, `/api/projects/${p.id}`, { lead_id: guest.id }, 'PATCH');
+    // Nor by a rule that is told of it, whoever its author names.
+    await rule(p, { when: { on: 'moment', moment: 'report_arrived' }, then: [{ do: 'tell', who: [{ kind: 'user', ref: guest.id }, { kind: 'user', ref: max.id }], text: 'Look: {title}' }] });
+    await report(p, { title: 'My salary slip is online' });
+    assert.deepEqual([heard(guest), heard(ada), told(guest).length, told(max).length], [[], ['My salary slip is online'], 0, 1]);
+  });
+
+  it('is told in a private project to its own people, and to an administrator only as one of them', async () => {
+    const p = await project({ visibility: 'private' }, lin);
+    const now = () => { const all = [ada, lin, max].map(heard); run(`DELETE FROM notifications`); return all.map((one) => one.length); };
+    await report(p, { title: 'One' }, lin);
+    assert.deepEqual(now(), [0, 1, 0], 'Lin leads it');
+    await api(lin, `/api/projects/${p.id}`, { lead_id: null }, 'PATCH');
+    await api(lin, at('/project-members'), { project_id: p.id, user_id: max.id });
+    await report(p, { title: 'Two' }, lin);
+    assert.deepEqual(now(), [0, 1, 1], 'nobody does, and no administrator is in it');
+    await api(lin, at('/project-members'), { project_id: p.id, user_id: ada.id });
+    await report(p, { title: 'Three' }, lin);
+    assert.deepEqual(now(), [1, 0, 0]);
   });
 });
 

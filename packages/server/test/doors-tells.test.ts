@@ -16,6 +16,28 @@ describe('the name of a private project', () => {
     assert.ok(!JSON.stringify(answer).includes('Contoso'), JSON.stringify({ state: answer.state, project_id: answer.project_id, note: answer.note, refused: answer.refused }));
   });
 
+  it('nor to one that changes a task, or makes one of a mail or a point on an agenda', async () => {
+    await api(ada, `/api/workspaces/${place.ws}`, { features: { meetings: true } }, 'PATCH');
+    const [secret, open] = [await project({ visibility: 'private' }), await project()];
+    const hearing = await api(ada, `/api/workspaces/${place.ws}/states`, { project_id: secret.id, name: 'Dismissal hearing', group_key: 'started' });
+    const into = [{ do: 'move', project: secret.id, state: hearing.id }, { do: 'assign', how: 'add', who: [{ kind: 'user', ref: ada.id }] }];
+    await rule(open, { when: { on: 'changed', field: 'priority' }, then: into });
+    await rule(open, { when: { on: 'created' }, if: [{ priority: ['high'] }], then: into });
+    const field = await api(ada, `/api/workspaces/${place.ws}/fields`, { project_id: open.id, name: 'Customer', kind: 'text' });
+    const [token, card] = [await tokenOf(lin), await task(open, {}, lin)];
+    const meeting = await api(lin, `/api/workspaces/${place.ws}/meetings`, { title: 'Weekly' });
+    const point = await api(lin, `/api/workspaces/${place.ws}/agenda-items`, { meeting_id: meeting.id, title: 'Desks', projects: [open.id] });
+    const note = 'It is saved. A rule has taken it somewhere you cannot open.';
+    const changed = await tool(token, 'update_task', { task: card.identifier, priority: 'low', fields: { [field.name]: 'ACME' } });
+    assert.deepEqual(changed, { id: card.id, identifier: card.identifier, note: `${note} Its fields were not set.` });
+    const filed = await tool(token, 'create_task_from_agenda_item', { item: point.id, priority: 'high' });
+    assert.deepEqual(filed, { id: filed.id, identifier: filed.identifier, note });
+    // And no more over REST.
+    const second = await task(open, {}, lin);
+    assert.deepEqual(await patch(second.id, { priority: 'low' }, lin), { id: second.id, workspace_id: place.ws, identifier: second.identifier });
+    assert.equal(read(second.id).state_id, hearing.id);
+  });
+
   it('is not written on a rule everybody reads, once the project is deleted', async () => {
     const secret = await project({ visibility: 'private', name: 'Merger with Fabrikam' });
     const open = await project();

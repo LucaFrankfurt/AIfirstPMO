@@ -846,6 +846,16 @@ export const taskView = (row: Row) => ({
 });
 
 /**
+ * A task as the answer to whoever has just written it.
+ *
+ * A rule may have taken it on already, into a project the account is not in.
+ * Then its key is all there is to say: which column it is in there, and who was
+ * put on it, are that project's. Every tool that writes a task answers with this.
+ */
+export const writtenView = (row: Row, ctx: McpCtx): Record<string, unknown> => (canSeeProject(ctx.auth.userId, String(row.project_id))
+  ? taskView(row) : { id: row.id, identifier: row.identifier, note: 'It is saved. A rule has taken it somewhere you cannot open.' });
+
+/**
  * Answers to the fields a task's project asks, addressed by name because a
  * name is what an assistant has been told. An unknown name is an error rather
  * than a silent no-op: a rule that quietly writes nothing is worse than one

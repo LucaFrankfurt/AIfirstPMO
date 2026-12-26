@@ -30,7 +30,7 @@ import { env } from '../../../kernel/platform/env.ts';
 import { addSeriesEntry, dayFor, seriesFor } from '../../../modules/pages/series.ts';
 import { localeOf, translatorFor } from '../../../kernel/i18n/i18n.ts';
 import {
-  fileTask, findMember, findProject, McpError, namesOf, requireFeature, requireWrite, resolveUsers, safeList, str, taskView,
+  fileTask, findMember, findProject, McpError, namesOf, requireFeature, requireWrite, resolveUsers, safeList, str, taskView, writtenView,
   type McpCtx, type ToolDef, workspaceOf, writeOpts,
 } from '../kit.ts';
 
@@ -470,7 +470,7 @@ export const meetingTools: ToolDef[] = [
         { ...args, title: str(args.title) ?? item.title, quick_add: undefined },
         workspaceId, ctx, project, undefined, { agenda_item_id: item.id },
       );
-      return taskView(task);
+      return writtenView(task, ctx);
     },
   },
   {

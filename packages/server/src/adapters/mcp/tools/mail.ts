@@ -37,7 +37,7 @@ import { attachmentsOf } from '../../../modules/mail/store.ts';
 import { countMail, narrow, readMessage, searchMail, threadOf } from '../../../modules/mail/search.ts';
 import { rankDocuments } from '../../../modules/mail/documents.ts';
 import { mailStats, responseTimes } from '../../../modules/mail/analytics.ts';
-import { findProject, McpError, requireFeature, requireWrite, str, taskView, type ToolDef, workspaceOf, writeOpts } from '../kit.ts';
+import { findProject, McpError, requireFeature, requireWrite, str, writtenView, type ToolDef, workspaceOf, writeOpts } from '../kit.ts';
 
 /** The mailboxes this call may read, having checked the feature is on. */
 function mailScope(args: Record<string, any>, ctx: Parameters<ToolDef['run']>[1]) {
@@ -395,7 +395,7 @@ export const mailTools: ToolDef[] = [
         projectId: String(project.id), title: str(args.title), priority: str(args.priority), dueDate: str(args.due_date),
         assignees: str(args.assignee_id) ? [str(args.assignee_id)!] : [],
       }, writeOpts(workspaceId, ctx));
-      return taskView(row);
+      return writtenView(row, ctx);
     },
   },
 ];

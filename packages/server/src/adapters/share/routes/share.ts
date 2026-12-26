@@ -20,7 +20,7 @@ import { byAddress, enforce, LIMITS } from '../../../kernel/identity/ratelimit.t
 import { readBody, type Ctx, type Router } from '../../../kernel/platform/http.ts';
 import { readFilters, tasksMatching } from '../../../modules/work/viewquery.ts';
 import { buildFrameCsp } from '../../../kernel/platform/csp.ts';
-import { pageIsVisible } from '../../../kernel/write-path/repo.ts';
+import { canSeeProject, pageIsVisible } from '../../../kernel/write-path/repo.ts';
 import { boardDocument, sharedBoard, sharedBoards } from '../boards.ts';
 
 /** The policy a shared board is served under: the board frame's, opening its links itself. */
@@ -638,7 +638,7 @@ export function registerShareRoutes(router: Router): void {
       workspaceId: String(share.workspace_id), projectId: String(share.project_id), actorId: '',
       actorName: String(fields.reporter ?? '').trim().slice(0, 120), cause: { door: 'form', name: String(share.name ?? '') || null },
       title, url: `/projects/${share.project_id}?tab=intake`, details: String(fields.body ?? '').trim().slice(0, 8000),
-      subject: { id, workspace_id: share.workspace_id, project_id: share.project_id, share_id: share.id },
+      subject: { id, workspace_id: share.workspace_id, project_id: share.project_id, share_id: share.id }, seenBy: readsReports(share),
     });
 
     // Redirect rather than render, so a refresh does not send it twice.
@@ -649,21 +649,32 @@ export function registerShareRoutes(router: Router): void {
 }
 
 /**
- * Tell the people who would want to know.
+ * Whether somebody may read what the form sends in.
  *
- * The project lead, or the workspace's owners and admins if it has none. A
- * queue nobody is told about is a queue nobody reads, and the whole point of
- * intake is that a report from outside does not sit unseen.
+ * It promises that only the team does. So not a guest, who is sent no report
+ * by the pull and gets none over REST, and nobody the project is closed to, an
+ * administrator included.
+ */
+const readsReports = (share: Row) => (userId: string): boolean => canSeeProject(userId, String(share.project_id)) && !!get(
+  `SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ? AND role <> 'guest' AND deleted_at IS NULL`, share.workspace_id, userId,
+);
+
+/**
+ * Tell the people who would want to know, of those who may.
+ *
+ * The project lead, or the workspace's owners and admins if it has none who
+ * may read it, or else the project's own members. A queue nobody is told about
+ * is a queue nobody reads, and the whole point of intake is that a report from
+ * outside does not sit unseen.
  */
 function tellSomebody(share: Row, title: string): void {
-  const lead = get<Row>(`SELECT lead_id FROM projects WHERE id = ?`, share.project_id)?.lead_id;
-  const people = lead
-    ? [String(lead)]
-    : all<Row>(
-      `SELECT user_id FROM workspace_members
-        WHERE workspace_id = ? AND role IN ('owner', 'admin') AND deleted_at IS NULL`,
-      share.workspace_id,
-    ).map((row) => String(row.user_id));
+  const who = (sql: string, ...params: unknown[]): string[] => all<Row>(sql, ...params).map((row) => String(row.user_id)).filter(readsReports(share));
+  const lead = who(`SELECT lead_id AS user_id FROM projects WHERE id = ? AND lead_id IS NOT NULL`, share.project_id);
+  const admins = () => who(
+    `SELECT user_id FROM workspace_members WHERE workspace_id = ? AND role IN ('owner', 'admin') AND deleted_at IS NULL`, share.workspace_id,
+  );
+  const members = () => who(`SELECT user_id FROM project_members WHERE project_id = ? AND deleted_at IS NULL`, share.project_id);
+  const people = lead.length ? lead : [admins(), members()].find((found) => found.length) ?? [];
 
   for (const userId of new Set(people)) {
     const t = translatorFor(userId);

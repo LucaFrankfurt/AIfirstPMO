@@ -31,7 +31,7 @@ import { knowledgeOf, type KnowledgePage } from '../../../modules/support/knowle
 import { modelFor } from '../../../modules/ai-review/model.ts';
 import { contextFieldsOf, conversationAsTask, messagesOf, parseFiles } from '../../../modules/support/support.ts';
 import {
-  findMember, findPage, findProject, McpError, requireFeature, requireWrite, str, taskView, type McpCtx, type ToolDef, workspaceOf, writeOpts,
+  findMember, findPage, findProject, McpError, requireFeature, requireWrite, str, writtenView, type McpCtx, type ToolDef, workspaceOf, writeOpts,
 } from '../kit.ts';
 
 const STATUS = ['open', 'resolved'] as const;
@@ -594,7 +594,7 @@ export const supportTools: ToolDef[] = [
       const row = findConversation(String(args.conversation), workspaceId, ctx);
       const locale = isLocale(args.locale) ? args.locale : localeOf(ctx.auth.userId);
       const { task } = conversationAsTask(row, writeOpts(workspaceId, ctx), locale, str(args.title));
-      return { task: taskView(task), conversation: row.id };
+      return { task: writtenView(task, ctx), conversation: row.id };
     },
   },
   {

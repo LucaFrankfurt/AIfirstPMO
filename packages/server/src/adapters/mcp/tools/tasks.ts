@@ -14,7 +14,7 @@ import { queryVocabulary, viewLookup } from '../../../modules/work/viewquery.ts'
 import { mergeMoves } from '../../../modules/automation/calls.ts';
 import { uid } from '../../../kernel/platform/ids.ts';
 import { todayFor } from '../../../kernel/i18n/i18n.ts';
-import { blockingLoop, fileTask, findMember, findModule, findProject, findTask, INVERSE_RELATION, isoDay, McpError, requireWrite, resolveCycle, resolveLabels, resolveState, resolveUsers, str, taskView, type ToolDef, workspaceOf, writeCustomFields, writeOpts } from '../kit.ts';
+import { blockingLoop, fileTask, findMember, findModule, findProject, findTask, INVERSE_RELATION, isoDay, McpError, requireWrite, resolveCycle, resolveLabels, resolveState, resolveUsers, str, taskView, type ToolDef, workspaceOf, writeCustomFields, writeOpts, writtenView } from '../kit.ts';
 
 /**
  * What to say about new tasks nobody is on, or nothing.
@@ -47,12 +47,6 @@ function nobodyOn(tasks: Row[]): { note?: string } {
     note: `Nobody is on ${where.join('; ')}. Ask who takes ${open.length > 1 ? 'them' : 'it'}, then set \`assignees\` with update_task.`,
   };
 }
-
-/** A rule may have taken it on already, into a project whoever asked is not in. Then its key is all there is to say. */
-const carriedOff = (row: Row): Record<string, unknown> => ({ id: row.id, identifier: row.identifier, note: 'It is filed. A rule has taken it somewhere you cannot open.' });
-
-const filed = (rows: Row[], userId: string): Record<string, unknown>[] => rows.map((row) => (
-  canSeeProject(userId, String(row.project_id)) ? { ...taskView(row), ...nobodyOn([row]) } : carriedOff(row)));
 
 /** The four lists `my_work` splits somebody's open work into, and what others wait for them to look at. */
 const MY_WORK_LISTS = ['overdue', 'today', 'upcoming', 'unscheduled', 'review'] as const;
@@ -360,7 +354,7 @@ export const taskTools: ToolDef[] = [
       const workspaceId = workspaceOf(args, ctx);
       requireWrite(ctx, workspaceId);
       const row = fileTask(args, workspaceId, ctx, str(args.project));
-      return filed([row], ctx.auth.userId)[0];
+      return { ...writtenView(row, ctx), ...(canSeeProject(ctx.auth.userId, String(row.project_id)) ? nobodyOn([row]) : {}) };
     },
   },
   {
@@ -446,7 +440,7 @@ export const taskTools: ToolDef[] = [
       }));
 
       const visible = rows.filter((row) => canSeeProject(ctx.auth.userId, String(row.project_id)));
-      return { created: rows.length, tasks: rows.map((row) => (visible.includes(row) ? taskView(row) : carriedOff(row))), ...nobodyOn(visible) };
+      return { created: rows.length, tasks: rows.map((row) => writtenView(row, ctx)), ...nobodyOn(visible) };
     },
   },
   {
@@ -555,8 +549,12 @@ export const taskTools: ToolDef[] = [
         }
       }
       const { row } = writeEntity('task', task.id, patch, writeOpts(workspaceId, ctx));
-      if (args.fields && typeof args.fields === 'object') writeCustomFields(row, args.fields, workspaceId, ctx);
-      return taskView(row);
+      const answer = writtenView(row, ctx);
+      if (!args.fields || typeof args.fields !== 'object') return answer;
+      // The fields a project asks are its own as well, so there is nothing to look a name up in.
+      if (!canSeeProject(ctx.auth.userId, String(row.project_id))) return { ...answer, note: `${answer.note} Its fields were not set.` };
+      writeCustomFields(row, args.fields, workspaceId, ctx);
+      return answer;
     },
   },
   {

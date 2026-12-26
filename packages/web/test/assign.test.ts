@@ -103,7 +103,8 @@ describe('reading a page for its owners', () => {
   });
 
   it('takes the markers out of the text a mention is looked for in', () => {
-    assert.equal(withoutAssignees('fix {@richard} and tell @ada'), 'fix  and tell @ada');
+    assert.equal(withoutAssignees('fix {@richard} and tell @ada'), 'fix   and tell @ada');
+    assert.equal(withoutAssignees('ask @{@x}ada'), 'ask @ ada', 'and what stood around one makes no name');
   });
 });
 

@@ -594,7 +594,9 @@ address is verified, and both are shown as unverified wherever they appear.
 
 The form is in the first language of the reader's browser that Kolibri speaks, and the report keeps it
 (`locale`). The address stays with the report, which only the team on its project can read: a guest is
-sent no report and gets a **403** for one, and accepting does not copy the address into the task.
+sent no report and gets a **403** for one, and accepting does not copy the address into the task. Of a new report
+the project's lead is told, or without one the administrators, and in both cases only somebody who may read it: no
+guest, and nobody who is not in a private project. Where none of them may, its own members are.
 
 ### Support widgets
 
