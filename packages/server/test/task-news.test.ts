@@ -18,6 +18,8 @@ import type { AddressInfo } from 'node:net';
 const { server } = await import('../src/index.ts');
 const { all, get, run, tx } = await import('../src/kernel/platform/db/index.ts');
 const { onWrite, writeEntity } = await import('../src/kernel/write-path/repo.ts');
+const { subscribeUser } = await import('../src/kernel/platform/bus.ts');
+const { createNotification } = await import('../src/modules/notifications/notify.ts');
 const { serverClock } = await import('../src/kernel/write-path/bootstrap.ts');
 
 type Person = { id: string; cookie: string };
@@ -361,5 +363,26 @@ describe('a task filed with nobody on it', () => {
     assert.equal(some.note, `Nobody is on ${some.tasks[0].identifier}, ${some.tasks[2].identifier} in Website, led by Lin. Ask who takes them, then set \`assignees\` with update_task.`);
     const plan = await assistant('create_tasks_batch', { project: 'NWS', tasks: Array.from({ length: 9 }, (_, i) => ({ title: `Step ${i}` })) });
     assert.match(plan.note, /^Nobody is on 9 tasks in Website/);
+  });
+});
+
+describe('a notice nobody’s edit stands beside', () => {
+  it('reaches the device that is open, and nobody else’s', async () => {
+    const pinged: string[] = [];
+    const stops = [ada, lin].map((who) => subscribeUser(who.id, () => pinged.push(who.id)));
+    try {
+      // What the hourly look at the calendar does: a notice, and no write that would have been published with it.
+      createNotification({ workspaceId: ws, userId: lin.id, kind: 'due_soon', title: 'Due tomorrow' });
+      await new Promise((done) => setTimeout(done, 100));
+      assert.deepEqual(pinged, [lin.id]);
+      assert.throws(() => tx(() => {
+        createNotification({ workspaceId: ws, userId: ada.id, kind: 'due_soon', title: 'Taken back' });
+        throw new Error('the save it belongs to failed');
+      }));
+      await new Promise((done) => setTimeout(done, 100));
+      assert.deepEqual(pinged, [lin.id], 'one that was taken back rings nowhere');
+    } finally {
+      for (const stop of stops) stop();
+    }
   });
 });

@@ -13,6 +13,7 @@
  * adapters, and *which* channels exist is not this module's business. It knows
  * one row was written, for this person, and says so.
  */
+import { publish } from '../../kernel/platform/bus.ts';
 import { afterCommit, nextSeq, run, type Row } from '../../kernel/platform/db/index.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 
@@ -82,6 +83,7 @@ export function clearDeliveries(): void {
 export function createNotification(input: NewNotification): string {
   const id = uid();
   const now = Date.now();
+  const seq = nextSeq();
   run(
     `INSERT INTO notifications
        (id, workspace_id, user_id, kind, title, body, task_id, page_id, project_id, channel_id,
@@ -91,8 +93,13 @@ export function createNotification(input: NewNotification): string {
     input.taskId ?? null, input.pageId ?? null, input.projectId ?? null, input.channelId ?? null,
     input.decisionId ?? null, input.meetingId ?? null, input.conversationId ?? null, input.incidentId ?? null,
     input.productId ?? null, input.link ?? null, input.actorId ?? null, input.channels ? JSON.stringify(input.channels) : null,
-    now, now, nextSeq(),
+    now, now, seq,
   );
+
+  // Straight to whoever it is for. An edit is published by its own write and
+  // took this along, but a reminder, a rule on a clock and a call from outside
+  // have none beside them, and the bell stayed quiet until the next edit.
+  afterCommit(() => publish({ workspaceId: input.workspaceId ?? '', seq, kind: 'notification', users: [input.userId] }));
 
   // None of them may sit in the path of somebody's edit — see each carrier for
   // how it makes sure of that. And none may go out for a row that is then taken

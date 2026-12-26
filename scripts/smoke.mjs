@@ -47,6 +47,7 @@ const shots = process.env.KOLIBRI_SHOT_DIR ?? (locale === 'en' ? '/tmp/shots' : 
 const LABELS = {
   en: {
     deleteWord: 'Delete', newRule: 'New rule', ruleStarter: /Whoever starts/, ruleTry: /Try it/, ruleDeleted: /Deleted lately/, newButton: 'New button', buttonStarter: /^Accept/,
+    allWork: 'All work', sendBack: 'Send back', filterTypo: /priority/, callsList: 'Calls',
     board: 'Board', newTask: 'New task', createTask: 'Create task', pages: 'Pages',
     guide: 'Guide', welcome: 'Welcome', log: 'Log',
     newChannel: 'New channel', createChannel: 'Create channel', send: 'Send',
@@ -83,6 +84,7 @@ const LABELS = {
   },
   de: {
     deleteWord: 'Löschen', newRule: 'Neue Regel', ruleStarter: /Wer anfängt/, ruleTry: /ausprobieren/, ruleDeleted: /Zuletzt gelöscht/, newButton: 'Neuer Knopf', buttonStarter: /^Annehmen/,
+    allWork: 'Alle Aufgaben', sendBack: 'Zurückschicken', filterTypo: /priority|Priorität/, callsList: 'Aufrufe',
     board: 'Board', newTask: 'Neue Aufgabe', createTask: 'Aufgabe anlegen', pages: 'Seiten',
     guide: 'Anleitung', welcome: 'Willkommen', log: 'Protokoll',
     newChannel: 'Neuer Kanal', createChannel: 'Kanal anlegen', send: 'Senden',
@@ -119,6 +121,7 @@ const LABELS = {
   },
   fr: {
     deleteWord: 'Supprimer', newRule: 'Nouvelle règle', ruleStarter: /Qui commence/, ruleTry: /Essayer/, ruleDeleted: /Supprimées récemment/, newButton: 'Nouveau bouton', buttonStarter: /^Accepter/,
+    allWork: 'Toutes les tâches', sendBack: 'Renvoyer', filterTypo: /priority|priorité/, callsList: 'Appels',
     board: 'Tableau', newTask: 'Nouvelle tâche', createTask: 'Créer la tâche', pages: 'Pages',
     guide: 'Guide', welcome: 'Bienvenue', log: 'Journal',
     newChannel: 'Nouveau salon', createChannel: 'Créer le salon', send: 'Envoyer',
@@ -4359,6 +4362,99 @@ await step('a button of one’s own is pressed with the keyboard, and taken back
   }
 });
 await page.screenshot({ path: `${shots}/8-automation.png` });
+
+// --- new steps from here
+await step('all work: every tab says how many it holds, and a filter word nobody knows is said', async () => {
+  await page.goto(`${base}/work`, { waitUntil: 'networkidle' });
+  await page.locator('.header h1', { hasText: LABELS.allWork }).waitFor({ timeout: 5000 });
+  const tabs = page.locator('.header .tabs button');
+  const seen = [];
+  for (let at = 0; at < await tabs.count(); at += 1) {
+    await tabs.nth(at).click();
+    await page.waitForTimeout(250);
+    const told = Number((await tabs.nth(at).innerText()).match(/\d+/)?.[0]);
+    const rows = await page.evaluate(() => new Set([...document.querySelectorAll('#content [data-task]')].map((row) => row.dataset.task)).size);
+    if (told !== rows) throw new Error(`"${await tabs.nth(at).innerText()}" shows ${rows}`);
+    seen.push(told);
+  }
+  if (seen.length !== 6 || !seen[0]) throw new Error(`tabs: ${seen}`);
+
+  // A misspelt word used to become a search for that word, and found nothing without a sound.
+  await tabs.first().click();
+  const box = page.locator('.text-input').first();
+  await box.fill('priorty = high');
+  await box.press('Enter');
+  const said = page.locator('.text-danger', { hasText: LABELS.filterTypo });
+  await said.first().waitFor({ timeout: 4000 });
+  await box.fill('');
+  await box.press('Enter');
+  console.log('     all, and the five lists:', seen.join(' '));
+});
+
+await step('a review is asked of one person, who sends it back with a sentence, and takes that back', async () => {
+  const task = await page.evaluate(async () => {
+    const json = async (path, options) => (await fetch(path, options)).json();
+    const { user: me, workspaces: [{ id: ws }] } = await json('/api/session');
+    const states = await json(`/api/workspaces/${ws}/states`);
+    const review = states.find((state) => state.name === 'In Review');
+    const [task] = (await json(`/api/workspaces/${ws}/tasks?project_id=${review.project_id}`)).filter((row) => row.state_id !== review.id && !row.parent_id);
+    return json(`/api/tasks/${task.id}`, {
+      method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ state_id: review.id, reviewer_id: me.id }),
+    });
+  });
+  const now = () => page.evaluate(async (id) => (await (await fetch(`/api/tasks/${id}`)).json()).state_id, task.id);
+  await page.goto(`${base}/`, { waitUntil: 'networkidle' });
+  await page.locator('#content', { hasText: task.title }).waitFor({ timeout: 5000 });
+  await page.goto(`${base}/t/${task.id}`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: LABELS.sendBack }).first().click();
+  const send = page.locator('.sheet').getByRole('button', { name: LABELS.sendBack }).last();
+  if (!(await send.isDisabled())) throw new Error('it can be sent back without saying what is missing');
+  await page.locator('#review-missing').fill('The prices are missing');
+  await send.click();
+  await page.waitForSelector('.toast');
+  await page.waitForTimeout(700);
+  if (await now() === task.state_id) throw new Error('it stands where it stood');
+  // The sentence stands on the task as a comment, not only in somebody's inbox.
+  await page.getByText('The prices are missing').last().waitFor({ timeout: 4000 });
+  await page.locator('.toast button').first().click();
+  await page.waitForTimeout(900);
+  if (await now() !== task.state_id) throw new Error('Undo did not bring it back to the review');
+});
+
+await step('an alert from another system files one task, says so on its card, and is not filed twice', async () => {
+  const made = await page.evaluate(async () => {
+    const json = async (path, body, method) => {
+      const answer = await fetch(path, body ? { method: method ?? 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : undefined);
+      if (!answer.ok) throw new Error(`${answer.status} ${path} ${await answer.text()}`);
+      return answer.json();
+    };
+    const { workspaces: [{ id: ws }] } = await json('/api/session');
+    const [project] = await json(`/api/workspaces/${ws}/projects`);
+    const hook = await json(`/api/workspaces/${ws}/webhooks`, { name: 'Smoke alerts', direction: 'in', enabled: 1, url: '', events: '' });
+    const { url } = await json(`/api/webhooks/${hook.id}/secret`);
+    const rule = await json(`/api/workspaces/${ws}/rules`, {
+      name: 'Smoke alerts', project_id: project.id,
+      definition: { v: 1, when: { on: 'call', hook: hook.id, key: 'which' }, if: [], then: [{ do: 'task', title: 'Alert: {body.what}', body: '' }] },
+    });
+    const path = new URL(url, location.origin).pathname;
+    const first = await json(path, { which: 'disk-1', what: 'the disk is full' });
+    const again = await json(path, { which: 'disk-1', what: 'the disk is still full' });
+    const tasks = (await json(`/api/workspaces/${ws}/tasks?project_id=${project.id}`)).filter((task) => task.title.startsWith('Alert:'));
+    return { hook: hook.id, rule: rule.id, first, again, tasks };
+  });
+  if (made.tasks.length !== 1) throw new Error(`${made.tasks.length} tasks for one alert that came twice`);
+  if (made.tasks[0].title !== 'Alert: the disk is still full') throw new Error(`the repeat left "${made.tasks[0].title}"`);
+  await page.goto(`${base}/settings?tab=data`, { waitUntil: 'networkidle' });
+  const list = page.getByRole('button', { name: new RegExp(`^${LABELS.callsList}`) }).last();
+  await list.click();
+  await page.locator('#content', { hasText: made.tasks[0].identifier }).waitFor({ timeout: 5000 });
+  // Away with all three, so a second run finds the same workspace.
+  await page.evaluate(async ({ hook, rule, tasks }) => {
+    for (const path of [`automations/${rule}`, `webhooks/${hook}`, ...tasks.map((task) => `tasks/${task.id}`)]) await fetch(`/api/${path}`, { method: 'DELETE' });
+  }, made);
+  console.log('     one alert, twice:', made.tasks[0].identifier);
+});
+// --- new steps to here
 
 await step('guide opens, explains itself, and leaks no keys', async () => {
   await page.goto(`${base}/`, { waitUntil: 'networkidle' });
