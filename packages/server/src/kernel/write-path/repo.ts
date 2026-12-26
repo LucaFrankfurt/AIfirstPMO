@@ -69,6 +69,12 @@ export interface WriteOpts {
    * nobody did. The actor of such a write is `system`, and the trail says that.
    */
   announce?: boolean;
+  /**
+   * One part of something that is written in the same go and is itself the
+   * news: a sub-task out of a template's list. In the trail, to the rules and
+   * to a webhook it is a write like any other. Nobody's inbox hears of it.
+   */
+  part?: boolean;
   /** How the write came about, when it was not a person at a screen. Inherited — see `withCause`. */
   cause?: Cause;
 }

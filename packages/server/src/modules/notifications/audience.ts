@@ -47,8 +47,8 @@ const doorOf = (opts: WriteOpts): Door => opts.cause?.door ?? 'person';
 export const didItThemselves = (userId: string, opts: WriteOpts): boolean =>
   userId === opts.actorId && !ON_BEHALF.has(doorOf(opts));
 
-/** Whether a write like this one is told to anybody at all. */
-export const isNews = (opts: WriteOpts): boolean => !QUIET.has(doorOf(opts));
+/** Whether a write like this one is told to anybody at all: not through a quiet door, and not as one part of what is told already. */
+export const isNews = (opts: WriteOpts): boolean => !opts.part && !QUIET.has(doorOf(opts));
 
 /**
  * Whose face a notice wears, for this reader.

@@ -49,6 +49,9 @@ export interface InstantiateOptions {
  * asks for sub-tasks — and those are given to whoever has the task. They used
  * to be filed with nobody on them, on no project screen, and stayed open for
  * good after the review they belonged to was finished.
+ *
+ * Whoever it is for hears of it once. A list of five is one piece of work that
+ * was handed over, not six.
  */
 export function instantiateTemplate(template: Row, options: InstantiateOptions): Row {
   const vars = options.vars ?? {};
@@ -97,7 +100,7 @@ export function instantiateTemplate(template: Row, options: InstantiateOptions):
         parent_id: row.id,
         assignees: people,
         ...filed,
-      }, opts());
+      }, { ...opts(), part: true });
     }
   }
   return row;
