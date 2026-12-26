@@ -758,6 +758,10 @@ export function applyMutation(mutation: Mutation, workspaceId: string, actorId: 
       ...pressed(mutation.button, workspaceId),
     });
 
+    // What the server settled goes back as it is, past `serializeFor` — so a
+    // secret minted on create is taken out here, or the device that made a
+    // webhook keeps its signing key with the row.
+    for (const field of def.secret ?? []) delete forced[field];
     return Object.keys(forced).length ? { id: row.id, ...forced, seq: row.seq, updated_at: row.updated_at } : null;
   });
 }

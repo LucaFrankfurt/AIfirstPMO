@@ -9,7 +9,7 @@ import { relativeTime, shortDate } from '../../kernel/design-system/format';
 import { useT } from '../../kernel/i18n/i18n';
 import { create, remove, update } from '../../kernel/sync/mutations';
 import { list, useQuery } from '../../kernel/sync/store';
-import { useSession } from '../../kernel/identity/session';
+import { useRunsWorkspace, useSession } from '../../kernel/identity/session';
 import { Avatar } from '../../kernel/design-system/ui/avatar';
 import { Icon } from '../../kernel/design-system/ui/icon';
 import { useConfirm } from '../../kernel/design-system/ui/sheet';
@@ -80,8 +80,65 @@ export function AuditLog() {
 
 /* ------------------------------------------------------------- webhooks */
 
-
+/**
+ * The same section for two readers. Whoever runs the workspace sets hooks up;
+ * everybody else sees which ones there are and where they lead.
+ *
+ * One form for both offered a member a dozen controls that each answered 403.
+ * It would be worse now: the server sends them the address as its host only
+ * (`addressForAdmins` in the registry), which in a field reads as a mistake to
+ * put right.
+ */
 export function Webhooks() {
+  return useRunsWorkspace() ? <WebhookForms /> : <WebhookList />;
+}
+
+function WebhookList() {
+  useMinute(); // re-reads the ages below once a minute — `design-system/minute.ts`
+  const t = useT();
+  const { workspaceId } = useSession();
+  const hooks = useQuery(() => list('webhook', (hook) => hook.workspace_id === workspaceId), [workspaceId]);
+  const sections = [
+    { title: t('hooks.title'), rows: hooks.filter((hook) => hook.direction !== 'in') },
+    { title: t('hooks.inTitle'), rows: hooks.filter((hook) => hook.direction === 'in') },
+  ];
+
+  return (
+    <>
+      {sections.map(({ title, rows }, at) => (
+        <section key={title}>
+          <SectionHeading>{title}</SectionHeading>
+          {at === 0 && <p className="text-label text-muted mb-2">{t('hooks.adminsOnly')}</p>}
+          {!rows.length && <p className="text-label text-muted">{t('hooks.none')}</p>}
+          {rows.map((hook) => (
+            <div key={hook.id} className="rounded border border-line bg-raised p-3.5 mb-2">
+              <div className="flex items-center gap-2">
+                <strong className="flex-1 min-w-0 truncate">{hook.name || hook.url || title}</strong>
+                <span className="text-label text-muted">{t(hook.enabled ? 'hooks.enabled' : 'hooks.disabled')}</span>
+              </div>
+              {hook.name && hook.url && <div className="text-label text-muted truncate">{hook.url}</div>}
+              <LastDelivery hook={hook} />
+            </div>
+          ))}
+        </section>
+      ))}
+    </>
+  );
+}
+
+function LastDelivery({ hook }: { hook: Webhook }) {
+  const t = useT();
+  return (
+    <div className="text-muted text-caption mt-1.5">
+      {t('hooks.lastResult')}:{' '}
+      {hook.last_sent_at
+        ? `${hook.last_status ?? '—'} ${hook.last_error ? `· ${hook.last_error}` : ''} · ${relativeTime(hook.last_sent_at)}`
+        : t('hooks.never')}
+    </div>
+  );
+}
+
+function WebhookForms() {
   const t = useT();
   const toast = useToast();
   const { workspaceId } = useSession();
@@ -166,6 +223,11 @@ function Hook({ hook, onRemove }: { hook: Webhook; onRemove: (id: string, name: 
    * is a name; a URL typed halfway is an address this server would try to call.
    */
   const [draft, setDraft] = useState(String(hook.url ?? ''));
+  // The address can change under an open form: another admin edited it, or the
+  // reader has just become one and the whole address replaces the shortened one
+  // this device held. A draft from before that would be saved back on leaving
+  // the field.
+  useEffect(() => setDraft(String(hook.url ?? '')), [hook.url]);
   const commitUrl = (): void => {
     const next = draft.trim();
     if (next === String(hook.url ?? '')) return;
@@ -310,12 +372,7 @@ function Hook({ hook, onRemove }: { hook: Webhook; onRemove: (id: string, name: 
           </label>
         ))}
       </div>
-      <div className="text-muted text-caption mt-1.5">
-        {t('hooks.lastResult')}:{' '}
-        {hook.last_sent_at
-          ? `${hook.last_status ?? '—'} ${hook.last_error ? `· ${hook.last_error}` : ''} · ${relativeTime(hook.last_sent_at)}`
-          : t('hooks.never')}
-      </div>
+      <LastDelivery hook={hook} />
       {!inbound && <Deliveries hookId={hook.id} />}
     </div>
   );

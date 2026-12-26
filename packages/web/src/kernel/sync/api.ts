@@ -40,6 +40,8 @@ const BY_STATUS: Partial<Record<number, TranslationKey>> = {
 const BY_CODE: Partial<Record<string, TranslationKey>> = {
   totp_required: 'error.totpRequired',
   roadmap_hide_forbidden: 'error.roadmapHideForbidden',
+  column_roles_forbidden: 'error.columnRolesForbidden',
+  project_lead_forbidden: 'error.projectLeadForbidden',
 };
 
 /** What a failed request says in the reader's language; the server writes English, so an English reader gets its words. */

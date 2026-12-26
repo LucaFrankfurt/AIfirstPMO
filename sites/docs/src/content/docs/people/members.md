@@ -48,6 +48,9 @@ Per-column rules on a board: a workflow state can be restricted so that only cer
 move a task into it. That is how *Done* stops being something anybody can click on a Friday
 afternoon.
 
+The rule is set in the project's settings, by its lead or by an admin of the workspace. The same
+two can hand the project to a new lead; one that has no lead is anybody's to take.
+
 ## The audit log
 
 *Settings → Workspace → Audit log.* Who changed permissions, who invited whom, who emptied the

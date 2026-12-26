@@ -679,7 +679,8 @@ would close them in — is in [`docs/comparison.md`](docs/comparison.md).
       format, below.
 - [x] **Outgoing webhooks** — the generic answer, rather than one integration per service. Signed
       with HMAC-SHA256 so a receiver can tell the call came from this instance, fire-and-forget with
-      a five-second timeout so no write ever waits on somebody else's endpoint.
+      a five-second timeout so no write ever waits on somebody else's endpoint. The address is sent
+      to admins; every other member is shown its host.
       Every call out is a row in `webhook_deliveries`: five attempts over about half an hour when
       the far end has a bad moment, given up on at once when the request itself is the problem, and
       readable afterwards under the hook with a *Send again* beside each one. Receivers get
@@ -1340,9 +1341,10 @@ would close them in — is in [`docs/comparison.md`](docs/comparison.md).
 - [x] **Status transition rules per role.** A column can name the roles allowed to move work into
       it. Enforced on the write path, so it holds for REST, for MCP and for a phone that was offline
       while the rule was written — and the interface simply does not offer a column somebody may not
-      use, so nobody finds out by being refused. A rejected mutation now re-reads the row it was
-      wrong about, because an optimistic change the server refused would otherwise sit on screen
-      until the next full sync.
+      use, so nobody finds out by being refused. Naming the roles is for the project's lead and the
+      workspace's admins, and so is saying who the lead is. A rejected mutation now re-reads the
+      row it was wrong about, because an optimistic change the server refused would otherwise sit on
+      screen until the next full sync.
 - [x] **Work-in-progress limits** per column. Shown as a fraction and marked when it is broken,
       never enforced by refusing a drop: a board that will not take a card teaches people to keep
       their work somewhere it cannot be seen.

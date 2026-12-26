@@ -18,6 +18,7 @@ import { afterCommit, all, get, nextSeq, run, tx, type Row } from '../platform/d
 import { badRequest, notFound } from '../platform/http.ts';
 import { shareToken, token, uid } from '../platform/ids.ts';
 import { publish } from '../platform/bus.ts';
+import { shortenAddress, shortenAddressesIn } from './addresses.ts';
 
 
 /**
@@ -131,7 +132,11 @@ export function serialize(entity: EntityName, row: Row | undefined): Row | undef
   return out;
 }
 
-/** `serialize` for one reader: a share link opens with its maker's eyes, so only the maker is sent its token. */
+/**
+ * `serialize` for one reader: a share link opens with its maker's eyes, so only
+ * the maker is sent its token, and two registry rules say what else depends on
+ * who is asking. A route that hands a generic row to a person calls this one.
+ */
 export function serializeFor(entity: EntityName, row: Row | undefined, userId: string): Row | undefined {
   const out = serialize(entity, row);
   if (out && entity === 'share' && out.created_by !== userId) out.token = null;
@@ -141,6 +146,13 @@ export function serializeFor(entity: EntityName, row: Row | undefined, userId: s
     .ownerOnlyUnlessShared;
   if (out && own && out[own.owner] !== userId && !Number(out[own.shared])) {
     for (const field of own.fields) out[field] = isJsonField(entity, field) ? {} : '';
+  }
+  // An address that is a credential reaches the people who may set one up, and
+  // everybody else as the host it leads to — the registry's `addressForAdmins`.
+  const address = (ENTITIES[entity] as { addressForAdmins?: { field: string; quotedIn: readonly string[] } }).addressForAdmins;
+  if (out && address && !isWorkspaceAdmin(String(out.workspace_id), userId)) {
+    out[address.field] = shortenAddress(out[address.field]);
+    for (const field of address.quotedIn) out[field] = shortenAddressesIn(out[field]);
   }
   return out;
 }

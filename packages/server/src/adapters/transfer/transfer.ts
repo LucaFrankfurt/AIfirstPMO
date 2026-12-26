@@ -12,12 +12,12 @@
  * imported twice into the same workspace and produce two independent projects
  * rather than one corrupted one.
  */
-import { COLLECTIONS, isPin, type EntityName } from '@kolibri/shared';
+import { COLLECTIONS, isPin, maySetColumnRoles, type EntityName } from '@kolibri/shared';
 import { all, get, run, tx, type Row } from '../../kernel/platform/db/index.ts';
 import { badRequest, forbidden, notFound } from '../../kernel/platform/http.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 import { createProject, serverClock } from '../../kernel/write-path/bootstrap.ts';
-import { canSeeProject, coversProjectSql, writeEntity } from '../../kernel/write-path/repo.ts';
+import { canSeeProject, coversProjectSql, isWorkspaceAdmin, writeEntity } from '../../kernel/write-path/repo.ts';
 import { activeKind as activeStorageKind } from '../../kernel/files/storage.ts';
 
 export const FORMAT = 'kolibri.project/1';
@@ -518,8 +518,13 @@ export function importProject(workspaceId: string, actorId: string, doc: Project
 
     /* ------------------------------------------------------------- rows */
 
+    // A column the file brings into somebody else's project comes without the
+    // roles it named: who a column lets in is the lead's and the admins' to
+    // say, and these writes are the server's own, so nothing below asks. A
+    // project made here is the importer's.
+    const setsRoles = maySetColumnRoles((project.lead_id as string) ?? null, actorId, isWorkspaceAdmin(workspaceId, actorId));
     const states = byName('states');
-    for (const row of doc.states ?? []) writeNamed('state', states, row, {});
+    for (const row of doc.states ?? []) writeNamed('state', states, row, setsRoles ? {} : { allowed_roles: [] });
     const labels = byName('labels');
     for (const row of doc.labels ?? []) writeNamed('label', labels, row, {});
     // `projects` cleared for the same reason the cycles' is, below.

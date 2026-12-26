@@ -106,7 +106,7 @@ export const workspaceTools: ToolDef[] = [
         icon: { type: 'string', description: 'A single emoji' },
         description: { type: 'string', description: 'Markdown' },
         status: { type: 'string', enum: [...PROJECT_STATUS] },
-        lead: { type: 'string', description: 'User id, email or name' },
+        lead: { type: 'string', description: 'User id, email or name. Only the current lead or a workspace admin can hand a project over; one without a lead is anybody\'s to take.' },
         start_date: { type: 'string', description: 'YYYY-MM-DD' },
         target_date: { type: 'string', description: 'YYYY-MM-DD' },
         archived: { type: 'boolean' },

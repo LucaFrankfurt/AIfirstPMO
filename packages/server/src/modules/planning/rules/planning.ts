@@ -10,14 +10,18 @@
  * the same reason: those two are the entities whose scope somebody actually
  * edits, and until the interface could edit it, only MCP normalised it on the
  * way in. See `settleProjectScope`.
+ *
+ * And who may say who a column lets in, with who may say who leads the project
+ * — `guardColumnRoles` and `guardLead`. The rule a column *carries* is enforced
+ * where a task is moved, in the work rules; these two are about changing it.
  */
 
-import { reschedule } from '@kolibri/shared';
+import { mayNameLead, maySetColumnRoles, reschedule } from '@kolibri/shared';
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
-import { forbidden } from '../../../kernel/platform/http.ts';
+import { forbidden, HttpError } from '../../../kernel/platform/http.ts';
 import { todayFor } from '../../../kernel/i18n/i18n.ts';
 import {
-  type EntityRule, isWorkspaceAdmin, settleProjectScope, writeEntity, type WriteOpts,
+  type EntityRule, isWorkspaceAdmin, settleProjectScope, workspacePeople, writeEntity, type WriteOpts,
 } from '../../../kernel/write-path/repo.ts';
 
 let cascading = false;
@@ -98,10 +102,56 @@ function cascadeSchedule(row: Row, opts: WriteOpts): void {
   }
 }
 
+/** The roles a column names, read as `guardTransition` reads them: anything unreadable is no rule. */
+function rolesOf(raw: unknown): Set<string> {
+  try {
+    const parsed: unknown = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    return new Set(Array.isArray(parsed) ? parsed.map(String) : []);
+  } catch {
+    return new Set();
+  }
+}
 
+/**
+ * Who may change which roles a column takes work from.
+ *
+ * Asked about the *change*, not about the field being in the patch: a client
+ * that sends a column back whole, with the roles it already had, is changing
+ * nothing. Moving a column that names roles into another project counts as one,
+ * and is asked of both projects — the column leaves one lead's say for
+ * another's, and the second must not be able to settle it alone.
+ */
+function guardColumnRoles(values: Record<string, unknown>, existing: Row | undefined, opts: WriteOpts): void {
+  const before = rolesOf(existing?.allowed_roles);
+  const after = values.allowed_roles === undefined ? before : rolesOf(values.allowed_roles);
+  const from = existing ? String(existing.project_id) : null;
+  const to = values.project_id === undefined ? from : String(values.project_id);
+  const same = before.size === after.size && [...before].every((role) => after.has(role));
+  if (same && (from === to || !after.size)) return;
+
+  const admin = isWorkspaceAdmin(opts.workspaceId, opts.actorId);
+  for (const projectId of new Set([from, to])) {
+    if (projectId === null) continue;
+    const lead = get<Row>(`SELECT lead_id FROM projects WHERE id = ?`, projectId)?.lead_id as string | null | undefined;
+    if (maySetColumnRoles(lead, opts.actorId, admin)) continue;
+    // Codes of their own, here and below, so a device that made the change
+    // offline can say it in the reader's language (`refusalText`).
+    throw new HttpError(403, 'Only the project’s lead or a workspace admin can say who may move work into a column', 'column_roles_forbidden');
+  }
+}
+
+/** Who may change who leads a project — see `mayNameLead`. A new project has no lead to protect. */
+function guardLead(values: Record<string, unknown>, existing: Row | undefined, opts: WriteOpts): void {
+  if (!existing || values.lead_id === undefined) return;
+  const lead = String(existing.lead_id ?? '');
+  if (String(values.lead_id ?? '') === lead) return;
+  const here = workspacePeople(opts.workspaceId).some((person) => person.id === lead);
+  if (mayNameLead(lead, opts.actorId, isWorkspaceAdmin(opts.workspaceId, opts.actorId), here)) return;
+  throw new HttpError(403, 'Only the project’s lead or a workspace admin can hand the project to somebody else', 'project_lead_forbidden');
+}
 
 export const planningRules = {
-  entities: ['task', 'relation', 'timeEntry', 'cycle', 'module'],
+  entities: ['task', 'relation', 'timeEntry', 'cycle', 'module', 'state', 'project'],
   defaults(entity, id, values, opts, setForced) {
     if (entity === 'timeEntry') {
       setForced('user_id', opts.actorId);
@@ -109,6 +159,8 @@ export const planningRules = {
     }
   },
   guards(entity, id, values, existing, opts) {
+    if (entity === 'state') guardColumnRoles(values, existing, opts);
+    if (entity === 'project') guardLead(values, existing, opts);
     if (entity !== 'timeEntry' || !existing) return;
     if (existing.user_id !== opts.actorId && !isWorkspaceAdmin(String(existing.workspace_id), opts.actorId)) {
       throw forbidden('That time was logged by somebody else');

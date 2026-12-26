@@ -254,3 +254,30 @@ export function mayEnter(allowed: string[] | null | undefined, role: string | un
   const bar = Math.min(...allowed.map((name) => ROLE_RANK[name] ?? 99));
   return (ROLE_RANK[role] ?? -1) >= bar;
 }
+
+/**
+ * Whether somebody may say *who* a column lets in: whoever runs the workspace,
+ * or the project's lead.
+ *
+ * `mayEnter` above is only worth as much as this: a list anybody may rewrite
+ * keeps nobody out. Everything else about a column — its name, its colour, its
+ * limit, its place — stays open to everybody who can write.
+ *
+ * `runsWorkspace` is handed in because each side has its own way of knowing.
+ */
+export const maySetColumnRoles = (
+  leadId: string | null | undefined, userId: string, runsWorkspace: boolean,
+): boolean => runsWorkspace || (!!leadId && leadId === userId);
+
+/**
+ * Whether somebody may say who leads a project.
+ *
+ * Leading one carries a right since `maySetColumnRoles`, so it is no longer a
+ * label anybody may take off somebody else: it is handed over by the person who
+ * has it, or by whoever runs the workspace. A project with no lead, or with one
+ * who is not in the workspace any more (`leadIsHere`), is anybody's to pick up,
+ * because the alternative is a project that is nobody's until an admin looks.
+ */
+export const mayNameLead = (
+  leadId: string | null | undefined, userId: string, runsWorkspace: boolean, leadIsHere: boolean,
+): boolean => runsWorkspace || !leadId || leadId === userId || !leadIsHere;

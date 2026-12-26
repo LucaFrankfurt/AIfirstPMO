@@ -1,13 +1,13 @@
 /** A project's settings tab: everything the create form sets, and the rest. */
 import { useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { DEFAULT_WORKING_DAYS, orderKey, STATE_GROUPS } from '@kolibri/shared';
+import { DEFAULT_WORKING_DAYS, mayNameLead, maySetColumnRoles, orderKey, STATE_GROUPS } from '@kolibri/shared';
 import type { MarkdownEditor } from '../pages/Markdown';
 import { Icon } from '../../kernel/design-system/ui/icon';
 import { useConfirm } from '../../kernel/design-system/ui/sheet';
 import { byOrder, create, remove, update } from '../../kernel/sync/mutations';
 import { byId, list, useQuery, useRow } from '../../kernel/sync/store';
-import { useCanWrite, useMembers } from '../../kernel/identity/session';
+import { useCanWrite, useMe, useMembers, useRunsWorkspace } from '../../kernel/identity/session';
 import { groupKey, roleKey, useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { CopyProjectSheet } from './copy-project';
 import { useDeleteState } from './delete-state';
@@ -62,6 +62,8 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
   const { confirm, dialog } = useConfirm();
   const deleteState = useDeleteState();
   const canWrite = useCanWrite();
+  const me = useMe();
+  const runsWorkspace = useRunsWorkspace();
   const states = useQuery(
     () => list('state', (s) => s.project_id === projectId).sort(byOrder),
     [projectId],
@@ -87,6 +89,13 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
       && (other.key ?? '').trim().toUpperCase() === key)[0]?.name ?? '';
   }, [projectId, project?.key]);
   if (!project) return null;
+
+  // The two settings here that are not everybody's, by the rules the server
+  // refuses with. Offered greyed out with the reason beside them: a control
+  // that is simply missing sends somebody looking for it.
+  const lead = members.find((member) => member.id === project.lead_id);
+  const namesLead = mayNameLead(project.lead_id, me, runsWorkspace, !!lead);
+  const setsRoles = maySetColumnRoles(project.lead_id, me, runsWorkspace);
 
   return (
     <div className={pageBody} style={{ maxWidth: 620 }}>
@@ -199,10 +208,15 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
         <div className={formRow}>
           <div className={cn(formField, 'flex-1 min-w-0')}>
             <label htmlFor="s-lead">{t('project.lead')}</label>
-            <Select id="s-lead" value={project.lead_id ?? ''} onChange={(event) => update('project', projectId, { lead_id: event.target.value || null })}>
+            <Select id="s-lead" value={project.lead_id ?? ''} disabled={!namesLead}
+              aria-describedby={namesLead ? undefined : 's-lead-why'}
+              onChange={(event) => update('project', projectId, { lead_id: event.target.value || null })}>
               <option value="">{t('common.nobody')}</option>
               {members.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
             </Select>
+            {canWrite && !namesLead && lead && (
+              <span id="s-lead-why" className="text-label text-muted">{t('project.leadLocked', { name: lead.name })}</span>
+            )}
           </div>
           <div className={cn(formField, 'flex-1 min-w-0')}>
             <label htmlFor="s-target">{t('project.targetDate')}</label>
@@ -243,6 +257,13 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
           <span className="flex-1 min-w-0" />
           {slots.hierarchyHint}
         </div>
+        {/* Above the list, not in each of its rows: once is enough to read, and
+            the first greyed-out box is met before the end of the list is. */}
+        {canWrite && !setsRoles && (
+          <p id="s-roles-why" className="text-label text-muted mb-2">
+            {lead ? t('state.allowedLocked', { name: lead.name }) : t('state.allowedLockedNoLead')}
+          </p>
+        )}
         {states.map((state, at) => (
           <div className="stack-card" key={state.id}>
             {/* The name and the two ways to be rid of the state: everything that
@@ -304,7 +325,8 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
               </div>
               <div className={formField}>
                 <label htmlFor={`st-roles-${state.id}`}>{t('state.allowedRoles')}</label>
-                <Select id={`st-roles-${state.id}`}
+                <Select id={`st-roles-${state.id}`} disabled={!setsRoles}
+                  aria-describedby={setsRoles ? undefined : 's-roles-why'}
                   value={state.allowed_roles?.[0] ?? ''}
                   onChange={(event) => update('state', state.id, { allowed_roles: event.target.value ? [event.target.value] : [] })}
                 >

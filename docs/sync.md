@@ -145,7 +145,9 @@ reach back for it. Whatever grants the access has to restamp the rows it just re
 that found this was somebody joining a workspace they had already had an account on: the membership
 row was new and arrived, and their `user` row was old and did not — so they turned up on everybody
 else's screen as a raw id with no name behind it. `addMember` restamps the user now. Anything else
-that widens visibility owes the same.
+that widens visibility owes the same. So does anything that *narrows* what is in a row: a webhook's
+address is sent whole to admins and as its host to everybody else, and a change of role restamps the
+workspace's hooks, or a former admin's device would keep the address it had.
 
 ## Push: idempotent by construction
 

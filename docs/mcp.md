@@ -580,7 +580,7 @@ is inclusive to the end of the day it names.
 | `create_state` / `update_state` | add a board column, or change its name, colour, group or WIP limit |
 | `update_cycle` / `delete_cycle` | edit a sprint's dates, name and which projects run it; deleting is soft and keeps the tasks |
 | `create_label` / `update_label` | a label made on purpose, with a colour — refused if one by that name is already usable in scope. `applies_to` keeps it to `tasks` or `pages` (`all` when left out); a label kept for pages is never matched when a task is labelled by name, and naming one by id there is refused |
-| `update_project` | name, icon, description, status, lead, dates, archived — **not** the key |
+| `update_project` | name, icon, description, status, lead, dates, archived — **not** the key. The lead is changed by the current one or by an admin; a project without one is anybody's to take |
 | `delete_task` | soft delete, flagged `destructiveHint` for clients that confirm — as is every tool that loses something, which is a flag on the tool now rather than one tool's name |
 | `comment_task` | markdown; notifies assignees and subscribers |
 | `create_project` | includes the default workflow states and labels |

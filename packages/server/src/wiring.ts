@@ -64,6 +64,7 @@ import { secretRules } from './modules/secrets/rules/secrets.ts';
 import { environmentRules } from './modules/secrets/rules/environments.ts';
 import { shareRules } from './adapters/share/rules/share.ts';
 import { webhookRules } from './adapters/webhooks/rules/webhooks.ts';
+import { resendHookAddresses } from './adapters/webhooks/resend.ts';
 import { supportRules } from './modules/support/rules/support.ts';
 import { sealWidgetSecrets } from './modules/support/support.ts';
 import { installSupportMail } from './adapters/widget/mail.ts';
@@ -140,6 +141,9 @@ export function installEffects(): void {
   untiePageOrder();
   // A widget's signing key, stored as typed before keys were sealed.
   sealWidgetSecrets();
+  // Hooks whose whole address is still on members' devices, from before only
+  // administrators were sent it.
+  resendHookAddresses();
   // Addresses put on the suppression list for a wrong password or key, before
   // a failure said whose it was — and a password an old SMTP error carried.
   releaseSenderSuppressions();

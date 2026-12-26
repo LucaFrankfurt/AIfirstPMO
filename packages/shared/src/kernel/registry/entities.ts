@@ -108,6 +108,17 @@ export interface EntityDef {
    */
   ownerOnlyUnlessShared?: { owner: string; shared: string; fields: readonly string[] };
   /**
+   * An address that is itself the key to what is behind it, sent whole to the
+   * workspace's owners and admins and as its host to everybody else: `field`
+   * holds the address, `quotedIn` names the columns whose text may repeat it.
+   *
+   * Shortened rather than left out, for two reasons. A list that says where a
+   * hook leads is worth having, and a row the pull stops sending is a row a
+   * device keeps as it last was — here with the whole address in it.
+   * `serializeFor` applies it, on every door.
+   */
+  addressForAdmins?: { field: string; quotedIn: readonly string[] };
+  /**
    * Writable by a guest, who may otherwise write nothing at all.
    *
    * Only for a row that is **entirely about the person writing it** and is not
@@ -841,6 +852,8 @@ export const ENTITIES = {
     serverOnly: ['last_status', 'last_error', 'last_sent_at'],
     /** The signing secret is the receiver's and this server's. Nobody else's. */
     secret: ['secret'],
+    /** For a chat service or an n8n flow the address *is* the credential. A failure can repeat it: "after a redirect to …". */
+    addressForAdmins: { field: 'url', quotedIn: ['last_error'] },
   },
   notification: {
     table: 'notifications',

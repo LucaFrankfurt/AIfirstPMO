@@ -76,6 +76,22 @@ in itself, but because a shared page renders its children, and without the check
 account and a page id could publish their own text on a stranger's public share link, under the
 stranger's workspace name.
 
+**The address of an outgoing webhook is the administrators'.** For Slack, Discord and n8n it is the
+whole credential, so owners and admins are sent it and everybody else is sent where it leads:
+`https://hooks.slack.com/…`. The registry says so (`addressForAdmins`) and `serializeFor` applies it,
+which is the function the pull, the REST list and the REST row all answer through; a delivery error
+that quotes the address is shortened with it. No project export contains hooks. When somebody becomes
+an admin, or stops being one, the workspace's hooks are sent out again (`webhooks/resend.ts`), so the
+device ends up holding what its owner may read. What the server cannot do is take back an address a
+person already knows: when an admin leaves, renew it at the service it belongs to.
+
+**A permission is only worth who may change it.** A column can name the roles that may move work into
+it, and that list is the project lead's and the admins' to change — set, clear, or bring along on a new
+column — in the write path, so at every door. Leading a project therefore carries a right, and
+`lead_id` follows: the current lead or an admin hands it over, and a project with no lead, or whose
+lead has left the workspace, is anybody's to take. `maySetColumnRoles` and `mayNameLead` in
+`shared/modules/planning/schedule.ts` are the rule for the server and for the settings screen.
+
 ## What reaches the outside
 
 Two features hand this server a URL that somebody else chose: an **outgoing webhook**, whose address
