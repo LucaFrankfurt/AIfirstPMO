@@ -153,7 +153,10 @@ export function replyText(body: string): string {
  * A message that arrived in one of the workspace's inboxes, if it is a
  * visitor's answer to a support email. Returns whether it was taken.
  */
-export function takeReply(workspaceId: string, message: Pick<FetchedMessage, 'subject' | 'fromAddress' | 'body'>): boolean {
+export function takeReply(workspaceId: string, message: Pick<FetchedMessage, 'subject' | 'fromAddress' | 'body' | 'automatic'>): boolean {
+  // "I am away until Monday" is not the visitor's next line. The assistant
+  // would answer it, by mail, and the same machine would answer that.
+  if (message.automatic) return false;
   const tag = TAG.exec(message.subject ?? '');
   if (!tag) return false;
   const conversation = get<Row>(

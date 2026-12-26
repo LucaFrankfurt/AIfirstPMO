@@ -370,6 +370,9 @@ for (const [table, column, definition] of [
   // before it, and read defensively on the device: columns have synced.
   ['states', 'needs', `TEXT NOT NULL DEFAULT '[]'`],
   ['states', 'needs_mode', `TEXT NOT NULL DEFAULT 'warn'`],
+  // From when on a mail in each folder is news. Null on every mailbox before
+  // it, which the next poll fills in.
+  ['mailboxes', 'folders_since', 'TEXT'],
 ] as const) {
   const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
   if (!columns.some((c) => c.name === column)) {

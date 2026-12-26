@@ -2481,6 +2481,10 @@ CREATE TABLE IF NOT EXISTS mailboxes (
   last_error   TEXT,
   last_status  TEXT NOT NULL DEFAULT 'never',
   message_count INTEGER NOT NULL DEFAULT 0,
+  -- For each folder, from when on a mail in it is news to a rule: a folder that
+  -- is added later is full of old ones. Server-only; see `newsSince` in
+  -- `modules/mail/poll.ts`.
+  folders_since TEXT,
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL,
   deleted_at   INTEGER,

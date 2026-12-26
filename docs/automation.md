@@ -53,8 +53,13 @@ keeps the names it was saved with, so that still holds after the project it was 
 The moments of other areas carry `{title}`, `{url}`, `{actor}` and `{details}`, which is the new status
 for a page. What belongs to one project is heard by its rules and by the workspace's that reach it. An
 incident and a shared mailbox belong to none, so a project's rule may wait for them and files in its own
-project. Of mail only what is new and reaches a mailbox every member may read counts; of pages, none
-that is private.
+project. Of pages, none that is private.
+
+Of mail only what begins a conversation in a mailbox every member may read. Not the past: neither what
+was there when the mailbox was connected nor what is in a folder somebody adds later. Not an answer to
+a thread that is here already. And not what a program wrote back — an out-of-office reply, a bounce, a
+read receipt — because a rule that tells somebody by mail would answer it for ever. A mail a program
+sends of its own accord, from a contact form or a monitor, does count.
 
 A page waits ten minutes because the editor saves whenever typing pauses, and a rule that ran on each
 of those filed a ticket per pause.

@@ -504,6 +504,14 @@ describe('answering the email', () => {
     assert.equal(takeReply('another-workspace', { subject, fromAddress: 'linus@example.com', body: 'Hi' }), false);
   });
 
+  it('takes an out-of-office reply for what it is, and not for the visitor’s next line', () => {
+    const subject = `Automatic reply: New reply from Merchants ${replyTag(conversation.id)}`;
+    const lines = () => all(`SELECT 1 FROM conversation_messages WHERE conversation_id = ?`, conversation.id).length;
+    const before = lines();
+    assert.equal(takeReply(workspaceId, { subject, fromAddress: 'linus@example.com', body: 'I am away until Monday.', automatic: true }), false);
+    assert.equal(lines(), before);
+  });
+
   it('arrives by the mail poller like any other message, and lands in the conversation', async () => {
     const { pollMailbox, mailFetcher, registerMailFetcher } = await import('../src/modules/mail/poll.ts');
     const { setPassword } = await import('../src/modules/mail/mailboxes.ts');
