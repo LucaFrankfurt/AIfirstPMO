@@ -43,7 +43,7 @@ export interface PlanContext {
 }
 
 /** Why a step came to nothing. */
-export const STEP_SKIPS = ['moved', 'no_column', 'no_access', 'already', 'somebody', 'nobody', 'no_label', 'no_word', 'needs'] as const;
+export const STEP_SKIPS = ['moved', 'no_column', 'no_access', 'outside', 'already', 'somebody', 'nobody', 'no_label', 'no_word', 'needs'] as const;
 export type StepSkip = (typeof STEP_SKIPS)[number];
 
 /**

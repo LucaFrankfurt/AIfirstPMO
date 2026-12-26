@@ -27,7 +27,8 @@ export interface Moment {
   title: string;
   /** Where it is, as a path in the app. */
   url: string;
-  details?: string | null;
+  /** For `{details}`. A function where it holds money or a number: how one is written is a matter of who reads the rule. */
+  details?: string | null | ((locale: string) => string);
   /** Who set it off when `actorId` cannot say: the name a visitor typed. Not verified. */
   actorName?: string;
   /** The row it is about. For `page_status`, the page. */

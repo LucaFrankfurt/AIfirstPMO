@@ -10,6 +10,7 @@ import { momentSpec, type RuleMoment } from '@kolibri/shared';
 import type { Row } from '../../kernel/platform/db/index.ts';
 import { env } from '../../kernel/platform/env.ts';
 import { hasFeature } from '../../kernel/platform/features.ts';
+import { localeOf } from '../../kernel/i18n/i18n.ts';
 import type { Moment } from '../../kernel/write-path/moments.ts';
 import { displayName } from '../../kernel/write-path/repo.ts';
 import { newChain, reaches, rulesOf, runRule, settling, type Chain } from './engine.ts';
@@ -38,7 +39,10 @@ export function hearMoment(moment: RuleMoment, what: Moment): void {
   if (!waiting.length) return;
 
   const door = what.cause?.door ?? 'person';
-  const chain = (what.cause?.chain as Chain | undefined) ?? newChain();
+  // A form, a chat window and a mailbox take whatever anybody sends them, as
+  // often as they send it. So a rule waiting for one is counted like a rule
+  // waiting for a call; see `tooOften`.
+  const chain = (what.cause?.chain as Chain | undefined) ?? { ...newChain(), ...(spec.trust === 'stranger' ? { outside: true } : {}) };
   settling(chain, () => {
     for (const rule of waiting) {
       runRule(rule, {
@@ -51,7 +55,8 @@ export function hearMoment(moment: RuleMoment, what: Moment): void {
           title: what.title,
           url: `${env.publicUrl || ''}${what.url}`,
           actor: what.actorId ? displayName(what.actorId) : what.actorName ?? '',
-          details: String(what.details ?? '').slice(0, 4000),
+          // In the language the rule's own words around it are in.
+          details: String((typeof what.details === 'function' ? what.details(localeOf(rule.row.saved_by ?? rule.row.created_by)) : what.details) ?? '').slice(0, 4000),
         },
       });
     }

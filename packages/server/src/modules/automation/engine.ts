@@ -25,7 +25,7 @@
  *   What it did says so: in the task's history, in the message, in the webhook.
  */
 import {
-  DEFAULT_RULE_CHANNELS, actionSpec, checkFilters, definitionOf, fillText, insteadOf, meeting, meetsAny, planSteps, subjectOf, unfilled,
+  DEFAULT_RULE_CHANNELS, actionSpec, checkFilters, definitionOf, fillText, insteadOf, leaves, meeting, meetsAny, planSteps, subjectOf, unfilled,
   type EntityName, type Filters, type Plan, type RuleDefinition, type RuleStep, type StateGroup, type Task,
 } from '@kolibri/shared';
 import { all, get, run, savepoint, type Row } from '../../kernel/platform/db/index.ts';
@@ -514,7 +514,7 @@ function runOne(rule: Rule, event: RuleEvent, context: RunContext): Outcome {
     });
     if (event.about) outcome.detail = { ...outcome.detail, about: event.about };
     if (outcome.detail.often) {
-      heldBack(row, String(context.known?.task.identifier ?? event.subject.identifier ?? event.about ?? ''), () => record({ ...where, skipped: 'limit', detail: outcome.detail }));
+      heldBack(row, String(context.known?.task.identifier ?? event.subject.identifier ?? event.about ?? context.vars?.title ?? ''), () => record({ ...where, skipped: 'limit', detail: outcome.detail }));
       return outcome;
     }
     // The clock asks again every hour, and "not yet" is not worth a line each time.
@@ -587,7 +587,8 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
         answers,
         names: definition.names,
         mayMove: !chain.moved.has(String(subject.id)) && !context.finished?.has(String(subject.id)),
-        mayFile: () => true,
+        // A save refuses this one. A rule from before that is stepped over.
+        mayFile: (project) => !leaves(definition.when, row.project_id, project),
       }));
       let plan = planned();
       rest = plan.rest;
@@ -600,7 +601,12 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
         plan = planned();
         rest = plan.rest.filter(({ index }) => index !== parts.index);
       }
-      skipped.push(...plan.skipped);
+      // A project that may not have it says so in the same words, whatever the
+      // reason; this one is the rule's and not the project's.
+      skipped.push(...plan.skipped.map((entry) => {
+        const step = definition.then[entry.index];
+        return entry.why === 'no_access' && step.do === 'move' && leaves(definition.when, row.project_id, step.project) ? { ...entry, why: 'outside' } : entry;
+      }));
       const patch: Record<string, unknown> = { ...plan.patch, ...(plan.project ? { project_id: plan.project.id } : {}) };
       if (Object.keys(patch).length) {
         guardTaskFields(patch);
@@ -696,6 +702,7 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
           }
           const projectId = step.project ?? home;
           if (!projectId) return 'no_project';
+          if (leaves(definition.when, row.project_id, projectId)) return 'outside';
           if (!takesWork(projectId)) return 'no_access';
           const made = writeEntity('task', uid(), {
             workspace_id: workspaceId, project_id: projectId, title: text(step.title).slice(0, 500) || String(row.name),
@@ -761,8 +768,9 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
       const agreed = step.target !== undefined ? step.target === target : !target || isOpen(target) && isOpen(home);
       // Where private work would leave its project, also with the words the template had then:
       // "one more task" can be made to say the title. The project's own templates are its own to word.
-      const leaves = !!home && projectId !== home && !isOpen(home);
-      if (!agreed || (leaves && template.project_id !== home && step.says !== wordsOf(template))) return 'template_moved';
+      const goesOut = !!home && projectId !== home && !isOpen(home);
+      if (!agreed || (goesOut && template.project_id !== home && step.says !== wordsOf(template))) return 'template_moved';
+      if (leaves(definition.when, row.project_id, projectId)) return 'outside';
       if (!takesWork(projectId)) return 'no_access';
       const takers = people(step.who, projectId);
       // A ticket nobody is on is a ticket nobody reads.

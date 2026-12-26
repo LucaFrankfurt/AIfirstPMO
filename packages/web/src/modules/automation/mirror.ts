@@ -31,12 +31,12 @@ export const namesOf = (definition?: RuleDefinition | null): NameOf => (kind, id
 
 /** For `problemsOf`: whether an id points at something, where that is, and whether it is gone. `lookFor` on the server. */
 export const look: NonNullable<RuleFacts['look']> = (kind, id, name) => {
-  const row = tables[TABLE[kind]].get(id) as { deleted_at?: number | null; archived?: number; project_id?: string | null } | undefined;
+  const row = tables[TABLE[kind]].get(id) as { deleted_at?: number | null; archived?: number; project_id?: string | null; target_project_id?: string | null } | undefined;
   const gone = !row || !!row.deleted_at || (kind === 'template' && !!row.archived);
   if (gone && name && (kind === 'state' || kind === 'label') && list(kind, (one) => sameName(one.name, name)).length) return { gone, named: true };
   if (!row) return undefined;
   const project = kind === 'project' ? id : row.project_id ?? null;
-  return { gone, project, hidden: !!project && tables.project.get(project)?.visibility === 'private' };
+  return { gone, project, hidden: !!project && tables.project.get(project)?.visibility === 'private', target: kind === 'template' ? row.target_project_id : undefined };
 };
 
 export const readRule = (row: Automation): RuleDefinition | null => definitionOf(row);

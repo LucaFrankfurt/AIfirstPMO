@@ -57,7 +57,8 @@ soon beside "Erledigt", and what is suggested for every project says it this way
 column that some projects do not have, the editor says which.
 
 The moments of other areas carry `{title}`, `{url}`, `{actor}` and `{details}`, which is the new status
-for a page and what came first in a vote. A vote is over when somebody closes it or when its deadline
+for a page, for a budget or a KPI the two figures, written as whoever saved the rule writes them, and what
+came first in a vote. A vote is over when somebody closes it or when its deadline
 has passed; the second is noticed by the hourly look. Whatever is in this row, an outgoing webhook can
 subscribe to as well ([`api.md`](api.md)). What belongs to one project is heard by its rules and by the workspace's that reach it. An
 incident and a shared mailbox belong to none, so a project's rule may wait for them and files in its own
@@ -268,6 +269,11 @@ A trigger says how far it can be trusted, and a step how much trust it needs.
   A merged pull request proves that somebody with the right to merge acted; an opened one proves that
   somebody can type a task's number into a title.
 
+**It stays in the rule's project.** A rule of one project that a call, a pull request, the form, a chat or a
+mail sets off creates and moves tasks in that project only. One that names another project is refused when it
+is saved, a template that files into another one included, and a rule from before steps over such a step and
+says so in the log. A rule for every project names the project it means, where everybody can read it.
+
 Connections are an administrator's to use. Where they are set up, and what a call looks like, is in
 [`api.md`](api.md#integrations).
 
@@ -298,7 +304,8 @@ the text of the step, anything else the task and the text; the shapes are in `ap
 `x-kolibri-chain`, and a call that brings it back continues the same chain, in which a rule that has
 acted does not act again. A system that drops the header is stopped by count: ten runs for one task in
 ten minutes, sixty where there is no task to count by. The log says so and whoever saved the rule is told
-once a day. The numbers are a first guess and not a measurement.
+once a day. The numbers are a first guess and not a measurement. A mail, a support chat and the public form
+are counted the same way: anybody can write to them, a script included.
 
 The editor says about the last call what the server would: both read it with `readEntry`, the key first,
 then what it has to say, then the task it names.

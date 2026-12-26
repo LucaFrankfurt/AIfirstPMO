@@ -68,7 +68,7 @@ export function weighBudget(id: string, opts?: WriteOpts, now = Date.now()): voi
   raise('budget_over', {
     workspaceId: String(budget.workspace_id), projectId: (budget.project_id as string | null) ?? null, projects: parseIds(budget.projects),
     actorId: opts?.actorId ?? '', title: String(budget.name), url: `/budgets/${id}`,
-    details: `${said('en').actual} / ${said('en').limit}`,
+    details: (locale) => { const { actual, limit: most } = said(locale); return `${actual} / ${most}`; },
     subject: budget, seenBy: (userId) => canSeeSubject(userId, 'budget', id), cause: opts?.cause,
   });
 }

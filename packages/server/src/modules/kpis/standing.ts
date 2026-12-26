@@ -73,7 +73,7 @@ export function weighKpi(id: string, opts?: WriteOpts, now = Date.now()): void {
   raise('kpi_missed', {
     workspaceId: String(kpi.workspace_id), projectId: (kpi.project_id as string | null) ?? null, projects: parseIds(kpi.projects),
     actorId: opts?.actorId ?? '', title: String(kpi.name), url: `/kpis/${id}`,
-    details: `${measured('en').value} / ${measured('en').target}`,
+    details: (locale) => { const { value, target } = measured(locale); return `${value} / ${target}`; },
     subject: kpi, seenBy: (userId) => canSeeSubject(userId, 'kpi', id), cause: opts?.cause,
   });
 }

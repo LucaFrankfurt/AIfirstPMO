@@ -14,12 +14,12 @@ import {
 } from '../../kernel/registry/rules.ts';
 import type { Filters, ID, Recipient } from '../../kernel/registry/types.ts';
 import { refsOf, type RefKind } from './refs.ts';
-import { ACTIONS, actionSpec, allows, subjectOf, triggerSpec, unknownPlaceholders } from './vocabulary.ts';
+import { ACTIONS, actionSpec, allows, leaves, subjectOf, triggerSpec, unknownPlaceholders } from './vocabulary.ts';
 
 export type ProblemCode =
   | 'unknown' | 'no_steps' | 'too_many' | 'state_needed' | 'days_needed' | 'field_needed' | 'hook_needed' | 'moment_needed'
   | 'question_label' | 'pair' | 'admin' | 'people_needed' | 'person_needed' | 'text_needed' | 'template_needed'
-  | 'title_needed' | 'project_needed' | 'nothing' | 'placeholder' | 'answer' | 'gone' | 'foreign' | 'elsewhere' | 'condition_open' | 'conditions_task' | 'private' | 'key_needed';
+  | 'title_needed' | 'project_needed' | 'outside' | 'nothing' | 'placeholder' | 'answer' | 'gone' | 'foreign' | 'elsewhere' | 'condition_open' | 'conditions_task' | 'private' | 'key_needed';
 
 export interface RuleProblem {
   code: ProblemCode;
@@ -41,9 +41,9 @@ export interface RuleFacts {
    *
    * `name` is what the rule remembers it was called. `named` says that a column
    * or label called that is still there, which is what a rule for every project
-   * goes by.
+   * goes by. `target` is where a template files, when it says.
    */
-  look?: (kind: RefKind, id: ID, name?: string) => { gone?: boolean; project?: ID | null; hidden?: boolean; named?: boolean } | undefined;
+  look?: (kind: RefKind, id: ID, name?: string) => { gone?: boolean; project?: ID | null; hidden?: boolean; named?: boolean; target?: ID | null } | undefined;
 }
 
 /** What it names is not there for it: deleted, never heard of, or in another project. */
@@ -123,6 +123,8 @@ function stepProblems(step: RuleStep, when: RuleWhen, at: number, facts: RuleFac
   const out: RuleProblem[] = [];
   if (!allows(when, spec)) out.push({ code: 'pair', at });
   if (spec.admin && !facts.admin) out.push({ code: 'admin', at });
+  const target = step.do === 'move' || step.do === 'task' ? step.project : step.do === 'file' ? facts.look?.('template', step.template)?.target : null;
+  if (leaves(when, facts.project, target)) out.push({ code: 'outside', at });
   const text = (value: string | undefined, code: ProblemCode, needed = true) => {
     if (needed && !value?.trim()) out.push({ code, at });
     for (const name of unknownPlaceholders(value ?? '', when)) out.push({ code: 'placeholder', at, what: name });

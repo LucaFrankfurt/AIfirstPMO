@@ -9,7 +9,7 @@
  * is now a pair nobody is offered and no door accepts.
  */
 import type { RuleAction, RuleDefinition, RuleMoment, RuleTrigger, RuleWhen } from '../../kernel/registry/rules.ts';
-import type { WebhookEvent, WorkspaceFeatures } from '../../kernel/registry/types.ts';
+import type { ID, WebhookEvent, WorkspaceFeatures } from '../../kernel/registry/types.ts';
 
 /** What a rule acts on. `none` is a call or a moment that names no task. */
 export type RuleSubject = 'task' | 'page' | 'none';
@@ -163,6 +163,18 @@ export const actionsFor = (when: RuleWhen): ActionSpec[] => ACTIONS.filter((spec
 export function allows(when: RuleWhen, spec: ActionSpec): boolean {
   return spec.subjects.includes(subjectOf(when)) && RANK[trustOf(when)] >= RANK[spec.trust];
 }
+
+/**
+ * Whether a step would carry what somebody outside set off out of the rule's
+ * own project.
+ *
+ * The form, the mailbox and the address of one project are that project's, and
+ * so is what comes in through them. A rule for the whole workspace belongs to
+ * no project in particular, and names the one it means where everybody can
+ * read it.
+ */
+export const leaves = (when: RuleWhen, home: ID | null | undefined, target: ID | null | undefined): boolean =>
+  !!home && !!target && target !== home && trustOf(when) !== 'member';
 
 /* ------------------------------------------------------------ placeholders */
 

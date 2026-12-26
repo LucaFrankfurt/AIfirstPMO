@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { after, beforeEach, describe, it } from 'node:test';
 import { quoting } from '@kolibri/shared';
 import { base } from './doors-kit.ts';
-import { ada, all, api, get, guest, lin, max, place, project, raw, rule, run, task, template, told, type Project } from './rules-kit.ts';
+import { ada, all, api, get, guest, input, lin, max, place, project, raw, rule, run, runs, task, template, told, type Project } from './rules-kit.ts';
 
 const { resetRateLimits } = await import('../src/kernel/identity/ratelimit.ts');
 const { mailFetcher, pollMailbox, registerMailFetcher } = await import('../src/modules/mail/poll.ts');
@@ -136,5 +136,74 @@ describe('words from outside, written into a task', () => {
     assert.equal(pushed.status, 200);
     assert.match(seen(get<any>(`SELECT body FROM comments WHERE task_id = ?`, mine.id).body), /thanks @lin\n\nhttps:\/\/git\.example\/a$/);
     assert.equal(named(), 0);
+  });
+});
+
+describe('a rule anybody can set off', () => {
+  it('is held back when it runs too often, writes that down once and tells its author', async () => {
+    const heard = await rule(null, { when: { on: 'moment', moment: 'mail_arrived' }, then: [{ do: 'tell', who: [{ kind: 'user', ref: lin.id }], text: '{title}' }] });
+    await mails(70);
+    assert.equal(told(lin).length, 60);
+    assert.deepEqual(runs(heard.id).filter((run) => run.skipped).map((run) => [run.skipped, run.detail.often]), [['limit', 60]]);
+    const [held, ...more] = told(ada, 'rule_problem');
+    assert.equal(more.length, 0);
+    assert.match(held.body, /^Offer \d+$/, 'and names the first it did nothing about');
+  });
+});
+
+describe('what a moment says about money', () => {
+  it('is written the way whoever wrote the rule reads it', async () => {
+    run(`UPDATE users SET locale = 'de' WHERE id = ?`, ada.id);
+    await rule(null, { when: { on: 'moment', moment: 'budget_over' }, then: [{ do: 'tell', who: [{ kind: 'user', ref: max.id }], text: '{title}: {details}' }] });
+    const budget = await api(ada, at('/budgets'), { name: 'Hosting', approved: 100_000, currency: 'EUR' });
+    await api(ada, at('/budget-actuals'), { budget_id: budget.id, label: 'Bill', amount: 123_456, spent_on: new Date().toISOString().slice(0, 10) });
+    run(`UPDATE users SET locale = NULL WHERE id = ?`, ada.id);
+    assert.deepEqual(told(max).map((notice) => notice.title.replaceAll('\u00a0', ' ')), ['Hosting: 1.234,56 € / 1.000,00 €']);
+  });
+});
+
+describe('a rule of one project that is set off from outside', () => {
+  const problems = async (p: Project | null, when: unknown, then: unknown[]) => {
+    const answer = await raw(ada, at('/rules'), input(p, { when, then } as never));
+    return answer.status === 200 ? [] : answer.body.problems.map((problem: any) => problem.code);
+  };
+  const incoming = async (p: Project | null) => {
+    const hook = await api(ada, at('/webhooks'), { name: 'Alerts', direction: 'in', events: '', url: '', enabled: 1, project_id: p?.id ?? null });
+    const { secret } = await api(ada, `/api/webhooks/${hook.id}/secret`);
+    return { id: String(hook.id), send: (body: unknown) => raw({ cookie: '', id: '' }, `/api/hooks/${secret}`, body) };
+  };
+
+  it('is refused when it names another one, whichever step does', async () => {
+    const [a, b] = [await project(), await project()];
+    const hook = await incoming(a);
+    const elsewhere = await template({ project_id: a.id, target_project_id: b.id, title: 'T' });
+    const [call, merged] = [{ on: 'call', hook: hook.id }, { on: 'pull_request', hook: hook.id, what: 'merged' }];
+    const who = [{ kind: 'user', ref: ada.id }];
+    assert.deepEqual(await problems(a, call, [{ do: 'task', project: b.id, title: 'x' }]), ['outside']);
+    assert.deepEqual(await problems(a, { on: 'moment', moment: 'report_arrived' }, [{ do: 'task', project: b.id, title: '{title}' }]), ['outside']);
+    assert.deepEqual(await problems(a, merged, [{ do: 'move', project: b.id }]), ['outside']);
+    assert.deepEqual(await problems(a, merged, [{ do: 'file', template: elsewhere.id, who }]), ['outside']);
+    assert.deepEqual(await problems(a, call, [{ do: 'task', project: a.id, title: 'x' }]), []);
+    assert.deepEqual(await problems(a, { on: 'created' }, [{ do: 'move', project: b.id }]), [], 'somebody here may carry work wherever they may');
+    assert.deepEqual(await problems(null, call, [{ do: 'task', project: b.id, title: 'x' }]), [], 'a rule for every project names the one it means');
+  });
+
+  it('steps over what a rule from before still names, and does the rest', async () => {
+    const [a, b] = [await project(), await project()];
+    const hook = await incoming(a);
+    const made = await rule(a, { when: { on: 'call', hook: hook.id }, then: [{ do: 'task', title: 'Here' }, { do: 'task', title: 'There' }] });
+    const moves = await rule(a, { when: { on: 'pull_request', hook: hook.id, what: 'merged' }, then: [{ do: 'move', project: a.id, state: a.states.Done }, { do: 'comment', text: 'Merged' }] });
+    for (const [id, index] of [[made.id, 1], [moves.id, 0]] as const) {
+      const stored = JSON.parse(get<any>(`SELECT definition FROM automations WHERE id = ?`, id).definition);
+      stored.then[index].project = b.id;
+      delete stored.then[index].state;
+      run(`UPDATE automations SET definition = ? WHERE id = ?`, JSON.stringify(stored), id);
+    }
+    const mine = await task(a);
+    await hook.send({ x: 1 });
+    await hook.send({ action: 'closed', pull_request: { merged: true, title: mine.identifier, html_url: 'https://git.example/pr/1', head: { ref: 'x' }, base: { ref: 'main' }, user: { login: 'g' } }, repository: { default_branch: 'main' } });
+    assert.deepEqual(all<any>(`SELECT title FROM tasks WHERE project_id = ?`, b.id), []);
+    assert.deepEqual(runs(made.id).map((run) => [run.detail.filed.length, run.detail.skipped]).at(0), [1, [{ index: 1, why: 'outside' }]]);
+    assert.deepEqual(runs(moves.id).map((run) => [run.detail.commented, run.detail.skipped]), [[true, [{ index: 0, why: 'outside' }]]]);
   });
 });

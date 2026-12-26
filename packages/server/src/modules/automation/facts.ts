@@ -197,7 +197,7 @@ export const stillNamed = (workspaceId: string, kind: 'state' | 'label', name: s
  * that name is still there, also once the row itself has left the trash.
  */
 export function lookFor(workspaceId: string, userId: string | null): NonNullable<RuleFacts['look']> {
-  const seen = (kind: RefKind, id: string): { gone?: boolean; project?: string | null; hidden?: boolean } | undefined => {
+  const seen = (kind: RefKind, id: string): { gone?: boolean; project?: string | null; hidden?: boolean; target?: string | null } | undefined => {
     if (kind === 'user') {
       const member = get<Row>(`SELECT deleted_at FROM workspace_members WHERE workspace_id = ? AND user_id = ? ORDER BY deleted_at IS NOT NULL LIMIT 1`, workspaceId, id);
       return member ? { gone: member.deleted_at != null } : undefined;
@@ -206,7 +206,8 @@ export function lookFor(workspaceId: string, userId: string | null): NonNullable
     if (!row) return undefined;
     const project = kind === 'project' ? String(row.id) : (row.project_id as string | null) ?? null;
     if (project && userId !== null && !canSeeProject(userId, project)) return undefined;
-    return { gone: row.deleted_at != null || (kind === 'template' && !!row.archived), project, hidden: !!project && !isOpen(project) };
+    return { gone: row.deleted_at != null || (kind === 'template' && !!row.archived), project, hidden: !!project && !isOpen(project),
+      ...(kind === 'template' ? { target: (row.target_project_id as string | null) ?? null } : {}) };
   };
   return (kind, id, name) => {
     const found = seen(kind, id);
