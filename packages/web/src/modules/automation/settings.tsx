@@ -26,6 +26,7 @@ import { useQuery } from '../../kernel/sync/store';
 import { openRule } from './host-events';
 import { rulesIn } from './mirror';
 import { LogSheet, useAnswer } from './log';
+import { backText } from './paused';
 import { adoptRules, deletedRules, restoreRule, unownedRules, workspaceRuns } from './requests';
 import { RuleRows, useRules } from './rule-list';
 import { SameRules } from './same-rules';
@@ -191,8 +192,7 @@ function Deleted({ changed }: { /** Goes up when rules were deleted or brought b
           </span>
           {row.version && definitionOf(row) && (
             <Button size="sm" disabled={busy} onClick={() => void run(async () => {
-              await restoreRule(row.id, row.version!);
-              toast(t('rule.history.restored', { name: row.name }));
+              toast(backText(await restoreRule(row.id, row.version!), t));
               again();
             })}>{t('rule.history.restore')}</Button>
           )}

@@ -8,7 +8,9 @@ installBrowser();
 
 const { applyChanges, byId, reset } = await import('../src/kernel/sync/store');
 const { holds, inScope, look } = await import('../src/modules/automation/mirror');
+const { backText } = await import('../src/modules/automation/paused');
 const { problemsOf } = await import('@kolibri/shared');
+const { translate } = await import('../src/kernel/i18n/i18n');
 
 const row = (over: Record<string, unknown>) => ({ workspace_id: 'w', created_at: 1, updated_at: 1, seq: 1, sort_order: 'V', ...over });
 const project = (id: string, visibility = 'public') => row({ id, name: id, key: id.toUpperCase(), visibility, archived: 0, is_container: 0 });
@@ -73,5 +75,14 @@ describe('a rule for every project', () => {
     applyChanges({ task: ['all-bug', 'secret-bug', 'all'].map((id) => row({ id: `t-${id}`, title: 'Work', project_id: 'secret', state_id: 'x', labels: [id], assignees: [], archived: 0 })) } as never);
     const fits = (id: string) => holds(wide, definition, byId('task', id) as Task);
     assert.deepEqual([fits('t-all-bug'), fits('t-secret-bug'), fits('t-all')], [true, true, false]);
+  });
+});
+
+describe('a rule that is brought back', () => {
+  it('says so, and why it is off where something has gone meanwhile', () => {
+    const t = ((key: never, vars: never) => translate('en', key, vars)) as never;
+    assert.equal(backText({ name: 'Look', enabled: 1, paused_reason: null } as never, t), '“Look” is back');
+    assert.equal(backText({ name: 'Look', enabled: 0, paused_reason: null } as never, t), '“Look” is back');
+    assert.match(backText({ name: 'Look', enabled: 0, paused_reason: 'gone:state:Lab' } as never, t), /^“Look” is back\. Switched off: .*“Lab” is missing\.$/);
   });
 });

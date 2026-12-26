@@ -156,13 +156,13 @@ describe('a chain', () => {
 describe('going back', () => {
   it('E15 a restore that is refused leaves the rule deleted', async () => {
     const p = await project();
-    const made = await rule(p, { when: { on: 'entered', states: [p.states['In Review']] }, then: low });
+    await api(ada, `/api/states/${p.states.Done}`, { allowed_roles: ['admin'] }, 'PATCH');
+    const made = await rule(p, { when: { on: 'commented' }, then: [{ do: 'move', state: p.states.Done }] });
     await api(ada, `/api/automations/${made.id}`, undefined, 'DELETE');
-    await api(ada, `/api/states/${p.states['In Review']}`, undefined, 'DELETE');
     const [entry] = (await api(ada, `/api/workspaces/${place.ws}/rules/deleted`)).filter((one: any) => one.id === made.id);
-    const answer = await raw(ada, `/api/rules/${made.id}/versions/${entry.version}/restore`, {});
-    assert.equal(answer.status, 400);
-    assert.ok(row(made.id).deleted_at, `answered 400, and the rule is ${row(made.id).deleted_at ? 'deleted' : `back, enabled = ${row(made.id).enabled}`}`);
+    const answer = await raw(lin, `/api/rules/${made.id}/versions/${entry.version}/restore`, {});
+    assert.equal(answer.status, 403);
+    assert.ok(row(made.id).deleted_at, `answered 403, and the rule is ${row(made.id).deleted_at ? 'deleted' : `back, enabled = ${row(made.id).enabled}`}`);
   });
   it('E16 a definition that was rolled back is forgotten, so the next save is read as it is', async () => {
     const p = await project();

@@ -9,7 +9,7 @@
  */
 import { useState } from 'react';
 import { useRunsWorkspace, useSession } from '../../kernel/identity/session';
-import { useI18n, useT } from '../../kernel/i18n/i18n';
+import { useI18n } from '../../kernel/i18n/i18n';
 import { Button } from '../../kernel/design-system/ui/button';
 import { Sheet } from '../../kernel/design-system/ui/sheet';
 import { useAction, useToast } from '../../kernel/design-system/ui/toast';
@@ -19,7 +19,7 @@ import { useRules } from './rule-list';
 import { Sentence } from './sentence';
 
 export function SameRules({ onChange }: { /** The list of deleted rules has other ones in it now. */ onChange: () => void }) {
-  const t = useT();
+  const { t, locale } = useI18n();
   const toast = useToast();
   const admin = useRunsWorkspace();
   const { workspaceId } = useSession();
@@ -38,9 +38,9 @@ export function SameRules({ onChange }: { /** The list of deleted rules has othe
     toast(t('rule.sameDone', { count: replaced.length }), {
       label: t('action.undo'),
       run: () => void run(async () => {
-        await undoSame(workspaceId, rule.id, replaced);
+        const { back, off } = await undoSame(workspaceId, rule.id, replaced);
         onChange();
-        toast(t('rule.sameBack', { count: replaced.length }));
+        toast(off.length ? t('rule.sameBackOff', { count: back, projects: new Intl.ListFormat(locale, { type: 'conjunction' }).format(off) }) : t('rule.sameBack', { count: back }));
       }),
     });
   });

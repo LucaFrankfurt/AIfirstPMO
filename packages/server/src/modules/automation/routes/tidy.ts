@@ -43,11 +43,11 @@ export function registerRuleTidyRoutes(router: Router): void {
     return { rule: serialize('automation', rule), replaced, templates };
   });
 
-  /** The old ones back and the new one gone. */
+  /** The old ones back and the new one gone. `off` names the projects whose rule came back switched off, because something it needs has gone. */
   router.post('/api/workspaces/:ws/rules/same/undo', async (ctx: Ctx) => {
     const userId = admin(ctx);
     const body = await readJson<{ rule?: string; replaced?: unknown }>(ctx);
-    return { back: undoSame(ctx.params.ws, userId, String(body.rule ?? ''), ids(body.replaced)) };
+    return undoSame(ctx.params.ws, userId, String(body.rule ?? ''), ids(body.replaced));
   });
 
   /**

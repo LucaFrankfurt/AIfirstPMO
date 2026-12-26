@@ -5,10 +5,10 @@
  * would move the same task, the first one does.
  */
 import { useState } from 'react';
-import { orderKey, type Automation } from '@kolibri/shared';
+import { needsAdmin, orderKey, type Automation } from '@kolibri/shared';
 import { remove, update } from '../../kernel/sync/mutations';
 import { byId, useQuery } from '../../kernel/sync/store';
-import { useSession } from '../../kernel/identity/session';
+import { useRunsWorkspace, useSession } from '../../kernel/identity/session';
 import { useT } from '../../kernel/i18n/i18n';
 import { cn } from '../../kernel/design-system/cn';
 import { Icon } from '../../kernel/design-system/ui/icon';
@@ -36,6 +36,7 @@ export function RuleRows({ rules, scoped }: { rules: Automation[]; /** Say which
   const t = useT();
   const toast = useToast();
   const mayEdit = useMayEdit();
+  const admin = useRunsWorkspace();
   const { confirm, dialog } = useConfirm();
   const [log, setLog] = useState<Automation | null>(null);
   const [history, setHistory] = useState<Automation | null>(null);
@@ -56,11 +57,14 @@ export function RuleRows({ rules, scoped }: { rules: Automation[]; /** Say which
         {rules.map((rule, index) => {
           const definition = readRule(rule);
           const editable = mayEdit(rule);
+          // The server would refuse the switch; said here before somebody presses it.
+          const held = !rule.enabled && !admin && !!definition && needsAdmin(definition);
+          const reason = held ? 'rights' : rule.paused_reason;
           return (
             <li className={`rule-row${rule.enabled ? '' : ' off'}`} key={rule.id}>
               <button
                 className={`auto-switch${rule.enabled ? ' on' : ''}`} type="button" role="switch" aria-checked={!!rule.enabled}
-                aria-label={t('rule.switch', { name: rule.name })} disabled={!editable}
+                aria-label={t('rule.switch', { name: rule.name })} disabled={!editable || held}
                 // Something it needs is gone: switching it on would be refused, so its builder opens and says what.
                 onClick={() => (!rule.enabled && rule.paused_reason?.startsWith('gone:') ? openRule({ ruleId: rule.id })
                   : update('automation', rule.id, { enabled: rule.enabled ? 0 : 1 }))}
@@ -75,7 +79,7 @@ export function RuleRows({ rules, scoped }: { rules: Automation[]; /** Say which
                   ? <Sentence className="block text-label text-soft" definition={definition} name={rule.name} />
                   : <span className="block text-label text-danger">{t('rule.unreadable')}</span>}
                 {scoped && <span className="block text-caption text-muted">{rule.project_id ? byId('project', rule.project_id)?.name : t('rule.everyProject')}</span>}
-                {!rule.enabled && rule.paused_reason && <Paused reason={rule.paused_reason} />}
+                {!rule.enabled && reason && <Paused reason={reason} />}
               </button>
               <MenuButton
                 size="iconSm" align="end" label={t('rule.more', { name: rule.name })}

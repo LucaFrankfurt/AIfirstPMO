@@ -8,7 +8,7 @@
  * — made every page in its project impossible to save. A pair that cannot work
  * is now a pair nobody is offered and no door accepts.
  */
-import type { RuleAction, RuleMoment, RuleTrigger, RuleWhen } from '../../kernel/registry/rules.ts';
+import type { RuleAction, RuleDefinition, RuleMoment, RuleTrigger, RuleWhen } from '../../kernel/registry/rules.ts';
 import type { WorkspaceFeatures } from '../../kernel/registry/types.ts';
 
 /** What a rule acts on. `none` is a call or a moment that names no task. */
@@ -149,6 +149,10 @@ export const ACTIONS: readonly ActionSpec[] = [
 ];
 
 export const actionSpec = (action: string): ActionSpec | undefined => ACTIONS.find((spec) => spec.do === action);
+
+/** Whether a rule uses another system, in or out: an administrator's to write, and to switch on. */
+export const needsAdmin = ({ when, then }: Pick<RuleDefinition, 'when' | 'then'>): boolean =>
+  !!triggerSpec(when.on)?.admin || then.some((step) => actionSpec(step.do)?.admin);
 
 /** The steps this trigger can lead to, in the order an editor offers them. */
 export const actionsFor = (when: RuleWhen): ActionSpec[] => ACTIONS.filter((spec) => !spec.hidden && allows(when, spec));

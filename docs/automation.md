@@ -193,7 +193,7 @@ server's.
 | read what a rule says and did | everybody who can open its project; for a rule for every project, the whole workspace |
 | write, change, switch, delete a project's rules | every member who can open the project |
 | the same for a rule for every project | whoever wrote it, and the administrators |
-| use a connection in a rule, in or out | administrators |
+| use a connection in a rule, in or out, and switch such a rule on | administrators |
 | guests | read what a rule says, not its log, and press nothing |
 
 A team shares its rules the way it shares its board. The history below is what makes that safe.
@@ -305,9 +305,12 @@ carries it, and a webhook has it in `cause`.
 
 ## History
 
-Every save, switch and deletion is kept with who did it and what the rule said. *What it said before* in
-a rule's menu brings an earlier version back, and *Deleted lately* a rule that is gone. Bringing one back
-is saving it, so it is checked against the rights of whoever does.
+Every save, switch and deletion is kept with who did it and what the rule said, and so is a new place in
+the list, because the place decides which of two rules moves a task. A save that switches the rule on or off
+as well is two lines. *What it said before* in a rule's menu brings an earlier version back, its place
+included, and *Deleted lately* a rule that is gone. Bringing one back is saving it, so it is checked against
+the rights of whoever does. Columns and labels are found again by their names. A rule that needs something
+that is gone for good comes back switched off and says what is missing.
 
 Two people editing one rule are not merged, which everything else here is. A rule is one thought, and
 half of one joined to half of another is a rule neither of them wrote. A save says which version it
@@ -360,7 +363,9 @@ also when the first project calls that column something else by then. A private 
 because a rule for every project stays out of it. Deleted, it is not brought back. A workspace from
 before has one such rule per project, and administrators find a note above the list that offers to
 replace the ones that say the same with a single one. The preview names the projects where nothing like
-it runs today, and those are left out. The replaced rules are in *Deleted lately*.
+it runs today, and those are left out. The replaced rules are in *Deleted lately*. Taking the replacement
+back returns each on its own: one whose project has lost the column meanwhile comes back switched off, and
+the others as they were.
 
 ## Copies and files
 

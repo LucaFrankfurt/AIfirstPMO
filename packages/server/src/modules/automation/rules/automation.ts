@@ -14,7 +14,7 @@
  * the name, the order, a deletion, and the flat columns an older client or a
  * script still writes.
  */
-import { definitionOf, isMissing, problemsOf, type RuleDefinition } from '@kolibri/shared';
+import { definitionOf, isMissing, needsAdmin, problemsOf, type RuleDefinition } from '@kolibri/shared';
 import { all, get, run, type Row } from '../../../kernel/platform/db/index.ts';
 import { badRequest, forbidden, notFound } from '../../../kernel/platform/http.ts';
 import { uid } from '../../../kernel/platform/ids.ts';
@@ -27,6 +27,15 @@ import { columnIn, isOpen, lookFor, remember } from '../facts.ts';
 export const roleOf = (workspaceId: string, userId: string): string | null => (get<Row>(
   `SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ? AND deleted_at IS NULL`, workspaceId, userId,
 )?.role as string | undefined) ?? null;
+
+/**
+ * The two columns of a rule no device is sent: the role it runs with from now
+ * on, and a clean slate for the failures counted under what it said before.
+ * Written past the write path, which stores only what an entity declares.
+ */
+export function onWordOf(ruleId: string, workspaceId: string, userId: string): void {
+  run(`UPDATE automations SET saved_role = ?, failures = 0 WHERE id = ?`, roleOf(workspaceId, userId), ruleId);
+}
 
 /** Whether this person may change, switch or delete this rule. */
 export function mayEditRule(row: Row, userId: string): boolean {
@@ -115,6 +124,11 @@ export const ruleRules = {
     // about who wrote it or what they may do.
     if (!says && existing && Number(values.enabled) === 1 && !Number(existing.enabled)) {
       const definition = definitionFor(existing);
+      // What it does with another system it does on an administrator's word, and
+      // it is off because one of them switched it off or never had it on.
+      if (definition && needsAdmin(definition) && !isWorkspaceAdmin(workspaceId, opts.actorId)) {
+        throw forbidden('Only an administrator can switch on a rule that uses another system');
+      }
       const missing = definition ? problemsOf(definition, { project: (existing.project_id as string | null) ?? null, admin: true, look: lookFor(workspaceId, null) })
         .filter(isMissing) : [];
       if (!definition || missing.length) throw Object.assign(badRequest('Something this rule needs has been deleted. Open it and choose something else.'), { details: { problems: missing } });
@@ -153,22 +167,26 @@ export const ruleRules = {
 
   effects(entity, row, before, changed, opts) {
     if (entity !== 'automation') return;
+    const switched = before && changed.enabled !== undefined && Number(row.enabled) !== Number(before.enabled) ? (Number(row.enabled) ? 'on' : 'off') : null;
     const what = !before ? 'saved'
       : row.deleted_at && !before.deleted_at ? 'deleted'
         : !row.deleted_at && before.deleted_at ? 'restored'
           : touches(changed, [...FLAT, 'project_id', 'definition', 'name'], before) ? 'saved'
-            : changed.enabled !== undefined && Number(row.enabled) !== Number(before.enabled) ? (Number(row.enabled) ? 'on' : 'off')
-              : null;
+            : switched
+              // Its place decides which of two rules moves a task, so somebody who moves it has changed what happens.
+              ?? (touches(changed, ['sort_order'], before) ? 'moved' : null);
     if (!what) return;
     keepVersion(row, what, opts);
+    // A save that switches it as well has done two things, and the second is the one somebody looks for.
+    if (what === 'saved' && switched) keepVersion(row, switched, opts);
     // Two columns no client is sent and the registry therefore does not know:
     // written beside the row, because a write that names them drops them.
     if (what === 'saved') run(`UPDATE automations SET saved_role = ? WHERE id = ?`, roleOf(String(row.workspace_id), String(row.saved_by ?? opts.actorId)), row.id);
-    if (what !== 'off' && what !== 'deleted') run(`UPDATE automations SET failures = 0 WHERE id = ?`, row.id);
+    if (what !== 'off' && what !== 'deleted' && what !== 'moved') run(`UPDATE automations SET failures = 0 WHERE id = ?`, row.id);
     // Switched on without a word about the tasks it already matches: from now
     // on, then. The editor asks, and marks nothing when somebody says "these too".
     // Not for a new name: that is the same rule, still working through what it was given.
-    const from = what === 'on' || what === 'restored' || !before || touches(changed, FLAT, before);
+    const from = switched === 'on' || what === 'restored' || !before || touches(changed, FLAT, before);
     if (!opts.system && from && Number(row.enabled) && !row.deleted_at) {
       const definition = definitionFor(row);
       if (definition) settle(row, definition.when);
@@ -176,7 +194,7 @@ export const ruleRules = {
   },
 } satisfies EntityRule;
 
-const KEPT = ['name', 'project_id', 'enabled', 'definition', 'sort_order', ...FLAT] as const;
+const KEPT = ['name', 'project_id', 'enabled', 'paused_reason', 'definition', 'sort_order', ...FLAT] as const;
 
 /** What the rule said, written down each time it changes. */
 function keepVersion(row: Row, what: string, opts: WriteOpts): void {

@@ -12,6 +12,7 @@ import { Sheet } from '../../kernel/design-system/ui/sheet';
 import { failure, useAction, useToast } from '../../kernel/design-system/ui/toast';
 import { namesOf, readRule } from './mirror';
 import { deeds, reasons, tone } from './outcome';
+import { backText, pausedText } from './paused';
 import { restoreRule, ruleVersions, type Run, type Version } from './requests';
 import { Sentence } from './sentence';
 
@@ -87,8 +88,7 @@ export function HistorySheet({ rule, onClose }: { rule: Pick<Automation, 'id' | 
   const people = usePeople();
   const { value: versions, error } = useAnswer(() => ruleVersions(rule.id), [rule.id]);
   const restore = (version: Version) => run(async () => {
-    await restoreRule(rule.id, version.id);
-    toast(t('rule.history.restored', { name: rule.name }));
+    toast(backText(await restoreRule(rule.id, version.id), t));
     onClose();
   });
   return (
@@ -97,14 +97,17 @@ export function HistorySheet({ rule, onClose }: { rule: Pick<Automation, 'id' | 
       {versions && !versions.length && <p className="text-muted">{t('rule.history.empty')}</p>}
       {versions?.map((version, index) => {
         const definition = readRule(version.snapshot as Automation);
-        const who = people.get(version.actor_id)?.name ?? t('rule.history.somebody');
+        const who = version.actor_id === 'system' ? 'Kolibri' : people.get(version.actor_id)?.name ?? t('rule.history.somebody');
+        // Nobody pressed the switch: the reason comes first, and whoever's change it followed from after it.
+        const why = version.what === 'off' && version.snapshot.paused_reason;
         return (
           <div className="rule-run" key={version.id}>
             <span className="min-w-0 flex-1">
               <span className="block text-body">
-                {t(version.what === 'restored' ? 'rule.history.back' : `rule.history.${version.what}` as TranslationKey, { name: who })}
+                {why ? pausedText(why, t).text : t(version.what === 'restored' ? 'rule.history.back' : `rule.history.${version.what}` as TranslationKey, { name: who })}
                 {version.via === 'assistant' && <span className="text-soft"> {t('rule.history.viaAssistant')}</span>}
               </span>
+              {why && version.actor_id !== 'system' && <span className="block text-label text-soft">{t('rule.history.after', { name: who })}</span>}
               {definition && <Sentence className="block text-label text-soft" definition={definition} name={String(version.snapshot.name ?? '')} />}
             </span>
             <span className="flex-none text-caption text-muted" title={exactTime(version.created_at)}>{relativeTime(version.created_at)}</span>

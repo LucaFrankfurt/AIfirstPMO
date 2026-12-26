@@ -1966,7 +1966,7 @@ CREATE TABLE IF NOT EXISTS rule_versions (
   id           TEXT PRIMARY KEY,
   workspace_id TEXT NOT NULL,
   rule_id      TEXT NOT NULL,
-  -- 'saved' | 'on' | 'off' | 'deleted' | 'restored'
+  -- 'saved' | 'on' | 'off' | 'moved' | 'deleted' | 'restored'
   what         TEXT NOT NULL,
   actor_id     TEXT,
   via          TEXT,

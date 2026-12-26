@@ -73,7 +73,7 @@ export interface Tried {
 
 export interface Version {
   id: string;
-  what: 'saved' | 'on' | 'off' | 'deleted' | 'restored';
+  what: 'saved' | 'on' | 'off' | 'moved' | 'deleted' | 'restored';
   actor_id: string;
   via: string | null;
   snapshot: Partial<Automation>;
@@ -106,9 +106,11 @@ export const taskRuns = (taskId: string): Promise<Run[]> => api.get(`/api/tasks/
 
 export const ruleVersions = (id: string): Promise<Version[]> => api.get(`/api/rules/${id}/versions`);
 export const deletedRules = (workspaceId: string): Promise<DeletedRule[]> => api.get(`/api/workspaces/${workspaceId}/rules/deleted`);
-export async function restoreRule(id: string, version: string): Promise<void> {
-  await api.post(`/api/rules/${id}/versions/${version}/restore`);
+/** Answers with the rule, which is back and off where something it needs has gone. */
+export async function restoreRule(id: string, version: string): Promise<Automation> {
+  const back = await api.post<Automation>(`/api/rules/${id}/versions/${version}/restore`);
   await pull();
+  return back;
 }
 
 export const unownedRules = (workspaceId: string): Promise<Automation[]> => api.get(`/api/workspaces/${workspaceId}/rules/unowned`);
@@ -132,9 +134,11 @@ export async function replaceSame(workspaceId: string, rules: string[]): Promise
   await pull();
   return done;
 }
-export async function undoSame(workspaceId: string, rule: string, replaced: string[]): Promise<void> {
-  await api.post(`/api/workspaces/${workspaceId}/rules/same/undo`, { rule, replaced });
+/** `off` names the projects whose rule came back switched off, because something it needs has gone meanwhile. */
+export async function undoSame(workspaceId: string, rule: string, replaced: string[]): Promise<{ back: number; off: string[] }> {
+  const done = await api.post<{ back: number; off: string[] }>(`/api/workspaces/${workspaceId}/rules/same/undo`, { rule, replaced });
   await pull();
+  return done;
 }
 
 export const letIns = (projectId: string): Promise<{ rule: Automation; let_in: boolean }[]> => api.get(`/api/projects/${projectId}/let-in`);

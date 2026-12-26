@@ -12,8 +12,8 @@
  * finding that something it needs has gone.
  */
 import {
-  bare, definitionOf, orderKey, readShape, refsOf, remapFilters, remapRule, checkFilters,
-  type EntityName, type Filters, type RefKind, type Remap, type RuleDefinition,
+  bare, definitionOf, isMissing, orderKey, readShape, refsOf, remapFilters, remapRule, checkFilters, respell,
+  type EntityName, type Filters, type RefKind, type Remap, type RuleDefinition, type RuleProblem,
 } from '@kolibri/shared';
 import { all, get, run, tx, type Row } from '../../kernel/platform/db/index.ts';
 import { badRequest, forbidden, HttpError, notFound } from '../../kernel/platform/http.ts';
@@ -21,15 +21,17 @@ import { uid } from '../../kernel/platform/ids.ts';
 import { serverClock } from '../../kernel/write-path/bootstrap.ts';
 import { canSeeProject, canSeeTask, onWrite, serialize, writeEntity, type Cause, type WriteOpts } from '../../kernel/write-path/repo.ts';
 import { tryCall } from './calls.ts';
+import { reasonOf, refused } from './carry.ts';
 import { present, settle, settleWork } from './clock.ts';
 import { definitionFor, letIn, newChain, reaches, runRule, tellOwners, type LetIn, type Outcome } from './engine.ts';
-import { carried, isOpen, lookFor, lookup, remember, spellFor, stillNamed, taskOf } from './facts.ts';
-import { guardDefinition, mayEditRule, roleOf } from './rules/automation.ts';
+import { carried, columnIn, isOpen, labelIn, lookFor, lookup, remember, spellFor, stillNamed, taskOf } from './facts.ts';
+import { guardDefinition, mayEditRule, onWordOf, roleOf } from './rules/automation.ts';
 
 export interface RuleInput {
   name: string;
   project_id: string | null;
   definition: RuleDefinition;
+  /** On or off from this save on; left out, as it was. */
   enabled?: boolean;
   /** The `saved_at` this was edited from; null for a rule saved before there was one. */
   base?: number | null;
@@ -51,7 +53,15 @@ export function readDefinition(raw: unknown, projectId: string | null, known?: R
   return remember(bare(definition), projectId, { ...known, ...definition.names });
 }
 
-export function saveRule(workspaceId: string, userId: string, id: string | null, input: RuleInput, cause?: Cause): Row {
+/** What only the server's own callers say about a save. */
+interface Kept {
+  /** Its place in the list, for one that takes over another's or gets its own back. */
+  place?: string;
+  /** Why it may not run: it is kept as it is, switched off, and says so. */
+  off?: string | null;
+}
+
+export function saveRule(workspaceId: string, userId: string, id: string | null, input: RuleInput, cause?: Cause, kept: Kept = {}): Row {
   return tx(() => {
     const existing = id ? get<Row>(`SELECT * FROM automations WHERE id = ? AND workspace_id = ?`, id, workspaceId) : undefined;
     if (id && (!existing || existing.deleted_at)) throw notFound('Rule not found');
@@ -67,13 +77,13 @@ export function saveRule(workspaceId: string, userId: string, id: string | null,
     // What it had written down was for the readers of the project it was in.
     const known = existing && (!existing.project_id || existing.project_id === projectId) ? definitionFor(existing)?.names : undefined;
     const definition = readDefinition(input.definition, projectId, known);
-    guardDefinition(workspaceId, projectId, userId, definition);
+    if (!kept.off) guardDefinition(workspaceId, projectId, userId, definition);
 
     // What an assistant writes waits for a person to read it. Decided here and
     // not in the assistants' tools, so no door of theirs can forget; and kept
     // as the reason it is off, which every device already has in its list.
     const drafted = cause?.door === 'assistant';
-    const enabled = drafted ? 0 : input.enabled === undefined ? existing?.enabled ?? 1 : input.enabled ? 1 : 0;
+    const enabled = drafted || kept.off ? 0 : input.enabled === undefined ? existing?.enabled ?? 1 : input.enabled ? 1 : 0;
     const waits = !drafted ? null : existing && existing.paused_reason !== 'drafted' ? 'redrafted' : 'drafted';
 
     const last = get<Row>(`SELECT sort_order FROM automations WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY sort_order DESC LIMIT 1`, workspaceId);
@@ -87,22 +97,14 @@ export function saveRule(workspaceId: string, userId: string, id: string | null,
       trigger_kind: 'definition',
       saved_by: userId,
       saved_at: Math.max(Date.now(), Number(existing?.saved_at ?? 0) + 1),
-      paused_reason: waits,
+      paused_reason: kept.off ?? waits,
       ...(existing ? {} : { created_by: userId, sort_order: orderKey((last?.sort_order as string | undefined) ?? null, null) }),
+      ...(kept.place ? { sort_order: kept.place } : {}),
     }, { workspaceId, actorId: userId, hlc: serverClock.now(), system: true, ...(cause ? { cause } : {}) });
     onWordOf(String(row.id), workspaceId, userId);
     if (Number(row.enabled) && !input.include_present) settle(row, definition.when);
     return row;
   });
-}
-
-/**
- * The two columns of a rule no device is sent: the role it runs with from now
- * on, and a clean slate for the failures counted under what it said before.
- * Written past the write path, which stores only what an entity declares.
- */
-export function onWordOf(ruleId: string, workspaceId: string, userId: string): void {
-  run(`UPDATE automations SET saved_role = ?, failures = 0 WHERE id = ?`, roleOf(workspaceId, userId), ruleId);
 }
 
 /* --------------------------------------------------------------- trying it */
@@ -251,7 +253,7 @@ const KINDS: Partial<Record<EntityName, RefKind>> = {
  * without a word of their own. So its deletion asks after everything that was
  * in it.
  */
-function noticeGone(entity: EntityName, row: Row, before: Row | undefined): void {
+function noticeGone(entity: EntityName, row: Row, before: Row | undefined, opts: WriteOpts): void {
   const kind = KINDS[entity];
   if (!kind || !row.deleted_at || before?.deleted_at) return;
   const workspaceId = String(row.workspace_id);
@@ -271,8 +273,9 @@ function noticeGone(entity: EntityName, row: Row, before: Row | undefined): void
     const home = lost.kind === 'project' ? lost.id : look(lost.kind, lost.id)?.project;
     const secret = !!home && home !== rule.project_id && !isOpen(home);
     const name = secret ? '' : calledOf(definition, lost.kind, lost.id);
-    writeEntity('automation', String(rule.id), { enabled: 0, paused_reason: `gone:${lost.kind}:${name}` }, {
-      workspaceId, actorId: 'system', hlc: serverClock.now(), system: true,
+    // By whoever deleted it: its history says who that was, beside the reason.
+    writeEntity('automation', String(rule.id), { enabled: 0, paused_reason: reasonOf({ kind: lost.kind, name }) }, {
+      workspaceId, actorId: opts.actorId, hlc: serverClock.now(), system: true,
     });
     tellOwners(rule, 'notify.ruleGone', name);
   }
@@ -286,7 +289,7 @@ const calledOf = (definition: RuleDefinition, kind: RefKind, id: string): string
   String(definition.names?.[id] ?? get<Row>(`SELECT name FROM ${NAMED[kind]} WHERE id = ?`, id)?.name ?? '');
 
 /** Beside the rules themselves on the write path; see `installRules`. */
-export const installGone = (): void => onWrite((entity, row, before) => noticeGone(entity, row, before));
+export const installGone = (): void => onWrite((entity, row, before, _changed, opts) => noticeGone(entity, row, before, opts));
 
 /* --------------------------------------------------------- replacing ids */
 
@@ -473,23 +476,57 @@ export function adoptRules(workspaceId: string, userId: string): number {
   return rows.length;
 }
 
-/** A rule put back the way it was. */
+/**
+ * A rule put back the way it was, its place in the list included.
+ *
+ * The world may have moved on while it lay in the history. Its columns and
+ * labels are looked up again by the names it knew them by, so a merge of ten
+ * labels does not end what every rule before it said. What has no namesake left
+ * is no reason to refuse either: the rule is back then, switched off, and says
+ * what is missing. What whoever asks may not save is refused, as a save is, and
+ * so is something that is there and not theirs to see.
+ */
 export function restoreVersion(rule: Row, version: Row, userId: string): Row {
   const snapshot = JSON.parse(String(version.snapshot)) as Row;
-  const definition = definitionOf(snapshot);
-  if (!definition) throw badRequest('That version cannot be read any more');
-  if (!mayEditRule({ ...rule, project_id: snapshot.project_id ?? null }, userId)) throw forbidden('You may not change this rule');
+  const said = definitionOf(snapshot);
+  if (!said) throw badRequest('That version cannot be read any more');
+  const projectId = (snapshot.project_id as string | null) ?? null;
+  if (!mayEditRule({ ...rule, project_id: projectId }, userId)) throw forbidden('You may not change this rule');
+  const workspaceId = String(rule.workspace_id);
+  const look = lookFor(workspaceId, userId);
+  const definition = respell(said, projectId, (kind, id, home) => {
+    const found = look(kind, id);
+    if (!home || (found && !found.gone)) return null;
+    return (kind === 'state' ? columnIn : labelIn)(home, id, said.names);
+  });
+  const no = refused(workspaceId, projectId, userId, remember(definition, projectId, said.names));
+  const there = lookFor(workspaceId, null);
+  const gone = (problem: RuleProblem): boolean => {
+    if (!isMissing(problem)) return false;
+    const found = there(problem.what as RefKind, String(problem.id));
+    return problem.code === 'elsewhere' || !found || !!found.gone;
+  };
+  if (no && !(no.problems.length && no.problems.every(gone))) throw no.error;
+  const [missing] = no?.problems ?? [];
   // All of it or nothing: a version that is refused used to leave the deleted rule back, and on.
   return tx(() => {
     if (rule.deleted_at) {
       writeEntity('automation', String(rule.id), { name: snapshot.name }, {
-        workspaceId: String(rule.workspace_id), actorId: userId, hlc: serverClock.now(), system: true,
+        workspaceId, actorId: userId, hlc: serverClock.now(), system: true,
       });
     }
     const now = get<Row>(`SELECT * FROM automations WHERE id = ?`, rule.id)!;
-    return saveRule(String(rule.workspace_id), userId, String(rule.id), {
-      name: String(snapshot.name ?? ''), project_id: (snapshot.project_id as string | null) ?? null, definition,
+    return saveRule(workspaceId, userId, String(rule.id), {
+      name: String(snapshot.name ?? ''), project_id: projectId, definition,
       enabled: !!Number(snapshot.enabled), base: (now.saved_at as number | null) ?? null,
+    }, undefined, {
+      place: snapshot.sort_order ? String(snapshot.sort_order) : undefined,
+      off: missing ? reasonOf({ kind: missing.what as RefKind, name: calledFor(missing) }) : null,
     });
   });
+
+  /** What the version called it, or what it was called when it went. Nothing where that was never this person's to know. */
+  function calledFor({ what, id }: RuleProblem): string {
+    return look(what as RefKind, String(id)) ? calledOf(said!, what as RefKind, String(id)) : said!.names?.[String(id)] ?? '';
+  }
 }

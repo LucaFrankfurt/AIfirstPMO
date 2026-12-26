@@ -431,7 +431,7 @@ Reading, switching, naming, ordering and deleting a rule are the ordinary routes
 
 ```
 POST /api/workspaces/:ws/rules               { name, project_id, definition, enabled?, include_present? }
-PUT  /api/rules/:id                          the same, and `base`: the `saved_at` it was edited from
+PUT  /api/rules/:id                          the same, and `base`: the `saved_at` it was edited from. `enabled` switches it with the save
 POST /api/workspaces/:ws/rules/try           { definition, project_id, task_id?, answers? }  changes nothing
 POST /api/rules/:id/press                    { task_ids, answers }  a button, as the person who asks
 ```
@@ -447,7 +447,7 @@ GET  /api/automations/:id/runs               what one rule did, and why it did n
 GET  /api/workspaces/:ws/rule-runs           every rule's, newest first; ?problems=1 for what went wrong
 GET  /api/tasks/:id/rule-runs                every rule that looked at this task
 GET  /api/rules/:id/versions                 what it said before, and who changed it
-POST /api/rules/:id/versions/:version/restore
+POST /api/rules/:id/versions/:version/restore  put it back; `enabled: 0` and a `paused_reason` where something it needs has gone
 GET  /api/workspaces/:ws/rules/deleted       the ones deleted lately
 GET  /api/projects/:id/let-in                a private project: which rules for every project run in it
 POST /api/projects/:id/let-in                { rule_id, allow }

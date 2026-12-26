@@ -18,8 +18,8 @@
 import {
   bare, definitionOf, nameKey, remapRule, subjectOf, type Filters, type RefKind, type Remap, type RuleDefinition,
 } from '@kolibri/shared';
-import { all, get, run, tx, type Row } from '../../kernel/platform/db/index.ts';
-import { conflict, notFound } from '../../kernel/platform/http.ts';
+import { all, get, run, savepoint, tx, type Row } from '../../kernel/platform/db/index.ts';
+import { conflict, HttpError, notFound } from '../../kernel/platform/http.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 import { serverClock } from '../../kernel/write-path/bootstrap.ts';
 import { canSeeProject, deleteEntity, parseIds, writeEntity, type WriteOpts } from '../../kernel/write-path/repo.ts';
@@ -197,10 +197,9 @@ export function replaceSame(workspaceId: string, userId: string, rules: readonly
     if (into.size) replaceRefs(workspaceId, (kind, id) => (kind === 'template' ? into.get(id) ?? id : id), quiet, { same: true });
 
     const definition = remapRule(group.definition, (kind, id) => (kind === 'template' ? into.get(id) ?? id : id)).value;
-    const made = saveRule(workspaceId, userId, null, { name: group.name, project_id: null, definition, enabled: true });
     // In the place of the first of them: the order decides which of two rules moves a task.
-    const first = get<Row>(`SELECT sort_order FROM automations WHERE id = ?`, group.rules[0].id)!;
-    const rule = writeEntity('automation', String(made.id), { sort_order: first.sort_order }, opts()).row;
+    const place = String(get<Row>(`SELECT sort_order FROM automations WHERE id = ?`, group.rules[0].id)!.sort_order);
+    const rule = saveRule(workspaceId, userId, null, { name: group.name, project_id: null, definition, enabled: true }, undefined, { place });
     for (const { id } of group.rules) {
       // What one of them has dealt with is dealt with: "at most once" is a promise about the task.
       run(`INSERT OR IGNORE INTO rule_marks (rule_id, mark, ref, created_at) SELECT ?, mark, ref, created_at FROM rule_marks WHERE rule_id = ?`, rule.id, id);
@@ -216,22 +215,42 @@ export function replaceSame(workspaceId: string, userId: string, rules: readonly
   });
 }
 
-/** Back to one each, in one press: the new rule goes and the old ones return as they were. */
-export function undoSame(workspaceId: string, userId: string, ruleId: string, replaced: readonly string[]): number {
+/**
+ * Back to one each, in one press: the new rule goes and the old ones return as
+ * they were.
+ *
+ * Each on its own. A project may have lost its column meanwhile, and then its
+ * rule is back and off, and `off` names the project; or it is not there or not
+ * open to whoever asks any more. Neither keeps the others from returning.
+ */
+export function undoSame(workspaceId: string, userId: string, ruleId: string, replaced: readonly string[]): { back: number; off: string[] } {
   return tx(() => {
     const rule = get<Row>(`SELECT * FROM automations WHERE id = ? AND workspace_id = ? AND project_id IS NULL AND deleted_at IS NULL`, ruleId, workspaceId);
     if (!rule || !mayEditRule(rule, userId)) throw notFound('Rule not found');
     let back = 0;
+    const off: string[] = [];
     for (const id of replaced) {
       const old = get<Row>(`SELECT * FROM automations WHERE id = ? AND workspace_id = ? AND deleted_at IS NOT NULL`, id, workspaceId);
       const [version] = old ? versionsOf(id, userId) : [];
       if (!old || !version) continue;
-      restoreVersion(old, { ...version, snapshot: JSON.stringify(version.snapshot) }, userId);
+      const returned = part(() => restoreVersion(old, { ...version, snapshot: JSON.stringify(version.snapshot) }, userId));
+      if (!returned) continue;
+      if (returned.paused_reason) off.push(String(get<Row>(`SELECT name FROM projects WHERE id = ?`, returned.project_id)?.name ?? returned.name));
       // What the one rule did meanwhile, the old one need not do again.
       run(`INSERT OR IGNORE INTO rule_marks (rule_id, mark, ref, created_at) SELECT ?, mark, ref, created_at FROM rule_marks WHERE rule_id = ?`, id, ruleId);
       back++;
     }
     if (back) deleteEntity('automation', ruleId, { workspaceId, actorId: userId, hlc: serverClock.now(), system: true });
-    return back;
+    return { back, off };
   });
+}
+
+/** What `fn` answers, or null where it was refused, with what it had done until then taken back. */
+function part<T>(fn: () => T): T | null {
+  try {
+    return savepoint(fn);
+  } catch (error) {
+    if (error instanceof HttpError) return null;
+    throw error;
+  }
 }
