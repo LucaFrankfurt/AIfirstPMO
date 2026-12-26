@@ -19,7 +19,7 @@ import { Input, Select } from '../../kernel/design-system/ui/field';
 import { useCycles, useModules } from '../work/task-parts';
 import { useFields } from '../work/fields';
 import { columnsFor, labelsFor, namesOf } from './mirror';
-import { Things } from './parts';
+import { DaysInput, Things } from './parts';
 
 const LISTS = ['state', 'group', 'priority', 'assignee', 'label', 'cycle', 'module', 'created_by', 'reviewer', 'project'] as const;
 type ListKey = (typeof LISTS)[number];
@@ -73,10 +73,12 @@ function Box({ filters, projectId, onChange }: { filters: Filters; projectId: st
   return (
     <div className="rule-box">
       {lines(filters).map((line) => (
-        <div className="rule-line" key={line.kind === 'field' ? line.id : `${line.key}-${line.kind === 'list' && line.not}`}>
-          <LineEditor line={line} filters={filters} projectId={projectId} onChange={onChange} />
-          <span className="flex-1" />
-          <Button variant="ghost" size="iconSm" aria-label={t('rule.removeCondition')} onClick={() => onChange(without(filters, line))}>
+        <div className="rule-line flex-nowrap" key={line.kind === 'field' ? line.id : `${line.key}-${line.kind === 'list' && line.not}`}>
+          {/* The words wrap among themselves, so the way out stays beside the line it takes out. */}
+          <span className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+            <LineEditor line={line} filters={filters} projectId={projectId} onChange={onChange} />
+          </span>
+          <Button variant="ghost" size="iconSm" className="flex-none self-start" aria-label={t('rule.removeCondition')} onClick={() => onChange(without(filters, line))}>
             <Icon name="close" size={13} />
           </Button>
         </div>
@@ -239,10 +241,7 @@ function SingleLine({ name, filters, onChange }: { name: SingleKey; filters: Fil
       return (
         <label className="inline-flex flex-wrap items-center gap-2">
           <span>{label}</span>
-          <Input
-            type="number" min={1} max={365} className="w-20" value={filters[name]}
-            onChange={(event) => onChange({ ...filters, [name]: Math.max(1, Math.min(365, Math.round(Number(event.target.value)) || 1)) })}
-          />
+          <DaysInput value={filters[name] ?? 1} min={1} onChange={(days) => onChange({ ...filters, [name]: days })} />
           <span>{t('rule.daysOrMore')}</span>
         </label>
       );

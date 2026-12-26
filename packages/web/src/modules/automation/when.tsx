@@ -11,7 +11,7 @@ import { Button } from '../../kernel/design-system/ui/button';
 import { EmojiPicker } from '../../kernel/design-system/ui/emoji-picker';
 import { Input, Select, checkRow } from '../../kernel/design-system/ui/field';
 import { Call, Hook } from './call';
-import { Columns, Labels, Things } from './parts';
+import { Columns, DaysInput, Labels, Things } from './parts';
 
 const GROUPS: TriggerGroup[] = ['status', 'people', 'time', 'arrival', 'neighbours', 'hand', 'pages', 'areas', 'outside'];
 
@@ -34,8 +34,7 @@ export function freshWhen(on: RuleTrigger, last?: RuleWhen): RuleWhen {
 export function When({ when, projectId, onChange }: { when: RuleWhen; projectId: string | null; onChange: (when: RuleWhen) => void }) {
   const t = useT();
   const isAdmin = useRunsWorkspace();
-  const hooks = useQuery(() => list('webhook', (row) => row.direction === 'in'), []);
-  const offered = TRIGGERS.filter((spec) => spec.on === when.on || !spec.admin || (isAdmin && hooks.length > 0));
+  const offered = TRIGGERS.filter((spec) => spec.on === when.on || !spec.admin || isAdmin);
   return (
     <>
       <Select
@@ -75,23 +74,32 @@ function Details({ when, projectId, onChange }: { when: RuleWhen; projectId: str
             <Columns projectId={projectId} states={when.states} groups={when.groups} onChange={(next) => onChange({ on: 'waiting', days: when.days, ...next })} />
           </div>
           <div className={row}><Days value={when.days} min={1} onChange={(days) => onChange({ ...when, days })} label={t('rule.daysOrMore')} /></div>
+          <Once about="waiting" />
         </>
       );
     case 'quiet':
-      return <div className={row}><Days value={when.days} min={1} onChange={(days) => onChange({ ...when, days })} label={t('rule.daysOrMore')} /></div>;
+      return (
+        <>
+          <div className={row}><Days value={when.days} min={1} onChange={(days) => onChange({ ...when, days })} label={t('rule.daysOrMore')} /></div>
+          <Once about="quiet" />
+        </>
+      );
     case 'due': {
       const before = when.days < 0;
       return (
-        <div className={row}>
-          <Days value={Math.abs(when.days)} min={0} onChange={(days) => onChange({ ...when, days: before ? -days : days })} label={t('rule.days')} />
-          <Select
-            className="w-auto" aria-label={t('rule.beforeOrAfter')} value={before ? 'before' : 'after'}
-            onChange={(event) => onChange({ ...when, days: event.target.value === 'before' ? -Math.abs(when.days || 1) : Math.abs(when.days) })}
-          >
-            <option value="before">{t('rule.beforeDue')}</option>
-            <option value="after">{t('rule.afterDue')}</option>
-          </Select>
-        </div>
+        <>
+          <div className={row}>
+            <Days value={Math.abs(when.days)} min={before ? 1 : 0} onChange={(days) => onChange({ ...when, days: before ? -days : days })} label={t('rule.days')} />
+            <Select
+              className="w-auto" aria-label={t('rule.beforeOrAfter')} value={before ? 'before' : 'after'}
+              onChange={(event) => onChange({ ...when, days: event.target.value === 'before' ? -Math.abs(when.days || 1) : Math.abs(when.days) })}
+            >
+              <option value="before">{t('rule.beforeDue')}</option>
+              <option value="after">{t('rule.afterDue')}</option>
+            </Select>
+          </div>
+          <Once about="due" />
+        </>
       );
     }
     case 'changed':
@@ -131,13 +139,16 @@ function Details({ when, projectId, onChange }: { when: RuleWhen; projectId: str
 function Days({ value, min, onChange, label }: { value: number; min: number; onChange: (days: number) => void; label: string }) {
   return (
     <label className="inline-flex items-center gap-2 text-body">
-      <Input
-        type="number" className="w-20" min={min} max={365} value={value}
-        onChange={(event) => onChange(Math.max(min, Math.min(365, Math.round(Number(event.target.value)) || min)))}
-      />
+      <DaysInput value={value} min={min} onChange={onChange} />
       {label}
     </label>
   );
+}
+
+/** How often a clock's rule speaks about one task: asked by everybody who writes "waits three days". */
+function Once({ about }: { about: 'waiting' | 'quiet' | 'due' }) {
+  const t = useT();
+  return <p className="m-0 mt-1.5 text-label text-muted">{t(`rule.once.${about}`)}</p>;
 }
 
 function Changed({ when, projectId, onChange }: { when: Extract<RuleWhen, { on: 'changed' }>; projectId: string | null; onChange: (when: RuleWhen) => void }) {

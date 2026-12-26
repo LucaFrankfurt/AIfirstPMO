@@ -247,7 +247,12 @@ export function Comments({ target, empty, anchor, onAnchorDone, source, active, 
                 </span>
                 {guest && <Chip>{t('comment.fromOutside')}</Chip>}
                 {/* Nobody typed it: a rule wrote it, set off by the person named here. */}
-                {entry.rule_name && <Chip>{t('comment.fromRule', { name: entry.rule_name })}</Chip>}
+                {entry.rule_name && (
+                  // It gives way before the name and the time do: whole in the tooltip, short in the line.
+                  <Chip className="comment-rule" title={t('comment.fromRule', { name: entry.rule_name })}>
+                    <span className="truncate">{t('comment.fromRule', { name: entry.rule_name })}</span>
+                  </Chip>
+                )}
                 <span className="when">{relativeTime(entry.created_at)}</span>
                 {/* Only that it was, not when: a second timestamp beside the
                     first reads as two comments, and what anybody actually

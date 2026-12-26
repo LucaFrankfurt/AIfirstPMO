@@ -48,7 +48,7 @@ export function NewRule({ projectId, names, button }: { projectId: string | null
       size="sm" variant="secondary" align="end"
       items={[
         { id: 'blank', label: t('rule.blank'), onSelect: blank },
-        ...offered.map((starter) => ({ id: starter.id, label: t(starter.name), section: t('rule.startFrom'), onSelect: () => openRule({ seed: startFrom(starter, projectId, t) }) })),
+        ...offered.map((starter) => ({ id: starter.id, label: t(starter.name), section: t('rule.startFrom'), about: t(starter.hint), onSelect: () => openRule({ seed: startFrom(starter, projectId, t) }) })),
       ]}
     >
       <Icon name="plus" size={13} /> <span>{label}</span>
@@ -80,7 +80,8 @@ export function AutomationSettings() {
   const { rules, buttons } = useRules();
   const [log, setLog] = useState<'all' | 'problems' | null>(null);
   const [dropped, setDropped] = useState(0);
-  const names = [...rules, ...buttons].map((rule) => rule.name);
+  // Of the ones for every project only: that one project has a rule of this name is no reason not to offer it to all.
+  const names = [...rules, ...buttons].filter((rule) => !rule.project_id).map((rule) => rule.name);
   return (
     <>
       <p className="text-body text-muted">{t('rule.intro')}</p>
@@ -90,7 +91,7 @@ export function AutomationSettings() {
       <Trouble onOpen={() => setLog('problems')} />
 
       <div className="mb-2 mt-5 flex items-center gap-2">
-        <SectionHeading tight>{t('rule.title')}</SectionHeading>
+        <SectionHeading tight className="mb-0">{t('rule.title')}</SectionHeading>
         <span className="min-w-0 flex-1" />
         <Button variant="ghost" size="sm" onClick={() => setLog('all')}>{t('rule.log.title')}</Button>
         {canWrite && <NewRule projectId={null} names={names} />}
@@ -99,7 +100,7 @@ export function AutomationSettings() {
       {rules.length ? <RuleRows rules={rules} scoped /> : canWrite ? <Starters projectId={null} /> : <Empty icon="bolt" title={t('rule.empty')} />}
 
       <div className="mb-2 mt-6 flex items-center gap-2">
-        <SectionHeading tight>{t('rule.buttons')}</SectionHeading>
+        <SectionHeading tight className="mb-0">{t('rule.buttons')}</SectionHeading>
         <span className="min-w-0 flex-1" />
         {canWrite && <NewRule projectId={null} names={names} button />}
       </div>

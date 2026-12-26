@@ -15,7 +15,8 @@ export function Sentence({ definition, name, className }: { definition: RuleDefi
           {said.only.map((group) => group.join(` ${t('rule.say.and')} `)).join(` ${t('rule.say.or')} `)}
         </>
       )}
-      {': '}{said.then.join(', ') || '…'}
+      {/* French puts a space before it, and one that does not break. */}
+      {locale.startsWith('fr') ? '\u00a0: ' : ': '}{said.then.join(', ') || '…'}
     </span>
   );
 }

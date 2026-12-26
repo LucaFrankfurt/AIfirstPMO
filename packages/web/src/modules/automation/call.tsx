@@ -7,7 +7,7 @@
  * the list is only where it came from, and is gone a month after the last call.
  */
 import { useState } from 'react';
-import { entriesOf, fits, misfit, valueAt, type CallMatch, type RuleWhen } from '@kolibri/shared';
+import { entriesOf, keysNamed, namedIn, readEntry, valueAt, type CallMatch, type RuleWhen } from '@kolibri/shared';
 import { list, useQuery } from '../../kernel/sync/store';
 import { useT } from '../../kernel/i18n/i18n';
 import { relativeTime } from '../../kernel/design-system/format';
@@ -16,7 +16,7 @@ import { Icon } from '../../kernel/design-system/ui/icon';
 import { Button } from '../../kernel/design-system/ui/button';
 import { Input, Select } from '../../kernel/design-system/ui/field';
 import { MenuButton } from '../../kernel/design-system/ui/menu-button';
-import { Chosen } from './parts';
+import { Chosen, NoConnection } from './parts';
 import { fieldsOf, useLastCall, type Field } from './samples';
 
 type CallWhen = Extract<RuleWhen, { on: 'call' }>;
@@ -31,10 +31,13 @@ export function Hook({ value, onChange }: { value: string; onChange: (hook: stri
   const t = useT();
   const hooks = useQuery(() => list('webhook', (entry) => entry.direction === 'in'), []);
   return (
-    <Select className="w-auto" aria-label={t('rule.connection')} value={value} onChange={(event) => onChange(event.target.value)}>
-      <option value="">{t('rule.pickConnection')}</option>
-      {hooks.map((hook) => <option key={hook.id} value={hook.id}>{hook.name || t('hooks.inUrl')}</option>)}
-    </Select>
+    <>
+      <Select className="w-auto" aria-label={t('rule.connection')} value={value} onChange={(event) => onChange(event.target.value)}>
+        <option value="">{t('rule.pickConnection')}</option>
+        {hooks.map((hook) => <option key={hook.id} value={hook.id}>{hook.name || t('hooks.inUrl')}</option>)}
+      </Select>
+      {!hooks.length && <NoConnection />}
+    </>
   );
 }
 
@@ -191,24 +194,32 @@ function Fields({ when, onChange }: { when: CallWhen; onChange: (when: RuleWhen)
   );
 }
 
-/** Whether the call on the screen would have set the rule off, said while it is being written. */
+/**
+ * Whether the call on the screen would have set the rule off, said while it is
+ * being written.
+ *
+ * Read by the function the server reads a call with. This used to be a reading
+ * of its own that never asked for the key, and said yes to a call the server
+ * then left alone.
+ */
 function Verdict({ when, body }: { when: CallWhen; body: unknown }) {
   const t = useT();
-  if (!when.match?.length && !when.done) return null;
+  const known = useQuery(() => new Set(list('task').map((task) => task.identifier)), []);
+  if (!when.match?.length && !when.done && !when.key && !when.tasks_in?.length) return null;
   // Of a list the entry that fits, where one does: the rule runs for that one.
   const [read] = entriesOf(body, when).entries.map((entry) => {
-    const over = !!when.done && fits(entry, when.done);
-    return { over, missed: misfit(entry, over ? when.match?.filter((asked) => asked.path !== when.done!.path) : when.match) };
-  }).sort((a, b) => Number(!!a.missed) - Number(!!b.missed));
-  const { over, missed } = read;
+    const { over, missed } = readEntry(entry, when);
+    return { over, missed, named: !when.tasks_in?.length || keysNamed(namedIn(entry, when)).some((key) => known.has(key)) };
+  }).sort((a, b) => Number(!!a.missed) - Number(!!b.missed) || Number(b.named) - Number(a.named));
+  if (!read) return null;
+  const { over, missed, named } = read;
+  const no = missed
+    ? missed.was === null ? t('rule.call.lacks', { path: missed.path }) : t('rule.call.differs', { path: missed.path, was: missed.was.slice(0, 80), is: missed.is.join(' / ') })
+    : named ? '' : t('rule.call.noTask');
   return (
     <p role="status" className="m-0 mt-1 flex items-start gap-1.5 text-label">
-      <Icon className={missed ? 'mt-0.5 flex-none text-muted' : 'mt-0.5 flex-none text-ok'} name={missed ? 'close' : 'check'} size={13} />
-      <span className="min-w-0 break-words">
-        {missed
-          ? missed.was === null ? t('rule.call.lacks', { path: missed.path }) : t('rule.call.differs', { path: missed.path, was: missed.was.slice(0, 80) })
-          : t(over ? 'rule.call.saysOver' : 'rule.call.fits')}
-      </span>
+      <Icon className={no ? 'mt-0.5 flex-none text-muted' : 'mt-0.5 flex-none text-ok'} name={no ? 'close' : 'check'} size={13} />
+      <span className="min-w-0 break-words">{no || t(over ? 'rule.call.saysOver' : 'rule.call.fits')}</span>
     </p>
   );
 }

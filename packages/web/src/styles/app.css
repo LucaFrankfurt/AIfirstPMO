@@ -2767,8 +2767,10 @@ mark.anchor.active { background: color-mix(in srgb, var(--accent) 18%, transpare
 
 .comment { display: flex; gap: 9px; padding: 10px 0; border-top: 1px solid var(--line); }
 .comment .body { flex: 1; min-width: 0; }
-.comment .who { font-size: var(--text-label); font-weight: 600; }
-.comment .when { font-size: var(--text-caption); color: var(--fg-muted); }
+.comment .who { min-width: 0; overflow: hidden; font-size: var(--text-label); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.comment .when { flex: none; font-size: var(--text-caption); color: var(--fg-muted); white-space: nowrap; }
+/* Only the room the name and the time leave, and no more than it needs. */
+.comment-rule { flex: 1 1 0; min-width: 40px; max-width: max-content; }
 
 .attachment {
   display: flex;
@@ -3447,7 +3449,7 @@ mark.anchor.active { background: color-mix(in srgb, var(--accent) 18%, transpare
 }
 .auto-switch.on { background: var(--accent); border-color: var(--accent); }
 .auto-switch.on > i { margin-inline-start: 16px; }
-.auto-switch:disabled { cursor: not-allowed; opacity: 0.6; }
+.auto-switch:disabled, .auto-switch[aria-disabled="true"] { cursor: not-allowed; opacity: 0.6; }
 
 /* The rule builder: a column of boxes read from top to bottom. */
 .rule-head { margin: 18px 0 6px; font-size: var(--text-label); font-weight: 700; color: var(--fg-soft); }
@@ -3475,6 +3477,7 @@ mark.anchor.active { background: color-mix(in srgb, var(--accent) 18%, transpare
 .rule-dot { display: inline-block; width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--line-strong); }
 .rule-dot.ok { background: var(--ok); }
 .rule-dot.bad { background: var(--danger); }
+.rule-dot.part { background: var(--warn); }
 .rule-sample { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
 .rule-sample-list { max-height: 300px; margin: 0 0 6px; padding: 0; overflow: auto; border-bottom: 1px solid var(--line); list-style: none; }
 .rule-sample-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-top: 1px solid var(--line); font-size: var(--text-label); }
@@ -3495,8 +3498,9 @@ mark.anchor.active { background: color-mix(in srgb, var(--accent) 18%, transpare
   border: 1px solid var(--line-strong); border-radius: var(--radius); font-size: var(--text-body);
 }
 .rule-starters { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+/* A column, because a button centres what is in it: a short card began lower than the one beside it. */
 .rule-starter {
-  padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-raised);
+  display: flex; flex-direction: column; justify-content: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-raised);
   color: inherit; text-align: start; cursor: pointer;
 }
 .rule-starter:hover { border-color: var(--line-strong); background: var(--bg-hover); }

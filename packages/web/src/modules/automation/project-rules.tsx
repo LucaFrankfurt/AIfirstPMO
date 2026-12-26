@@ -29,14 +29,14 @@ export function ProjectRules({ projectId }: { projectId: string }) {
   return (
     <section id="project-rules">
       <div className="mb-2 mt-6 flex items-center gap-2">
-        <SectionHeading tight>{t('rule.title')}</SectionHeading>
+        <SectionHeading tight className="mb-0">{t('rule.title')}</SectionHeading>
         <span className="min-w-0 flex-1" />
         {canWrite && <NewRule projectId={projectId} names={names} />}
       </div>
       {rules.length > 0 ? <RuleRows rules={rules} /> : canWrite && <Starters projectId={projectId} />}
 
       <div className="mb-2 mt-5 flex items-center gap-2">
-        <SectionHeading tight>{t('rule.buttons')}</SectionHeading>
+        <SectionHeading tight className="mb-0">{t('rule.buttons')}</SectionHeading>
         <span className="min-w-0 flex-1" />
         {canWrite && <NewRule projectId={projectId} names={names} button />}
       </div>

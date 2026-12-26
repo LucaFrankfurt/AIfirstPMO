@@ -18,6 +18,12 @@ import { answered, deeds, reasons, tone } from './outcome';
 import { tryOnCall, tryRule, type RuleDraft, type Tried } from './requests';
 import { useLastCall } from './samples';
 
+/** The dot beside what did not happen: never the green one, which is for what did. */
+const beside = ({ skipped, detail }: NonNullable<Tried['outcome']>): string => {
+  const shade = tone(skipped, detail);
+  return shade === 'ok' ? 'off' : shade;
+};
+
 export function TryIt({ draft, disabled }: { draft: RuleDraft; disabled: boolean }) {
   const { t, locale } = useI18n();
   const { workspaceId } = useSession();
@@ -72,7 +78,7 @@ export function TryIt({ draft, disabled }: { draft: RuleDraft; disabled: boolean
             <ul className="m-0 mt-1 list-none p-0">
               {deeds(outcome.detail, names, t).map((line) => <li className="rule-check" key={line}><i className="rule-dot ok" />{line}</li>)}
               {outcome.skipped !== 'conditions' && reasons(outcome.skipped, outcome.detail, names, locale, t).map((line) => (
-                <li className="rule-check text-soft" key={line}><i className={`rule-dot ${tone(outcome.skipped)}`} />{line}</li>
+                <li className="rule-check text-soft" key={line}><i className={`rule-dot ${beside(outcome)}`} />{line}</li>
               ))}
               {outcome.skipped === 'conditions' && <li className="rule-check text-soft"><i className="rule-dot off" />{t('rule.wouldNotRun')}</li>}
             </ul>
@@ -111,7 +117,7 @@ export function TryCall({ draft, disabled }: { draft: RuleDraft; disabled: boole
           <ul className="m-0 mt-1 list-none p-0">
             {result.calls?.map((answer, index) => (
               <li className="rule-check" key={index}>
-                <i className={`rule-dot ${tone(answer.skipped)}`} />
+                <i className={`rule-dot ${tone(answer.skipped, answer.detail)}`} />
                 <span className="min-w-0">
                   {answer.title && <span className="block font-medium">{answer.title}</span>}
                   <span className={answer.skipped ? 'text-soft' : undefined}>{answered(answer, names, locale, t)}</span>

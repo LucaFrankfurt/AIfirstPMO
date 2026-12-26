@@ -8,7 +8,7 @@ import { useState } from 'react';
 import { needsAdmin, orderKey, type Automation } from '@kolibri/shared';
 import { remove, update } from '../../kernel/sync/mutations';
 import { byId, useQuery } from '../../kernel/sync/store';
-import { useRunsWorkspace, useSession } from '../../kernel/identity/session';
+import { useCanWrite, usePeople, useRunsWorkspace, useSession } from '../../kernel/identity/session';
 import { useT } from '../../kernel/i18n/i18n';
 import { cn } from '../../kernel/design-system/cn';
 import { Icon } from '../../kernel/design-system/ui/icon';
@@ -37,10 +37,17 @@ export function RuleRows({ rules, scoped }: { rules: Automation[]; /** Say which
   const toast = useToast();
   const mayEdit = useMayEdit();
   const admin = useRunsWorkspace();
+  const canWrite = useCanWrite();
+  const people = usePeople();
   const { confirm, dialog } = useConfirm();
   const [log, setLog] = useState<Automation | null>(null);
   const [history, setHistory] = useState<Automation | null>(null);
 
+  /** Why a switch does not answer, for whoever presses it: pale and dead, it only looked broken. */
+  const whoMay = (rule: Automation): string => {
+    const author = canWrite && rule.created_by ? people.get(rule.created_by)?.name : undefined;
+    return !canWrite ? t('rule.switchGuest') : author ? t('rule.switchTheirs', { name: author }) : t('rule.switchAdmins');
+  };
   const drop = async (rule: Automation) => {
     if (!(await confirm(t('rule.deleteConfirm', { name: rule.name })))) return;
     remove('automation', rule.id);
@@ -60,14 +67,16 @@ export function RuleRows({ rules, scoped }: { rules: Automation[]; /** Say which
           // The server would refuse the switch; said here before somebody presses it.
           const held = !rule.enabled && !admin && !!definition && needsAdmin(definition);
           const reason = held ? 'rights' : rule.paused_reason;
+          const locked = !editable ? whoMay(rule) : held ? t('rule.paused.rights') : undefined;
           return (
             <li className={`rule-row${rule.enabled ? '' : ' off'}`} key={rule.id}>
               <button
                 className={`auto-switch${rule.enabled ? ' on' : ''}`} type="button" role="switch" aria-checked={!!rule.enabled}
-                aria-label={t('rule.switch', { name: rule.name })} disabled={!editable || held}
-                // Something it needs is gone: switching it on would be refused, so its builder opens and says what.
-                onClick={() => (!rule.enabled && rule.paused_reason?.startsWith('gone:') ? openRule({ ruleId: rule.id })
-                  : update('automation', rule.id, { enabled: rule.enabled ? 0 : 1 }))}
+                aria-label={t('rule.switch', { name: rule.name })} aria-disabled={!!locked || undefined} title={locked}
+                // Something it needs is gone: switching it on would be refused, so its builder opens and says what. Saved there, it is on.
+                onClick={() => (locked ? toast(locked)
+                  : !rule.enabled && rule.paused_reason?.startsWith('gone:') ? openRule({ ruleId: rule.id, switchOn: true })
+                    : update('automation', rule.id, { enabled: rule.enabled ? 0 : 1 }))}
               >
                 <i />
               </button>

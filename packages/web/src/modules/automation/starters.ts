@@ -2,8 +2,10 @@
  * Rules to start from, each for something that went wrong in a real workspace.
  *
  * Built against the columns that are actually there: a starter that says "In
- * Review" to a team that calls it "Abnahme" is a form with a hole in it. What
- * cannot be guessed is left open, and the builder asks for it.
+ * Review" to a team that calls it "Abnahme" is a form with a hole in it. One
+ * for every project names the kind of column instead, because the next project
+ * calls its own something else. What cannot be guessed is left open, and the
+ * builder asks for it.
  */
 import { RULE_VERSION, sameName, type RuleDefinition, type RuleStep, type RuleWhen, type State } from '@kolibri/shared';
 import type { Translate, TranslationKey } from '../../kernel/i18n/i18n';
@@ -26,6 +28,14 @@ const review = (columns: State[]): string[] => {
   return found ? [found.id] : [];
 };
 const first = (columns: State[], group: State['group_key']): string | undefined => columns.find((state) => state.group_key === group)?.id;
+/** To the first column of a kind: the one there is, or in a rule for every project whichever each of them has. */
+const to = (columns: State[], group: State['group_key'], projectId: string | null): RuleStep =>
+  (projectId ? { do: 'move', state: first(columns, group) } : { do: 'move', group });
+/** Where a project puts what is not for now: a column of that name, or the backlog. */
+const aside = (columns: State[], projectId: string | null): RuleStep => {
+  const own = projectId && columns.find((state) => /defer|zurück|later|später|report|pause/i.test(state.name));
+  return own ? { do: 'move', state: own.id } : to(columns, 'backlog', projectId);
+};
 const rule = (when: RuleWhen, then: RuleStep[], more: Partial<RuleDefinition> = {}): RuleDefinition => ({ v: RULE_VERSION, when, if: [], then, options: {}, ...more });
 
 /** An incoming address that has already heard from a service whose name says what it sends. */
@@ -35,23 +45,25 @@ const hook = (name: RegExp): string => list('webhook', (row) => row.direction ==
 export const STARTERS: Starter[] = [
   {
     id: 'accept', name: 'rule.starter.accept', hint: 'rule.starter.acceptHint', button: true,
-    build: ({ projectId, t }) => rule(
+    // Which project is nobody's to guess. It used to be the one with the most
+    // open work, and accepted ideas left for a project nobody had chosen.
+    build: ({ t }) => rule(
       { on: 'button', icon: '✅', ask: [{ id: 'who', kind: 'person', label: t('rule.starter.whoTakesIt') }] },
-      [{ do: 'move', project: busiest(projectId) }, { do: 'assign', how: 'add', who: [{ kind: 'answer', ref: 'who' }] }, { do: 'label_prefix' }],
+      [{ do: 'move', project: '', group: 'backlog' }, { do: 'assign', how: 'add', who: [{ kind: 'answer', ref: 'who' }] }, { do: 'label_prefix' }],
     ),
   },
   {
     id: 'defer', name: 'rule.starter.defer', hint: 'rule.starter.deferHint', button: true,
-    build: ({ columns, t }) => rule(
+    build: ({ columns, projectId, t }) => rule(
       { on: 'button', icon: '⏸️', ask: [{ id: 'reason', kind: 'text', label: t('rule.starter.reason') }, { id: 'until', kind: 'date', label: t('rule.starter.until') }] },
-      [{ do: 'move', state: columns.find((state) => /defer|zurück|later|später|report|pause/i.test(state.name))?.id ?? first(columns, 'backlog') }, { do: 'comment', text: t('rule.starter.deferText') }],
+      [aside(columns, projectId), { do: 'comment', text: t('rule.starter.deferText') }],
     ),
   },
   {
     id: 'reject', name: 'rule.starter.reject', hint: 'rule.starter.rejectHint', button: true,
-    build: ({ columns, t }) => rule(
+    build: ({ columns, projectId, t }) => rule(
       { on: 'button', icon: '🚫', ask: [{ id: 'reason', kind: 'text', label: t('rule.starter.reason'), required: true }] },
-      [{ do: 'move', state: first(columns, 'cancelled') }, { do: 'comment', text: t('rule.starter.rejectText') }],
+      [to(columns, 'cancelled', projectId), { do: 'comment', text: t('rule.starter.rejectText') }],
     ),
   },
   {
@@ -64,7 +76,7 @@ export const STARTERS: Starter[] = [
   },
   {
     id: 'pick', name: 'rule.starter.pick', hint: 'rule.starter.pickHint',
-    build: ({ columns }) => rule({ on: 'assigned' }, [{ do: 'move', state: first(columns, 'unstarted') }], { if: [{ group: ['backlog'] }] }),
+    build: ({ columns, projectId }) => rule({ on: 'assigned' }, [to(columns, 'unstarted', projectId)], { if: [{ group: ['backlog'] }] }),
   },
   {
     id: 'prefix', name: 'rule.starter.prefix', hint: 'rule.starter.prefixHint',
@@ -76,7 +88,7 @@ export const STARTERS: Starter[] = [
   },
   {
     id: 'merged', name: 'rule.starter.merged', hint: 'rule.starter.mergedHint', admin: true,
-    build: ({ columns, t }) => rule({ on: 'pull_request', hook: hook(/git/i), what: 'merged' }, [{ do: 'move', state: first(columns, 'completed') }, { do: 'comment', text: t('rule.starter.mergedText') }]),
+    build: ({ columns, projectId, t }) => rule({ on: 'pull_request', hook: hook(/git/i), what: 'merged' }, [to(columns, 'completed', projectId), { do: 'comment', text: t('rule.starter.mergedText') }]),
   },
   {
     id: 'alert', name: 'rule.starter.alert', hint: 'rule.starter.alertHint', admin: true,
@@ -90,14 +102,6 @@ export const STARTERS: Starter[] = [
     ),
   },
 ];
-
-/** Where accepted work usually goes: the other project with the most open work in it. */
-function busiest(projectId: string | null): string | undefined {
-  const counts = new Map<string, number>();
-  for (const task of list('task', (row) => !row.archived && row.project_id !== projectId)) counts.set(task.project_id, (counts.get(task.project_id) ?? 0) + 1);
-  return list('project', (row) => row.id !== projectId && !row.archived && !row.is_container)
-    .sort((a, b) => (counts.get(b.id) ?? 0) - (counts.get(a.id) ?? 0))[0]?.id;
-}
 
 export function startFrom(starter: Starter, projectId: string | null, t: Translate): { name: string; project_id: string | null; definition: RuleDefinition } {
   return { name: t(starter.name), project_id: projectId, definition: starter.build({ columns: columnsFor(projectId), projectId, t }) };

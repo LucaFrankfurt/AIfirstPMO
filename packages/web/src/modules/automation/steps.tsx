@@ -1,24 +1,24 @@
 /** *Then*: the steps, in the order they happen, each with only its own questions. */
 import {
-  actionsFor, ASSIGN_HOW, MAX_STEPS, PRIORITIES, RELATION_KINDS,
-  type ActionGroup, type RuleAction, type RuleProblem, type RuleStep, type RuleWhen, type RelationKind,
+  actionsFor, ASSIGN_HOW, MAX_STEPS, PRIORITIES, RELATION_KINDS, STATE_GROUPS,
+  type ActionGroup, type Filters, type RuleAction, type RuleProblem, type RuleStep, type RuleWhen, type RelationKind, type StateGroup,
 } from '@kolibri/shared';
-import { list, useQuery } from '../../kernel/sync/store';
+import { byId, list, useQuery } from '../../kernel/sync/store';
 import { useRunsWorkspace } from '../../kernel/identity/session';
-import { priorityKey, relationKey, useT, type TranslationKey } from '../../kernel/i18n/i18n';
+import { groupKey, priorityKey, relationKey, useI18n, useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { Icon } from '../../kernel/design-system/ui/icon';
 import { Button } from '../../kernel/design-system/ui/button';
 import { MenuButton } from '../../kernel/design-system/ui/menu-button';
-import { Input, Select, checkRow } from '../../kernel/design-system/ui/field';
-import { columnsFor, columnsOf } from './mirror';
-import { Labels, People, Problems, TextWithNames } from './parts';
+import { Select, checkRow } from '../../kernel/design-system/ui/field';
+import { columnsFor, columnsOf, namesOf, projectsWithout } from './mirror';
+import { DaysInput, Labels, NoConnection, nobodyDid, People, Problems, TextWithNames } from './parts';
 
 const GROUPS: ActionGroup[] = ['change', 'people', 'write', 'outside'];
 
 export function freshStep(action: RuleAction, when: RuleWhen): RuleStep {
   switch (action) {
     case 'move': return { do: 'move' };
-    case 'assign': return { do: 'assign', how: 'add', who: when.on === 'due' || when.on === 'waiting' || when.on === 'quiet' ? [{ kind: 'lead' }] : [{ kind: 'actor' }] };
+    case 'assign': return { do: 'assign', how: 'add', who: nobodyDid(when) ? [{ kind: 'lead' }] : [{ kind: 'actor' }] };
     case 'review': return { do: 'review', who: [{ kind: 'lead' }] };
     case 'priority': return { do: 'priority', to: 'high' };
     case 'due': return { do: 'due', in_days: 3 };
@@ -33,17 +33,17 @@ export function freshStep(action: RuleAction, when: RuleWhen): RuleStep {
   }
 }
 
-export function Steps({ steps, when, projectId, problems, onChange }: {
+export function Steps({ steps, when, conditions, projectId, problems, onChange }: {
   steps: RuleStep[];
   when: RuleWhen;
+  conditions: Filters[];
   projectId: string | null;
   problems: RuleProblem[];
   onChange: (steps: RuleStep[]) => void;
 }) {
   const t = useT();
   const admin = useRunsWorkspace();
-  const connections = useQuery(() => list('webhook', (row) => row.direction !== 'in').length, []);
-  const offered = actionsFor(when).filter((spec) => !spec.admin || (admin && connections > 0));
+  const offered = actionsFor(when).filter((spec) => !spec.admin || admin);
   const move = (index: number, by: number) => {
     const next = [...steps];
     const [step] = next.splice(index, 1);
@@ -54,7 +54,7 @@ export function Steps({ steps, when, projectId, problems, onChange }: {
     <>
       <ol className="m-0 flex list-none flex-col gap-2 p-0">
         {steps.map((step, index) => (
-          <li className="rule-box" key={index} aria-label={t('rule.stepNumber', { number: index + 1 })}>
+          <li className="rule-box" key={index} data-part={`step-${index}`} aria-label={t('rule.stepNumber', { number: index + 1 })}>
             <div className="flex items-center gap-1.5">
               <span className="rule-number" aria-hidden="true">{index + 1}</span>
               <span className="min-w-0 flex-1 font-medium">{t(`rule.do.${step.do}` as TranslationKey)}</span>
@@ -63,7 +63,7 @@ export function Steps({ steps, when, projectId, problems, onChange }: {
               <Button variant="ghost" size="iconSm" aria-label={t('rule.removeStep')} onClick={() => onChange(steps.filter((_, i) => i !== index))}><Icon name="close" size={13} /></Button>
             </div>
             <StepDetails
-              id={`rule-step-${index}`} step={step} when={when} projectId={projectId}
+              id={`rule-step-${index}`} step={step} when={when} conditions={conditions} projectId={projectId}
               onChange={(next) => onChange(steps.map((one, i) => (i === index ? next : one)))}
             />
             <Problems problems={problems.filter((problem) => problem.at === index)} />
@@ -87,14 +87,13 @@ export function Steps({ steps, when, projectId, problems, onChange }: {
   );
 }
 
-function StepDetails({ id, step, when, projectId, onChange }: {
-  id: string; step: RuleStep; when: RuleWhen; projectId: string | null; onChange: (step: RuleStep) => void;
+function StepDetails({ id, step, when, conditions, projectId, onChange }: {
+  id: string; step: RuleStep; when: RuleWhen; conditions: Filters[]; projectId: string | null; onChange: (step: RuleStep) => void;
 }) {
   const t = useT();
-  // Nobody set these off: the clock did, or another system.
-  const clock = when.on === 'due' || when.on === 'waiting' || when.on === 'quiet' || when.on === 'call' || when.on === 'pull_request';
+  const clock = nobodyDid(when);
   switch (step.do) {
-    case 'move': return <Move step={step} projectId={projectId} onChange={onChange} />;
+    case 'move': return <Move step={step} when={when} conditions={conditions} projectId={projectId} onChange={onChange} />;
     case 'assign':
       return (
         <div className="rule-line">
@@ -131,7 +130,7 @@ function StepDetails({ id, step, when, projectId, onChange }: {
           </Select>
           {step.in_days !== null && (
             <label className="inline-flex items-center gap-2">
-              <Input type="number" className="w-20" min={0} max={365} value={step.in_days} onChange={(event) => onChange({ do: 'due', in_days: Math.max(0, Math.min(365, Math.round(Number(event.target.value)) || 0)) })} />
+              <DaysInput value={step.in_days} min={0} onChange={(days) => onChange({ do: 'due', in_days: days })} />
               {t('rule.days')}
             </label>
           )}
@@ -171,22 +170,79 @@ function StepDetails({ id, step, when, projectId, onChange }: {
 /** Projects work can be filed in: not the folders, not the closed ones. */
 const useTargets = () => useQuery(() => list('project', (row) => !row.archived && !row.is_container).sort((a, b) => a.name.localeCompare(b.name)), []);
 
-function Move({ step, projectId, onChange }: { step: Extract<RuleStep, { do: 'move' }>; projectId: string | null; onChange: (step: RuleStep) => void }) {
+/** In the project's own list there is no id that could be this one, nor a kind that could be a column. */
+const SAME = 'same';
+const KIND = 'kind:';
+
+function Move({ step, when, conditions, projectId, onChange }: {
+  step: Extract<RuleStep, { do: 'move' }>; when: RuleWhen; conditions: Filters[]; projectId: string | null; onChange: (step: RuleStep) => void;
+}) {
   const t = useT();
   const projects = useTargets();
+  // `''` is a project somebody has still to choose: a starter knows that there is one and not which.
+  const open = step.project === '';
   const target = step.project ?? projectId;
-  const columns = useQuery(() => (target ? columnsOf(target) : columnsFor(null)), [target]);
+  const columns = useQuery(() => (open ? [] : target ? columnsOf(target) : columnsFor(null)), [target, open]);
+  // Without a column: where this project wants its arrivals, or the one that matches the column the task left.
+  const without = step.project ? (byId('project', step.project)?.arrival_state_id ? 'rule.arrivalColumn' : 'rule.matchingColumn') : 'rule.pickColumn';
+  const known = !step.state || columns.some((state) => state.id === step.state);
   return (
-    <div className="rule-line">
-      <Select className="w-auto" aria-label={t('rule.moveProject')} value={step.project ?? ''} onChange={(event) => onChange({ do: 'move', project: event.target.value || undefined })}>
-        <option value="">{t('rule.sameProject')}</option>
-        {projects.filter((project) => project.id !== projectId).map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
-      </Select>
-      <Select className="w-auto" aria-label={t('rule.moveColumn')} value={step.state ?? ''} onChange={(event) => onChange({ ...step, state: event.target.value || undefined })}>
-        <option value="">{t(step.project ? 'rule.arrivalColumn' : 'rule.pickColumn')}</option>
-        {columns.map((state) => <option key={state.id} value={state.id}>{state.name}</option>)}
-      </Select>
-    </div>
+    <>
+      <div className="rule-line">
+        <Select
+          className="w-auto" aria-label={t('rule.moveProject')} value={open ? '' : step.project ?? SAME}
+          onChange={(event) => {
+            const project = event.target.value === SAME ? undefined : event.target.value;
+            // A kind of column is in every project; a column is in one.
+            onChange({ do: 'move', project, ...(step.group ? { group: step.group } : {}) });
+          }}
+        >
+          {open && <option value="">{t('rule.pickProject')}</option>}
+          <option value={SAME}>{t('rule.sameProject')}</option>
+          {projects.filter((project) => project.id !== projectId).map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+        </Select>
+        <Select
+          className="w-auto" aria-label={t('rule.moveColumn')} value={step.state ?? (step.group ? `${KIND}${step.group}` : '')}
+          onChange={(event) => {
+            const { state: _state, group: _group, ...rest } = step;
+            const { value } = event.target;
+            onChange(value.startsWith(KIND) ? { ...rest, group: value.slice(KIND.length) as StateGroup } : { ...rest, state: value || undefined });
+          }}
+        >
+          <option value="">{t(without)}</option>
+          {!known && <option value={step.state!}>{namesOf()('state', step.state!) ?? t('rule.kind.state')}</option>}
+          {columns.length > 0 && (
+            <optgroup label={t('rule.columns')}>
+              {columns.map((state) => <option key={state.id} value={state.id}>{state.name}</option>)}
+            </optgroup>
+          )}
+          <optgroup label={t('rule.firstOfKind')}>
+            {STATE_GROUPS.map((group) => <option key={group} value={`${KIND}${group}`}>{t(groupKey(group))}</option>)}
+          </optgroup>
+        </Select>
+      </div>
+      {!target && !open && <Lacking step={step} when={when} conditions={conditions} />}
+    </>
+  );
+}
+
+/** How many are named before the rest is a number. */
+const NAMED = 3;
+
+/** In a rule for every project: where the step will come to nothing. Said while somebody can still choose otherwise. */
+function Lacking({ step, when, conditions }: { step: Extract<RuleStep, { do: 'move' }>; when: RuleWhen; conditions: Filters[] }) {
+  const { t, locale } = useI18n();
+  const without = useQuery(() => projectsWithout({ when, if: conditions }, step), [step, when, conditions]);
+  if (!without.length) return null;
+  const names = without.slice(0, NAMED).map((project) => project.name);
+  const projects = without.length > NAMED
+    ? t('rule.lacksMore', { names: names.join(', '), count: without.length - NAMED })
+    : new Intl.ListFormat(locale, { type: 'conjunction' }).format(names);
+  return (
+    <p role="status" className="mb-0 mt-1.5 flex items-start gap-1.5 text-label text-soft">
+      <Icon name="alert" size={13} className="mt-0.5 flex-none text-warn" />
+      <span className="min-w-0">{t('rule.lacksColumn', { projects })}{step.state ? ` ${t('rule.byKind')}` : ''}</span>
+    </p>
   );
 }
 
@@ -253,6 +309,7 @@ function Send({ id, step, when, onChange }: {
           <option value="">{t('rule.pickConnection')}</option>
           {hooks.map((hook) => <option key={hook.id} value={hook.id}>{hook.name}</option>)}
         </Select>
+        {!hooks.length && <NoConnection />}
       </div>
       <TextWithNames id={id} label={t('rule.sendText')} value={step.text ?? ''} when={when} onChange={(text) => onChange({ ...step, text: text || undefined })} />
     </>

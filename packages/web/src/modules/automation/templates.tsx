@@ -51,7 +51,7 @@ export function Templates({ projectId }: { /** Only this project's and the works
   return (
     <>
       <div className="mb-2 mt-5 flex items-center gap-2">
-        <SectionHeading tight>{t('tpl.title')}</SectionHeading>
+        <SectionHeading tight className="mb-0">{t('tpl.title')}</SectionHeading>
         <span className="min-w-0 flex-1" />
         {canWrite && <Button size="sm" onClick={() => setEditing('new')}><Icon name="plus" size={13} /> {t('tpl.new')}</Button>}
       </div>

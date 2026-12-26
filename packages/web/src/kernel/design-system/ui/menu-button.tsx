@@ -20,6 +20,8 @@ export interface MenuItem {
   id: string;
   label: ReactNode;
   hint?: string;
+  /** What it does, under the word: for a choice between things whose names do not say. */
+  about?: string;
   icon?: ReactNode;
   danger?: boolean;
   onSelect?: () => void;
@@ -449,7 +451,14 @@ const MenuItemRow = ({ item, standing }: { item: MenuItem; standing?: Standing }
       }}
     >
       {item.icon}
-      <span className="flex-1 min-w-0 truncate">{item.label}</span>
+      {item.about
+        ? (
+          <span className="min-w-0 flex-1 py-1">
+            <span className="block truncate">{item.label}</span>
+            <span className="block max-w-72 whitespace-normal text-caption font-normal text-muted">{item.about}</span>
+          </span>
+        )
+        : <span className="flex-1 min-w-0 truncate">{item.label}</span>}
       {item.hint && <span className="text-caption font-normal text-muted">{item.hint}</span>}
       {item.selected && (
         <span role="img" aria-label={t('common.selected')} className="inline-flex text-accent">

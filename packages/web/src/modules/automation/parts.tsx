@@ -1,8 +1,9 @@
 /** The controls every part of a rule is made of: who, which columns, which labels, and a text with names in it. */
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import {
-  placeholdersFor, STATE_GROUPS, triggerSpec, type ID, type Recipient, type RefKind, type RuleProblem, type RuleWhen, type StateGroup, type WorkspaceRole,
+  MAX_DAYS, placeholdersFor, STATE_GROUPS, triggerSpec, type ID, type Recipient, type RefKind, type RuleProblem, type RuleWhen, type StateGroup, type WorkspaceRole,
 } from '@kolibri/shared';
+import { isPackaged } from '../../kernel/sync/server';
 import { list, useQuery } from '../../kernel/sync/store';
 import { useMembers } from '../../kernel/identity/session';
 import { groupKey, roleKey, useT, type TranslationKey } from '../../kernel/i18n/i18n';
@@ -10,7 +11,7 @@ import { Icon } from '../../kernel/design-system/ui/icon';
 import { Chip } from '../../kernel/design-system/ui/chip';
 import { MenuButton, type MenuEntry } from '../../kernel/design-system/ui/menu-button';
 import { StateDot } from '../../kernel/design-system/ui/marks';
-import { Textarea } from '../../kernel/design-system/ui/field';
+import { Input, Textarea } from '../../kernel/design-system/ui/field';
 import { columnsFor, labelsFor, namesOf } from './mirror';
 import { fieldsOf, useLastCall } from './samples';
 
@@ -38,6 +39,51 @@ export function Problems({ problems }: { problems: RuleProblem[] }) {
   })))];
   return <p role="alert" className="mb-0 mt-1.5 text-label text-danger">{said.join(' ')}</p>;
 }
+
+/**
+ * A number of days, typed.
+ *
+ * What stands in the field is what was typed, also when that is nothing for a
+ * moment. Every keystroke used to be put right at once, so taking the 3 away to
+ * write a 5 made it a 1, and the rule waited fifteen days. It is put right when
+ * the field is left.
+ */
+export function DaysInput({ value, min, onChange }: { value: number; min: number; onChange: (days: number) => void }) {
+  const [text, setText] = useState<string | null>(null);
+  const read = (typed: string): number | null => (/^\d+$/.test(typed.trim()) ? Math.max(min, Math.min(MAX_DAYS, Number(typed))) : null);
+  return (
+    <Input
+      type="number" className="w-20" min={min} max={MAX_DAYS} value={text ?? value}
+      onChange={(event) => {
+        setText(event.target.value);
+        const days = read(event.target.value);
+        if (days !== null) onChange(days);
+      }}
+      onBlur={() => setText(null)}
+    />
+  );
+}
+
+/**
+ * Beside a list of connections with nothing in it: where one is made.
+ *
+ * In a tab of its own, because the rule being written is in this one. A new
+ * connection arrives here by itself and can be chosen without a reload.
+ */
+export function NoConnection() {
+  const t = useT();
+  return (
+    <span className="text-label text-soft">
+      {t('rule.noConnection')}{' '}
+      <a className="text-accent underline underline-offset-2" href="/settings?tab=automation#webhooks" target={isPackaged() ? undefined : '_blank'} rel="noreferrer">
+        {t('rule.setUpConnection')}
+      </a>
+    </span>
+  );
+}
+
+/** Triggers with nobody who set them off: a clock did, or another system. */
+export const nobodyDid = (when: RuleWhen): boolean => !!triggerSpec(when.on)?.clock || when.on === 'call' || when.on === 'pull_request';
 
 /* ------------------------------------------------------------------- people */
 
