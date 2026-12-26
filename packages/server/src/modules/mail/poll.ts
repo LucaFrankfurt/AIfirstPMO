@@ -31,7 +31,7 @@
  */
 import { all, get, run, type Row } from '../../kernel/platform/db/index.ts';
 import { env } from '../../kernel/platform/env.ts';
-import { raise } from '../../kernel/write-path/moments.ts';
+import { onRecall, raise, type Moment } from '../../kernel/write-path/moments.ts';
 import type { MailboxConfig } from '../../kernel/mail/mailbox.ts';
 import { credentialsFor, foldersOf, scopeOf } from './mailboxes.ts';
 import { countMessages, highestUid, storeMessage, type FetchedMessage } from './store.ts';
@@ -280,14 +280,28 @@ function announceMail(mailbox: Row, message: FetchedMessage, stored: Row, later:
     workspaceId, stored.id, ...known, ...known,
   ).some((one) => !later.has(String(one.id)) || message.references.includes(String(one.message_id)))) return;
 
-  raise('mail_arrived', {
-    workspaceId, projectId: null, cause: { door: 'visitor' }, actorId: '', actorName: message.fromName || message.fromAddress,
-    title: message.subject || '–', url: `/mail?open=${stored.id}`, details: message.body, subject: stored,
+  raise('mail_arrived', arrivalOf(stored));
+}
+
+/** A mail that began a conversation, as the rules hear of it. */
+function arrivalOf(mail: Row): Moment {
+  const workspaceId = String(mail.workspace_id);
+  return {
+    workspaceId, projectId: null, cause: { door: 'visitor' }, actorId: '', actorName: String(mail.from_name || mail.from_address || ''),
+    title: String(mail.subject || '–'), url: `/mail?open=${mail.id}`, details: mail.body as string | null, subject: mail,
     seenBy: (userId) => !!get(
       `SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ? AND role <> 'guest' AND deleted_at IS NULL`, workspaceId, userId,
     ),
-  });
+  };
 }
+
+/** For a rule that could not take them all at once. Not from a mailbox that has been taken away, or is one person's by now. */
+export const installMailRecall = (): void => onRecall('mail_arrived', (id) => {
+  const mail = get<Row>(
+    `SELECT m.* FROM mail_messages m JOIN mailboxes b ON b.id = m.mailbox_id AND b.access = 'workspace' AND b.deleted_at IS NULL WHERE m.id = ?`, id,
+  );
+  return mail ? arrivalOf(mail) : null;
+});
 
 /**
  * Record a failure on the row, where the screen can see it.

@@ -41,6 +41,7 @@ import { installAiProviders } from './adapters/ai/providers.ts';
 import { installAiChores } from './adapters/ai/chores.ts';
 import { installImapFetcher } from './adapters/imap/fetcher.ts';
 import { installMailCorpus } from './modules/mail/corpus.ts';
+import { installMailRecall } from './modules/mail/poll.ts';
 import { installMailAuthProviders } from './adapters/oauth/mailbox.ts';
 import { installTelegramChores } from './adapters/telegram/chores.ts';
 import { installWebhookChores } from './adapters/webhooks/chores.ts';
@@ -74,10 +75,11 @@ import { labelRules } from './modules/planning/rules/labels.ts';
 import { mailRules } from './modules/mail/rules/mail.ts';
 import { secretRules } from './modules/secrets/rules/secrets.ts';
 import { environmentRules } from './modules/secrets/rules/environments.ts';
+import { installReportRecall } from './adapters/share/report.ts';
 import { shareRules } from './adapters/share/rules/share.ts';
 import { webhookRules } from './adapters/webhooks/rules/webhooks.ts';
 import { resendHookAddresses } from './adapters/webhooks/resend.ts';
-import { supportRules } from './modules/support/rules/support.ts';
+import { installSupportRecall, supportRules } from './modules/support/rules/support.ts';
 import { sealWidgetSecrets } from './modules/support/support.ts';
 import { installSupportMail } from './adapters/widget/mail.ts';
 import { installSupportChores } from './adapters/widget/chores.ts';
@@ -101,6 +103,10 @@ export function installEffects(): void {
   // receivers that asked to hear.
   onMoment(hearMoment);
   onMoment(sendMoment);
+  // And said again by the three that anybody can set off, for a rule at its limit.
+  installReportRecall();
+  installSupportRecall();
+  installMailRecall();
   installNotifications();
   // A product changing rung tells its watchers — the products module's own rule on the same port.
   installRoadmapNotices();

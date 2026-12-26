@@ -60,7 +60,7 @@ export function reasons(skipped: string, detail: RunDetail | null | undefined, n
     }).filter(Boolean);
     out.push(missed.length ? t('rule.why.conditions', { missed: missed.join('; ') }) : t('rule.why.conditionsPlain'));
   } else if (skipped === 'limit' && detail?.often) {
-    out.push(t('rule.why.often', { count: detail.often }));
+    out.push(t(detail.waits ? 'rule.why.oftenWaits' : 'rule.why.often', { count: detail.often }));
   } else if (skipped && skipped !== 'nothing' && skipped !== 'no-recipients' && skipped !== 'no-template') {
     out.push(t(`rule.why.${skipped}` as TranslationKey));
   }

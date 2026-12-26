@@ -11,9 +11,9 @@ import type { Row } from '../../kernel/platform/db/index.ts';
 import { env } from '../../kernel/platform/env.ts';
 import { hasFeature } from '../../kernel/platform/features.ts';
 import { localeOf } from '../../kernel/i18n/i18n.ts';
-import type { Moment } from '../../kernel/write-path/moments.ts';
+import { recall, type Moment } from '../../kernel/write-path/moments.ts';
 import { displayName } from '../../kernel/write-path/repo.ts';
-import { newChain, reaches, rulesOf, runRule, settling, type Chain } from './engine.ts';
+import { newChain, reaches, rulesOf, runRule, settling, type Chain, type Outcome, type Rule } from './engine.ts';
 import { makerOf } from './events.ts';
 
 /**
@@ -44,21 +44,30 @@ export function hearMoment(moment: RuleMoment, what: Moment): void {
   // waiting for a call; see `tooOften`.
   const chain = (what.cause?.chain as Chain | undefined) ?? { ...newChain(), ...(spec.trust === 'stranger' ? { outside: true } : {}) };
   settling(chain, () => {
-    for (const rule of waiting) {
-      runRule(rule, {
-        on: 'moment', seenBy: what.seenBy, link: what.url, covers: what.projects, thing: { event: spec.event, id: String(what.subject.id) },
-        // One that belongs to no project is worked on in the rule's own.
-        subject: { ...what.subject, project_id: what.projectId ?? (what.projects?.includes(rule.row.project_id) ? rule.row.project_id : null) },
-      }, {
-        actorId: what.actorId, chain, by: makerOf(what.cause?.door),
-        vars: {
-          title: what.title,
-          url: `${env.publicUrl || ''}${what.url}`,
-          actor: what.actorId ? displayName(what.actorId) : what.actorName ?? '',
-          // In the language the rule's own words around it are in.
-          details: String((typeof what.details === 'function' ? what.details(localeOf(rule.row.saved_by ?? rule.row.created_by)) : what.details) ?? '').slice(0, 4000),
-        },
-      });
-    }
+    for (const rule of waiting) hear(rule, spec.event, what, chain);
   });
+}
+
+function hear(rule: Rule, event: string, what: Moment, chain: Chain): Outcome {
+  return runRule(rule, {
+    on: 'moment', seenBy: what.seenBy, link: what.url, covers: what.projects, thing: { event, id: String(what.subject.id) },
+    // One that belongs to no project is worked on in the rule's own.
+    subject: { ...what.subject, project_id: what.projectId ?? (what.projects?.includes(String(rule.row.project_id)) ? rule.row.project_id : null) },
+  }, {
+    actorId: what.actorId, chain, by: makerOf(what.cause?.door),
+    vars: {
+      title: what.title,
+      url: `${env.publicUrl || ''}${what.url}`,
+      actor: what.actorId ? displayName(what.actorId) : what.actorName ?? '',
+      // In the language the rule's own words around it are in.
+      details: String((typeof what.details === 'function' ? what.details(localeOf(rule.row.saved_by ?? rule.row.created_by)) : what.details) ?? '').slice(0, 4000),
+    },
+  });
+}
+
+/** What a rule that was held back had not got to, now. Undefined where there is nothing left of it, or nothing for this rule any more. */
+export function hearLater(rule: Rule, moment: RuleMoment, id: string): Outcome | undefined {
+  const [spec, what] = [momentSpec(moment), recall(moment, id)];
+  if (!spec || !what || (spec.feature && !hasFeature(what.workspaceId, spec.feature)) || !mayHear(rule.row, what)) return undefined;
+  return hear(rule, spec.event, what, { ...newChain(), outside: true });
 }

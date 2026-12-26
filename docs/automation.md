@@ -324,7 +324,10 @@ the text of the step, anything else the task and the text; the shapes are in `ap
 acted does not act again. A system that drops the header is stopped by count: ten runs for one task in
 ten minutes, sixty where there is no task to count by. The log says so and whoever saved the rule is told
 once a day. The numbers are a first guess and not a measurement. A mail, a support chat and the public form
-are counted the same way: anybody can write to them, a script included.
+are counted the same way: anybody can write to them, a script included. But none of those is left out. Eighty
+mails after a weekend without a connection are no loop, so what comes after the sixtieth waits, and the rule
+takes it up ten minutes later, sixty at a time and in the order it came. A report somebody has dealt with by
+then is not taken up, and neither is a chat that is over.
 
 The editor says about the last call what the server would: both read it with `readEntry`, the key first,
 then what it has to say, then the task it names.

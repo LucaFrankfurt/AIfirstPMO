@@ -34,6 +34,8 @@ export interface RunDetail {
   had?: (RuleCondition | null)[];
   /** How often it had run in ten minutes, when it was stopped for that. */
   often?: number;
+  /** Beside it: what it was about waits, and the rule takes it up later. */
+  waits?: boolean;
   /** Which alert or order a call was about, by the value of its key. */
   about?: string;
   error?: string;

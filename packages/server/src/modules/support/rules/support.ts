@@ -15,7 +15,7 @@ import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
 import { hasFeature } from '../../../kernel/platform/features.ts';
 import { badRequest, forbidden } from '../../../kernel/platform/http.ts';
 import { token } from '../../../kernel/platform/ids.ts';
-import { happened, raise } from '../../../kernel/write-path/moments.ts';
+import { happened, onRecall, raise, type Moment } from '../../../kernel/write-path/moments.ts';
 import {
   canSeeProject, isWorkspaceAdmin, parseIds, writeEntity, type EntityRule, type WriteOpts,
 } from '../../../kernel/write-path/repo.ts';
@@ -166,16 +166,25 @@ function ownFiles(workspaceId: string, value: unknown): ConversationFile[] {
  * makes a row before saying a word, and the team is not shown those either.
  */
 function raiseMoment(moment: RuleMoment, conversation: Row, details: string | null, opts: WriteOpts): void {
-  if (!happened(opts)) return;
-  const byVisitor = opts.cause?.door === 'visitor';
+  if (happened(opts)) raise(moment, momentOf(conversation, details, opts));
+}
+
+function momentOf(conversation: Row, details: string | null, { cause, actorId }: Pick<WriteOpts, 'cause' | 'actorId'>): Moment {
+  const byVisitor = cause?.door === 'visitor';
   const name = visitorLabel(conversation as Conversation);
-  raise(moment, {
+  return {
     workspaceId: String(conversation.workspace_id), projectId: String(conversation.project_id),
     // The widget writes under its maker's name, who has done nothing.
-    actorId: byVisitor ? '' : opts.actorId, actorName: byVisitor ? name : undefined, cause: opts.cause,
+    actorId: byVisitor ? '' : actorId, actorName: byVisitor ? name : undefined, cause,
     title: name, url: `/support/${conversation.id}`, details, subject: conversation,
-  });
+  };
 }
+
+/** For a rule that could not take them all at once. One that is over by then was not opened as far as anybody waiting is concerned. */
+export const installSupportRecall = (): void => onRecall('support_opened', (id) => {
+  const conversation = get<Row>(`SELECT * FROM conversations WHERE id = ? AND status <> 'resolved' AND deleted_at IS NULL`, id);
+  return conversation ? momentOf(conversation, firstLine(id), { actorId: '', cause: { door: 'visitor' } }) : null;
+});
 
 /** What the visitor first wrote: the most a chat has by way of a summary. */
 const firstLine = (conversationId: unknown): string | null => (get<Row>(

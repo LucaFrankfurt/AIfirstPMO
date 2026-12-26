@@ -52,6 +52,7 @@ const en = {
   // Where the switch of a rule is, as the app names it: said by an assistant, which cannot press it.
   'rules.where': 'Settings, Automation',
   'notify.ruleHeld': '“{name}” is being held back: it ran too often in ten minutes',
+  'notify.ruleHeldWaits': '“{name}” is being held back: it ran too often in ten minutes. The rest waits and follows',
   'notify.rulesAsk': 'Rules for every project no longer run in “{project}” until somebody there lets them in',
   'rule.callOver': '“{hook}” reported that this is over.',
   // In a button's text, for a question somebody left open.
@@ -372,6 +373,7 @@ const de: Catalogue = {
   'rules.where': 'Einstellungen, Automatisierung',
   'notify.ruleHeld': '„{name}“ wird gebremst: zu viele Läufe in zehn Minuten',
   'notify.rulesAsk': 'Regeln für alle Projekte laufen in „{project}“ erst wieder, wenn sie dort jemand erlaubt',
+  'notify.ruleHeldWaits': '„{name}“ wird gebremst: zu viele Läufe in zehn Minuten. Der Rest wartet und kommt nach',
   'rule.callOver': '„{hook}“ hat gemeldet, dass es vorbei ist.',
   'rule.unanswered': 'offen',
   'notify.overdue': '{identifier} {title} war am {date} fällig',
@@ -672,6 +674,7 @@ const fr: Catalogue = {
   'notify.ruleGone': '« {name} » a été désactivée : un élément dont elle a besoin a été supprimé',
   'rules.where': 'Réglages, Automatisation',
   'notify.ruleHeld': '« {name} » est freinée : trop d’exécutions en dix minutes',
+  'notify.ruleHeldWaits': '« {name} » est freinée : trop d’exécutions en dix minutes. Le reste attend et suivra',
   'notify.rulesAsk': 'Les règles pour tous les projets ne s’exécutent plus dans « {project} » sans l’accord de quelqu’un du projet',
   'rule.callOver': '« {hook} » a signalé que c’est terminé.',
   'rule.unanswered': 'non précisé',

@@ -96,7 +96,7 @@ function ruleView(row: Row, ctx: McpCtx) {
     on: !!Number(row.enabled),
     says: definition ? sentence(definition, String(row.name), namesFor(workspaceId, ctx.auth.userId, definition.names), ctx) : null,
     ...(paused ? { paused } : {}),
-    ...(problem ? { last_problem: { at: when(problem.created_at), why: whyNot(String(problem.skipped)), ...(problem.detail?.error ? { error: problem.detail.error } : {}) } } : {}),
+    ...(problem ? { last_problem: { at: when(problem.created_at), why: whyNot(String(problem.skipped), problem.detail), ...(problem.detail?.error ? { error: problem.detail.error } : {}) } } : {}),
     may_change: ctx.auth.scopes.has('write') && mayEditRule(row, ctx.auth.userId),
   };
 }

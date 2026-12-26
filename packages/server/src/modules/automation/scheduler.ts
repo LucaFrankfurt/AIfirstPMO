@@ -283,9 +283,10 @@ async function rulesInTurns(now: number): Promise<number> {
 
 export function startScheduler(): void {
   if (timer || process.env.NODE_ENV === 'test') return;
-  // Pages somebody has stopped editing. A minute's own timer, because an hour
-  // is too long to wait for "the page was changed" and the query is one index.
-  waits = setInterval(() => { part('pages left alone', () => runWaits()); }, MINUTE);
+  // Pages somebody has stopped editing, and what a rule at its limit has left
+  // for later. A minute's own timer, because an hour is too long to wait for
+  // "the page was changed" and the query is one index.
+  waits = setInterval(() => { part('what has been waiting', () => runWaits()); }, MINUTE);
   waits.unref?.();
   const tick = async () => {
     try {

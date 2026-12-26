@@ -41,6 +41,8 @@ export interface RunDetail {
   had?: unknown[];
   /** For `limit`: how often it had run in ten minutes when another system went on asking. */
   often?: number;
+  /** Beside it, where nothing is lost by that: what it was about waits, and the rule takes it up later. */
+  waits?: boolean;
   /** Which alert or order a call was about, by its key. */
   about?: string;
   error?: string;

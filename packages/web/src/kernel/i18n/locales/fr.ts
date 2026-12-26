@@ -4548,6 +4548,7 @@ export const fr: Catalogue = {
   'rule.why.broken': 'la règle est illisible',
   'rule.why.limit': 'arrêtée : un changement en avait déclenché trop d’autres',
   'rule.why.often': 'freinée : {count} fois en dix minutes. Deux systèmes se répondent peut-être',
+  'rule.why.oftenWaits': 'freinée : {count} fois en dix minutes. La suite attend et passera dix minutes plus tard',
   'rule.why.loop': 'arrêtée : elle avait déjà fait sa part dans cet échange entre deux systèmes',
   'rule.why.off': 'elle est désactivée',
   'rule.why.other.merged': 'elle attend qu’une pull request soit fusionnée',

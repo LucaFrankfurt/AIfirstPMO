@@ -4551,6 +4551,7 @@ export const de: Catalogue = {
   'rule.why.broken': 'die Regel ist nicht lesbar',
   'rule.why.limit': 'angehalten: Eine Änderung hatte zu viele weitere ausgelöst',
   'rule.why.often': 'gebremst: {count}-mal in zehn Minuten. Vielleicht antworten sich zwei Systeme gegenseitig',
+  'rule.why.oftenWaits': 'gebremst: {count}-mal in zehn Minuten. Was danach kam, wartet und kommt zehn Minuten später dran',
   'rule.why.loop': 'angehalten: Sie hatte ihren Teil in dieser Runde zwischen zwei Systemen schon getan',
   'rule.why.off': 'sie ist ausgeschaltet',
   'rule.why.other.merged': 'sie wartet darauf, dass ein Pull Request gemergt wird',

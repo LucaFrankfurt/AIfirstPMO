@@ -6,11 +6,12 @@ import assert from 'node:assert/strict';
 import { after, beforeEach, describe, it } from 'node:test';
 import { quoting } from '@kolibri/shared';
 import { base } from './doors-kit.ts';
-import { ada, all, api, get, guest, input, lin, max, place, project, raw, rule, run, runs, task, template, told, type Project, type Who } from './rules-kit.ts';
+import { ada, all, api, get, guest, input, lin, max, place, project, raw, row, rule, run, runs, task, template, told, type Project, type Who } from './rules-kit.ts';
 
 const { resetRateLimits } = await import('../src/kernel/identity/ratelimit.ts');
 const { mailFetcher, pollMailbox, registerMailFetcher } = await import('../src/modules/mail/poll.ts');
 const { setPassword } = await import('../src/modules/mail/mailboxes.ts');
+const { runWaits } = await import('../src/modules/automation/clock.ts');
 const { conversationFor, postVisitorMessage } = await import('../src/modules/support/support.ts');
 
 const WORDS = 'Hello @lin and @max. Write to lin@example.com or see @media.';
@@ -182,6 +183,67 @@ describe('a rule anybody can set off', () => {
     const [held, ...more] = told(ada, 'rule_problem');
     assert.equal(more.length, 0);
     assert.match(held.body, /^Offer \d+$/, 'and names the first it did nothing about');
+    assert.match(held.title, /The rest waits and follows$/);
+  });
+
+  /** Ten minutes go by, and the minute's timer comes round. */
+  const later = (minutes = 11) => {
+    run(`UPDATE automation_runs SET created_at = created_at - ?`, minutes * 60_000);
+    run(`UPDATE rule_waits SET due_at = due_at - ?`, minutes * 60_000);
+    return runWaits();
+  };
+
+  it('takes up every mail it had not got to, once each and in their order', async () => {
+    const p = await project();
+    await rule(p, { when: { on: 'moment', moment: 'mail_arrived' }, then: [{ do: 'task', title: '{title}', body: '{actor}: {details}' }] });
+    const first = uid + 1;
+    await mails(150);
+    const filed = () => all<any>(`SELECT title, description FROM tasks WHERE project_id = ? ORDER BY number`, p.id);
+    assert.equal(filed().length, 60);
+    assert.equal(runWaits(), 0, 'not before its time');
+    assert.equal(later(), 60);
+    assert.equal(later(), 30);
+    assert.equal(later(), 0);
+    assert.deepEqual(filed().map((one) => one.title), Array.from({ length: 150 }, (_, at) => `Offer ${first + at}`));
+    assert.equal(filed()[149].description, 'Grace: Dear all');
+  });
+
+  it('takes up nothing of a mailbox that has been closed to the others since, and nothing once it is off or waits for something else', async () => {
+    const p = await project();
+    const files = { when: { on: 'moment', moment: 'mail_arrived' }, then: [{ do: 'task', title: '{title}' }] };
+    const [on, off, other] = [await rule(p, files), await rule(p, files), await rule(p, files)];
+    const filed = () => Number(get<any>(`SELECT count(*) AS n FROM tasks WHERE project_id = ?`, p.id).n);
+    const waiting = () => Number(get<any>(`SELECT count(*) AS n FROM rule_waits`).n);
+    await mails(61);
+    assert.deepEqual([filed(), waiting()], [180, 3]);
+    await api(ada, `/api/automations/${off.id}`, { enabled: 0 }, 'PATCH');
+    await api(ada, `/api/rules/${other.id}`, { ...input(p, { when: { on: 'commented' }, then: [{ do: 'priority', to: 'high' }] }), base: row(other.id).saved_at }, 'PUT');
+    assert.equal(later(), 1, 'only the one that is as it was');
+    assert.deepEqual([filed(), waiting()], [181, 0]);
+    assert.equal(runs(other.id).filter((one) => one.skipped === 'failed').length, 0);
+    await mails(62);
+    run(`UPDATE mailboxes SET access = 'private'`);
+    assert.equal(runs(on.id).at(-1).skipped, 'limit');
+    assert.equal(later(), 0);
+    assert.equal(waiting(), 0);
+  });
+
+  it('does the same for the form and for a chat, and leaves out what somebody has dealt with', async () => {
+    const p = await project();
+    for (const moment of ['report_arrived', 'support_opened']) {
+      const made = await rule(p, { when: { on: 'moment', moment }, then: [{ do: 'tell', who: [{ kind: 'user', ref: lin.id }], text: '{title}|{actor}|{details}' }] });
+      // As if it had been busy already.
+      for (let at = 0; at < 60; at++) {
+        run(`INSERT INTO automation_runs (id, workspace_id, automation_id, task_id, actor_id, skipped, created_at) VALUES (?, ?, ?, '', '', '', ?)`, crypto.randomUUID(), place.ws, made.id, Date.now());
+      }
+    }
+    for (const title of ['Broken', 'Solved']) await report(p, { title, body: WORDS, reporter: 'Grace' });
+    const widget = await api(ada, at('/widgets'), { project_id: p.id, name: 'Help', identity: 'anonymous', agents: [ada.id] });
+    postVisitorMessage(conversationFor(get(`SELECT * FROM widgets WHERE id = ?`, widget.id)!, { id: 'late', name: 'Heidi', email: null, verified: false }), 'Hello');
+    assert.equal(told(lin).length, 0);
+    await api(ada, `/api/intakes/${get<any>(`SELECT id FROM intakes WHERE title = 'Solved'`).id}/accept`, {});
+    assert.equal(later(), 2);
+    assert.deepEqual(told(lin).map((notice) => notice.title), [`Broken|Grace|${WORDS}`, 'Heidi|Heidi|Hello']);
   });
 });
 

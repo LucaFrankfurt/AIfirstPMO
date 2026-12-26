@@ -34,6 +34,7 @@ import { localeOf, translatorFor } from '../../kernel/i18n/i18n.ts';
 import { HttpError } from '../../kernel/platform/http.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 import { serverClock } from '../../kernel/write-path/bootstrap.ts';
+import { isRecalled } from '../../kernel/write-path/moments.ts';
 import {
   canSeePage, canSeeProject, canSeeTask, displayName, onWrite, parseIds, quote, withCause, writeEntity, type Door, type WriteOpts,
 } from '../../kernel/write-path/repo.ts';
@@ -351,7 +352,7 @@ export function hearEvents(rules: Rule[], events: RuleEvent[], context: RunConte
   settling(chain, () => {
     for (const rule of rules) {
       for (const event of listening(rule, actorId, chain, () => heardBy(rule, events)) ?? []) {
-        if (event.on === 'page_edited') wait(rule.row, event.subject, actorId);
+        if (event.on === 'page_edited') wait(rule.row, event.subject, actorId, SITTING);
         else runRule(rule, event, context);
       }
     }
@@ -398,11 +399,11 @@ export function listening<T>(rule: Rule, actorId: string, chain: Chain, ask: () 
  */
 export const SITTING = 10 * 60_000;
 
-function wait(rule: Row, subject: Row, actorId: string): void {
+function wait(rule: Row, subject: Row, actorId: string, ms: number): void {
   run(
     `INSERT INTO rule_waits (rule_id, subject_id, actor_id, due_at) VALUES (?, ?, ?, ?)
      ON CONFLICT (rule_id, subject_id) DO UPDATE SET actor_id = excluded.actor_id, due_at = excluded.due_at`,
-    rule.id, subject.id, actorId, Date.now() + SITTING,
+    rule.id, subject.id, actorId, Date.now() + ms,
   );
 }
 
@@ -538,7 +539,15 @@ function runOne(rule: Rule, event: RuleEvent, context: RunContext): Outcome {
     });
     if (event.about) outcome.detail = { ...outcome.detail, about: event.about };
     if (outcome.detail.often) {
-      heldBack(row, String(context.known?.task.identifier ?? event.subject.identifier ?? event.about ?? context.vars?.title ?? ''), () => record({ ...where, skipped: 'limit', detail: outcome.detail }));
+      // Not the last word on something that happens once. A call that is held
+      // back is on the hook's card, and its sender may send it again; a mail is
+      // announced to a rule once, and eighty of them after a weekend are no loop.
+      const { when } = definition;
+      if (when.on === 'moment' && id && !context.trying && isRecalled(when.moment)) {
+        wait(row, event.subject, actorId, OFTEN.window);
+        outcome.detail.waits = true;
+      }
+      heldBack(row, outcome.detail, String(context.known?.task.identifier ?? event.subject.identifier ?? event.about ?? context.vars?.title ?? ''), () => record({ ...where, skipped: 'limit', detail: outcome.detail }));
       return outcome;
     }
     // The clock asks again every hour, and "not yet" is not worth a line each time.
@@ -990,9 +999,10 @@ function failed(row: Row, { error, closed }: ReturnType<typeof whatFailed>): voi
 /**
  * A rule that ran too often, said once: one line in the log for as long as it
  * is held back, and one message a day to whoever saved it. The calls that keep
- * coming are listed on the hook's card, each with this as its reason.
+ * coming are listed on the hook's card, each with this as its reason; mails,
+ * chats and reports wait, and both the line and the message say so.
  */
-function heldBack(row: Row, about: string, note: () => void): void {
+function heldBack(row: Row, { waits }: RunDetail, about: string, note: () => void): void {
   const lately = get(
     `SELECT 1 FROM automation_runs WHERE automation_id = ? AND skipped = 'limit' AND created_at > ? AND json_extract(detail, '$.often') IS NOT NULL LIMIT 1`,
     row.id, Date.now() - OFTEN.window,
@@ -1001,10 +1011,10 @@ function heldBack(row: Row, about: string, note: () => void): void {
   const today = `held:${new Date().toISOString().slice(0, 10)}`;
   if (marked(String(row.id), today)) return;
   mark(String(row.id), today);
-  tellOwners(row, 'notify.ruleHeld', about);
+  tellOwners(row, waits ? 'notify.ruleHeldWaits' : 'notify.ruleHeld', about);
 }
 
-export type OwnerNews = 'notify.ruleStopped' | 'notify.ruleFailed' | 'notify.ruleGone' | 'notify.ruleHeld';
+export type OwnerNews = 'notify.ruleStopped' | 'notify.ruleFailed' | 'notify.ruleGone' | 'notify.ruleHeld' | 'notify.ruleHeldWaits';
 
 export function tellOwners(row: Row, what: OwnerNews, body: string | ((userId: string) => string)): void {
   const workspaceId = String(row.workspace_id);

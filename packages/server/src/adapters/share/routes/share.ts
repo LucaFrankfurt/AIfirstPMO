@@ -14,13 +14,14 @@ import { escapeHtml, htmlOutline, isBoardFormat, isDoneGroup, pageResolver, rend
 import { all, get, nextSeq, run, type Row } from '../../../kernel/platform/db/index.ts';
 import { defaultLocale, isLocale, translate, translatorFor, type Locale, type ServerKey } from '../../../kernel/i18n/i18n.ts';
 import { raise } from '../../../kernel/write-path/moments.ts';
+import { readsReports, reportOf } from '../report.ts';
 import { createNotification } from '../../../modules/notifications/notify.ts';
 import { uid } from '../../../kernel/platform/ids.ts';
 import { byAddress, enforce, LIMITS } from '../../../kernel/identity/ratelimit.ts';
 import { readBody, type Ctx, type Router } from '../../../kernel/platform/http.ts';
 import { readFilters, tasksMatching } from '../../../modules/work/viewquery.ts';
 import { buildFrameCsp } from '../../../kernel/platform/csp.ts';
-import { canSeeProject, pageIsVisible } from '../../../kernel/write-path/repo.ts';
+import { pageIsVisible } from '../../../kernel/write-path/repo.ts';
 import { boardDocument, sharedBoard, sharedBoards } from '../boards.ts';
 
 /** The policy a shared board is served under: the board frame's, opening its links itself. */
@@ -628,18 +629,7 @@ export function registerShareRoutes(router: Router): void {
       language, now, now, nextSeq(),
     );
     tellSomebody(share, title);
-    // The one thing here that starts outside the app. An intake row is written
-    // here rather than through `writeEntity` — there is no account behind it —
-    // so it is said here too, or a form submission would be the only thing that
-    // happens in Kolibri without a rule or a webhook being able to hear it. The
-    // reporter's email address is not in it: nobody filing a report needs it, and
-    // it was given to this instance rather than to whoever runs the hook.
-    raise('report_arrived', {
-      workspaceId: String(share.workspace_id), projectId: String(share.project_id), actorId: '',
-      actorName: String(fields.reporter ?? '').trim().slice(0, 120), cause: { door: 'form', name: String(share.name ?? '') || null },
-      title, url: `/projects/${share.project_id}?tab=intake`, details: String(fields.body ?? '').trim().slice(0, 8000),
-      subject: { id, workspace_id: share.workspace_id, project_id: share.project_id, share_id: share.id }, seenBy: readsReports(share),
-    });
+    raise('report_arrived', reportOf(get<Row>(`SELECT * FROM intakes WHERE id = ?`, id)!));
 
     // Redirect rather than render, so a refresh does not send it twice.
     ctx.res.writeHead(303, { location: `/s/${encodeURIComponent(String(share.token))}?sent=1`, 'cache-control': 'no-store' });
@@ -647,17 +637,6 @@ export function registerShareRoutes(router: Router): void {
     return undefined;
   });
 }
-
-/**
- * Whether somebody may read what the form sends in.
- *
- * It promises that only the team does. So not a guest, who is sent no report
- * by the pull and gets none over REST, and nobody the project is closed to, an
- * administrator included.
- */
-const readsReports = (share: Row) => (userId: string): boolean => canSeeProject(userId, String(share.project_id)) && !!get(
-  `SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ? AND role <> 'guest' AND deleted_at IS NULL`, share.workspace_id, userId,
-);
 
 /**
  * Tell the people who would want to know, of those who may.

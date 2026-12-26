@@ -4559,6 +4559,7 @@ export const en = {
   'rule.why.broken': 'the rule cannot be read',
   'rule.why.limit': 'stopped: one change had set off too many others',
   'rule.why.often': 'held back: {count} times in ten minutes. Two systems may be answering each other',
+  'rule.why.oftenWaits': 'held back: {count} times in ten minutes. What came after that waits, and is taken up ten minutes later',
   'rule.why.loop': 'stopped: it had already done its part in this round between two systems',
   'rule.why.off': 'it is switched off',
   'rule.why.other.merged': 'it waits for a pull request to be merged',

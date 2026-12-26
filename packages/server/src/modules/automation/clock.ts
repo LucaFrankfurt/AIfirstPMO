@@ -21,13 +21,14 @@
  *   tasks and fifty rules nobody got an answer from the server for eight seconds.
  */
 import { addDays, todayIn, type RuleWhen } from '@kolibri/shared';
-import { all, get, run, type Row } from '../../kernel/platform/db/index.ts';
+import { all, get, run, tx, type Row } from '../../kernel/platform/db/index.ts';
 import { todayFor } from '../../kernel/i18n/i18n.ts';
 import { onWrite } from '../../kernel/write-path/repo.ts';
-import { definitionFor, fitting, letIn, listening, memo, newChain, reaches, rulesOf, runRule, type Rule } from './engine.ts';
+import { definitionFor, fitting, letIn, listening, memo, newChain, reaches, rulesOf, runRule, type Outcome, type Rule } from './engine.ts';
 import type { RuleEvent } from './events.ts';
 import { dayOfTask, spellFor, whoseDay } from './facts.ts';
 import { mark, marked } from './log.ts';
+import { hearLater } from './moments.ts';
 
 const DAY = 86_400_000;
 
@@ -210,21 +211,34 @@ export function runClock(now = Date.now()): number {
   return turn.value;
 }
 
-/** Pages left alone long enough for their edit to be one. */
+/**
+ * What has been waiting: pages left alone long enough for their edit to be one,
+ * and what a rule that was held back had not got to.
+ *
+ * In the order it came. A rule that is at its limit again puts the rest back,
+ * so a hundred mails are taken sixty at a time and none of them is left out.
+ */
 export function runWaits(now = Date.now()): number {
-  const due = all<Row>(`SELECT * FROM rule_waits WHERE due_at <= ? ORDER BY due_at LIMIT ?`, now, PER_SWEEP);
   let ran = 0;
-  for (const waiting of due) {
-    run(`DELETE FROM rule_waits WHERE rule_id = ? AND subject_id = ?`, waiting.rule_id, waiting.subject_id);
-    const row = get<Row>(`SELECT * FROM automations WHERE id = ? AND enabled = 1 AND deleted_at IS NULL`, waiting.rule_id);
-    const page = get<Row>(`SELECT * FROM pages WHERE id = ? AND deleted_at IS NULL`, waiting.subject_id);
-    const definition = row && definitionFor(row);
-    // Asked again: it may have been made private since it was edited.
-    if (!row || !page || page.access === 'private' || !definition || !reaches(row, page.project_id as string | null)) continue;
-    const outcome = runRule({ row, definition }, { on: 'page_edited', subject: page }, { actorId: String(waiting.actor_id ?? ''), chain: newChain() });
-    if (outcome.skipped === '') ran++;
+  for (const waiting of all<Row>(`SELECT * FROM rule_waits WHERE due_at <= ? ORDER BY due_at, rowid LIMIT ?`, now, PER_SWEEP)) {
+    // Taken off the list with what comes of it, so that a restart in between loses nothing.
+    if (tx(() => takeUp(waiting))?.skipped === '') ran++;
   }
   return ran;
+}
+
+function takeUp(waiting: Row): Outcome | undefined {
+  run(`DELETE FROM rule_waits WHERE rule_id = ? AND subject_id = ?`, waiting.rule_id, waiting.subject_id);
+  const row = get<Row>(`SELECT * FROM automations WHERE id = ? AND enabled = 1 AND deleted_at IS NULL`, waiting.rule_id);
+  const definition = row && definitionFor(row);
+  if (!row || !definition) return undefined;
+  // By what the rule waits for now: somebody may have made another one of it since.
+  const { when } = definition;
+  if (when.on === 'moment') return hearLater({ row, definition }, when.moment, String(waiting.subject_id));
+  const page = when.on === 'page_edited' ? get<Row>(`SELECT * FROM pages WHERE id = ? AND deleted_at IS NULL`, waiting.subject_id) : undefined;
+  // Asked again: it may have been made private since it was edited.
+  if (!page || page.access === 'private' || !reaches(row, page.project_id as string | null)) return undefined;
+  return runRule({ row, definition }, { on: 'page_edited', subject: page }, { actorId: String(waiting.actor_id ?? ''), chain: newChain() });
 }
 
 /* ------------------------------------------- beside an older version */

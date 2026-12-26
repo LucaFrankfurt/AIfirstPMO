@@ -274,7 +274,9 @@ const STEP_WHY: { readonly [K in StepSkip]: string } & Record<string, string> = 
   unknown: 'a step from a newer version',
 };
 
-export const whyNot = (skipped: string): string => WHY[skipped as Exclude<SkipReason, ''>] ?? skipped;
+export const whyNot = (skipped: string, detail?: RunDetail | null): string => (skipped === 'limit' && detail?.often
+  ? `held back: it had run ${detail.often} times in ten minutes${detail.waits ? '. What came after that waits, and is taken up ten minutes later' : ', and two systems may be answering each other'}`
+  : WHY[skipped as Exclude<SkipReason, ''>] ?? skipped);
 
 const FIELD: Record<string, { name: string; kind?: 'state' | 'user' | 'label' | 'cycle' | 'module' | 'project' }> = {
   state_id: { name: 'column', kind: 'state' }, assignees: { name: 'who is on it', kind: 'user' }, labels: { name: 'labels', kind: 'label' },
@@ -306,7 +308,7 @@ export function outcomeView(skipped: string, detail: RunDetail | null | undefine
   const identifier = (id: string): unknown => (canSeeTask(reader!, id) && get<Row>(`SELECT identifier FROM tasks WHERE id = ?`, id)?.identifier) || HIDDEN;
   return {
     did: skipped === '' ? 'something' : 'nothing',
-    ...(skipped ? { why: whyNot(skipped) } : {}),
+    ...(skipped ? { why: whyNot(skipped, detail) } : {}),
     ...(detail?.missed?.length ? {
       not_met: (detail.missed as RuleCondition[]).map((filters, index) => {
         const had = detail.had?.[index] as RuleCondition | null | undefined;

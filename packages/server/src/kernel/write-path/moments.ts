@@ -48,6 +48,27 @@ export function onMoment(listener: MomentListener): void {
   if (!listeners.includes(listener)) listeners.push(listener);
 }
 
+/** What one of them was, by the id of the row it was about. Null once there is nothing left to tell. */
+export type Recalling = (id: string) => Moment | null;
+
+const recalling = new Map<RuleMoment, Recalling>();
+
+/**
+ * An area that can say a second time that something happened, for whoever could
+ * not act on it then: a rule that is held back takes it up later. Asked for
+ * again and not kept, so that what is told is what is there by then, to those
+ * who may read it by then.
+ *
+ * @port an area that can say again what happened in it
+ */
+export function onRecall(moment: RuleMoment, say: Recalling): void {
+  recalling.set(moment, say);
+}
+
+/** Whether it can be asked for again at all, or has to be acted on now. */
+export const isRecalled = (moment: RuleMoment): boolean => recalling.has(moment);
+export const recall = (moment: RuleMoment, id: string): Moment | null => recalling.get(moment)?.(id) ?? null;
+
 /**
  * Whether a write is something happening, for an area that raises a moment
  * from the write path.
