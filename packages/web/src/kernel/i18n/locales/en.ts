@@ -261,6 +261,7 @@ export const en = {
   'task.via.api': '{name}, through an API token,',
   'task.via.import': '{name}, by import,',
   'task.via.rule': 'Rule “{name}”',
+  'task.via.ruleBy': 'Rule “{name}”, set off by {person},',
   'task.via.someRule': 'A rule',
   'task.via.hook': 'Commit hook “{name}”',
   'task.via.commit': 'Commit hook',

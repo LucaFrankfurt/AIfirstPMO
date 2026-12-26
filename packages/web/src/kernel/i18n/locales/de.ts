@@ -258,6 +258,7 @@ export const de: Catalogue = {
   'task.via.api': '{name}, über einen API-Token,',
   'task.via.import': '{name}, per Import,',
   'task.via.rule': 'Regel „{name}“',
+  'task.via.ruleBy': 'Regel „{name}“, ausgelöst von {person},',
   'task.via.someRule': 'Eine Regel',
   'task.via.hook': 'Commit-Hook „{name}“',
   'task.via.commit': 'Commit-Hook',

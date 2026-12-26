@@ -353,7 +353,8 @@ task" does not depend on it: that is remembered for as long as the rule exists. 
 synced, because every rule's history on every device would be a lot of history.
 
 The task says it as well: a change a rule made stands in its trail under the rule's name, a comment
-carries it, and a webhook has it in `cause`.
+carries it, and a webhook has it in `cause`. The trail and the message also name whoever set the rule off.
+Nobody is named where nobody did: the clock, a call, a commit, a repeating task that comes round again.
 
 ## History
 

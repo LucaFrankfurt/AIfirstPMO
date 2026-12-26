@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { TRIGGERS, type RuleMaker } from '@kolibri/shared';
 import { tokenOf, tool, withToken } from './doors-kit.ts';
-import { ada, api, input, lin, max, patch, place, project, raw, read, rule, runs, task, type Project } from './rules-kit.ts';
+import { ada, all, api, DAY, get, input, lin, max, patch, place, project, raw, read, rule, run, runs, task, told, type Project } from './rules-kit.ts';
 
 const at = (path: string) => `/api/workspaces/${place.ws}${path}`;
 const by = (...makers: RuleMaker[]) => [{ by: makers }];
@@ -106,5 +106,48 @@ describe('who made the change', () => {
     assert.match(JSON.stringify(drafted), /only if another system did it/);
     const refused = await tool(token, 'draft_rule', { name: 'Theirs', project: p.id, when: { on: 'due', days: 1 }, if: { by: 'robot' }, then: [{ do: 'priority', to: 'low' }] });
     assert.match(refused.refused, /who made the change “robot” is not one of person, assistant, rule, system/);
+  });
+});
+
+describe('what a rule leaves behind', () => {
+  const says = () => [{ do: 'tell', who: [{ kind: 'user', ref: lin.id }], text: '{identifier} ({actor})' }, { do: 'priority', to: 'high' }];
+  /** The message about a task as Lin reads it, and the name under the rule's line in the task's trail. */
+  const left = (id: string) => ({
+    said: told(lin).filter((notice) => notice.task_id === id).map((notice) => [notice.title.replace(/^\S+ /, ''), notice.body]),
+    trail: all<any>(`SELECT actor_id, cause_name FROM activities WHERE task_id = ? AND via = 'rule'`, id).map((line) => [line.actor_id, line.cause_name]),
+  });
+
+  it('says which rule it was and who set it off, in the reader’s language', async () => {
+    const p = await project();
+    await rule(p, { when: { on: 'created' }, then: says() }, { name: 'New work' });
+    const mine = await task(p, {}, max);
+    assert.deepEqual(left(mine.id), { said: [['(Max)', 'New work, set off by Max']], trail: [[max.id, 'New work']] });
+    run(`UPDATE users SET locale = 'de' WHERE id = ?`, lin.id);
+    const theirs = await tool(await tokenOf(ada), 'create_task', { project: p.id, title: 'x' });
+    run(`UPDATE users SET locale = NULL WHERE id = ?`, lin.id);
+    assert.deepEqual(left(theirs.id).said, [['(Ada)', 'New work, ausgelöst von Ada, über einen Assistenten']]);
+  });
+
+  it('names nobody where nobody did: the clock, a commit, a task that comes round again', async () => {
+    const { sweep } = await import('../src/modules/automation/scheduler.ts');
+    const p = await project();
+    const hook = await api(ada, at('/webhooks'), { name: 'Git', direction: 'in', events: '', url: '', enabled: 1, project_id: p.id });
+    const { secret } = await api(ada, `/api/webhooks/${hook.id}/secret`);
+    const day = (days: number) => new Date(Date.now() + days * DAY).toISOString().slice(0, 10);
+    const [late, named, round] = [await task(p, { due_date: day(-5) }), await task(p), await task(p, { due_date: day(20), recurrence: 'weekly' })];
+    await patch(round.id, { state_id: p.states.Done });
+    await rule(p, { when: { on: 'due', days: 2 }, then: says() }, { name: 'Late', include_present: true });
+    await rule(p, { when: { on: 'commented' }, then: says() }, { name: 'Said' });
+    await rule(p, { when: { on: 'created' }, then: says() }, { name: 'New' });
+    sweep();
+    await raw({ cookie: '', id: '' }, `/api/hooks/${secret}`, {
+      ref: 'refs/heads/main', repository: { default_branch: 'main' }, commits: [{ id: 'a', message: `${named.identifier} a start`, url: 'https://git.example/a', author: { name: 'Grace' } }],
+    });
+    const again = get<any>(`SELECT id FROM tasks WHERE recurred_from = ?`, round.id);
+    assert.deepEqual([late, named, again].map((one) => left(one.id)), [
+      { said: [['()', 'Late']], trail: [['system', 'Late']] },
+      { said: [['(Git)', 'Said']], trail: [['system', 'Said']] },
+      { said: [['()', 'New']], trail: [['system', 'New']] },
+    ]);
   });
 });

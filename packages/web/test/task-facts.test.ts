@@ -104,7 +104,10 @@ describe('a line of the trail', () => {
     const moved = { field: 'state_id', old_value: 'doing', new_value: 'done' };
     const done = 'changed the state: In Progress → Done';
     assert.deepEqual(line({ ...moved, via: 'assistant' }), { said: `Ada, through an assistant, ${done}`, face: 'ada' });
-    assert.deepEqual(line({ ...moved, via: 'rule', cause_name: 'Review waiting' }), { said: `Rule “Review waiting” ${done}`, face: null });
+    const rule = { ...moved, via: 'rule' as const, cause_name: 'Review waiting' };
+    assert.deepEqual(line(rule), { said: `Rule “Review waiting”, set off by Ada, ${done}`, face: null });
+    // The clock set it off, or somebody this device has never heard of.
+    for (const actor_id of ['system', 'left-long-ago']) assert.deepEqual(line({ ...rule, actor_id }), { said: `Rule “Review waiting” ${done}`, face: null });
     assert.deepEqual(line({ ...moved, via: 'hook' }), { said: `Commit hook ${done}`, face: null });
     assert.deepEqual(
       line({ field: 'due_date', old_value: '2026-12-28', new_value: '2027-01-08', via: 'cascade', cause_name: 'WEB-9' }),

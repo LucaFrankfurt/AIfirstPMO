@@ -292,7 +292,14 @@ export function hearWrite(entity: EntityName, row: Row, before: Row | undefined,
   const events = eventsOf(entity, row, before, changed, opts);
   if (!events.length) return;
   const chain = (opts.cause?.chain as Chain | undefined) ?? newChain();
-  const hear = () => hearEvents(rules, events, opts.actorId, chain, makerOf(opts.cause?.door));
+  const { door, name } = opts.cause ?? { door: 'person' as const };
+  // A commit is written down under whoever set the hook up, and a repeating
+  // task under whoever wrote the first one. Neither of them did anything.
+  const nobody = door === 'hook' || door === 'recurrence';
+  const context = {
+    actorId: nobody ? '' : opts.actorId, chain, by: makerOf(door), ...(door === 'hook' ? { vars: { actor: name ?? '' } } : {}),
+  };
+  const hear = () => hearEvents(rules, events, context);
   if (chain.waiting) chain.waiting.push(hear);
   else hear();
 }
@@ -325,12 +332,13 @@ function pressedInApp(entity: EntityName, row: Row, before: Row | undefined, cha
   });
 }
 
-export function hearEvents(rules: Rule[], events: RuleEvent[], actorId: string, chain: Chain, by: RuleMaker = 'person'): void {
+export function hearEvents(rules: Rule[], events: RuleEvent[], context: RunContext): void {
+  const { actorId, chain } = context;
   settling(chain, () => {
     for (const rule of rules) {
       for (const event of listening(rule, actorId, chain, () => heardBy(rule, events)) ?? []) {
         if (event.on === 'page_edited') wait(rule.row, event.subject, actorId);
-        else runRule(rule, event, { actorId, chain, by });
+        else runRule(rule, event, context);
       }
     }
   });
@@ -633,6 +641,16 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
       ...(context.vars ?? {}),
       ...own,
     };
+    /**
+     * The rule by its name, and who set it off, where somebody here did: whoever
+     * is told would otherwise have to look for that in the log.
+     */
+    const signed = (t: ReturnType<typeof translatorFor>): string => {
+      if (!actorName || !isMember(workspaceId, context.actorId)) return String(row.name);
+      const name = context.by === 'assistant' ? t('notify.viaAssistant', { name: actorName })
+        : context.by === 'system' ? t('notify.viaApi', { name: actorName }) : actorName;
+      return t('notify.ruleBy', { rule: String(row.name), name });
+    };
     const text = (value: string | undefined): string => fillText(value ?? '', vars, context.body).trim();
     /** The same where names are read: a comment, a description. */
     const prose = (value: string | undefined): string => quote(workspaceId, text(value), fillText(value ?? '', own));
@@ -670,7 +688,7 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
             if (own === 'off') continue;
             told.push(userId);
             createNotification({
-              workspaceId, userId, kind: 'rule', title: text(step.text).slice(0, 300), body: String(row.name),
+              workspaceId, userId, kind: 'rule', title: text(step.text).slice(0, 300), body: signed(translatorFor(userId)),
               taskId: about === 'task' ? String(task.id) : null, pageId: about === 'page' ? String(task.id) : null,
               // What has a place of its own opens there; the rest opens its project.
               link: about === 'none' ? event.link ?? null : null,

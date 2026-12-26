@@ -265,6 +265,7 @@ export const fr: Catalogue = {
   'task.via.api': '{name}, via un jeton d’API,',
   'task.via.import': '{name}, par import,',
   'task.via.rule': 'La règle « {name} »',
+  'task.via.ruleBy': 'La règle « {name} », déclenchée par {person},',
   'task.via.someRule': 'Une règle',
   'task.via.hook': 'Le hook de commit « {name} »',
   'task.via.commit': 'Le hook de commit',

@@ -104,7 +104,12 @@ export function whoDid(entry: Pick<Activity, 'via' | 'cause_name'>, name: string
     case 'assistant': return { who: t('task.via.assistant', { name }), person, icon: 'sparkle' };
     case 'api': return { who: t('task.via.api', { name }), person, icon: 'server' };
     case 'import': return { who: t('task.via.import', { name }), person, icon: 'copy' };
-    case 'rule': return { who: cause ? t('task.via.rule', { name: cause }) : t('task.via.someRule'), person: null, icon: 'bolt' };
+    // And by whom it was set off, where somebody was: named in words and not
+    // with a face, because the rule did this. Nobody for a clock's, and nobody
+    // for somebody this device has never heard of.
+    case 'rule': return {
+      who: !cause ? t('task.via.someRule') : person ? t('task.via.ruleBy', { name: cause, person: person.name }) : t('task.via.rule', { name: cause }), person: null, icon: 'bolt',
+    };
     case 'hook': return { who: cause ? t('task.via.hook', { name: cause }) : t('task.via.commit'), person: null, icon: 'link' };
     case 'form': return { who: cause ? t('task.via.form', { name: cause }) : t('task.via.someForm'), person: null, icon: 'globe' };
     case 'visitor': return { who: t('task.via.visitor'), person: null, icon: 'headset' };
