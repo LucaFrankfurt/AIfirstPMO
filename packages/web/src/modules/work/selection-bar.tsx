@@ -8,22 +8,19 @@ import { useMemo } from 'react';
 import type { Task } from '@kolibri/shared';
 import { PRIORITIES, coversProject, labelApplies, mayEnter } from '@kolibri/shared';
 import { priorityKey, useT, type TranslationKey } from '../../kernel/i18n/i18n';
-import { remove, restore } from '../../kernel/sync/mutations';
 import { useChangeTasks } from './use-gate';
-import { byId, list, together, useQuery } from '../../kernel/sync/store';
+import { byId, list, useQuery } from '../../kernel/sync/store';
 import { useProjectPeople } from '../../kernel/identity/project-people';
 import { useCanWrite, useSession } from '../../kernel/identity/session';
 import { useSelectionBar, type Selection } from '../../kernel/design-system/selection';
 import { choicesFor, columnsOf, namesakes, type Choice } from './choices';
-import { useCycles, useLabels, useRefile, useStates } from './task-parts';
+import { useCycles, useDeleteTask, useLabels, useRefile, useStates } from './task-parts';
 import { TaskExtras } from './task-extras';
 import { Button } from '../../kernel/design-system/ui/button';
 import { Avatar } from '../../kernel/design-system/ui/avatar';
 import { Icon } from '../../kernel/design-system/ui/icon';
 import { MenuButton, type MenuEntry, type MenuItem } from '../../kernel/design-system/ui/menu-button';
 import { PriorityBars, StateDot } from '../../kernel/design-system/ui/marks';
-import { useConfirm } from '../../kernel/design-system/ui/sheet';
-import { useToast } from '../../kernel/design-system/ui/toast';
 
 /**
  * The bar that appears once something is selected. Fixed to the bottom, above
@@ -34,8 +31,7 @@ import { useToast } from '../../kernel/design-system/ui/toast';
  */
 export function SelectionBar({ selection, tasks }: { selection: Selection; tasks: Task[] }) {
   const t = useT();
-  const toast = useToast();
-  const { confirm, dialog } = useConfirm();
+  const removal = useDeleteTask();
   const { workspaceId, role } = useSession();
   const refile = useRefile();
   const change = useChangeTasks();
@@ -331,13 +327,7 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
               danger: true,
               icon: <Icon name="trash" size={14} />,
               onSelect: async () => {
-                if (!(await confirm(t('select.deleteConfirm', { count })))) return;
-                const ids = selected.map((task) => task.id);
-                together(() => { for (const id of ids) remove('task', id); });
-                toast(t('select.deleted', { count }), {
-                  label: t('action.undo'),
-                  run: () => together(() => { for (const id of ids) restore('task', id); }),
-                });
+                if (!(await removal.ask(selected))) return;
                 selection.clear();
               },
             },
@@ -348,7 +338,7 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
 
         <Button variant="ghost" size="sm" onClick={selection.clear}>{t('select.clear')}</Button>
       </div>
-      {dialog}
+      {removal.dialog}
     </>
   );
 }

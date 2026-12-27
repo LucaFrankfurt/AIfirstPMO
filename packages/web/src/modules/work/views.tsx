@@ -922,7 +922,7 @@ export function BoardView({
                   title: target.title,
                   onSelect: () => drop(target.id, task),
                 }))}
-                onDelete={canWrite ? () => void removal.ask(task) : undefined}
+                onDelete={canWrite ? () => void removal.ask([task]) : undefined}
                 onDragStart={(event) => {
                   setDragId(task.id);
                   // Typed, so the sidebar can tell a card from a project and

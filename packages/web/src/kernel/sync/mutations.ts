@@ -219,6 +219,45 @@ const filingOf = (row: Task) => ({
   sort_order: row.sort_order,
 });
 
+/**
+ * These tasks and everything under them, at any depth: each once, and every
+ * parent before its parts, whatever order they were ticked in.
+ *
+ * Out of every task in the mirror and not only one project's: a sub-tree may
+ * span two, because a parent could be moved before this walk existed and
+ * `parent_id` has never been required to stay in one place.
+ */
+export function withSubtasks(taskIds: string[]): string[] {
+  const everything = list('task');
+  const family = new Set<string>();
+  for (const id of taskIds) {
+    if (!byId('task', id)) continue;
+    for (const one of descendants(id, everything)) {
+      // One reached again from a task above it goes after that task.
+      family.delete(one);
+      family.add(one);
+    }
+  }
+  return [...family];
+}
+
+/**
+ * Tasks into the trash, with everything under them, and the way back.
+ *
+ * The server takes the sub-tasks along. They are written here as well, for the
+ * reason a move does it: they leave the screen with their parent and not when
+ * the answer comes, and what the server refuses is put back row by row.
+ *
+ * They come back in the reverse of the order they went. What connects two of
+ * them went with the first and can only return with the last; see
+ * `cascadeProject` on the server.
+ */
+export function removeTasks(taskIds: string[]): { ids: string[]; undo: () => void } {
+  const ids = withSubtasks(taskIds);
+  together(() => { for (const id of ids) remove('task', id); });
+  return { ids, undo: () => together(() => { for (const id of [...ids].reverse()) restore('task', id); }) };
+}
+
 /** What a move did, for the sentence that says so. */
 export interface Moved {
   /** Every task that changed project, the sub-tasks that followed included. Empty when there was nothing to do. */
@@ -264,22 +303,8 @@ export function moveTasksToProject(taskIds: string[], projectId: string, also?: 
   const destination = byId('project', projectId);
   if (!destination || destination.archived || destination.is_container) return nothing;
 
-  // Every task in the mirror, not just this project's: a sub-tree may already
-  // span two projects, because a parent could be moved before this walk
-  // existed and `parent_id` has never been required to stay in one place.
-  const everything = list('task');
-  // Parents before their children, whatever order they were ticked in: one
-  // reached again from a task above it is put after that task.
-  const family = new Set<string>();
-  for (const id of taskIds) {
-    const task = byId('task', id);
-    if (!task || task.project_id === projectId) continue;
-    for (const one of descendants(id, everything)) {
-      family.delete(one);
-      family.add(one);
-    }
-  }
-  const moving = [...family]
+  const family = withSubtasks(taskIds.filter((id) => byId('task', id)?.project_id !== projectId));
+  const moving = family
     .map((id) => byId('task', id))
     .filter((row): row is Task => !!row && row.project_id !== projectId);
   if (!moving.length) return nothing;
@@ -320,7 +345,7 @@ export function moveTasksToProject(taskIds: string[], projectId: string, also?: 
   });
 
   const undo = () => together(() => {
-    const still = [...family].filter((id) => byId('task', id)?.project_id === projectId);
+    const still = family.filter((id) => byId('task', id)?.project_id === projectId);
     /*
      * Parents first, and the ones that never moved as well, saying where they
      * are. The server takes a sub-tree along with its parent, so putting a

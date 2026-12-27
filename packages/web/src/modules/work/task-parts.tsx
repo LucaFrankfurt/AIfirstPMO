@@ -3,6 +3,7 @@ import { useBlockedBy } from './blocked';
 import { useCardFacts } from './card-facts';
 import { useOpenReview } from './review';
 import { columnsOf, headings } from './choices';
+import { deletionAsked, deletionDone } from './deletion';
 import { movedSentence } from './refile';
 import {
   relocate,
@@ -11,7 +12,7 @@ import {
   type Cycle, type Filters, type Label, type Layout, type Module, type State, type Task,
 } from '@kolibri/shared';
 import { byId, list, listBy, useQuery } from '../../kernel/sync/store';
-import { byOrder, followsParent, moveTasksToProject, remove, restore, toggleAssignee, toggleLabel, update, vocabularyOf } from '../../kernel/sync/mutations';
+import { byOrder, followsParent, moveTasksToProject, removeTasks, toggleAssignee, toggleLabel, update, vocabularyOf } from '../../kernel/sync/mutations';
 import { gate, gateSentence } from '../planning/needs';
 import { useChangeTasks } from './use-gate';
 import { dueClass, dueWord, shiftDay, shortDate, today } from '../../kernel/design-system/format';
@@ -77,37 +78,25 @@ export function useRefile(): (taskIds: string[], projectId: string) => string[] 
 }
 
 /**
- * Deleting a task, with the sentence that says what happens to the rest.
+ * Deleting tasks, with the sentence that says what goes with them.
  *
- * One function for the sheet's menu and the card's, for the reason `useRefile`
- * is one: they are the same act. The board had no way to delete at all — a
- * duplicate could only be cancelled, and then sat in every list, count and
- * search as work somebody decided not to do.
- *
- * The confirmation counts the sub-tasks because the one before it promised
- * they would be hidden, and nothing ever hid them: the server tombstones the
- * one row, and the children stay on the board with a parent that is gone.
- * They are not re-parented here either — `parent_id` still names the deleted
- * task, which is what puts them back under it when it is restored.
+ * One function for the pane's menu, the card's and the bar over a selection,
+ * for the reason `useRefile` is one: they are the same act. The board had no
+ * way to delete at all — a duplicate could only be cancelled, and then sat in
+ * every list, count and search as work somebody decided not to do.
  *
  * The toast can take it back, because a menu row is one slip away from the row
  * beside it. Undo is a restore, the same write the trash makes.
  */
-export function useDeleteTask(): { ask: (task: Task) => Promise<boolean>; dialog: ReactNode } {
+export function useDeleteTask(): { ask: (tasks: Task[]) => Promise<boolean>; dialog: ReactNode } {
   const t = useT();
   const toast = useToast();
   const { confirm, dialog } = useConfirm();
-  const ask = async (task: Task) => {
-    const children = list('task', (row) => row.parent_id === task.id).length;
-    const message = children
-      ? t('task.deleteConfirmSubtasks', { identifier: task.identifier, count: children })
-      : t('task.deleteConfirm', { identifier: task.identifier });
-    if (!(await confirm(message))) return false;
-    remove('task', task.id);
-    toast(t('task.deleted', { identifier: task.identifier }), {
-      label: t('action.undo'),
-      run: () => restore('task', task.id),
-    });
+  const ask = async (tasks: Task[]) => {
+    if (!(await confirm(deletionAsked(t, tasks)))) return false;
+    // Worded before they are gone, and counted by what the deletion then takes.
+    const said = deletionDone(t, tasks);
+    toast(said, { label: t('action.undo'), run: removeTasks(tasks.map((task) => task.id)).undo });
     return true;
   };
   return { ask, dialog };

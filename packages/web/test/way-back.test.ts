@@ -21,7 +21,7 @@ const { server } = await import('../../server/src/index.ts');
 const { get, run } = await import('../../server/src/kernel/platform/db/index.ts');
 const store = await import('../src/kernel/sync/store');
 const sync = await import('../src/kernel/sync/sync');
-const { comment, createTask, moveTasksToProject, update, updateTasks } = await import('../src/kernel/sync/mutations');
+const { comment, createTask, moveTasksToProject, removeTasks, update, updateTasks } = await import('../src/kernel/sync/mutations');
 const { gate } = await import('../src/modules/planning/needs');
 const { workListTasks } = await import('../src/modules/work/visible');
 
@@ -251,3 +251,52 @@ describe('a slip over the stuck list, taken back', () => {
   });
 });
 
+
+describe('a task deleted with everything under it, taken back', () => {
+  const family = async (key: string) => {
+    const p = await project(key, key);
+    const top = await task(p.id);
+    const part = await task(p.id, { parent_id: top });
+    const [one, two] = [await task(p.id, { parent_id: part }), await task(p.id, { parent_id: part })];
+    const said = (await call(`/api/workspaces/${w}/comments`, { task_id: one, body: 'Half of it is done' })).id;
+    const link = (await call(`/api/workspaces/${w}/relations`, { task_id: one, related_task_id: two, kind: 'blocks' })).id;
+    await sync.pull();
+    return { top, part, ids: [top, part, one, two], rest: [['comments', said], ['task_relations', link]] };
+  };
+  const live = (table: string, id: string) => !!get(`SELECT 1 FROM ${table} WHERE id = ? AND deleted_at IS NULL`, id);
+
+  it('leaves the screen at once, and comes back whole', async () => {
+    const { top, ids, rest } = await family('FAM');
+    net.online = false;
+    const { ids: went, undo } = removeTasks([top]);
+    assert.deepEqual([went.length, ids.filter(row)], [4, []], 'without waiting for a server');
+    await online();
+    assert.ok(!ids.some((id) => live('tasks', id)));
+
+    undo();
+    assert.equal(ids.filter(row).length, 4);
+    await online();
+    assert.deepEqual(ids.map((id) => live('tasks', id)), [true, true, true, true]);
+    assert.deepEqual(rest.map(([table, id]) => live(table, id)), [true, true], 'with what was said on them, and what connects them');
+    assert.deepEqual(refused(), []);
+  });
+
+  it('is one deletion where a task and its sub-task were both ticked', async () => {
+    const { top, part, ids, rest } = await family('BTH');
+    const { ids: went, undo } = removeTasks([part, top]);
+    assert.deepEqual([went.length, went[0]], [4, top], 'each once, and a parent before its parts');
+    await online();
+    undo();
+    await online();
+    assert.deepEqual([...ids.map((id) => live('tasks', id)), ...rest.map(([table, id]) => live(table, id))], [true, true, true, true, true, true]);
+  });
+
+  it('is gone for nobody when it is taken back before it left', async () => {
+    const { top, ids } = await family('SLI');
+    net.online = false;
+    removeTasks([top]).undo();
+    assert.equal(ids.filter(row).length, 4);
+    await online();
+    assert.deepEqual(ids.map((id) => live('tasks', id)), [true, true, true, true]);
+  });
+});
