@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { labelApplies, PRIORITIES, parseQuickAdd, QUICK_ADD_SYNTAX, type Priority } from '@kolibri/shared';
+import { labelApplies, PRIORITIES, parseQuickAdd, QUICK_ADD_SYNTAX, type Priority, type Template } from '@kolibri/shared';
 import { list, useQuery } from '../../kernel/sync/store';
 import { createTask, defaultStateId } from '../../kernel/sync/mutations';
 import { api } from '../../kernel/sync/api';
@@ -9,6 +9,7 @@ import { useProjectPeople } from '../../kernel/identity/project-people';
 import { useMe, useMembers, useSession } from '../../kernel/identity/session';
 import { MarkdownEditor } from '../pages/Markdown';
 import { gateNew, gateSentence } from '../planning/needs';
+import { fromTemplate, projectOf } from './from-template';
 import { useStates } from './task-parts';
 import { Button } from '../../kernel/design-system/ui/button';
 import { Input } from '../../kernel/design-system/ui/field';
@@ -54,13 +55,8 @@ export function QuickAdd({ onClose, projectId: initialProject, cycleId }: { onCl
   const [due, setDue] = useState('');
   const [more, setMore] = useState(false);
   const [applying, setApplying] = useState(false);
-
-  // Templates for this project, plus the workspace-wide ones.
-  const templates = useQuery(
-    () => list('template', (row) => row.workspace_id === workspaceId && !row.archived
-      && (!row.project_id || row.project_id === projectId)),
-    [workspaceId, projectId],
-  );
+  /** The project was chosen here, and is not only the one the sheet opened with. */
+  const [chosen, setChosen] = useState(false);
 
   const states = useStates(projectId);
 
@@ -114,16 +110,23 @@ export function QuickAdd({ onClose, projectId: initialProject, cycleId }: { onCl
   }, [title, vocabulary, people, labels, scope]);
   // Named in the line, or chosen before the project was another one: said rather than dropped.
   const mayHaveIt = new Set(people.map((person) => person.id));
-  const chosen = assignees.filter((id) => mayHaveIt.has(id));
+  const picked = assignees.filter((id) => mayHaveIt.has(id));
   const outside = [...new Set([...spoken.assignees, ...assignees])].filter((id) => !mayHaveIt.has(id));
 
   const effective = {
     projectId: parsed.projectId ?? projectId,
     priority: parsed.priority ?? priority,
-    assignees: parsed.assignees.length ? parsed.assignees : chosen,
+    assignees: parsed.assignees.length ? parsed.assignees : picked,
     due: parsed.dueDate ?? due,
   };
   const project = projects.find((p) => p.id === effective.projectId);
+
+  // Templates for the project it says above, plus the workspace-wide ones.
+  const templates = useQuery(
+    () => list('template', (row) => row.workspace_id === workspaceId && !row.archived
+      && (!row.project_id || row.project_id === effective.projectId)),
+    [workspaceId, effective.projectId],
+  );
 
   useEffect(() => {
     if (!projectId && projects[0]) setProjectId(projects[0].id);
@@ -162,12 +165,43 @@ export function QuickAdd({ onClose, projectId: initialProject, cycleId }: { onCl
     }
   };
 
+  /**
+   * A template, on top of what is on the sheet already. The task goes where
+   * somebody has said, then where the template says, and then where the sheet
+   * stands. The sheet stays open until the task is there: what was typed is on it.
+   */
+  const pick = async (template: Template) => {
+    const goes = parsed.projectId ?? (chosen ? projectId : projectOf(template) ?? projectId);
+    const column = goes === projectId && stateId !== defaultStateId(projectId) ? stateId : undefined;
+    const asked = gateNew(goes, column, {
+      assignees: [...effective.assignees, ...(template.assignees ?? [])],
+      due_date: effective.due || (template.due_in_days == null ? null : today()),
+      estimate: template.estimate,
+    });
+    if (asked.kept.length) { toast(gateSentence(asked, t, locale)); return; }
+    setApplying(true);
+    try {
+      const task = await api.applyTemplate(template.id, fromTemplate(goes, {
+        title: parsed.title, description, labels: parsed.labels, assignees: effective.assignees, due: effective.due,
+        priority: parsed.priority ?? (priority === 'none' ? undefined : priority),
+        stateId: column, cycleId, recurrence: parsed.recurrence,
+      }));
+      await pull();
+      toast(t('tpl.used', { identifier: task.identifier }));
+      onClose();
+    } catch (error) {
+      toast(error instanceof Error ? error.message : t('common.somethingWentWrong'));
+    } finally {
+      setApplying(false);
+    }
+  };
+
   const projectItems: MenuItem[] = projects.map((p) => ({
     id: p.id,
     label: `${p.icon ?? ''} ${p.name}`.trim(),
     hint: p.key,
     selected: p.id === project?.id,
-    onSelect: () => setProjectId(p.id),
+    onSelect: () => { setProjectId(p.id); setChosen(true); },
   }));
 
   const memberItems: MenuItem[] = [...people.map((member) => ({
@@ -301,19 +335,7 @@ export function QuickAdd({ onClose, projectId: initialProject, cycleId }: { onCl
               items={templates.map((template) => ({
                 id: template.id,
                 label: `${template.icon ?? '📋'} ${template.name}`,
-                onSelect: async () => {
-                  setApplying(true);
-                  try {
-                    const task = await api.applyTemplate(template.id, { project_id: projectId, assignees: chosen });
-                    await pull();
-                    toast(t('tpl.used', { identifier: task.identifier }));
-                    onClose();
-                  } catch (error) {
-                    toast(error instanceof Error ? error.message : t('common.somethingWentWrong'));
-                  } finally {
-                    setApplying(false);
-                  }
-                },
+                onSelect: () => void pick(template),
               }))}
             >
               <Icon name="copy" size={13} /> {t('tpl.pick')}

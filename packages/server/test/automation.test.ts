@@ -290,6 +290,30 @@ describe('templates and automations', () => {
     assert.ok(!task.title.includes('undefined'));
   });
 
+  it('keeps what somebody had written before they picked one, and fills in the rest', async () => {
+    const [bug, mobile] = await Promise.all(['Crash', 'Mobile'].map((name) => api(`/api/workspaces/${workspaceId}/labels`, { body: { project_id: projectId, name } })));
+    const report = await api(`/api/workspaces/${workspaceId}/templates`, {
+      body: { project_id: projectId, name: 'Report a bug', title: 'Bug:', description: 'What happened?', priority: 'low', labels: [bug.id], due_in_days: 3, estimate: 2, subtasks: ['Reproduce it'], as_subtasks: 0 },
+    });
+    const apply = (body: Record<string, unknown>) => api(`/api/templates/${report.id}/apply`, { method: 'POST', body: { project_id: projectId, ...body } });
+
+    const written = await apply({
+      title: 'The sign-in page is empty', description: 'Since this morning.', priority: 'high', labels: [mobile.id], assignees: [adaId], due_date: '2031-04-01', state_id: states['In Progress'],
+    });
+    assert.deepEqual(
+      [written.title, written.priority, written.due_date, written.state_id, written.assignees],
+      ['The sign-in page is empty', 'high', '2031-04-01', states['In Progress'], [adaId]],
+    );
+    assert.deepEqual(written.labels, [mobile.id, bug.id], 'a task has several labels, so the ones of the template are on it as well');
+    assert.equal(written.description, 'Since this morning.\n\nWhat happened?\n\n- [ ] Reproduce it');
+    assert.equal(written.estimate, 2);
+
+    const empty = await apply({});
+    assert.deepEqual([empty.title, empty.priority, empty.labels, empty.description], ['Bug:', 'low', [bug.id], 'What happened?\n\n- [ ] Reproduce it']);
+    assert.ok(empty.due_date, 'and its own days until it is due');
+    assert.equal((await apply({ priority: 'none' })).priority, 'none', 'no priority is something somebody can say');
+  });
+
   it('does nothing at all once the rule is switched off', async () => {
     const rules = await api(`/api/workspaces/${workspaceId}/automations?project_id=${projectId}`);
     await api(`/api/automations/${rules[0].id}`, { method: 'PATCH', body: { enabled: 0 } });

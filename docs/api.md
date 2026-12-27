@@ -478,7 +478,7 @@ GET  /api/projects/:id/let-in                a private project: which rules for 
 POST /api/projects/:id/let-in                { rule_id, allow, saved_at }  `saved_at` is the version that was read; needed to allow
 GET  /api/workspaces/:ws/rules/unowned       rules from before their author was recorded, for an admin
 POST /api/workspaces/:ws/rules/unowned       looked over and kept
-POST /api/templates/:id/apply                { project_id?, assignees? }  file a template by hand
+POST /api/templates/:id/apply                { project_id?, assignees? }  file a template by hand; `title`, `description`, `priority`, `labels`, `due_date`, `state_id`, `cycle_id` and `recurrence` where they are said already
 ```
 
 A run about work the caller cannot open says that it happened and nothing else, with `hidden: true`. Where

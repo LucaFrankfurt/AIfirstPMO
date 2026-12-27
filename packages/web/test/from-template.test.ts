@@ -1,4 +1,4 @@
-/** Using a template by hand: which project the task goes to, and when somebody has to be asked. */
+/** Using a template by hand: which project the task goes to, when somebody has to be asked, and what they had written already. */
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 import type { Template } from '@kolibri/shared';
@@ -7,7 +7,7 @@ import { installBrowser } from './browser.ts';
 installBrowser();
 
 const { applyChanges, reset } = await import('../src/kernel/sync/store');
-const { projectOf, projectsForTasks } = await import('../src/modules/work/from-template');
+const { fromTemplate, projectOf, projectsForTasks } = await import('../src/modules/work/from-template');
 
 const project = (id: string, extra: object = {}) => ({ id, name: id, key: id.toUpperCase(), workspace_id: 'w', archived: 0, is_container: 0, ...extra });
 const template = (extra: Partial<Template> = {}) => ({ id: 't', workspace_id: 'w', project_id: null, target_project_id: null, ...extra }) as Template;
@@ -34,5 +34,24 @@ describe('where a template used by hand goes', () => {
     assert.equal(projectOf(template({ project_id: 'old' })), undefined);
     assert.equal(projectOf(template({ target_project_id: 'somebody-elses' })), undefined);
     assert.equal(projectOf(template({ project_id: 'web', target_project_id: 'somebody-elses' })), 'web');
+  });
+});
+
+describe('what was on the sheet when a template was picked', () => {
+  const nothing = { title: '', description: '', assignees: [], labels: [] };
+
+  it('goes along under the names a task has', () => {
+    assert.deepEqual(fromTemplate('web', {
+      title: ' Sign-in is empty ', description: 'Since today', priority: 'high', assignees: ['ada'], labels: ['bug'], due: '2031-04-01',
+      stateId: 'doing', cycleId: 'c', recurrence: 'weekly',
+    }), {
+      project_id: 'web', title: 'Sign-in is empty', description: 'Since today', priority: 'high', assignees: ['ada'], labels: ['bug'],
+      due_date: '2031-04-01', state_id: 'doing', cycle_id: 'c', recurrence: 'weekly',
+    });
+  });
+
+  it('is the template’s to say where nobody has', () => {
+    assert.deepEqual(fromTemplate('web', nothing), { project_id: 'web', assignees: [] });
+    assert.equal(fromTemplate('web', { ...nothing, priority: 'none' }).priority, 'none', 'and no priority is something somebody can say');
   });
 });

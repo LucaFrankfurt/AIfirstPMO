@@ -1,4 +1,4 @@
-import { CLOCK_HEADER, type ImportResult, type SessionInfo, type TaskReview } from '@kolibri/shared';
+import { CLOCK_HEADER, type ImportResult, type SessionInfo, type Task, type TaskReview } from '@kolibri/shared';
 import { currentLocale, translate, type Locale, type TranslationKey } from '../i18n/i18n';
 import { observeServerTime } from './clock';
 import { authHeaders, clientHeaders, serverUrl, useSessionToken } from './server';
@@ -271,7 +271,8 @@ export const api = {
   createInvite: (workspaceId: string, role: string) => request<{ code: string; url: string }>(`/api/workspaces/${workspaceId}/invites`, json({ role })),
   acceptInvite: (code: string) => request<{ workspaceId: string; session: SessionInfo }>(`/api/invites/${code}/accept`, json({})),
   automationRuns: (id: string) => request<any[]>(`/api/automations/${id}/runs`),
-  applyTemplate: (id: string, body: { project_id?: string; assignees?: string[] }) =>
+  /** What the template does not have to fill in goes along: see `fromTemplate`. */
+  applyTemplate: (id: string, body: Partial<Task>) =>
     request<any>(`/api/templates/${id}/apply`, json(body)),
   pageVersions: (pageId: string) => request<any[]>(`/api/pages/${pageId}/versions`),
   pageVersion: (pageId: string, versionId: string) => request<any>(`/api/pages/${pageId}/versions/${versionId}`),

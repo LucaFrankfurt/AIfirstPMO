@@ -27,12 +27,22 @@ export function taskVars(task: Row, project: Row | undefined, actorName: string,
   };
 }
 
+/**
+ * The fields of a new task somebody can have filled in before they pick a
+ * template for it. The names the task itself has, so what is sent is what is
+ * written.
+ */
+export const TYPED_FIELDS = ['title', 'description', 'priority', 'labels', 'due_date', 'state_id', 'cycle_id', 'recurrence'] as const;
+export type TypedFields = Partial<Record<(typeof TYPED_FIELDS)[number], unknown>>;
+
 export interface InstantiateOptions {
   workspaceId: string;
   actorId: string;
   /** Where the task goes. */
   projectId: string;
   assignees?: string[];
+  /** What somebody using it by hand has written already. */
+  typed?: TypedFields;
   vars?: Record<string, string>;
   /** Those of them somebody here wrote, whose handles name people. What the others bring along is quoted. */
   own?: Record<string, string>;
@@ -54,8 +64,14 @@ export interface InstantiateOptions {
  *
  * Whoever it is for hears of it once. A list of five is one piece of work that
  * was handed over, not six.
+ *
+ * **What somebody has typed stands, and the template fills in the rest.** One
+ * title, one priority and one date is theirs or the template's. Of people and
+ * labels a task has several, so the template's come on top, and its text under
+ * what was written: it is a form to fill in more often than an answer.
  */
 export function instantiateTemplate(template: Row, options: InstantiateOptions): Row {
+  const { labels, description, ...typed } = options.typed ?? {};
   const vars = options.vars ?? {};
   const prose = (source: string): string => quote(options.workspaceId, fillText(source, vars), fillText(source, options.own ?? {}));
   const opts = (): WriteOpts => (options.spend?.(), {
@@ -83,14 +99,15 @@ export function instantiateTemplate(template: Row, options: InstantiateOptions):
     workspace_id: options.workspaceId,
     project_id: options.projectId,
     title: fillText(String(template.title ?? template.name ?? ''), vars) || String(template.name ?? ''),
-    description: [written, ticks].filter(Boolean).join('\n\n') || null,
+    description: [description, written, ticks].filter(Boolean).join('\n\n') || null,
     priority: template.priority ?? 'none',
     // The label it means where the task lands: a template for the whole
     // workspace names one by the project it was written in.
-    labels: [...new Set(parseIds(template.labels).flatMap((id) => labelIn(options.projectId, id) ?? []))],
+    labels: [...new Set([...parseIds(labels), ...parseIds(template.labels)].flatMap((id) => labelIn(options.projectId, id) ?? []))],
     assignees: people,
     estimate: template.estimate ?? null,
     due_date: dueDays == null ? null : addDays(todayFor(options.actorId), dueDays),
+    ...typed,
     ...filed,
   }, opts());
 

@@ -15,7 +15,7 @@ import { reaches } from '../engine.ts';
 import { runsFor } from '../log.ts';
 import { mayEditRule, versionsOf } from '../rules/automation.ts';
 import { adoptRules, pressButton, restoreVersion, saveRule, setLetIn, tryRule, type RuleInput } from '../save.ts';
-import { instantiateTemplate } from '../templates.ts';
+import { instantiateTemplate, TYPED_FIELDS, type TypedFields } from '../templates.ts';
 
 /** Somebody who may write here at all: a member, with a token that may. */
 function writer(ctx: Ctx, workspaceId: string): Auth {
@@ -192,7 +192,8 @@ export function registerRuleRoutes(router: Router): void {
 
   /**
    * Make a real task out of a template by hand. The same code path a rule
-   * uses, so what you get from the button is what the rule files.
+   * uses, so what you get from the button is what the rule files — except where
+   * somebody had started writing the task, and says so in the same names.
    */
   router.post('/api/templates/:id/apply', async (ctx: Ctx) => {
     const template = get<Row>(`SELECT * FROM templates WHERE id = ? AND deleted_at IS NULL`, ctx.params.id);
@@ -200,7 +201,7 @@ export function registerRuleRoutes(router: Router): void {
     const auth = writer(ctx, String(template.workspace_id));
     // Filing it is reading it, whichever project it is filed into.
     if (!canSeeProject(auth.userId, template.project_id as string | null)) throw notFound('Template not found');
-    const body = await readJson<{ project_id?: string; assignees?: string[] }>(ctx);
+    const body = await readJson<{ project_id?: string; assignees?: string[] } & TypedFields>(ctx);
     const target = canSeeProject(auth.userId, template.target_project_id as string | null) ? template.target_project_id : null;
     const projectId = body.project_id ?? target ?? template.project_id;
     if (!projectId) throw badRequest('This template has no project — pass project_id');
@@ -214,6 +215,7 @@ export function registerRuleRoutes(router: Router): void {
       actorId: auth.userId,
       projectId: String(projectId),
       assignees: Array.isArray(body.assignees) ? body.assignees : undefined,
+      typed: Object.fromEntries(TYPED_FIELDS.filter((field) => body[field]).map((field) => [field, body[field]])),
       // A template used by hand has no source task, so only the names that can
       // be known are filled; the rest stay as written rather than becoming holes.
       vars: { project: String(project.name ?? ''), actor: String(actor?.name ?? '') },
