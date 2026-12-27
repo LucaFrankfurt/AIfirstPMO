@@ -40,6 +40,10 @@ const openTasks = (projectId: ID): Task[] =>
 export const openTasksOf = (projectId: ID, userId: ID): number =>
   openTasks(projectId).filter((task) => (task.assignees ?? []).includes(userId)).length;
 
+/** And how many name them as the one to look at it. They keep it too, and nobody who can open them is asked. */
+export const openReviewsOf = (projectId: ID, userId: ID): number =>
+  openTasks(projectId).filter((task) => task.reviewer_id === userId).length;
+
 /**
  * Who can still open a project once it is closed, and who is in the middle of something in it and cannot.
  *

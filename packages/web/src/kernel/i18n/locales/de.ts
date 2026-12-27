@@ -2631,6 +2631,8 @@ export const de: Catalogue = {
   'people.takeOutBody': '{name} kann „{project}“ und alles darin dann nicht mehr öffnen.',
   'people.openTasks_one': '{count} offene Aufgabe bleibt {name} zugewiesen.',
   'people.openTasks_other': '{count} offene Aufgaben bleiben {name} zugewiesen.',
+  'people.openReviews_one': 'In {count} offener Aufgabe bleibt {name} für die Prüfung eingetragen.',
+  'people.openReviews_other': 'In {count} offenen Aufgaben bleibt {name} für die Prüfung eingetragen.',
   'people.leave': 'Verlassen',
   'people.leaveName': '„{project}“ verlassen',
   'people.leaveBody': 'Du kannst „{project}“ und alles darin dann nicht mehr öffnen. Zurück kommst du nur, wenn dich jemand aus dem Projekt wieder einlädt.',

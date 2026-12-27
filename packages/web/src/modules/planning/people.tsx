@@ -18,7 +18,7 @@ import { roleKey, useI18n, useT } from '../../kernel/i18n/i18n';
 import { useCanWrite, useMe, useMembers, usePeople } from '../../kernel/identity/session';
 import { peopleOf } from '../../kernel/identity/who-is-in';
 import { list, useQuery, useRow } from '../../kernel/sync/store';
-import { close, ifClosed, invite, openTasksOf, stays, takeOut } from './membership';
+import { close, ifClosed, invite, openReviewsOf, openTasksOf, stays, takeOut } from './membership';
 
 /** Asks before a project is closed, saying who will still be in it, and closes it. */
 export function useClose(projectId: ID) {
@@ -63,9 +63,10 @@ export function ProjectPeople({ projectId, onLeft }: { projectId: ID; onLeft?: (
 
   const leave = async (id: ID): Promise<void> => {
     const own = id === me;
-    const open = openTasksOf(projectId, id);
+    const [open, reviews] = [openTasksOf(projectId, id), openReviewsOf(projectId, id)];
     const message = own ? t('people.leaveBody', { project: project.name }) : [
       t('people.takeOutBody', { name: nameOf(id), project: project.name }), open ? t('people.openTasks', { count: open, name: nameOf(id) }) : '',
+      reviews ? t('people.openReviews', { count: reviews, name: nameOf(id) }) : '',
     ].filter(Boolean).join(' ');
     const title = own ? t('people.leaveName', { project: project.name }) : t('people.takeOutName', { name: nameOf(id) });
     if (!(await confirm(message, own ? t('people.leave') : t('people.takeOut'), title))) return;

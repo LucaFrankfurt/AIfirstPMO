@@ -304,9 +304,11 @@ export const maySetColumnRoles = (
  * Leading one carries a right since `maySetColumnRoles`, so it is no longer a
  * label anybody may take off somebody else: it is handed over by the person who
  * has it, or by whoever runs the workspace. A project with no lead, or with one
- * who is not in the workspace any more (`leadIsHere`), is anybody's to pick up,
- * because the alternative is a project that is nobody's until an admin looks.
+ * who cannot hand it over (`leadCan`), is anybody's to pick up, because the
+ * alternative is a project that is nobody's until an admin looks. That is
+ * somebody who has left the workspace, and a guest, who changes no project: in
+ * a private one with no administrator in it one slip in the menu was for good.
  */
 export const mayNameLead = (
-  leadId: string | null | undefined, userId: string, runsWorkspace: boolean, leadIsHere: boolean,
-): boolean => runsWorkspace || !leadId || leadId === userId || !leadIsHere;
+  leadId: string | null | undefined, userId: string, runsWorkspace: boolean, leadCan: boolean,
+): boolean => runsWorkspace || !leadId || leadId === userId || !leadCan;

@@ -12,7 +12,8 @@ import { MenuButton, type MenuEntry, type MenuItem } from '../../kernel/design-s
 import { Sheet } from '../../kernel/design-system/ui/sheet';
 import { useToast } from '../../kernel/design-system/ui/toast';
 import { useProjectPeople } from '../../kernel/identity/project-people';
-import { useCanWrite, useMe, useMemberMap, useSession } from '../../kernel/identity/session';
+import { useCanWrite, useMe, useMemberMap, useMembers, useSession } from '../../kernel/identity/session';
+import { outsideOf } from '../../kernel/identity/who-is-in';
 import { useI18n, useT } from '../../kernel/i18n/i18n';
 import { update } from '../../kernel/sync/mutations';
 import { useQuery } from '../../kernel/sync/store';
@@ -25,10 +26,14 @@ import { useChangeTasks } from './use-gate';
 function useReviewerItems(projectId: string, chosen: string | null | undefined, choose: (id: string | null) => void): MenuItem[] {
   const t = useT();
   const { people, invite } = useProjectPeople(projectId);
+  const members = useMembers();
+  // Whoever is asked and has since left the project stays in the list and is called that, as with whoever has the task.
+  const outside = members.filter((person) => person.id === chosen && !people.includes(person));
   return [
     { id: 'nobody', label: t('common.nobody'), selected: !chosen, onSelect: () => choose(null) },
-    ...people.map((person) => ({
+    ...[...people, ...outside].map((person) => ({
       id: person.id, label: person.name, icon: <Avatar user={person} size={20} />,
+      hint: outside.includes(person) ? t('people.notIn') : undefined,
       selected: person.id === chosen, onSelect: () => choose(person.id),
     })),
     ...invite,
@@ -39,10 +44,13 @@ export function ReviewerPicker({ task }: { task: Task }) {
   const t = useT();
   const reviewer = useMemberMap().get(task.reviewer_id ?? '');
   const items = useReviewerItems(task.project_id, reviewer?.id, (id) => update('task', task.id, { reviewer_id: id }));
+  // Said where the name stands: the task waits for somebody who cannot open it.
+  const outside = useQuery(() => !!reviewer && outsideOf([reviewer.id], task.project_id).length > 0, [reviewer, task.project_id]);
   return (
     <MenuButton items={items} search variant="ghost" size="sm" title={t('task.reviewer')}>
       {reviewer ? <Avatar user={reviewer} size={20} /> : <Icon name="eye" size={14} />}
       <span className="truncate">{reviewer?.name ?? <span className="text-muted">{t('common.nobody')}</span>}</span>
+      {outside && <span className="flex-none text-label text-muted">{t('people.notIn')}</span>}
     </MenuButton>
   );
 }

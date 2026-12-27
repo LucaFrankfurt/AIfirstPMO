@@ -251,7 +251,7 @@ describe('who may say what a column asks for', () => {
     assert.equal(maySetColumnRoles('lead', 'somebody', true), true);
     assert.equal(maySetColumnRoles(null, '', false), false, 'nobody leading it is nobody, not everybody');
     assert.equal(mayNameLead('lead', 'somebody', false, true), false);
-    assert.equal(mayNameLead('lead', 'somebody', false, false), true, 'a lead who has left holds nothing');
+    assert.equal(mayNameLead('lead', 'somebody', false, false), true, 'a lead who has left, or is a guest, hands it to nobody');
     assert.equal(mayNameLead(null, 'somebody', false, false), true);
   });
 

@@ -21,7 +21,7 @@ import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
 import { forbidden, HttpError, notFound } from '../../../kernel/platform/http.ts';
 import { todayFor } from '../../../kernel/i18n/i18n.ts';
 import {
-  type Cause, canSeeTask, type EntityRule, isWorkspaceAdmin, recordLine, settleProjectScope, workspacePeople, writeEntity, type WriteOpts,
+  type Cause, canSeeTask, type EntityRule, isWorkspaceAdmin, recordLine, settleProjectScope, writeEntity, type WriteOpts,
 } from '../../../kernel/write-path/repo.ts';
 import { tellMoved } from '../../notifications/task-news.ts';
 
@@ -193,8 +193,11 @@ function guardLead(values: Record<string, unknown>, existing: Row | undefined, o
   if (!existing || values.lead_id === undefined) return;
   const lead = String(existing.lead_id ?? '');
   if (String(values.lead_id ?? '') === lead) return;
-  const here = workspacePeople(opts.workspaceId).some((person) => person.id === lead);
-  if (mayNameLead(lead, opts.actorId, isWorkspaceAdmin(opts.workspaceId, opts.actorId), here)) return;
+  const can = !!get(
+    `SELECT 1 FROM workspace_members m JOIN users u ON u.id = m.user_id
+      WHERE m.workspace_id = ? AND m.user_id = ? AND m.role <> 'guest' AND m.deleted_at IS NULL AND u.deleted_at IS NULL`, opts.workspaceId, lead,
+  );
+  if (mayNameLead(lead, opts.actorId, isWorkspaceAdmin(opts.workspaceId, opts.actorId), can)) return;
   throw new HttpError(403, 'Only the project’s lead or a workspace admin can hand the project to somebody else', 'project_lead_forbidden');
 }
 

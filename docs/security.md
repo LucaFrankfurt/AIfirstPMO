@@ -133,7 +133,7 @@ told, and never changes a task that is there. An assistant can write a rule and 
 it, and that list is the project lead's and the admins' to change — set, clear, or bring along on a new
 column — in the write path, so at every door. Leading a project therefore carries a right, and
 `lead_id` follows: the current lead or an admin hands it over, and a project with no lead, or whose
-lead has left the workspace, is anybody's to take. `maySetColumnRoles` and `mayNameLead` in
+lead has left the workspace or is a guest, is anybody's to take. `maySetColumnRoles` and `mayNameLead` in
 `shared/modules/planning/schedule.ts` are the rule for the server and for the settings screen.
 
 ## What reaches the outside

@@ -118,6 +118,18 @@ describe('the people of a private project', () => {
     assert.equal(await opens(ada, secret), true);
   });
 
+  it('are not held by a lead who is a guest and can hand the project to nobody', async () => {
+    // Nobody in it runs the workspace, and whoever does cannot open it.
+    const mine = await api(lin, `/api/workspaces/${place.ws}/projects`, { name: 'Offer', visibility: 'private' });
+    const seats: Project = { ...secret, id: mine.id };
+    await join(lin, guest, seats);
+    assert.equal(await push(lin, 'project', mine.id, { lead_id: guest.id }), undefined);
+    assert.equal((await push(guest, 'project', mine.id, { lead_id: lin.id }))?.status, 403, 'a guest changes no project');
+    assert.equal((await leave(lin, guest, seats))?.code, 'project_lead_stays');
+    assert.equal(await push(lin, 'project', mine.id, { lead_id: lin.id }), undefined, 'so whoever is in it takes it back');
+    assert.equal(await leave(lin, guest, seats), undefined);
+  });
+
   it('have their lead among them, until somebody else leads', async () => {
     await join(ada, lin, secret);
     assert.equal((await leave(lin, ada, secret))?.code, 'project_lead_stays');

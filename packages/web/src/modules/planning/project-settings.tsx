@@ -106,13 +106,14 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
     return list('project', (other) => other.id !== projectId && !other.archived
       && (other.key ?? '').trim().toUpperCase() === key)[0]?.name ?? '';
   }, [projectId, project?.key]);
+  const leadIsGuest = useQuery(() => list('member', (row) => row.user_id === project?.lead_id && row.workspace_id === project.workspace_id)[0]?.role === 'guest', [project]);
   if (!project) return null;
 
   // The two settings here that are not everybody's, by the rules the server
   // refuses with. Offered greyed out with the reason beside them: a control
   // that is simply missing sends somebody looking for it.
   const lead = members.find((member) => member.id === project.lead_id);
-  const namesLead = mayNameLead(project.lead_id, me, runsWorkspace, !!lead);
+  const namesLead = mayNameLead(project.lead_id, me, runsWorkspace, !!lead && !leadIsGuest);
   const setsRoles = maySetColumnRoles(project.lead_id, me, runsWorkspace);
 
   return (

@@ -15,7 +15,7 @@ net.online = false;
 const { applyChanges, byId, reset } = await import('../src/kernel/sync/store');
 const idb = await import('../src/kernel/sync/idb');
 const { outsideOf, peopleIn, peopleOf } = await import('../src/kernel/identity/who-is-in');
-const { close, ifClosed, invite, openTasksOf, stays, takeOut } = await import('../src/modules/planning/membership');
+const { close, ifClosed, invite, openReviewsOf, openTasksOf, stays, takeOut } = await import('../src/modules/planning/membership');
 
 const seen = new Set<string>();
 async function queued(): Promise<string[]> {
@@ -99,6 +99,14 @@ describe('putting somebody in and taking them out', () => {
       task('a', 'closed', { assignees: ['lin'] }), task('b', 'closed', { assignees: ['lin'], state_id: 'done' }), task('c', 'open', { assignees: ['lin'] }),
     ] } as never);
     assert.equal(openTasksOf('closed', 'lin'), 1);
+  });
+
+  it('and how much waits for them to look at it', () => {
+    applyChanges({ task: [
+      task('a', 'closed', { reviewer_id: 'lin' }), task('b', 'closed', { reviewer_id: 'lin', state_id: 'done' }), task('c', 'open', { reviewer_id: 'lin' }),
+      task('d', 'closed', { reviewer_id: 'ada', assignees: ['lin'] }),
+    ] } as never);
+    assert.deepEqual([openReviewsOf('closed', 'lin'), openTasksOf('closed', 'lin')], [1, 1]);
   });
 });
 

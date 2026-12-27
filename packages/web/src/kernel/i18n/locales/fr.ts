@@ -2633,6 +2633,8 @@ export const fr: Catalogue = {
   'people.takeOutBody': '{name} ne pourra plus ouvrir « {project} » ni rien de ce qu’il contient.',
   'people.openTasks_one': '{count} tâche ouverte reste assignée à {name}.',
   'people.openTasks_other': '{count} tâches ouvertes restent assignées à {name}.',
+  'people.openReviews_one': 'La relecture de {count} tâche ouverte reste confiée à {name}.',
+  'people.openReviews_other': 'La relecture de {count} tâches ouvertes reste confiée à {name}.',
   'people.leave': 'Quitter',
   'people.leaveName': 'Quitter « {project} »',
   'people.leaveBody': 'Vous ne pourrez plus ouvrir « {project} » ni rien de ce qu’il contient. Pour revenir, il faudra que quelqu’un du projet vous invite.',

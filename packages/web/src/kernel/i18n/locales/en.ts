@@ -2640,6 +2640,8 @@ export const en = {
   'people.takeOutBody': '{name} can then no longer open “{project}” or anything in it.',
   'people.openTasks_one': '{count} open task stays assigned to {name}.',
   'people.openTasks_other': '{count} open tasks stay assigned to {name}.',
+  'people.openReviews_one': '{name} stays named for the review of {count} open task.',
+  'people.openReviews_other': '{name} stays named for the review of {count} open tasks.',
   'people.leave': 'Leave',
   'people.leaveName': 'Leave “{project}”',
   'people.leaveBody': 'You can then no longer open “{project}” or anything in it. To come back, you need somebody in it to invite you.',
