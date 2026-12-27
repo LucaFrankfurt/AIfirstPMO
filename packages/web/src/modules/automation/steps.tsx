@@ -208,6 +208,7 @@ function Prefixes({ projectId, to }: { projectId: string | null; to: string | nu
     <div ref={group} role="group" tabIndex={-1} aria-label={t('rule.prefix.without')} className="mt-2 outline-none">
       <p className="m-0 text-label text-soft">{t('rule.prefix.without')}</p>
       <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+        {mayMake && <span className="text-label text-soft">{t('rule.prefix.offer')}</span>}
         {words.slice(0, OFFERED).map(({ word, count }) => (mayMake ? (
           <Button key={word} size="sm" variant="secondary" aria-label={t('rule.prefix.make', { name: word })} title={t('rule.prefix.make', { name: word })} onClick={() => make(word)}>
             <Icon name="plus" size={13} /> <span>{word}</span> <span className="text-muted">{count}</span>

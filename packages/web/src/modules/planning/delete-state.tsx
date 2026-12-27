@@ -39,7 +39,7 @@ import { useMe, useRunsWorkspace, useSession } from '../../kernel/identity/sessi
 import { resumeUses, usesHere, usesOf, type Use } from '../../kernel/design-system/uses';
 import { isOffline } from '../../kernel/sync/api';
 import { UsedBy, type UseChoice } from '../../kernel/design-system/ui/used-by';
-import { useI18n } from '../../kernel/i18n/i18n';
+import { useT } from '../../kernel/i18n/i18n';
 import { Sheet, useConfirm } from '../../kernel/design-system/ui/sheet';
 import { Button } from '../../kernel/design-system/ui/button';
 import { Select, formField } from '../../kernel/design-system/ui/field';
@@ -64,7 +64,7 @@ interface Asking {
 }
 
 export function useDeleteState(): { ask: (state: State) => Promise<boolean>; dialog: ReactNode } {
-  const { t, locale } = useI18n();
+  const t = useT();
   const toast = useToast();
   const { role } = useSession();
   const me = useMe();
@@ -116,7 +116,7 @@ export function useDeleteState(): { ask: (state: State) => Promise<boolean>; dia
     const count = list('task', (task) => task.state_id === state.id).length;
     const uses = usesOf('state', state.id, { me, admin });
     const wide = usesHere(state.id);
-    const wideSaid = wide.length ? t('state.deleteHere', { names: new Intl.ListFormat(locale, { type: 'conjunction' }).format(wide) }) : '';
+    const wideSaid = wide.length ? t('state.deleteHere', { names: wide.join(', ') }) : '';
     if (!count && !uses.length) {
       if (!(await plain.confirm([t('project.deleteStateConfirm', { name: state.name }), wideSaid].filter(Boolean).join(' ')))) return false;
       // Nothing to move, but the default may still need somewhere to point.
