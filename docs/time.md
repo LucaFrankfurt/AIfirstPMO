@@ -147,7 +147,8 @@ project, which is why time was never private. Money is.
   and by the paragraph above: `tasks.estimate` is in points.
 - **Not private.** Anyone who can see the project can see the time logged
   against it — a lead has to be able to add up the project. Entries with no
-  project are the writer's own loose time.
+  project are the writer's own loose time, which everybody can read. One on a
+  task is in the task's project, whether a program names it or not.
 
 ## Through MCP
 
