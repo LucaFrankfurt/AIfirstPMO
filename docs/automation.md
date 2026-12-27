@@ -309,6 +309,9 @@ the workspace, and then what was filed there is read by more people than on the 
 What a private project calls its rules is said to nobody outside it. A task that one of them has sent on, a
 message it writes and a comment it leaves say that it was a rule, and not which one.
 
+The first project of a workspace brings a review rule for every project. Whoever deletes it is not given it
+again with the next project, and neither is a workspace whose projects each had their own once those are deleted.
+
 A private project starts with a review rule of its own, because the one for every project does not come in.
 Once the project is opened to everybody it does, and then a rule of the project that does exactly the same
 is switched off and says which one stands in for it. It goes on by itself, without doing again what

@@ -124,6 +124,37 @@ describe('what a new project brings', () => {
     assert.equal((await api(ada, at.at(`/automations?project_id=${next.id}`))).length, 1);
   });
 
+  it('is no review rule again where each project had its own and they were deleted', async () => {
+    const at = await workspace('Said no');
+    const rules = () => all<any>(`SELECT id, project_id FROM automations WHERE workspace_id = ? AND deleted_at IS NULL`, at.ws);
+    const [starter] = await api(ada, at.at('/projects'));
+    run(`UPDATE automations SET project_id = ? WHERE workspace_id = ?`, starter.id, at.ws);
+    await api(ada, `/api/projects/${starter.id}`, undefined, 'DELETE');
+    const one = await at.project('One');
+    assert.equal(rules().length, 1, 'one that went with its project was not deleted by anybody');
+
+    run(`UPDATE automations SET project_id = ? WHERE id = ?`, one.id, rules()[0].id);
+    const two = await at.project('Two');
+    assert.deepEqual(rules().map((rule) => rule.project_id).sort(), [one.id, two.id].sort());
+    for (const rule of rules()) await api(ada, `/api/automations/${rule.id}`, undefined, 'DELETE');
+    const templates = () => get<any>(`SELECT count(*) AS n FROM templates WHERE workspace_id = ?`, at.ws).n;
+    const had = templates();
+    await at.project('Three');
+    await at.project('Quiet', { visibility: 'private' });
+    assert.deepEqual([rules().length, templates()], [0, had]);
+
+    // As a version before rules had a definition wrote them, waiting in a column that is called something else by now.
+    for (const p of [one, two]) {
+      const { id, definition } = get<any>(`SELECT id, definition FROM automations WHERE project_id = ?`, p.id);
+      const { when, then } = JSON.parse(definition);
+      run(`UPDATE automations SET definition = NULL, trigger_kind = 'state_entered', trigger_state_id = ?, template_id = ?, recipients = '[{"kind":"lead"}]' WHERE id = ?`,
+        when.states[0], then[0].template, id);
+      run(`UPDATE states SET name = 'To Be Reviewed' WHERE id = ?`, when.states[0]);
+    }
+    await at.project('Four');
+    assert.deepEqual([rules().length, templates()], [0, had]);
+  });
+
   it('is no copy of a label the workspace has', async () => {
     const at = await workspace('Words');
     await at.make('labels', { project_id: null, name: 'BUG', applies_to: 'all' });
