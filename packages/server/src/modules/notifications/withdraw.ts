@@ -77,11 +77,23 @@ const waitingFor = (taskId: string): unknown[] => all<Row>(
     WHERE deleted_at IS NULL AND ((kind = 'blocks' AND task_id = ?1) OR (kind = 'blocked_by' AND related_task_id = ?1))`, taskId,
 ).map(({ id }) => id);
 
-/** "New comment" about one that is gone, whoever took it away and whenever: there is nothing to go and read. */
+/**
+ * "New comment" about one that is gone, whoever took it away and whenever:
+ * there is nothing to go and read.
+ *
+ * A notice does not say which comment it is about, and "Done" is written by two
+ * people under one task. So it is one with the same words from the same person,
+ * or from nobody where a program wrote it, and of those the first after the
+ * comment: each person had one.
+ */
 function withdrawComment(comment: Row): void {
+  const seen = new Set<unknown>();
   for (const notice of all<Row>(
     `SELECT * FROM notifications WHERE kind IN ('comment', 'mention') AND task_id IS ? AND page_id IS ? AND created_at >= ? AND body = ?
-        AND read_at IS NULL AND deleted_at IS NULL`,
-    comment.task_id ?? null, comment.page_id ?? null, comment.created_at, asShown(comment.body),
-  )) withdrawNotification(notice);
+        AND (actor_id = ? OR actor_id IS NULL) AND deleted_at IS NULL ORDER BY created_at, rowid`,
+    comment.task_id ?? null, comment.page_id ?? null, comment.created_at, asShown(comment.body), comment.author_id ?? null,
+  )) {
+    if (!seen.has(notice.user_id) && !notice.read_at) withdrawNotification(notice);
+    seen.add(notice.user_id);
+  }
 }

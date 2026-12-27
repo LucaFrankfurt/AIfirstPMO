@@ -252,6 +252,19 @@ describe('a change somebody takes back themselves', () => {
     await call(ada, `/api/comments/${said.id}`, undefined, 'DELETE');
     assert.deepEqual([list(grace), list(lin)], [['comment'], []]);
   });
+
+  it('and takes no notice along but its own, whoever else wrote the same words', async () => {
+    const mine = await task({ assignees: [grace.id], subscribers: [lin.id] });
+    const say = (who: Person) => call(who, `/api/workspaces/${ws}/comments`, { task_id: mine.id, body: 'Done' });
+    const from = (who: Person) => all<any>(`SELECT actor_id FROM notifications WHERE user_id = ? AND deleted_at IS NULL ORDER BY created_at, rowid`, who.id).map((one) => one.actor_id);
+    forget();
+    const [first, , last] = [await say(ada), await say(lin), await say(ada)];
+    assert.deepEqual([from(grace), from(lin)], [[ada.id, lin.id, ada.id], [ada.id, ada.id]]);
+    await call(ada, `/api/comments/${first.id}`, undefined, 'DELETE');
+    assert.deepEqual([from(grace), from(lin)], [[lin.id, ada.id], [ada.id]]);
+    await call(ada, `/api/comments/${last.id}`, undefined, 'DELETE');
+    assert.deepEqual([from(grace), from(lin)], [[lin.id], []]);
+  });
 });
 
 describe('who did it themselves', () => {
