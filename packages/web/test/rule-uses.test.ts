@@ -23,7 +23,7 @@ const { byId, list } = await import('../src/kernel/sync/store');
 const sync = await import('../src/kernel/sync/sync');
 const { updateTasks } = await import('../src/kernel/sync/mutations');
 const { removeState, removeStateAtOnce } = await import('../src/modules/planning/state-removal');
-const { replaceUses, resumeUses, usesOf } = await import('../src/kernel/design-system/uses');
+const { replaceUses, resumeUses, usesHere, usesOf } = await import('../src/kernel/design-system/uses');
 const { installRuleUses } = await import('../src/modules/automation/install-uses');
 
 let ws = '';
@@ -83,6 +83,12 @@ describe('the rules a column takes with it', () => {
     assert.deepEqual(names(usesOf('state', columns.Done.id, who())), ['Not about it'], 'another project still has a column called that');
     const asMember = usesOf('state', columns.Lab.id, { me: 'somebody else', admin: false });
     assert.deepEqual(asMember.filter((use) => !use.mine).map((use) => use.name), ['By name'], 'a rule for everybody is its author’s');
+  });
+
+  it('and beside them the ones for every project, which go on elsewhere and find none here', () => {
+    assert.deepEqual(usesHere(columns.Done.id), ['By a name others have']);
+    assert.deepEqual(usesHere(columns.Lab.id), [], 'there it is the only one, and the rule goes with it');
+    assert.deepEqual(usesHere(columns.Todo.id), []);
   });
 
   it('go on with another column, and come back with this one', async () => {

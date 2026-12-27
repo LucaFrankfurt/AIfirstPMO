@@ -44,6 +44,24 @@ describe('a rule that is saved again', () => {
   });
 });
 
+describe('a rule about time that is switched on again', () => {
+  it('counts the tasks that fit and it has not dealt with, and takes them where somebody says so', async () => {
+    const p = await project();
+    const definition = { when: { on: 'due', days: 2 }, then: tells('{identifier} is late') };
+    const [had, came] = [await task(p, { assignees: [lin.id], due_date: day(-3) }), await task(p, { assignees: [lin.id] })];
+    const made = await rule(p, definition, { include_present: true });
+    runClock();
+    await api(ada, `/api/automations/${made.id}`, { enabled: 0 }, 'PATCH');
+    await patch(came.id, { due_date: day(-3) });
+    // What the switch asks before it turns, and what it does with the answer.
+    const count = async (id?: string) => (await api(ada, `/api/workspaces/${place.ws}/rules/try`, { ...input(p, definition), id })).present.count;
+    assert.deepEqual([await count(made.id), await count()], [1, 2]);
+    await api(ada, `/api/rules/${made.id}`, { ...input(p, definition), base: row(made.id).saved_at, enabled: true, include_present: true }, 'PUT');
+    runClock();
+    assert.deepEqual([had, came].map((one) => saidAbout(one.identifier).length), [1, 1]);
+  });
+});
+
 describe('a message about a date', () => {
   it('says how many days it really is, not the number in the rule', async () => {
     const p = await project();

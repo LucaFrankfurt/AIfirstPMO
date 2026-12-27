@@ -22,7 +22,7 @@ import { Sheet, useDirty } from '../../kernel/design-system/ui/sheet';
 import { failure, useToast } from '../../kernel/design-system/ui/toast';
 import { cn } from '../../kernel/design-system/cn';
 import { Conditions } from './conditions';
-import { inScope, look, readRule, rulesIn } from './mirror';
+import { byTheClock, inScope, look, readRule, rulesIn } from './mirror';
 import { nobodyDid, Problems } from './parts';
 import { LastCallContext, useSample } from './samples';
 import { saveRule, tryRule, type RuleDraft } from './requests';
@@ -93,7 +93,7 @@ export function RuleEditor({ ruleId, seed, switchOn, onClose, onDelete }: {
   const lastCall = useSample(when.on === 'call' ? when.hook : '');
 
   const toSave: RuleDraft = { name: draft.name.trim(), project_id: draft.project_id, definition, base };
-  const present = usePresent(workspaceId, toSave, found.length > 0);
+  const present = usePresent(workspaceId, { ...toSave, id: ruleId }, found.length > 0);
   // One that is on and still asks what it asked has dealt with them, or is about to. Only a new question starts anywhere.
   const was = existing?.enabled && (existing.project_id ?? null) === draft.project_id ? readRule(existing) : null;
   const goesOn = !!was && asksTheSame(was, definition);
@@ -279,9 +279,7 @@ function Option({ field, definition, onChange }: { field: 'once' | 'skip_actor' 
 
 /** For a clock's trigger: how many tasks match already, asked while the rule is being written. */
 function usePresent(workspaceId: string, draft: RuleDraft, broken: boolean): { count: number } | null {
-  const spec = triggerSpec(draft.definition.when.on);
-  const clock = !!spec?.clock && spec.subject === 'task';
-  const key = clock && !broken ? JSON.stringify([draft.project_id, draft.definition.when, draft.definition.if]) : '';
+  const key = byTheClock(draft.definition.when) && !broken ? JSON.stringify([draft.project_id, draft.definition.when, draft.definition.if]) : '';
   const [present, setPresent] = useState<{ key: string; count: number } | null>(null);
   useEffect(() => {
     if (!key) return undefined;

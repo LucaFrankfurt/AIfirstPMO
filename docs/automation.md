@@ -64,7 +64,8 @@ keeps the names it was saved with, so that still holds after the project it was 
 A step that moves a task can name a kind of column too: *the first column for finished work*, whatever
 each project calls it. Projects name their columns in the language of whoever made them, so "Done" is
 soon beside "Erledigt", and what is suggested for every project says it this way. Where a step names a
-column that some projects do not have, the editor says which.
+column that some projects do not have, the editor says which. And a project's own settings say it beside a
+rule for every project that waits for a column this project has none of, or moves work into one.
 
 The moments of other areas carry `{title}`, `{url}`, `{actor}` and `{details}`, which is the new status
 for a page, for a budget or a KPI the two figures, written as whoever saved the rule writes them, and what
@@ -117,6 +118,11 @@ A column can ask for something before a task comes in, somebody on it, a due dat
 refuse one without. It refuses a rule as well: the step is skipped, names what was missing, and the
 others go on. A rule that brings what is asked for in the same run gets in, in whatever order its steps
 stand, and that includes one that finishes the sub-tasks.
+
+*Turn a `[Bug]` into the label* goes by the labels there are: a word nobody has a label for stays in the
+title. The editor names the ones open titles begin with and offers to create them, in the rule's project, or in the
+one a step before it moves the task to; for a rule about every project an administrator can create one for
+all of them. Nothing is created without a click.
 
 Steps run in order and each sees what the one before it did. One that comes to nothing, because the
 column does not exist there or somebody is on it already, is skipped and says so in the log; the others
@@ -243,7 +249,8 @@ and answers whoever is waiting for it in between.
   in it, and *touched by nobody* once until somebody touches it. The editor says so under the days.
 - **From now on.** Switching on "two days overdue" does not set it off for everything that has been
   overdue since spring. The editor counts the tasks that fit already and asks whether to take them as
-  well; the switch in the list never does. A rule that is on and is saved with another message goes on where
+  well, and so does the switch in the list, for a draft of an assistant's or a rule that had been off. What
+  the rule has dealt with before does not count. Without a connection, and in every other way to switch one on, it starts from now on. A rule that is on and is saved with another message goes on where
   it was. The same goes for old work that comes to a rule: a copied
   project, a file or a table read in, a private project that lets the rule in or is opened to everybody.
 - **Nobody did it.** *Leave out whoever set it off* has nobody to leave out, and `{actor}` is empty.
@@ -418,7 +425,8 @@ half of one joined to half of another is a rule neither of them wrote. A save sa
 started from, and one that is out of date is told what the rule says now.
 
 When something a rule needs is deleted, a column, a label, a template, the dialog that deletes it names
-the rules and offers another one to use instead. Without an answer the rule is switched off, says why in
+the rules and offers another one to use instead. A rule for every project that goes on with
+the column of that name elsewhere is named as well, because it finds none here from then on. Without an answer the rule is switched off, says why in
 the list, and whoever saved it is told. It is not pointed at another column on its own account: that
 would be a rule nobody wrote. Merging labels of the same name rewrites the rules that use them and runs
 none of them. Taking the merge back rewrites them again, the ones changed or written since included.

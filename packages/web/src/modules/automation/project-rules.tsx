@@ -48,7 +48,7 @@ export function ProjectRules({ projectId }: { projectId: string }) {
         : (
           <>
             <h3 className="rule-head">{t('rule.alsoHere')}</h3>
-            <RuleRows rules={[...wide.rules, ...wide.buttons]} />
+            <RuleRows rules={[...wide.rules, ...wide.buttons]} here={projectId} />
           </>
         ))}
       <Channels projectId={projectId} chosen={project.rule_channels ?? null} disabled={!canWrite} />

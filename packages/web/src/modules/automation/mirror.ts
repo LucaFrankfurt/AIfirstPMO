@@ -8,7 +8,7 @@
  */
 import {
   missingFor, refuses,
-  definitionOf, isDoneGroup, labelApplies, meetsAny, relocate, respell, sameName, widen,
+  definitionOf, isDoneGroup, labelApplies, meetsAny, relocate, respell, sameName, triggerSpec, widen,
   type Automation, type Filters, type Label, type NameOf, type PlanContext, type Project, type ProjectVocabulary, type Recipient, type RefKind,
   type RuleDefinition, type RuleFacts, type Scoped, type State, type StateGroup, type Task,
 } from '@kolibri/shared';
@@ -84,7 +84,7 @@ export const firstColumn = (projectId: string, group: StateGroup): string | null
   columnsOf(projectId).find((row) => row.group_key === group)?.id ?? null;
 
 /** A project's own labels before the workspace's, as the server reads them. */
-const labelsIn = (projectId: string): Label[] => list('label', (row) => wears(row, projectId))
+export const labelsIn = (projectId: string): Label[] => list('label', (row) => wears(row, projectId))
   .sort((a, b) => Number(!a.project_id) - Number(!b.project_id) || a.name.localeCompare(b.name));
 
 export function labelIn(projectId: string, labelId: string, names?: RuleDefinition['names']): string | null {
@@ -123,6 +123,24 @@ export function projectsWithout({ when, if: conditions }: Pick<RuleDefinition, '
     .filter((row) => !(step.state ? columnIn(row.id, step.state) : firstColumn(row.id, step.group!)))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
+
+/**
+ * What a rule for every project names and this one has no column for: what it
+ * waits for, and then it does nothing here, or only where a step would go.
+ */
+export function lackingHere({ when, then, names }: RuleDefinition, projectId: string): { waits: boolean; names: string[] } | null {
+  const lost = (ids: readonly string[]) => ids.filter((id) => !columnIn(projectId, id, names)).map((id) => names?.[id] ?? tables.state.get(id)?.name ?? '').filter(Boolean);
+  const waited = (when.on === 'entered' || when.on === 'waiting') && when.states?.length ? when.states : [];
+  if (waited.length && waited.every((id) => !columnIn(projectId, id, names))) return { waits: true, names: lost(waited) };
+  const steps = lost(then.flatMap((step) => (step.do === 'move' && !step.project && step.state ? [step.state] : [])));
+  return steps.length ? { waits: false, names: [...new Set(steps)] } : null;
+}
+
+/** Whether a rule is found by the hourly look at the tasks, so that some may fit it already on the day it is switched on. */
+export const byTheClock = (when: RuleDefinition['when']): boolean => {
+  const spec = triggerSpec(when.on);
+  return !!spec?.clock && spec.subject === 'task';
+};
 
 /* ----------------------------------------------------------------- matching */
 

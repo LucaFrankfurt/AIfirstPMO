@@ -7,8 +7,9 @@ import { installBrowser } from './browser.ts';
 installBrowser();
 
 const { applyChanges, byId, reset } = await import('../src/kernel/sync/store');
-const { holds, inScope, look } = await import('../src/modules/automation/mirror');
+const { holds, inScope, lackingHere, look } = await import('../src/modules/automation/mirror');
 const { backText } = await import('../src/modules/automation/paused');
+const { prefixesWithout } = await import('../src/modules/automation/prefixes');
 const { problemsOf } = await import('@kolibri/shared');
 const { translate } = await import('../src/kernel/i18n/i18n');
 
@@ -84,5 +85,51 @@ describe('a rule that is brought back', () => {
     assert.equal(backText({ name: 'Look', enabled: 1, paused_reason: null } as never, t), '“Look” is back');
     assert.equal(backText({ name: 'Look', enabled: 0, paused_reason: null } as never, t), '“Look” is back');
     assert.match(backText({ name: 'Look', enabled: 0, paused_reason: 'gone:state:Lab' } as never, t), /^“Look” is back\. Switched off: .*“Lab” is missing\.$/);
+  });
+});
+
+describe('a rule for every project in one that lacks its column', () => {
+  it('is said to wait for nothing here, or to have a step that goes nowhere', () => {
+    const waits = (states: string[]) => rule({ when: { on: 'waiting', states, days: 3 } });
+    assert.deepEqual(lackingHere(waits(['site-live']), 'app'), { waits: true, names: ['Live'] });
+    assert.equal(lackingHere(waits(['site-live']), 'site'), null);
+    assert.equal(lackingHere(waits(['site-doing', 'site-live']), 'app'), null, 'one of its columns is here');
+    const moves = rule({ when: { on: 'entered', groups: ['started'] }, then: [{ do: 'move', state: 'app-lab' }, { do: 'move', project: 'app', state: 'app-lab' }, { do: 'move', group: 'completed' }] });
+    assert.deepEqual(lackingHere(moves, 'site'), { waits: false, names: ['Lab'] }, 'a column of another project is that one’s');
+  });
+
+  it('goes by the name the column had, also once it is deleted', () => {
+    const written = rule({ when: { on: 'entered', states: ['app-lab'] }, names: { 'app-lab': 'Lab' } });
+    applyChanges({ state: [{ ...state('app-lab', 'app', 'Lab', 'B'), deleted_at: 5, seq: 2 }] } as never);
+    assert.deepEqual(lackingHere(written, 'app'), { waits: true, names: ['Lab'] });
+  });
+});
+
+describe('the words in brackets that have no label', () => {
+  const task = (id: string, project_id: string, title: string, over: Record<string, unknown> = {}) =>
+    row({ id, project_id, title, identifier: id, state_id: `${project_id}-doing`, archived: 0, labels: [], assignees: [], ...over });
+  beforeEach(() => applyChanges({
+    state: [state('app-done', 'app', 'Done', 'Z')].map((one) => ({ ...one, group_key: 'completed' })),
+    task: [
+      task('1', 'app', '[Bug] Login fails'), task('2', 'app', '[Legal] Contract'), task('3', 'app', '[bug][legal] Notice'), task('4', 'app', '[Idea] Dark mode'),
+      task('5', 'app', '[x] Ticked'), task('6', 'app', 'About [Later]'), task('7', 'app', '[Old] Done long ago', { state_id: 'app-done' }), task('8', 'app', '[Gone] Away', { archived: 1 }),
+      task('9', 'site', '[Legal] Imprint'), task('10', 'secret', '[Merger] Sell it'),
+    ],
+  } as never));
+
+  it('are named with how many open titles begin with them', () => {
+    assert.deepEqual(prefixesWithout('app'), [{ word: 'Legal', count: 2 }, { word: 'Idea', count: 1 }]);
+    applyChanges({ label: [label('app-legal', 'app', 'legal')] } as never);
+    assert.deepEqual(prefixesWithout('app'), [{ word: 'Idea', count: 1 }], 'gone once there is a label, however it is written');
+  });
+
+  it('are looked for where a step before it has moved the task', () => {
+    applyChanges({ label: [label('site-idea', 'site', 'Idea')] } as never);
+    assert.deepEqual(prefixesWithout('app', 'site').map(({ word }) => word), ['Legal']);
+  });
+
+  it('are those of every open project in a rule for all of them, and no private one’s', () => {
+    assert.deepEqual(prefixesWithout(null), [{ word: 'Legal', count: 3 }, { word: 'Idea', count: 1 }]);
+    assert.deepEqual(prefixesWithout('secret'), [{ word: 'Merger', count: 1 }]);
   });
 });

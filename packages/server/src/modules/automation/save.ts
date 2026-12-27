@@ -169,9 +169,11 @@ export function tryRule(workspaceId: string, userId: string, input: RuleInput, t
   }
   const clock = when.on === 'due' || when.on === 'waiting' || when.on === 'quiet';
   const due = clock ? present(row, when).filter(({ task }) => canSeeTask(userId, String(task.id))) : null;
-  const already = due && {
-    count: due.length,
-    tasks: due.slice(0, 5).map(({ task }) => ({ id: String(task.id), identifier: String(task.identifier), title: String(task.title) })),
+  // What it has dealt with before it was switched off or changed, it does not take again.
+  const open = clock && saved ? present(own, when).filter(({ task }) => canSeeTask(userId, String(task.id))) : due;
+  const already = open && {
+    count: open.length,
+    tasks: open.slice(0, 5).map(({ task }) => ({ id: String(task.id), identifier: String(task.identifier), title: String(task.title) })),
   };
   if (!taskId) return { checks: [], outcome: null, present: already };
 

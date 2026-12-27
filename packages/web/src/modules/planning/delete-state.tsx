@@ -36,10 +36,10 @@ import { mayEnter, successorState, type State } from '@kolibri/shared';
 import { byId, list } from '../../kernel/sync/store';
 import { byOrder } from '../../kernel/sync/mutations';
 import { useMe, useRunsWorkspace, useSession } from '../../kernel/identity/session';
-import { resumeUses, usesOf, type Use } from '../../kernel/design-system/uses';
+import { resumeUses, usesHere, usesOf, type Use } from '../../kernel/design-system/uses';
 import { isOffline } from '../../kernel/sync/api';
 import { UsedBy, type UseChoice } from '../../kernel/design-system/ui/used-by';
-import { useT } from '../../kernel/i18n/i18n';
+import { useI18n } from '../../kernel/i18n/i18n';
 import { Sheet, useConfirm } from '../../kernel/design-system/ui/sheet';
 import { Button } from '../../kernel/design-system/ui/button';
 import { Select, formField } from '../../kernel/design-system/ui/field';
@@ -56,13 +56,15 @@ interface Asking {
   target: string;
   /** The rules and buttons that name it, every other column, and the one they are to use instead. */
   uses: Use[];
+  /** The ones for every project that stay on and will find no such column here, said in a sentence. */
+  wide: string;
   others: State[];
   choice: UseChoice;
   resolve: (ok: boolean) => void;
 }
 
 export function useDeleteState(): { ask: (state: State) => Promise<boolean>; dialog: ReactNode } {
-  const t = useT();
+  const { t, locale } = useI18n();
   const toast = useToast();
   const { role } = useSession();
   const me = useMe();
@@ -113,8 +115,10 @@ export function useDeleteState(): { ask: (state: State) => Promise<boolean>; dia
     if (!others.length) return false;
     const count = list('task', (task) => task.state_id === state.id).length;
     const uses = usesOf('state', state.id, { me, admin });
+    const wide = usesHere(state.id);
+    const wideSaid = wide.length ? t('state.deleteHere', { names: new Intl.ListFormat(locale, { type: 'conjunction' }).format(wide) }) : '';
     if (!count && !uses.length) {
-      if (!(await plain.confirm(t('project.deleteStateConfirm', { name: state.name })))) return false;
+      if (!(await plain.confirm([t('project.deleteStateConfirm', { name: state.name }), wideSaid].filter(Boolean).join(' ')))) return false;
       // Nothing to move, but the default may still need somewhere to point.
       here(state, successorState(state, all), [], false);
       return true;
@@ -127,7 +131,7 @@ export function useDeleteState(): { ask: (state: State) => Promise<boolean>; dia
     // The rules go where the cards go, unless somebody says otherwise. That is
     // a request to the server, so without a connection it is not the default.
     const choice = navigator.onLine && uses.some((use) => use.mine) ? target?.id ?? null : null;
-    return new Promise<boolean>((resolve) => setAsking({ state, count, targets, target: target?.id ?? '', uses, others, choice, resolve }));
+    return new Promise<boolean>((resolve) => setAsking({ state, count, targets, target: target?.id ?? '', uses, wide: wideSaid, others, choice, resolve }));
   };
 
   const close = (ok: boolean) => {
@@ -185,6 +189,7 @@ export function useDeleteState(): { ask: (state: State) => Promise<boolean>; dia
               onChoice={(choice) => setAsking({ ...asking, choice })}
             />
           )}
+          {asking.wide && <p className="mb-0 mt-2 text-label text-muted">{asking.wide}</p>}
         </Sheet>
       )}
     </>

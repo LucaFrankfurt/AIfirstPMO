@@ -3,15 +3,20 @@ import {
   actionsFor, ASSIGN_HOW, MAX_STEPS, PRIORITIES, RELATION_KINDS, STATE_GROUPS,
   type ActionGroup, type Filters, type RuleAction, type RuleProblem, type RuleStep, type RuleWhen, type RelationKind, type StateGroup,
 } from '@kolibri/shared';
+import { useRef } from 'react';
+import { create } from '../../kernel/sync/mutations';
 import { byId, list, useQuery } from '../../kernel/sync/store';
-import { useRunsWorkspace } from '../../kernel/identity/session';
+import { useCanWrite, useRunsWorkspace, useSession } from '../../kernel/identity/session';
 import { groupKey, priorityKey, relationKey, useI18n, useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { Icon } from '../../kernel/design-system/ui/icon';
 import { Button } from '../../kernel/design-system/ui/button';
+import { Chip } from '../../kernel/design-system/ui/chip';
 import { MenuButton } from '../../kernel/design-system/ui/menu-button';
 import { Select, checkRow } from '../../kernel/design-system/ui/field';
+import { useToast } from '../../kernel/design-system/ui/toast';
 import { columnsFor, columnsOf, namesOf, projectsWithout } from './mirror';
 import { DaysInput, Labels, NoConnection, nobodyDid, People, Problems, TextWithNames } from './parts';
+import { prefixesWithout } from './prefixes';
 
 const GROUPS: ActionGroup[] = ['change', 'people', 'write', 'outside'];
 
@@ -63,7 +68,7 @@ export function Steps({ steps, when, conditions, projectId, problems, onChange }
               <Button variant="ghost" size="iconSm" aria-label={t('rule.removeStep')} onClick={() => onChange(steps.filter((_, i) => i !== index))}><Icon name="close" size={13} /></Button>
             </div>
             <StepDetails
-              id={`rule-step-${index}`} step={step} when={when} conditions={conditions} projectId={projectId}
+              id={`rule-step-${index}`} step={step} when={when} conditions={conditions} projectId={projectId} to={movedTo(steps, index)}
               onChange={(next) => onChange(steps.map((one, i) => (i === index ? next : one)))}
             />
             <Problems problems={problems.filter((problem) => problem.at === index)} />
@@ -87,8 +92,12 @@ export function Steps({ steps, when, conditions, projectId, problems, onChange }
   );
 }
 
-function StepDetails({ id, step, when, conditions, projectId, onChange }: {
-  id: string; step: RuleStep; when: RuleWhen; conditions: Filters[]; projectId: string | null; onChange: (step: RuleStep) => void;
+/** Where the task is by the time of this step, when one before it has moved it on. `''` while somebody has still to choose. */
+const movedTo = (steps: RuleStep[], index: number): string | null =>
+  steps.slice(0, index).reduce<string | null>((at, step) => (step.do === 'move' && step.project !== undefined && step.project !== null ? step.project : at), null);
+
+function StepDetails({ id, step, when, conditions, projectId, to, onChange }: {
+  id: string; step: RuleStep; when: RuleWhen; conditions: Filters[]; projectId: string | null; to: string | null; onChange: (step: RuleStep) => void;
 }) {
   const t = useT();
   const clock = nobodyDid(when);
@@ -161,10 +170,53 @@ function StepDetails({ id, step, when, conditions, projectId, onChange }: {
     case 'file': return <File step={step} when={when} clock={clock} projectId={projectId} onChange={onChange} />;
     case 'task': return <NewTask id={id} step={step} when={when} clock={clock} projectId={projectId} onChange={onChange} />;
     case 'send': return <Send id={id} step={step} when={when} onChange={onChange} />;
-    case 'label_prefix': return <p className="mb-0 mt-1 text-label text-muted">{t('rule.prefixHint')}</p>;
+    case 'label_prefix':
+      return (
+        <>
+          <p className="mb-0 mt-1 text-label text-muted">{t('rule.prefixHint')}</p>
+          {to !== '' && <Prefixes projectId={projectId} to={to} />}
+        </>
+      );
     case 'set': return <p className="mb-0 mt-1 text-label text-muted">{t('rule.setHint', { fields: Object.keys(step.patch).map((field) => (SET.includes(field) ? t(`rule.field.${field}` as TranslationKey) : field)).join(', ') })}</p>;
     default: return null;
   }
+}
+
+/** How many words are offered at once: the ones most titles have. */
+const OFFERED = 6;
+
+/** The words open titles begin with and that have no label where the step works, each with the button that makes it one. */
+function Prefixes({ projectId, to }: { projectId: string | null; to: string | null }) {
+  const t = useT();
+  const toast = useToast();
+  const canWrite = useCanWrite();
+  const admin = useRunsWorkspace();
+  const { workspaceId } = useSession();
+  const group = useRef<HTMLDivElement>(null);
+  const words = useQuery(() => prefixesWithout(projectId, to), [projectId, to]);
+  if (!words.length) return null;
+  const home = to ?? projectId;
+  // One for every project stands in everybody's menus, and is the administrators' to add.
+  const mayMake = home ? canWrite : admin;
+  const make = (name: string) => {
+    create('label', { workspace_id: workspaceId, project_id: home, name, color: '#6366f1', applies_to: home ? 'all' : 'tasks' });
+    toast(t('rule.prefix.made', { name }));
+    // The button is gone with the word it was for, and the keyboard would be on the page.
+    group.current?.focus();
+  };
+  return (
+    <div ref={group} role="group" tabIndex={-1} aria-label={t('rule.prefix.without')} className="mt-2 outline-none">
+      <p className="m-0 text-label text-soft">{t('rule.prefix.without')}</p>
+      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+        {words.slice(0, OFFERED).map(({ word, count }) => (mayMake ? (
+          <Button key={word} size="sm" variant="secondary" aria-label={t('rule.prefix.make', { name: word })} title={t('rule.prefix.make', { name: word })} onClick={() => make(word)}>
+            <Icon name="plus" size={13} /> <span>{word}</span> <span className="text-muted">{count}</span>
+          </Button>
+        ) : <Chip key={word}>[{word}] {count}</Chip>))}
+        {words.length > OFFERED && <span className="text-label text-muted">+{words.length - OFFERED}</span>}
+      </div>
+    </div>
+  );
 }
 
 /** What a rule from before the steps may say it changes: `rest` in the shared `legacy.ts`. */
