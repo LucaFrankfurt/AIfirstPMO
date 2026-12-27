@@ -103,6 +103,8 @@ export function ProjectTransfer({ projectId }: { projectId: string }) {
     unmatched: string[];
     updated?: number;
     missingFiles?: string[];
+    /** Tasks and pages of the file that are in another project by now, and stay there. */
+    elsewhere?: number;
     off?: LeftOff[];
   };
 
@@ -141,6 +143,7 @@ export function ProjectTransfer({ projectId }: { projectId: string }) {
     await pull();
     const rows = Object.values(result.counts).reduce((sum, count) => sum + count, 0);
     if (result.missingFiles?.length) toast(t('transfer.missingFiles', { names: result.missingFiles.join(', ') }));
+    if (result.elsewhere) toast(t('transfer.elsewhere', { count: result.elsewhere }));
     if (result.updated) toast(t('transfer.merged', { count: result.updated, added: rows }));
     else {
       toast(result.unmatched.length

@@ -13,7 +13,7 @@
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { before, describe, it } from 'node:test';
-import { ada, all, api, lin, place, project, rule, task, template, type Project, type Who } from './rules-kit.ts';
+import { ada, all, api, lin, patch, place, project, rule, task, template, type Project, type Who } from './rules-kit.ts';
 
 const { server } = await import('../src/index.ts');
 const { rollRecurringTasks } = await import('../src/modules/automation/scheduler.ts');
@@ -179,6 +179,8 @@ for (const [where, who, ws] of [['the same workspace', ada, () => place.ws], ['a
   });
 }
 
+const held = (id: string) => (everything(id).tasks as any[]).map((one) => [one.title, one.description]).sort();
+
 describe('a file about something else read into a project', () => {
   it('does not read an old conversation out in a channel that is called the same', async () => {
     const into = await project();
@@ -208,5 +210,63 @@ describe('a file about something else read into a project', () => {
     await api(ada, at('/import/json'), { document, project_id: into.id });
     const titles = (everything(into.id).tasks as any[]).map((one) => one.title).sort();
     assert.deepEqual([...new Set(titles)], ['Three', 'Two'], 'both are there');
+  });
+
+  /** The tasks of a project as a file from another Kolibri, where a project with this key has them. */
+  const abroad = async (key: string, ...titles: string[]) => {
+    const from = await project();
+    for (const title of titles) await task(from, { title, description: `Theirs: ${title}` });
+    const document = await written(from.id);
+    return { ...document, tasks: document.tasks.map((one: any) => ({ ...one, id: crypto.randomUUID(), identifier: `${key}-${one.identifier.split('-')[1]}` })) };
+  };
+  it('writes over none that has its number and another title, nor over what the file before it brought', async () => {
+    const into = await project();
+    const ours = await task(into, { title: 'Pay the rent', description: 'Ours' });
+    const [key] = ours.identifier.split('-');
+    const files = [await abroad(key, 'Paint the fence', 'Mow the lawn'), await abroad(key, 'Order the paint', 'Sharpen the mower')];
+    for (const document of files) assert.equal((await api(ada, at('/import/json'), { document, project_id: into.id })).updated, 0);
+    const all = [['Pay the rent', 'Ours'], ...['Paint the fence', 'Mow the lawn', 'Order the paint', 'Sharpen the mower'].map((title) => [title, `Theirs: ${title}`])].sort();
+    assert.deepEqual(held(into.id), all);
+    for (const document of files) assert.equal((await api(ada, at('/import/json'), { document, project_id: into.id })).updated, 2);
+    assert.deepEqual(held(into.id), all, 'and brings each up to date where it is');
+  });
+
+  it('knows the one it was read into before by its number and its title together', async () => {
+    const into = await project();
+    const ours = await task(into, { title: 'Paint the fence', description: 'Ours' });
+    const report = await api(ada, at('/import/json'), { document: await abroad(ours.identifier.split('-')[0], 'Paint the fence'), project_id: into.id });
+    assert.deepEqual([report.updated, held(into.id)], [1, [['Paint the fence', 'Theirs: Paint the fence']]]);
+  });
+});
+
+describe('a project file read again after work has gone to another project', () => {
+  for (const own of [true, false]) {
+    it(`leaves it there, ${own ? 'read into the project that wrote it' : 'read into one it was read into before'}`, async () => {
+      const [from, next] = [await project(), await project()];
+      const make = (path: string, body: unknown) => api(ada, at(path), body);
+      const [one, two] = [await task(from, { title: 'One' }), await task(from, { title: 'Two' })];
+      await make('/comments', { task_id: one.id, body: 'Said' });
+      await make('/time-entries', { project_id: from.id, task_id: one.id, minutes: 30, spent_on: '2026-02-03', note: 'Call' });
+      await make('/relations', { task_id: one.id, related_task_id: two.id, kind: 'blocks' });
+      await make('/pages', { project_id: from.id, title: 'Plan', content: 'What we do' });
+      const document = await written(from.id);
+      const id = own ? from.id : (await api(ada, at('/import/json'), { document, name: 'Read' })).project.id;
+      const [moved] = (everything(id).tasks as any[]).filter((row) => row.title === 'One');
+      await patch(moved.id, { project_id: next.id });
+      if (own) await api(ada, `/api/pages/${(everything(id).pages as any[])[0].id}`, { project_id: next.id }, 'PATCH');
+      const before = [everything(id), everything(next.id)];
+      for (let twice = 0; twice < 2; twice++) {
+        const report = await api(ada, at('/import/json'), { document, project_id: id });
+        assert.deepEqual([report.updated, report.elsewhere], [1, own ? 2 : 1], 'and says so');
+      }
+      assert.deepEqual([everything(id), everything(next.id)], before);
+    });
+  }
+
+  it('is still read into another project of the workspace, whose own it is not', async () => {
+    const [from, into] = [await project(), await project()];
+    await task(from, { title: 'One' });
+    const report = await api(ada, at('/import/json'), { document: await written(from.id), project_id: into.id });
+    assert.deepEqual([report.elsewhere, held(into.id).length], [0, 1]);
   });
 });

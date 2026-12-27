@@ -184,6 +184,7 @@ export function registerExportRoutes(router: Router): void {
       counts: report.counts,
       unmatched: report.unmatched,
       updated: report.updated,
+      elsewhere: report.elsewhere,
       missingFiles: report.missingFiles,
       off: report.off,
       rejected,

@@ -492,6 +492,8 @@ export interface ImportReport {
   unmatched: string[];
   /** Tasks that landed on one already in the project rather than adding one. */
   updated: number;
+  /** Tasks and pages that were left out, because the one the file means has gone to another project since. */
+  elsewhere: number;
   /** Files the document refers to whose bytes are nowhere on this instance. */
   missingFiles: string[];
   /** Rules that arrived switched off, and what each one misses here. */
@@ -611,6 +613,12 @@ export function importProject(workspaceId: string, actorId: string, doc: Project
       return id;
     };
 
+    /** The file's own id for a row, where this very project wrote the file. One another project of the workspace wrote is read to have its work here as well. */
+    const ownIds = (row: Record<string, unknown>): string[] => (merging && row.id && doc.project.id === projectId ? [String(row.id)] : []);
+    /** Whether a row the file means has been carried into another project of this workspace. It is that project's now, and this file is not about it. */
+    const wentAway = (table: 'tasks' | 'pages', ids: string[]): boolean =>
+      ids.some((id) => !!get(`SELECT 1 FROM ${table} WHERE id = ? AND workspace_id = ? AND project_id IS NOT ?`, id, workspaceId, projectId));
+
     /** What a merge has found in one place, by its id and by what it says. Each is one row of the file's at most. */
     const places = new Map<string, Map<string, string[]>>();
     const taken = new Set<string>();
@@ -622,10 +630,12 @@ export function importProject(workspaceId: string, actorId: string, doc: Project
      * row, whatever somebody has made of it since, and otherwise the one that
      * says the same. One for one: two hours booked alike are two. The rest is
      * added, so nothing in a file is passed over because something here only
-     * looks like it.
+     * looks like it. A page this project wrote into the file, and that has gone
+     * to another one since, is that one's.
      */
-    const add = (entity: EntityName, row: Record<string, unknown>, extra: Record<string, unknown>, place: string, words: string[]): string => {
-      if (!merging) return write(entity, row, extra);
+    const elsewhere = new Set<string>();
+    const add = (entity: EntityName, row: Record<string, unknown>, extra: Record<string, unknown>, place: string, words: string[]): void => {
+      if (!merging) return void write(entity, row, extra);
       const said = (from: Record<string, unknown>): string => JSON.stringify(words.map((column) => String(from[column] ?? '')));
       const patch: Record<string, unknown> = { ...row, ...extra, project_id: projectId };
       const { table } = ENTITIES[entity];
@@ -641,10 +651,12 @@ export function importProject(workspaceId: string, actorId: string, doc: Project
       }
       const there = places.get(key)!;
       const match = [...there.get(String(row.id)) ?? [], ...there.get(said(patch)) ?? []].find((id) => !taken.has(id));
-      if (!match) return write(entity, row, extra);
-      taken.add(match);
-      if (row.id) map.set(String(row.id), match);
-      return match;
+      if (match) {
+        taken.add(match);
+        if (row.id) map.set(String(row.id), match);
+      } else if (entity === 'page' && wentAway('pages', ownIds(row))) {
+        elsewhere.add(String(row.id));
+      } else write(entity, row, extra);
     };
 
     /**
@@ -725,7 +737,6 @@ export function importProject(workspaceId: string, actorId: string, doc: Project
     const knownTasks = new Map((merging ? live('tasks', 'project_id = ?', projectId) : [])
       .filter((row) => row.identifier)
       .map((row) => [String(row.identifier).toLowerCase(), row]));
-    const titles = new Set((doc.tasks ?? []).map((row) => nameKey(String(row.title ?? ''))));
     /**
      * The id a task of the file has in this project.
      *
@@ -743,9 +754,8 @@ export function importProject(workspaceId: string, actorId: string, doc: Project
       const same = there(row.id) ?? there(row.id && idHere(row));
       if (same || !row.identifier) return same;
       const called = knownTasks.get(String(row.identifier).toLowerCase());
-      // Not where the file has that one as well, under another number.
-      const title = nameKey(String(called?.title ?? ''));
-      return called && !taken.has(String(called.id)) && (title === nameKey(String(row.title ?? '')) || !titles.has(title)) ? called : undefined;
+      // A key and a number are said by any two projects. With another title it is another task, and is not written over.
+      return called && !taken.has(String(called.id)) && nameKey(String(called.title ?? '')) === nameKey(String(row.title ?? '')) ? called : undefined;
     };
     let updated = 0;
 
@@ -801,11 +811,13 @@ export function importProject(workspaceId: string, actorId: string, doc: Project
         updated++;
         continue;
       }
-      // One that was deleted here comes back as itself; one that has gone to
-      // another project is that project's, and this is a new one.
-      const own = row.id ? idHere(row) : undefined;
-      const lies = own && get<Row>(`SELECT project_id, deleted_at FROM tasks WHERE id = ?`, own);
-      const id = write('task', row, patch, lies && !(lies.deleted_at && lies.project_id === projectId) ? undefined : own);
+      // What was said about it and booked on it is left out with it, below.
+      if (merging && wentAway('tasks', [...(row.id ? [idHere(row)] : []), ...ownIds(row)])) {
+        elsewhere.add(String(row.id));
+        continue;
+      }
+      // One that was deleted here comes back as itself.
+      const id = write('task', row, patch, row.id ? idHere(row) : undefined);
       if (row.identifier) knownTasks.set(String(row.identifier).toLowerCase(), { id, title: row.title });
     }
     // A finished task that repeats and has no next one is given one within the
@@ -902,6 +914,7 @@ export function importProject(workspaceId: string, actorId: string, doc: Project
     }
     for (const row of doc.time_entries ?? []) {
       const user = who(row.user_id);
+      if (elsewhere.has(String(row.task_id))) continue;
       if (!user) continue; // time belonging to nobody here is not time this instance can report on
       add('timeEntry', row, { task_id: to(row.task_id), user_id: user }, 'project_id', ['task_id', 'user_id', 'spent_on', 'minutes', 'note']);
     }
@@ -1021,6 +1034,7 @@ export function importProject(workspaceId: string, actorId: string, doc: Project
       counts,
       unmatched,
       updated,
+      elsewhere: elsewhere.size,
       missingFiles: describeMissing(doc, missingFiles),
       off,
       map,

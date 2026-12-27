@@ -3747,6 +3747,7 @@ export const en = {
   'transfer.intoThis': 'This project',
   'transfer.merged': '{count} task(s) updated, {added} added',
   'transfer.missingFiles': 'These files were not in the export and did not come across: {names}',
+  'transfer.elsewhere': 'Tasks and pages left out, because they are in another project by now: {count}',
   'data.exportWorkspace': 'Export this workspace',
   'data.exportWorkspaceHint': 'Every project, the teams, the pages and the saved views, as one file you can read and import anywhere. Not a backup — a backup has to be exact, and that is what the snapshots below are.',
   'data.exportAdminOnly': 'An administrator of this workspace can export the whole of it. You can export any project you can see from its own settings.',

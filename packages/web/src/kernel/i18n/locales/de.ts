@@ -3739,6 +3739,7 @@ export const de: Catalogue = {
   'transfer.intoThis': 'Dieses Projekt',
   'transfer.merged': '{count} Aufgabe(n) aktualisiert, {added} hinzugefügt',
   'transfer.missingFiles': 'Diese Dateien lagen dem Export nicht bei und fehlen: {names}',
+  'transfer.elsewhere': 'Ausgelassene Aufgaben und Seiten, die inzwischen in einem anderen Projekt liegen: {count}',
   'data.exportWorkspace': 'Diesen Workspace exportieren',
   'data.exportWorkspaceHint': 'Alle Projekte, die Teams, die Seiten und die gespeicherten Ansichten als eine Datei, die man lesen und überall importieren kann. Kein Backup — ein Backup muss exakt sein, und das sind die Snapshots weiter unten.',
   'data.exportAdminOnly': 'Den ganzen Workspace exportiert, wer ihn administriert. Jedes einzelne Projekt, das Sie sehen, exportieren Sie in dessen eigenen Einstellungen.',

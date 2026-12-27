@@ -171,12 +171,23 @@ projects share counts as this project's too.
 A task that is here already is brought up to date and stays where it is. It is
 recognised as the one the file was written from, or as the one an earlier reading
 of a file made; failing that, by the **identifier the document carries**
-(`WEB-12`), unless that number stands for a different task here. That is what
-makes re-importing an export an update rather than a second copy. What the file
-names and does not bring — a column that has gone, a person who has no account
-here — leaves the task as it is. A file from another tool has no such identifier,
-so everything in it is added: importing it twice adds it twice. That is the
-honest behaviour rather than a guess at which two titles are the same task.
+(`WEB-12`) where it has the same title as well. A key and a number are said by any
+two projects, so with another title it is another task, and is added beside yours.
+That is what makes re-importing an export an update rather than a second copy.
+What the file names and does not bring — a column that has gone, a person who has
+no account here — leaves the task as it is. A file from another tool has no such
+identifier, so everything in it is added: importing it twice adds it twice. That is
+the honest behaviour rather than a guess at which two titles are the same task.
+
+A task that has gone to another project since is left out, with what was said about
+it and booked on it: it is that project's by now. So is a page, where the file is
+this project's own. The report says how many.
+
+One limit. Earlier versions did not keep which task of a file a task was made from.
+In a project one of them made out of a file, a task is known only by its
+number and its title together, and where the numbers differ from the file's, because
+the key was taken or one was missing, the first reading after the update adds each of
+them once more. Read the file into a new project instead; from then on it is known.
 
 Everything else — comments, pages, boards, relations, logged time, plans,
 messages, attachments — is added unless it is there already, in the same place

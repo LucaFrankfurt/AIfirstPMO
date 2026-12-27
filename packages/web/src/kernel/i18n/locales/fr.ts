@@ -3739,6 +3739,7 @@ export const fr: Catalogue = {
   'transfer.intoThis': 'Ce projet',
   'transfer.merged': '{count} tâche(s) mise(s) à jour, {added} ajoutée(s)',
   'transfer.missingFiles': 'Ces fichiers n\'étaient pas dans l\'export et ne sont pas arrivés : {names}',
+  'transfer.elsewhere': 'Tâches et pages laissées de côté, car elles sont maintenant dans un autre projet : {count}',
   'data.exportWorkspace': 'Exporter cet espace',
   'data.exportWorkspaceHint': 'Tous les projets, les équipes, les pages et les vues enregistrées, en un fichier lisible et importable n\'importe où. Ce n\'est pas une sauvegarde — une sauvegarde doit être exacte, et ce sont les instantanés ci-dessous.',
   'data.exportAdminOnly': 'L\'espace entier s\'exporte depuis un compte qui l\'administre. Chaque projet que vous voyez s\'exporte depuis ses propres réglages.',

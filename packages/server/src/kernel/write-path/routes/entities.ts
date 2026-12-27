@@ -530,6 +530,9 @@ export function registerEntityRoutes(router: Router): void {
       // How many landed on a task the project already had. Zero on a new
       // project by construction, and the number somebody checks after a merge.
       updated: report.updated,
+      // Said, because whoever reads a file expects to find all of it: these are
+      // in another project of the workspace by now, and stay there.
+      elsewhere: report.elsewhere,
       // Named rather than counted: "3 files were missing" is a shrug, and
       // "diagram.png was missing" is something somebody can go and find.
       missingFiles: report.missingFiles,
