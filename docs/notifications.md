@@ -14,7 +14,7 @@ every channel off never means missing something — it just means you have to lo
 | `comment` | A comment on a page you wrote, or on one you have already commented on | no |
 | `finished` | A task you are on, filed, or asked to hear about was finished | no |
 | `dropped` | …or was dropped | no |
-| `sent_back` | A task you are on went back a step: from *In Review* to *In Progress*, or out of *Done* again | yes |
+| `sent_back` | A task you are on went back a step: from *In Review* to *In Progress*, or out of *Done* again — not when somebody takes back their own move of a moment ago | yes |
 | `review_requested` | Somebody asks you to look at a task, or one you were already asked about reaches the review column | yes |
 | `unblocked` | The last open task yours was waiting for is finished or dropped — told to the project's lead when nobody is on it | yes |
 | `support_task` | The task made from a support chat you look after is finished or dropped: *"WEB-12 from the chat with X is finished. Tell them?"* — it opens the chat, and nothing is sent to the visitor by itself | yes |
@@ -25,7 +25,7 @@ every channel off never means missing something — it just means you have to lo
 | `invite` | You were invited to a workspace (email only — you have no account yet) | yes |
 | `message` | Somebody wrote to you directly, or named you in a channel | instant channels only |
 | `rule` | A rule or a button names you in a message | the project decides, see below |
-| `rule_problem` | A rule you saved last failed, was switched off after failing five times in a row, or lost something it needs. Also, once after an update: rules for every project that used to run in a private project of yours wait there to be let in | yes |
+| `rule_problem` | A rule you saved last failed, was switched off after failing five times in a row, lost something it needs, or can no longer do everything it says: its people have left, its connection is switched off, its project is closed. That is said once and not each time it runs. Also a rule for every project that a private project of yours had let in, when it is changed, and once after an update the ones that used to run there: they wait to be let in | yes |
 | `decision` | A ballot was opened that you can vote in | no |
 | `agenda` | Somebody made you responsible for a point on a meeting's agenda — not again when the point is carried to the next meeting | yes |
 | `incident` | Somebody made you the manager of an incident, or put you on it as a responder — not for one that is already over | yes |
