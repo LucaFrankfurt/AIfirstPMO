@@ -221,7 +221,10 @@ hands over directly, so one whose answer was lost on the way can be queued witho
 A comment said with the button names the same edits in an `after` of its own and is refused with them.
 An edit a press waits for is not coalesced away. An undo takes the press out of the queue first and then
 writes the way back, so the edit is folded into that and the server never hears of it; a comment said with
-the button goes the same way while it has not left. See [`automation.md`](automation.md#buttons).
+the button goes the same way while it has not left. What has been sent without an answer counts as out until one
+names it: a server may have done all of it and only the answer got lost, also of what a page sends off as it is left.
+Then an undo says that the message may be on its way, and the comment is deleted there and not forgotten here.
+Deleting a row the server has never heard of is no error. See [`automation.md`](automation.md#buttons).
 
 ## Failure handling
 

@@ -104,6 +104,16 @@ describe('what is left of a press', () => {
     assert.equal(count(`SELECT count(*) AS n FROM comments WHERE task_id = ?`, t.id), 1);
   });
 
+  it('is deleted like any other, and is as good as deleted where the server had never heard of it', async () => {
+    const t = await task(await project(), {}, lin);
+    const said = crypto.randomUUID();
+    const gone = (entity: string, id: string) => ({ ...edit(entity, id, {}), op: 'delete' }) as Mutation;
+    for (const entity of ['comment', 'task']) assert.deepEqual((await push(ada, gone(entity, said))).rejected, []);
+    assert.equal(count(`SELECT count(*) AS n FROM comments WHERE id = ?`, said) + count(`SELECT count(*) AS n FROM tasks WHERE id = ?`, said), 0);
+    assert.deepEqual((await push(ada, edit('comment', said, { task_id: t.id, body: 'Not now' }), gone('comment', said))).rejected, []);
+    assert.equal(count(`SELECT count(*) AS n FROM comments WHERE id = ? AND deleted_at IS NOT NULL`, said), 1);
+  });
+
   it('is not done when the button says something else by now, or is off', async () => {
     const p = await project();
     const button = await rule(p, NOT_NOW(p.states.Cancelled));

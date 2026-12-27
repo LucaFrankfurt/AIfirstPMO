@@ -12,8 +12,8 @@ import { installBrowser, net, settle } from './browser.ts';
 
 installBrowser();
 
-/** What the server is like for the next request: there, away, or there with an answer that gets lost. */
-let line: 'up' | 'down' | 'lost' = 'up';
+/** What the server is like for the next request: there, away, or there with an answer that gets lost, to a press or to a push. */
+let line: 'up' | 'down' | 'lost' | 'unheard' = 'up';
 const pushed: Mutation[] = [];
 const asked: { path: string; body: any }[] = [];
 /** A pull that hangs until this is over. */
@@ -25,6 +25,7 @@ globalThis.fetch = (async (input: any, init: RequestInit = {}) => {
   asked.push({ path, body });
   if (body.mutations) pushed.push(...body.mutations);
   if (line === 'lost' && path.endsWith('/press')) throw new TypeError('Failed to fetch');
+  if (line === 'unheard' && path === '/api/sync/push') throw new TypeError('Failed to fetch');
   if (path === '/api/sync/pull') await tunnel;
   const answer = path === '/api/sync/pull' ? { changes: {}, cursor: 1, hasMore: false, now: Date.now(), reset: false }
     : path === '/api/sync/push' ? { accepted: body.mutations.map((one: any) => one.id), rejected: [], patched: {}, cursor: 1 }
@@ -137,6 +138,42 @@ describe('a button that tells somebody, without a connection', () => {
     line = 'down';
     assert.equal(done.undo!(), false);
     assert.equal(one().state_id, 's');
+  });
+
+  it('may be out as well when it was the answer to the queue that got lost, until there is one', async () => {
+    const pressIt = button(REJECT);
+    const lost = async () => {
+      net.online = false;
+      const done = await pressIt();
+      [net.online, line, pushed.length] = [true, 'unheard', 0];
+      await flush();
+      assert.deepEqual(pushed.map((entry) => entry.entity), ['task', 'comment', 'automation'], 'the server has heard all of it');
+      return done;
+    };
+    const done = await lost();
+    line = 'down';
+    assert.equal(done.undo!(), false);
+    assert.deepEqual([one().state_id, list('comment').length], ['s', 0]);
+    const sent = (await heard()).map((entry) => [entry.entity, entry.op, entry.patch.state_id]);
+    assert.deepEqual(sent, [['comment', 'delete', undefined], ['task', 'upsert', 's']], 'what it said is deleted there and not forgotten here');
+
+    // The same press again, whose answer comes with the second attempt: now it is known to be out.
+    const again = await lost();
+    await heard();
+    assert.equal(again.undo!(), false);
+    assert.deepEqual((await heard()).map((entry) => [entry.entity, entry.op]), [['comment', 'delete'], ['task', 'upsert']]);
+  });
+
+  it('may be out when a page that was being left has sent it off without waiting', async () => {
+    const pressIt = button(REJECT);
+    net.online = false;
+    const done = await pressIt();
+    net.online = true;
+    const beacons: unknown[] = [];
+    Object.defineProperty(navigator, 'sendBeacon', { configurable: true, value: (...args: unknown[]) => { beacons.push(args); return true; } });
+    window.dispatchEvent(new Event('pagehide'));
+    assert.equal(beacons.length, 1);
+    assert.equal(done.undo!(), false);
   });
 
   it('has not left while it is something else that is being answered', async () => {

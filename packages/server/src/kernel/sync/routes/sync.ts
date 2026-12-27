@@ -862,6 +862,8 @@ function applyMutation(mutation: Mutation, workspaceId: string, auth: Auth, clie
     )) {
       throw notFound(`${mutation.entity} not found`);
     }
+    // Taken back before this server heard of it, by a device that could not know: it is gone, as asked.
+    if (!existing && mutation.op === 'delete') return { row: null };
 
     const hlc = serverClock.admit(mutation.hlc, STAMP_LEEWAY);
     if (!hlc) throw badRequest('Malformed hlc');

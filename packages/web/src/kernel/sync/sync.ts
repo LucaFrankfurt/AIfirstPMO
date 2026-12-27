@@ -391,6 +391,18 @@ export function enqueuePress(id: string, ruleId: string, press: QueuedPress): vo
 const leaving = new Set<string>();
 
 /**
+ * The changes that have been sent without an answer to say what became of them.
+ *
+ * They stay in the queue and go again, which does nothing twice. But a server
+ * that did all of it and could not say so has told somebody by now, and a thing
+ * is not taken back by forgetting it here. So they are out until an answer
+ * names them.
+ */
+const unheard = new Set<string>();
+
+const maybeOut = (id: string): boolean => leaving.has(id) || unheard.has(id);
+
+/**
  * Take presses out of the queue again. False when one of them has left, or may just be leaving.
  *
  * Asked of the entries and not of whether anything is being sent: a flight ends
@@ -402,7 +414,7 @@ export function withdraw(ids: readonly string[]): boolean {
   outbox = outbox.filter((mutation) => !waiting.includes(mutation));
   void idb.removeMany(idb.OUTBOX, waiting.map((mutation) => mutation.id));
   setStatus({ pending: outbox.length });
-  return waiting.length === ids.length && !ids.some((id) => leaving.has(id));
+  return waiting.length === ids.length && !ids.some(maybeOut);
 }
 
 /**
@@ -418,7 +430,9 @@ export function retract(entity: EntityName, entityId: string): boolean {
   const own = outbox.filter((mutation) => mutation.entity === entity && mutation.entityId === entityId);
   // Only what makes a row says its id: without it here, that part has left.
   if (own[0]?.patch.id !== entityId || own.some(({ id }) => leaving.has(id))) return false;
-  withdraw(own.map(({ id }) => id));
+  // Where it may be out, the deletion goes alone: a server that has the row
+  // drops it, and one that never heard of it is not told of it first.
+  if (!withdraw(own.map(({ id }) => id))) return false;
   forgetLocal(entity, entityId);
   notifyStore();
   void idb.remove(entity, entityId);
@@ -547,9 +561,19 @@ async function push(): Promise<void> {
   const db = idb.currentMirror();
   const { batch, bytes } = nextBatch();
   for (const { id } of batch) leaving.add(id);
-  const answered = () => { for (const { id } of batch) leaving.delete(id); };
+  const sent = (heard: boolean) => {
+    for (const { id } of batch) {
+      leaving.delete(id);
+      if (heard) unheard.delete(id); else unheard.add(id);
+    }
+  };
   try {
-    const response = await api.post<PushResponse>('/api/sync/push', { workspaceId, clientId, mutations: batch }, bounded()).finally(answered);
+    const response = await api.post<PushResponse>('/api/sync/push', { workspaceId, clientId, mutations: batch }, bounded()).catch((err: unknown) => {
+      // A refusal of all of it is an answer. A gateway's word about a server that did not finish is none.
+      sent(err instanceof ApiError && err.status > 0 && err.status < 500);
+      throw err;
+    });
+    sent(true);
     const failing = response.rejected.filter((r) => (r.status ?? 0) >= 500);
     const declined = response.rejected.filter((r) => !failing.includes(r));
     // Kept before it leaves the outbox, so a reload in between loses nothing.
@@ -625,6 +649,8 @@ function sendOnLeave(): void {
     batch.push(mutation);
   }
   if (!batch.length) return;
+  // Nobody waits for its answer, and the page may be come back to.
+  for (const { id } of batch) unheard.add(id);
   const body = new Blob([JSON.stringify({ workspaceId, clientId, mutations: batch })], { type: 'application/json' });
   navigator.sendBeacon(serverUrl('/api/sync/push'), body);
 }
