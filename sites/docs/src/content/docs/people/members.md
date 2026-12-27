@@ -43,6 +43,10 @@ invite others and take them out, except a guest. Whoever is invited finds a noti
 link to the project. The last person who can invite others stays, and so does whoever leads it, until
 somebody else does.
 
+Somebody who leaves the workspace stays on the list, marked as no longer in the workspace, and is back in
+the project if they return. Take them out if they should not be. If they were the only one, nobody can open
+the project any more, so have it handed over first.
+
 Closing a project that was open asks first and says who will still be in it: whoever closes it, its lead,
 and everybody who was put on its list before. In a private project only its own people are offered as
 lead, assignee or reviewer. The last row of those lists is **Invite somebody**, which opens the same place.

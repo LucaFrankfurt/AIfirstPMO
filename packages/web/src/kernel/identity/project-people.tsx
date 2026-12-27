@@ -19,7 +19,7 @@ import { closedOf, peopleIn, peopleOf } from './who-is-in';
 
 /** Asks the shell for the people of a project, which hosts them the way it hosts a new task. */
 export const PEOPLE_EVENT = 'kolibri:people';
-export const openPeople = (projectId: ID): void => { window.dispatchEvent(new CustomEvent(PEOPLE_EVENT, { detail: projectId })); };
+const openPeople = (projectId: ID): void => { window.dispatchEvent(new CustomEvent(PEOPLE_EVENT, { detail: projectId })); };
 
 export interface ProjectPeople {
   /** Whoever can open every one of the projects. */

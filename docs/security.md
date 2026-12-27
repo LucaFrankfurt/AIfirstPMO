@@ -34,7 +34,8 @@ Three questions, asked in this order, in `lib/auth.ts` and `lib/repo.ts`:
    let themselves in. Whoever is in it may invite and take out others, except a guest, who changes
    nothing anywhere. `modules/planning/rules/people.ts` keeps it from ending up with nobody: the last
    one who can invite stays, the lead stays until somebody else leads, and closing an open project
-   puts in whoever closed it, and its lead.
+   puts in whoever closed it, and its lead. Taking that last person out of the *workspace* is not
+   stopped: nobody can open the project then, and only an export of the whole workspace still has it.
 3. **Does the token carry the scope?** API and MCP tokens are `read` or `read,write`. A read-only
    token is refused by every write path, including all 102 writing MCP tools.
 4. **Does the row answer for itself?** Most do not — they follow their project, and that is the
