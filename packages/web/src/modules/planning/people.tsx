@@ -10,7 +10,6 @@ import { useNavigate } from 'react-router-dom';
 import type { ID } from '@kolibri/shared';
 import { Avatar } from '../../kernel/design-system/ui/avatar';
 import { Button } from '../../kernel/design-system/ui/button';
-import { Chip } from '../../kernel/design-system/ui/chip';
 import { Icon } from '../../kernel/design-system/ui/icon';
 import { MenuButton } from '../../kernel/design-system/ui/menu-button';
 import { Sheet, useConfirm } from '../../kernel/design-system/ui/sheet';
@@ -78,7 +77,23 @@ export function ProjectPeople({ projectId, onLeft }: { projectId: ID; onLeft?: (
   return (
     <div>
       <p className="mb-2 mt-0 text-label text-muted">{t('people.only')}</p>
-      <ul className="m-0 mb-2 list-none divide-y divide-line rounded border border-line bg-raised p-0" aria-label={t('people.title')}>
+      {/* Before the list: it is what somebody comes for, and the first thing the keyboard is on in the sheet, where the other is "Leave". */}
+      {canWrite && (
+        <MenuButton
+          className="mb-2" variant="secondary" size="sm" search
+          empty={missing.length ? undefined : t('people.allIn')}
+          items={missing.map((member) => ({
+            id: member.id, label: member.name, hint: roles.get(member.id) === 'guest' ? t(roleKey('guest')) : undefined,
+            icon: <Avatar user={member} size={20} />,
+            // Five people are one visit to the list. Whoever was chosen is gone from it, and stands in the one behind.
+            keepOpen: true,
+            onSelect: () => { invite(projectId, member.id); toast(t('people.invited', { name: member.name })); },
+          }))}
+        >
+          <Icon name="plus" size={14} /> {t('people.invite')}
+        </MenuButton>
+      )}
+      <ul className="m-0 list-none divide-y divide-line rounded border border-line bg-raised p-0" aria-label={t('people.title')}>
         {people.map((id) => {
           const why = held.get(id);
           const role = roles.get(id);
@@ -86,10 +101,10 @@ export function ProjectPeople({ projectId, onLeft }: { projectId: ID; onLeft?: (
             <li key={id} className="flex min-h-11 items-center gap-2.5 px-3 py-1.5">
               <Avatar user={known.get(id)} size={24} />
               <span className="min-w-0 flex-1">
-                <span className="flex min-w-0 items-center gap-1.5">
+                <span className="flex min-w-0 items-baseline gap-2">
                   <span className="truncate text-body">{nameOf(id)}{id === me ? ` (${t('people.you')})` : ''}</span>
-                  {project.lead_id === id && <Chip className="flex-none">{t('project.lead')}</Chip>}
-                  {role === 'guest' && <Chip className="flex-none">{t(roleKey('guest'))}</Chip>}
+                  {project.lead_id === id && <span className="flex-none text-label text-muted">{t('project.lead')}</span>}
+                  {role === 'guest' && <span className="flex-none text-label text-muted">{t(roleKey('guest'))}</span>}
                 </span>
                 {!role && <span className="block text-label text-muted">{t('people.gone')}</span>}
                 {canWrite && why && <span className="block text-label text-muted">{t(why === 'last' ? 'people.whyLast' : 'people.whyLead')}</span>}
@@ -104,20 +119,6 @@ export function ProjectPeople({ projectId, onLeft }: { projectId: ID; onLeft?: (
           );
         })}
       </ul>
-      {canWrite && (
-        <MenuButton
-          variant="secondary" size="sm" search empty={t('people.allIn')}
-          items={missing.map((member) => ({
-            id: member.id, label: member.name, hint: roles.get(member.id) === 'guest' ? t(roleKey('guest')) : undefined,
-            icon: <Avatar user={member} size={20} />,
-            // Five people are one visit to the list. Whoever was chosen is gone from it, and stands in the one behind.
-            keepOpen: true,
-            onSelect: () => { invite(projectId, member.id); toast(t('people.invited', { name: member.name })); },
-          }))}
-        >
-          <Icon name="plus" size={14} /> {t('people.invite')}
-        </MenuButton>
-      )}
       {dialog}
     </div>
   );

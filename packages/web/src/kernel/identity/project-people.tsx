@@ -39,7 +39,9 @@ export function useProjectPeople(projects: ID | null | undefined | Iterable<ID>)
   return {
     people,
     invite: canWrite && closed && !closed.includes(',') ? [{
-      id: 'invite', label: t('people.inviteRow'), icon: <Icon name="plus" size={14} />, always: true, onSelect: () => openPeople(closed),
+      id: 'invite', label: t('people.inviteRow'), always: true,
+      // As wide as the faces above it, so that the words stand in one line.
+      icon: <span className="inline-flex w-5 flex-none justify-center"><Icon name="plus" size={14} /></span>, onSelect: () => openPeople(closed),
     }] : [],
   };
 }
