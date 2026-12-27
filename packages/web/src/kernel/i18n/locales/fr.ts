@@ -379,6 +379,8 @@ export const fr: Catalogue = {
   'query.error.single': '`{word}` prend une seule réponse, pas plusieurs.',
   'query.error.me': '`me` demande que quelqu’un soit connecté.',
   'query.error.name': 'Rien ici ne s’appelle « {value} » ({word}).',
+  'query.error.person': 'Personne ne s’appelle « {value} » ici. Pour chercher le mot, mettez-le entre guillemets.',
+  'query.error.people': '« {value} » peut être {list}. Écrivez le nom entier.',
   'view.reset': 'Réinitialiser',
   'view.showCompleted': 'Afficher les terminées',
   'view.hideCompleted': 'Masquer les terminées',

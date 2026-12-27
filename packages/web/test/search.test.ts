@@ -49,7 +49,7 @@ describe('reading the box', () => {
     assert.deepEqual(parseFacets('@Anna', options).facets[0].ids, ['u2']);
   });
 
-  it('keeps a name nobody has as words', () => {
+  it('leaves a name that was not picked where it stands', () => {
     const parsed = parseFacets('@peter kunde', options);
     assert.equal(parsed.text, '@peter kunde');
     assert.deepEqual(parsed.facets, []);
@@ -196,11 +196,16 @@ describe('reading a whole line', () => {
     assert.deepEqual(parsed.filters.assignee, ['u1', 'u2']);
   });
 
-  it('a name nobody has stays prose, and does not become an error', () => {
+  it('a person typed rather than picked is the same person', () => {
+    assert.deepEqual(readQuery('@me #Bug', options, vocabulary).filters, { assignee: ['u1'], label: ['l1', 'l2'] });
+    assert.deepEqual(readQuery('@annaschmidt', options, vocabulary).filters, { assignee: ['u1'] });
+  });
+
+  it('a person nobody here is called is said, and not searched for', () => {
     const parsed = readQuery('@niemand rechnung', options, vocabulary);
-    assert.equal(parsed.filters.assignee, undefined);
-    assert.equal(parsed.text, '@niemand rechnung');
-    assert.deepEqual(parsed.errors, []);
+    assert.deepEqual(parsed.errors.map((error) => [error.code, error.vars.value]), [['person', 'niemand']]);
+    assert.equal(parsed.text, 'rechnung');
+    assert.deepEqual(readQuery('#niemand +nirgends', options, vocabulary).errors, [], 'a label or a project nobody has is words');
   });
 
   it('a clause nobody can resolve is an error, and the rest still asks', () => {

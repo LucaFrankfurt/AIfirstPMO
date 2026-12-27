@@ -23,6 +23,11 @@
  * `updated < 14d` answered "nothing here" to somebody looking for exactly the
  * work that was lying there. See `unknownFilter`.
  *
+ * **An `@` is somebody**, by the names the line a new task is typed on knows:
+ * `@me`, `@ada`, `@"Ada Lovelace"`. It is `assignee =` with less to type, and
+ * wrong in the same way: `@alan` used to be a search for the word when only
+ * the full name would have done, and "nothing here" was the answer.
+ *
  * **The free text is not a field of its own dialect.** Whatever is not a clause
  * lands in `filters.text` and is read by `parseTerms` in `kernel/search` — the
  * same grammar as the search box and the index, so `"eine wortfolge"`, `-nicht`
@@ -32,6 +37,7 @@
  * and in order to find anything at all. Three ways of saying "that is not how
  * anybody types", in the one box that is shown a filter and asked to search.
  */
+import { peopleCalled } from '../identity/handles.ts';
 import { isDoneGroup, PRIORITIES, STATE_GROUPS, type Filters, type Priority, type StateGroup } from '../registry/types.ts';
 
 /** What names mean, in this workspace, in this project. */
@@ -72,6 +78,8 @@ const SAYS = {
   single: '`{word}` takes one answer, not several',
   me: '`me` needs a signed-in person, and there is not one here',
   name: 'No {word} here is called "{value}"',
+  person: 'Nobody here is called "{value}" — or put it in quotes to search for the word',
+  people: '"{value}" could be {list} — write the whole name',
 } as const;
 
 export type QueryErrorCode = keyof typeof SAYS;
@@ -286,6 +294,9 @@ const asSearch = (token: Token): string =>
 
 const MARK = /^(?:[(),=<>~:]|[!<>]=)$/;
 
+/** Whether a word is somebody's name rather than one of a search. In quotes it is a word. */
+const isPerson = (token: Token): boolean => !token.quoted && token.text.startsWith('@');
+
 /** Whether the token there is this word, and not somebody's quotation of it. */
 const plain = (tokens: Token[], at: number, word: string): boolean =>
   !!tokens[at] && !tokens[at].quoted && fold(tokens[at].text) === word;
@@ -376,6 +387,15 @@ export function parseQuery(input: string, vocabulary: QueryVocabulary = {}): Que
     }
   };
 
+  /** Who an `@` names. Said where it is nobody, or more than one, and kept like any other name nothing answers to. */
+  const person = (token: Token, called: string): string => {
+    if (fold(called) === 'me' && vocabulary.meId) return vocabulary.meId;
+    const found = peopleCalled(vocabulary.people ?? [], called);
+    if (!found.length) fail('person', token, { value: called });
+    if (found.length > 1) fail('people', token, { value: called, list: found.map((row) => row.name).join(', ') });
+    return found.length === 1 ? found[0].id : called;
+  };
+
   let i = 0;
   const peek = (): Token | undefined => tokens[i];
   const next = (): Token => tokens[i++];
@@ -394,6 +414,12 @@ export function parseQuery(input: string, vocabulary: QueryVocabulary = {}): Que
     }
 
     const key = clauseAt(tokens, i - 1);
+    if (!key && isPerson(start)) {
+      // `@"Ada Lovelace"` is two tokens with nothing between them. An `@` alone is a name somebody is about to type.
+      const spelt = start.text === '@' && peek()?.quoted && !peek()!.minus && peek()!.at === start.at + 1 ? next().text : start.text.slice(1);
+      if (spelt) add('assignee', [person(start, spelt)], false);
+      continue;
+    }
     if (!key) {
       search(start);
       continue;
@@ -537,6 +563,10 @@ export function parseQuery(input: string, vocabulary: QueryVocabulary = {}): Que
     const resolved: string[] = [];
     for (const value of values) {
       const want = fold(value.text);
+      if (LOOKUP[key] === 'people' && isPerson(value) && value.text.length > 1) {
+        resolved.push(person(value, value.text.slice(1)));
+        continue;
+      }
       const found = rowsCalled(rows, value.text);
       // `me` and `none` are words of this language, unless somebody put them in
       // quotes and something here is called that: a label can be named "None".
@@ -614,7 +644,8 @@ const CONNECTORS = new Set(['and', '&&', 'or', '||']);
  * handed to the parser as a join and lost. And a word that is a filter: a view
  * saved with the words `Waiting : customer`, before there was a `waiting`, would
  * open as a clause that is wrong, and its list would widen to everything. The
- * first is quoted, and of the second what makes it a clause: the mark after the
+ * first is quoted, as is a word with an `@` in front, which would be somebody;
+ * and of the second what makes it a clause: the mark after the
  * word, which finds nothing either way, so the words stay as they were stored.
  */
 function printSearch(text: string): string {
@@ -622,7 +653,7 @@ function printSearch(text: string): string {
   const out: string[] = [];
   for (let at = 0; at < tokens.length; at++) {
     const token = tokens[at];
-    out.push(!token.quoted && CONNECTORS.has(token.text.toLowerCase()) ? quote(token.text) : asSearch(token));
+    out.push(isPerson(token) || (!token.quoted && CONNECTORS.has(token.text.toLowerCase())) ? quote(token.text) : asSearch(token));
     if (clauseAt(tokens, at)) out.push(quote(tokens[++at].text));
   }
   return out.join(' ');

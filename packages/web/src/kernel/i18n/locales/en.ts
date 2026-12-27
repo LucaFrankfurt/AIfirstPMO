@@ -378,6 +378,8 @@ export const en = {
   'query.error.single': '`{word}` takes one answer, not several.',
   'query.error.me': '`me` needs somebody signed in.',
   'query.error.name': 'Nothing here is called “{value}” ({word}).',
+  'query.error.person': 'Nobody here is called “{value}”. To search for the word, put it in quotes.',
+  'query.error.people': '“{value}” could be {list}. Write the whole name.',
   'view.reset': 'Reset',
   'view.showCompleted': 'Show completed',
   'view.hideCompleted': 'Hide completed',

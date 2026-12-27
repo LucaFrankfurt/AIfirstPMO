@@ -8,11 +8,12 @@
  * to be memorised, because the list appears as soon as the character is typed
  * and says what it is offering.
  *
- * A filter is therefore never *typed*, only *picked* — this module only ever
- * recognises a name it was handed. `@anna` where nobody is called Anna stays
- * the words "@anna" and is searched for as text, which is what a filter
- * language cannot do and is exactly what somebody who does not know there is a
- * filter language expects.
+ * What is *picked* from it is recognised here, name by name as it was handed
+ * over: a label or a project nobody has stays the words it is, `#bugfix`, and is
+ * searched for as text. A person can be typed as well, the way they are on the
+ * line a new task is written on. `@me` and `@ada` are read by `parseQuery`, and
+ * somebody nobody here is called is said under the box. That was searched for
+ * too, and `@alan` over a list of Alan's work answered with an empty one.
  *
  * What is left over once the names are lifted out is read by `parseTerms` in
  * `@kolibri/shared` — quotes, exclusions and task identifiers. That half lives

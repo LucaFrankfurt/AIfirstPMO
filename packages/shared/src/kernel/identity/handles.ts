@@ -147,3 +147,32 @@ export function handleFor(person: Handleable, people: readonly Handleable[], { m
   }
   return null;
 }
+
+const folded = (value: string | null | undefined): string => String(value ?? '').trim().toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+
+/**
+ * Whoever a name typed behind an `@` means on a line that is read while it is
+ * typed: the one a new task is written on, and the one a list is filtered by.
+ *
+ * The full name first, then a run-together form of it, then the first word of
+ * it — so `@ada`, `@Ada`, `@"Ada Lovelace"` and `@adalovelace` all find the
+ * same person, and so does an address written out. Everybody at the first of
+ * those that anybody answers at, for the caller to say that it is two.
+ *
+ * Not `answering`: a mention stands in prose, where an accent is part of a
+ * handle and an address answers by its first half as well.
+ */
+export function peopleCalled<P extends Handleable>(people: readonly P[], typed: string): P[] {
+  const wanted = folded(typed);
+  if (!wanted) return [];
+  const answers: ((person: P) => boolean)[] = [
+    ({ name }) => folded(name) === wanted || folded(name).replace(/\s+/g, '') === wanted,
+    ({ name }) => folded(name).split(/\s+/)[0] === wanted,
+    ({ email }) => folded(email) === wanted,
+  ];
+  for (const answer of answers) {
+    const found = people.filter(answer);
+    if (found.length) return found;
+  }
+  return [];
+}

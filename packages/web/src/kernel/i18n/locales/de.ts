@@ -373,6 +373,8 @@ export const de: Catalogue = {
   'query.error.single': 'Für `{word}` geht nur eine Antwort, nicht mehrere.',
   'query.error.me': 'Für `me` muss jemand angemeldet sein.',
   'query.error.name': 'Hier heißt nichts „{value}“ ({word}).',
+  'query.error.person': 'Hier heißt niemand „{value}“. Um nach dem Wort zu suchen, setze es in Anführungszeichen.',
+  'query.error.people': '„{value}“ kann {list} sein. Schreib den ganzen Namen.',
   'view.reset': 'Zurücksetzen',
   'view.showCompleted': 'Erledigte anzeigen',
   'view.hideCompleted': 'Erledigte ausblenden',

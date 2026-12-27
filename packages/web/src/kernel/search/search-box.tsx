@@ -72,6 +72,7 @@ export function QueryErrors({ errors, className }: { errors: QueryError[]; class
  */
 export function useFacetOptions(projectId?: string | null): FacetOption[] {
   const { workspaceId } = useSession();
+  const me = useMe();
   const members = useMembers();
   // Scoped like the clause vocabulary below, and for the same reason: inside a
   // project, `#Bug` has to offer that project's labels and the workspace's, not
@@ -98,11 +99,14 @@ export function useFacetOptions(projectId?: string | null): FacetOption[] {
       if (existing) existing.ids.push(...option.ids);
       else byName.set(key, option);
     };
+    // The word itself, or Enter after `@me` chose the first name with those letters in it.
+    const mine = members.find((member) => member.id === me);
+    if (mine) add({ kind: 'person', ids: [me], name: 'me', hint: mine.name });
     for (const member of members) add({ kind: 'person', ids: [member.id], name: member.name, hint: member.email });
     for (const label of labels) add({ kind: 'label', ids: [label.id], name: label.name, color: label.color });
     for (const project of projects) add({ kind: 'project', ids: [project.id], name: project.name, hint: project.key });
     return [...byName.values()];
-  }, [members, labels, projects]);
+  }, [me, members, labels, projects]);
 }
 
 /* ------------------------------------------------------------------- box */
@@ -303,7 +307,7 @@ export function SearchBox({
           </div>
           {suggestion.options.map((option, index) => (
             <button
-              key={`${option.kind}-${option.ids.join('-')}`}
+              key={`${option.kind}-${option.name}`}
               id={`search-suggestion-${index}`}
               type="button"
               role="option"

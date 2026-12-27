@@ -14,7 +14,7 @@
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { countFilters, matchesTerms, parseQuery, parseTerms, printQuery, termsKey, type Filters, type QueryVocabulary } from '@kolibri/shared';
+import { countFilters, matchesTerms, parseQuery, parseQuickAdd, parseTerms, printQuery, termsKey, type Filters, type QueryVocabulary } from '@kolibri/shared';
 
 const vocabulary: QueryVocabulary = {
   meId: 'u-me',
@@ -64,6 +64,21 @@ describe('what a query can ask', () => {
   it('resolves a person by name or by address', () => {
     assert.deepEqual(parse('assignee = "Ada Lovelace"').filters.assignee, ['u-ada']);
     assert.deepEqual(parse('assignee = ada@example.com').filters.assignee, ['u-ada']);
+  });
+
+  it('takes an `@` for somebody, by the names a new task is typed with', () => {
+    for (const typed of ['@ada', '@Ada', '@"Ada Lovelace"', '@adalovelace', '@ada@example.com']) {
+      assert.deepEqual(parse(typed), { filters: { assignee: ['u-ada'] }, errors: [] }, typed);
+      const quick = parseQuickAdd(typed, { today: '2030-01-01', people: vocabulary.people });
+      assert.deepEqual(quick.assignees, ['u-ada'], `${typed} on a new task`);
+    }
+    assert.deepEqual(parse('@me').filters, { assignee: ['u-me'] });
+    assert.deepEqual(parse('@me @ada state != Done kiosk').filters, { assignee: ['u-me', 'u-ada'], not: { state: ['s-done'] }, text: 'kiosk' });
+    assert.deepEqual(parse('reviewer = @ada AND assignee in (@me, none)').filters, { reviewer: ['u-ada'], assignee: ['u-me', ''] });
+    // Only where it begins a word, and not in quotes: an address is an address.
+    assert.deepEqual(parse('mail ada@example.com').filters, { text: 'mail ada@example.com' });
+    assert.deepEqual(parse('"@media" print').filters, { text: '"@media" print' });
+    assert.deepEqual(parse('@').filters, {}, 'a name somebody is about to type');
   });
 
   it('asks who reviews it in the same words as who is on it', () => {
@@ -192,6 +207,15 @@ describe('what it refuses, and how', () => {
     // And points at it, so an editor can underline the right word.
     assert.equal(errors[0].at, 8);
     assert.equal(errors[0].length, 4);
+  });
+
+  it('says that nobody is called that, or that two people are, and searches for neither', () => {
+    const nobody = parse('@alan kiosk');
+    assert.match(nobody.errors[0].message, /Nobody here is called "alan"/);
+    assert.deepEqual(nobody.filters, { assignee: ['alan'], text: 'kiosk' }, 'kept, like any name nothing answers to: a list of everything would be the wrong answer');
+    const two = parseQuery('@alex', { people: [{ id: 'u-1', name: 'Alex Stone' }, { id: 'u-2', name: 'Alex Rivers' }] });
+    assert.deepEqual([two.errors.length, two.errors[0].message], [1, '"alex" could be Alex Stone, Alex Rivers — write the whole name']);
+    assert.equal(parseQuery('@me', {}).errors.length, 1);
   });
 
   it('explains that OR between fields is not something a view can hold', () => {
@@ -370,6 +394,14 @@ describe('printing one back', () => {
     assert.equal(printed, 'salt "and" pepper');
     assert.equal(parse(printed).filters.text, 'salt "and" pepper');
     assert.equal(printQuery(parse(printed).filters, vocabulary), printed, 'and settles there');
+  });
+
+  it('gives back a word with an `@` in front as the word it was saved as', () => {
+    const printed = printQuery({ text: '@media print' }, vocabulary);
+    assert.equal(printed, '"@media" print');
+    assert.deepEqual(parse(printed).errors, []);
+    assert.equal(printQuery(parse(printed).filters, vocabulary), printed, 'and settles there');
+    assert.equal(round('@ada kiosk'), 'assignee = "Ada Lovelace" AND kiosk');
   });
 
   it('says `me` rather than an id, and quotes what needs quoting', () => {
