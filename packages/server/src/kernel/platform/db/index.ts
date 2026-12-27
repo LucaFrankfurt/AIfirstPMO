@@ -557,6 +557,10 @@ if (rebuilt) {
  * belongs outside one now, along with what was said in it — otherwise the same
  * instance would hold two kinds of direct message and only the new ones would
  * work.
+ *
+ * And a project used to take the list of its people to the trash with it, which
+ * left a private one to nobody who could put it back. They are on it again.
+ * Whoever was taken out by hand since has a line in `closed_to` that says so.
  */
 export function settleOldRows(): void {
   db.exec(`
@@ -574,6 +578,10 @@ export function settleOldRows(): void {
     UPDATE channel_reads SET workspace_id = NULL
      WHERE workspace_id IS NOT NULL
        AND channel_id IN (SELECT id FROM channels WHERE kind = 'direct');
+    UPDATE project_members SET deleted_at = NULL
+     WHERE deleted_at >= (SELECT p.deleted_at FROM projects p WHERE p.id = project_members.project_id)
+       AND NOT EXISTS (SELECT 1 FROM closed_to c
+                        WHERE c.entity = 'project' AND c.row_id = project_members.project_id AND c.user_id = project_members.user_id);
   `);
 }
 settleOldRows();

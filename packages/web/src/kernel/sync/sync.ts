@@ -308,9 +308,12 @@ export function pull(): Promise<void> {
       const db = idb.currentMirror();
       setStatus({ state: 'syncing' });
       let more = true;
+      // Only while this pull goes on: one that is broken off says nothing the next time, and is told more than it needs.
+      let fresh = 0;
       while (more) {
-        const response = await api.get<PullResponse>(`/api/sync/pull?workspace=${ws}&since=${cursor}&knows=${KNOWS}`, bounded());
+        const response = await api.get<PullResponse>(`/api/sync/pull?workspace=${ws}&since=${cursor}&knows=${KNOWS}${fresh ? `&fresh=${fresh}` : ''}`, bounded());
         if (mine.generation !== generation) return;
+        if (response.reset) fresh = response.upto ?? 0;
         if (response.reset && cursor === 0) {
           reset();
           // The rows only: the queue is unsent work and the snapshot does not contain it.

@@ -6,7 +6,7 @@ import { databaseNames, installBrowser, net, settle } from './browser.ts';
 
 installBrowser();
 
-interface Pull { changes?: Record<string, unknown[]>; cursor: number; hasMore?: boolean }
+interface Pull { changes?: Record<string, unknown[]>; cursor: number; hasMore?: boolean; upto?: number }
 
 const server = {
   pulls: new Map<string, (since: number) => Pull | Promise<Pull>>(),
@@ -41,7 +41,7 @@ Object.defineProperty(globalThis, 'fetch', {
     if (url.pathname === '/api/sync/pull') {
       const since = Number(url.searchParams.get('since'));
       const answer = await (server.pulls.get(url.searchParams.get('workspace')!)?.(since) ?? { cursor: since });
-      return json(200, { changes: answer.changes ?? {}, cursor: answer.cursor, hasMore: !!answer.hasMore, reset: since === 0 });
+      return json(200, { changes: answer.changes ?? {}, cursor: answer.cursor, hasMore: !!answer.hasMore, reset: since === 0, upto: answer.upto });
     }
     if (url.pathname === '/api/sync/push') {
       const text = String(init.body);
@@ -159,6 +159,18 @@ describe('a pull still on the network when the workspace changes (WEB-03)', () =
     assert.equal((await idb.getMeta('sync', idb.mirrorName('ada', 'ws-D'))).cursor, 200, 'and keeps its own cursor, not 5000');
     assert.deepEqual(ids(store.listAll('project')), ['proj-D'], 'C’s late answer is not on screen');
     assert.deepEqual(ids(await idb.readAll('project', idb.mirrorName('ada', 'ws-D'))), ['proj-D'], 'nor on disk');
+  });
+});
+
+describe('a device that begins with nothing', () => {
+  it('says so with every page of its first pull, and not after it', async () => {
+    const pages: Record<number, Pull> = { 0: { cursor: 10, upto: 25, hasMore: true }, 10: { cursor: 20, upto: 26, hasMore: true }, 20: { cursor: 26, upto: 26 } };
+    server.pulls.set('ws-N', (since) => pages[since] ?? { cursor: since, upto: since });
+    server.requests.length = 0;
+    await sync.start('ws-N', 'ada');
+    await sync.pull();
+    const asked = server.requests.filter((path) => path.includes('ws-N')).map((path) => new URL(path, 'http://device').searchParams);
+    assert.deepEqual(asked.map((query) => [query.get('since'), query.get('fresh')]).slice(0, 4), [['0', null], ['10', '25'], ['20', '25'], ['26', null]]);
   });
 });
 

@@ -8,7 +8,10 @@ import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { Clock } from '@kolibri/shared';
-import { ada, all, api, get, guest, lin, max, place, project, raw, run, type Project, type Who } from './rules-kit.ts';
+import { Device } from './mirror-kit.ts';
+import { ada, all, api, get, guest, lin, max, place, project, raw, run, task, type Project, type Who } from './rules-kit.ts';
+
+const { settleOldRows } = await import('../src/kernel/platform/db/index.ts');
 
 const clock = new Clock('device');
 /** One edit as a device sends it. */
@@ -123,6 +126,54 @@ describe('the people of a private project', () => {
     await api(ada, `/api/workspaces/${place.ws}/members/${gone.id}`, undefined, 'DELETE');
     assert.equal((await leave(ada, ada, secret))?.code, 'project_last_person', 'they do not count as somebody who is left');
     assert.equal(await leave(ada, gone, secret), undefined, 'and can be taken out, lead or not');
+  });
+});
+
+describe('a private project in the trash', () => {
+  let secret: Project;
+  let card: any;
+  beforeEach(async () => {
+    secret = await project({ visibility: 'private', name: 'Pay review' });
+    card = await task(secret, { title: 'Prices' });
+  });
+  const gone = (id: string) => get<any>(`SELECT deleted_at FROM projects WHERE id = ?`, id)?.deleted_at;
+
+  it('is there for its last person, who puts it back, and for nobody else', async () => {
+    await join(ada, max, secret);
+    await leave(ada, max, secret);
+    const [mine, theirs] = [await new Device(ada).pull(), await new Device(lin).pull()];
+    for (const back of [() => push(ada, 'project', secret.id, { deleted_at: null }), () => api(ada, `/api/projects/${secret.id}`, { deleted_at: null }, 'PATCH')]) {
+      assert.equal(await push(ada, 'project', secret.id, {}, 'delete'), undefined);
+      await mine.pull();
+      assert.ok(mine.rows.get(`project:${secret.id}`)?.deleted_at && mine.rows.get(`task:${card.id}`)?.deleted_at, 'in the trash, on the device it was deleted from');
+      for (const other of [lin, max]) assert.equal((await raw(other, `/api/projects/${secret.id}`, { deleted_at: null }, 'PATCH')).status, 403);
+      assert.ok(gone(secret.id));
+      await back();
+      assert.equal(gone(secret.id), null);
+      assert.equal((await mine.pull()).rows.get(`task:${card.id}`)?.deleted_at, null, 'with what was in it');
+    }
+    assert.ok(!JSON.stringify((await theirs.pull()).news).includes(secret.id), 'and nobody outside heard of any of it');
+    assert.deepEqual(people(secret), [ada.id]);
+  });
+
+  it('still has somebody who can put it back, and nobody on its list once it is emptied out', async () => {
+    await push(ada, 'project', secret.id, {}, 'delete');
+    assert.equal((await leave(ada, ada, secret))?.code, 'project_last_person');
+    const mine = await new Device(ada).pull();
+    await new Promise((done) => setTimeout(done, 5));
+    await api(ada, `/api/workspaces/${place.ws}/trash/empty`, {});
+    assert.deepEqual(all(`SELECT id FROM project_members WHERE project_id = ?`, secret.id), []);
+    assert.deepEqual((await mine.pull()).holds((kind) => kind === 'projectMember'), (await new Device(ada).pull()).holds((kind) => kind === 'projectMember'));
+  });
+
+  it('has its people back where it went there with them, and not whoever was taken out', async () => {
+    await join(ada, max, secret);
+    await push(ada, 'project', secret.id, {}, 'delete');
+    await leave(ada, max, secret);
+    run(`UPDATE project_members SET deleted_at = ? WHERE project_id = ? AND deleted_at IS NULL`, gone(secret.id), secret.id);
+    assert.equal(await opens(ada, secret), false);
+    settleOldRows();
+    assert.deepEqual(people(secret), [ada.id]);
   });
 });
 

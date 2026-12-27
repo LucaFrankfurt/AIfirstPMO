@@ -2089,19 +2089,36 @@ CREATE TABLE IF NOT EXISTS purges (
 );
 CREATE INDEX IF NOT EXISTS idx_purges_workspace ON purges(workspace_id, seq);
 
--- That fewer people may see a thing from here on: a project that was closed, a
--- task carried into one, a page that is its author's alone now. The row is still
--- there, and what hangs on it. A pull that passes `seq` tells whoever may not
--- see it any more to drop it; see `kernel/sync/by-place.ts`. One line for each
--- thing, with the last time.
-CREATE TABLE IF NOT EXISTS withdrawn (
+-- Whom a thing was closed to, and when: a project they were taken out of, a task
+-- carried into another one, a page that is its author's alone now. One person, or
+-- '' for everybody, where everybody had it. The row is still there, and what hangs
+-- on it. A pull that passes `seq` tells whoever may not see it any more to drop
+-- it; see `kernel/sync/by-place.ts`. It says itself who and what is meant, because
+-- the row that made it so may be emptied out of the trash before a device is back.
+CREATE TABLE IF NOT EXISTS closed_to (
+  entity       TEXT NOT NULL,
+  row_id       TEXT NOT NULL,
+  user_id      TEXT NOT NULL,
+  workspace_id TEXT NOT NULL,
+  seq          INTEGER NOT NULL,
+  PRIMARY KEY (entity, row_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS closed_to_workspace ON closed_to (workspace_id, seq);
+
+-- What was opened to one person alone, who was let into it. The rows in it do not
+-- move, because everybody else has them. So it says which of them were there: those
+-- with a `seq` behind `after` and up to `until`, a page of them to a line.
+CREATE TABLE IF NOT EXISTS opened_to (
+  user_id      TEXT NOT NULL,
   entity       TEXT NOT NULL,
   row_id       TEXT NOT NULL,
   workspace_id TEXT NOT NULL,
+  after        INTEGER NOT NULL,
+  until        INTEGER NOT NULL,
   seq          INTEGER NOT NULL,
-  PRIMARY KEY (entity, row_id)
+  PRIMARY KEY (user_id, entity, row_id, after)
 );
-CREATE INDEX IF NOT EXISTS withdrawn_workspace ON withdrawn (workspace_id, seq);
+CREATE INDEX IF NOT EXISTS opened_to_person ON opened_to (user_id, workspace_id, seq);
 
 CREATE TABLE IF NOT EXISTS activities (
   id           TEXT PRIMARY KEY,

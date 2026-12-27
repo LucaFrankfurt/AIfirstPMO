@@ -183,13 +183,27 @@ those places: a project that is opened or closed, somebody who is let into one, 
 that is carried into another project, a page that becomes its author's alone, a budget, a KPI, a sprint or a
 milestone whose projects change, a private conversation whose people do. Where more people may see it than before,
 it and everything that hangs on it gets a new sequence, once at the end of the transaction, and comes down as if it
-had just been written. Where fewer may, one line in `withdrawn` says that it happened, and a pull that passes that
-line tells its reader which rows of it they may not see now, as `purge` with the reason `place`. For somebody taken
-out of a project that line names their membership, and nobody else hears of it. The rows are asked with the pull's own
-filter as they are at that moment, so what came back, or is in sight by another way, is left alone. What hangs on what
-is `ABOVE` in that file, and a new kind of row whose filter asks about another row has to be added to it. What
-somebody had changed in there and not sent yet is refused when it arrives, and stays in the list of changes that were
-not saved with the name of the task.
+had just been written.
+
+Where it is one person who was let in, into a private project or a private conversation, the rows stay where they are,
+because everybody else has them. `opened_to` says who it was, what they were let into and which rows were there, a line
+for every page of them, and only that person's pull brings them.
+
+Where fewer may see it, `closed_to` says who is meant and what: a line for each person who had it and does not have it
+any more, or one for everybody where everybody had it. A pull that passes such a line tells its reader which rows in
+there they may not see now, as `purge` with the reason `place`, and nobody else hears that there is anything. What was
+somebody's own in there, a private page or a vote in a secret ballot, is not told of either. The rows are asked with
+the pull's own filter as they are at that moment, so what came back, or is in sight by another way, is left alone, and
+a device that was away through several of these gets the outcome. The line needs no other row, so it holds when the
+trash is emptied before the device is back; and what is carried out of a place takes the lines of those who had lost
+that place with it. Told are ids and nothing else, also of what has come in there since.
+
+A device that begins with nothing has nothing to give back. It says `fresh` with every page of its first pull, the
+`upto` of the first answer, and is spared what was opened and closed before that.
+
+What hangs on what is `ABOVE` in that file, and a new kind of row whose filter asks about another row has to be added
+to it; what a row asks besides its place is `ITS_OWN`. What somebody had changed in there and not sent yet is refused
+when it arrives, and stays in the list of changes that were not saved with the name of the task.
 
 ## Push: idempotent by construction
 
@@ -288,9 +302,16 @@ child project, which in turn takes its own. The list is read from the registry
 rather than written out, so an entity added later is carried without anybody
 remembering to come back for it.
 
-`activity` is the one thing left behind, deliberately: the log is the record
-that any of it existed and who did what. A deletion that erased its own history
-would be the one kind nobody could audit afterwards.
+`activity` is left behind, deliberately: the log is the record that any of it
+existed and who did what. A deletion that erased its own history would be the
+one kind nobody could audit afterwards.
+
+So are its people. Who is on the list of a private project is who may open it,
+and in the trash that is who may put it back: its last person finds it there,
+on their device and over REST, and nobody else hears of it. The list goes when
+the project is emptied out of the trash, and with it whatever hangs on a row
+that goes for good without having been deleted itself, like what was said in a
+conversation or under a page.
 
 None of this cascaded until it was measured, and the visible half was merely
 odd — a task stayed in every list, in every report and on every device while

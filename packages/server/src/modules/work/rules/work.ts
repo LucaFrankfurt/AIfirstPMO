@@ -290,14 +290,20 @@ function tombstoneValuesOf(field: Row, opts: WriteOpts): void {
  * remembering to come back. The alternative was a list of twenty-five names
  * that would be twenty-four the first time somebody added one.
  *
- * `activity` is the one exception, and it is a real one: the log is the record
+ * `activity` is an exception, and it is a real one: the log is the record
  * that the thing existed and who did what to it. A deletion that erased its
  * own history would be the one kind of deletion nobody could audit. It is not
  * a collection either — the registry already keeps it out of REST for the same
  * reason.
+ *
+ * `projectMember` is the other. The list says who may open a private project,
+ * and in the trash that is who may put it back. Deleted with it, the project
+ * was nobody's: gone from the trash of whoever had just deleted it, and refused
+ * to them when they undid it. The list goes when the project is emptied out;
+ * see `emptyTrash`.
  */
 const CONTAINED = ENTITY_NAMES.filter(
-  (name) => name !== 'activity' && (ENTITIES[name].fields as readonly string[]).includes('project_id'),
+  (name) => name !== 'activity' && name !== 'projectMember' && (ENTITIES[name].fields as readonly string[]).includes('project_id'),
 );
 
 /**

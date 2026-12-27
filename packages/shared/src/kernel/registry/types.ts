@@ -3369,6 +3369,12 @@ export interface PullResponse {
   hasMore?: boolean;
   /** Server asks the client to drop its cache and re-pull from zero. */
   reset?: boolean;
+  /**
+   * Where the server stood when it answered. A device that begins with nothing
+   * says it again (`fresh`) with every page of the same pull: what was closed or
+   * opened to somebody before that is in the rows it is sent already.
+   */
+  upto?: number;
   now: number;
 }
 

@@ -151,27 +151,12 @@ const SUBJECT: Record<string, AttachmentSubject> = {
 
 /** Whether this person may read what an event is about. */
 function mayHear(userId: string, event: string, payload: Payload): boolean {
-  if (event === 'project.deleted' && wentWithProject(userId, String(payload.id))) return true;
   const kind = event === 'budget.spent' ? undefined : SUBJECT[event.split('.')[0]];
   return (!kind || canSeeSubject(userId, kind, String(payload.id)))
     && (!payload.project_id || canSeeProject(userId, String(payload.project_id)))
     && (!payload.task_id || canSeeTask(userId, String(payload.task_id)))
     && (!payload.budget_id || canSeeBudget(userId, String(payload.budget_id)));
 }
-
-/**
- * Whether this person was on a project until it was deleted.
- *
- * Who is on a private project is a row in it, and the deletion takes those rows
- * too: asked afterwards, nobody ever was, and nobody's hook heard about it.
- */
-const wentWithProject = (userId: string, projectId: string): boolean => !!get(
-  `SELECT 1 FROM projects p
-     JOIN project_members m ON m.project_id = p.id AND m.user_id = ?1 AND m.deleted_at >= p.deleted_at
-     JOIN workspace_members w ON w.workspace_id = p.workspace_id AND w.user_id = ?1 AND w.deleted_at IS NULL
-    WHERE p.id = ?2`,
-  userId, projectId,
-);
 
 /**
  * What the message looks like on the other side.

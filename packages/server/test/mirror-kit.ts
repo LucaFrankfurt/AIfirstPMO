@@ -11,8 +11,10 @@ export class Device {
   constructor(who: Who) { this.who = who; }
   async pull(): Promise<Device> {
     this.news = [];
+    let fresh = 0;
     for (let more = true; more;) {
-      const { changes, cursor, hasMore } = await api(this.who, `/api/sync/pull?workspace=${place.ws}&since=${this.cursor}&knows=rules`);
+      const { changes, cursor, hasMore, reset, upto } = await api(this.who, `/api/sync/pull?workspace=${place.ws}&since=${this.cursor}&knows=rules&fresh=${fresh}`);
+      if (reset) fresh = upto;
       for (const [entity, rows] of Object.entries<any[]>(changes)) for (const row of rows) this.rows.set(`${entity}:${row.id}`, row);
       for (const { entity, row_id } of changes.purge ?? []) this.rows.delete(`${entity}:${row_id}`);
       this.news.push(changes);

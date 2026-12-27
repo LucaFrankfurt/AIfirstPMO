@@ -183,6 +183,109 @@ describe('the place a thing is in', () => {
     assert.equal(await names(), null);
   });
 
+  /** What a pull has just said is gone, as the kind of each row. */
+  const told = async (device: Device) => (await device.pull()).news.flatMap((changes) => changes.purge ?? []);
+
+  it('is told to nobody who was never in it, when somebody leaves or a thing goes on from there', async () => {
+    const [a, b, open] = [await project({ visibility: 'private' }), await project({ visibility: 'private' }), await project()];
+    const channel = await make('channels', { name: 'layoffs', kind: 'channel', is_private: 1, members: [ada.id, max.id] });
+    await make('messages', { channel_id: channel.id, body: 'x' });
+    const card = await task(a, { title: 'Merger' });
+    const page = await make('pages', { title: 'My notice', project_id: open.id, access: 'private' });
+    const seat = await make('project-members', { project_id: a.id, user_id: max.id, role: 'member' });
+    const [outside, left] = [await new Device(lin).pull(), await new Device(max).pull()];
+    await change(`channels/${channel.id}`, { members: [ada.id] });
+    await patch(card.id, { project_id: b.id });
+    await change(`pages/${page.id}`, { project_id: a.id });
+    await api(ada, `/api/project-members/${seat.id}`, undefined, 'DELETE');
+    assert.deepEqual(await told(outside), []);
+    assert.deepEqual((await told(left)).filter((one) => [channel.id, card.id, page.id].includes(one.row_id)).map((one) => one.entity).sort(), ['channel', 'task'], 'and those who had it hear of that');
+    await same(left, max, 'left');
+  });
+
+  it('is told of an open project that is closed without what was somebody’s alone in there', async () => {
+    const open = await project();
+    const mine = { project_id: open.id, name: 'Mine' };
+    const page = await make('pages', { ...mine, title: 'My notice', access: 'private' });
+    const note = await make('comments', { page_id: page.id, body: 'x' });
+    const secretOne = await make('secrets', { ...mine, kind: 'token', value: 'x', access: 'private' });
+    const channel = await make('channels', { ...mine, kind: 'channel', is_private: 1, members: [ada.id] });
+    const decision = await make('decisions', { ...mine, question: 'Who?', visibility: 'anonymous' });
+    const option = await make('decision-options', { decision_id: decision.id, label: 'Us' });
+    const vote = await make('decision-votes', { id: voteId(decision.id, option.id, ada.id), decision_id: decision.id, option_id: option.id });
+    const device = await new Device(lin).pull();
+    await change(`projects/${open.id}`, { visibility: 'private' });
+    const rows = (await told(device)).map((one) => one.row_id);
+    assert.ok(rows.includes(decision.id) && rows.includes(option.id));
+    assert.deepEqual([page, note, secretOne, channel, vote].filter((one) => rows.includes(one.id)), [], 'a vote has its voter in its id');
+    await same(device, lin, 'closed');
+  });
+
+  it('is taken back however much has happened to it before the device is there again', async () => {
+    const [p, other] = [await project({ visibility: 'private' }), await project({ visibility: 'private' })];
+    const seat = await make('project-members', { project_id: p.id, user_id: lin.id, role: 'member' });
+    const [card, gone] = [await task(p), await task(p)];
+    const page = await make('pages', { title: 'x', project_id: p.id });
+    const channel = await make('channels', { name: 'x', kind: 'channel', project_id: p.id });
+    for (const [path, body] of [['comments', { task_id: card.id }], ['comments', { page_id: page.id }], ['messages', { channel_id: channel.id }]] as const) await make(path, { ...body, body: 'x' });
+    const device = await new Device(lin).pull();
+    const away = await new Device(lin).pull();
+    await api(ada, `/api/project-members/${seat.id}`, undefined, 'DELETE');
+    // Out of there, before the device has heard that its owner is.
+    await patch(card.id, { project_id: other.id });
+    await change(`pages/${page.id}`, { access: 'private' });
+    await api(ada, `/api/tasks/${gone.id}`, undefined, 'DELETE');
+    await new Promise((done) => setTimeout(done, 5));
+    await make('trash/empty', {});
+    assert.equal(get(`SELECT 1 FROM project_members WHERE id = ?`, seat.id), undefined, 'and nothing is left that says who was taken out');
+    await same(device, lin, 'the trash was emptied');
+    await api(ada, `/api/projects/${p.id}`, undefined, 'DELETE');
+    await new Promise((done) => setTimeout(done, 5));
+    await make('trash/empty', {});
+    await same(away, lin, 'and the project with it');
+  });
+
+  it('is there for somebody who is let in, all of it and page after page, and costs those in it nothing', async () => {
+    const big = await project({ name: 'Big', visibility: 'private' });
+    run(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 4500)
+         INSERT INTO tasks (id, workspace_id, project_id, number, identifier, title, created_at, updated_at, seq)
+         SELECT 'let-' || i, ?, ?, i, 'LET-' || i, 'x', 1, 1, i FROM n`, place.ws, big.id);
+    const [theirs, device] = [await new Device(ada).pull(), await new Device(lin).pull()];
+    const seat = await make('project-members', { project_id: big.id, user_id: lin.id, role: 'member' });
+    await theirs.pull();
+    assert.deepEqual(theirs.news.map((changes) => Object.keys(changes)), [['projectMember']]);
+    await same(device, lin, 'in');
+    assert.ok(device.news.length > 2 && device.news.every((changes) => (changes.task ?? []).length <= 2000), 'page after page');
+    // A new device has it all from the rows, and is not sent it a second time.
+    const sent = (await new Device(lin).pull()).news.flatMap((changes) => changes.task ?? []).filter((row) => row.project_id === big.id);
+    assert.equal(sent.length, 4500);
+    await api(ada, `/api/project-members/${seat.id}`, undefined, 'DELETE');
+    assert.deepEqual((await new Device(lin).pull()).news.flatMap((changes) => changes.purge ?? []).filter((one) => one.reason === 'place'), [], 'nor told of what it never had');
+    await same(device, lin, 'out');
+  });
+
+  it('is not sent once more to whoever closes it, on its list or not', async () => {
+    const open = await project();
+    const card = await task(open);
+    const device = await new Device(lin).pull();
+    await change(`projects/${open.id}`, { visibility: 'private' }, lin);
+    assert.ok(!JSON.stringify((await device.pull()).news).includes(card.id));
+    await same(device, lin, 'closed');
+    assert.ok(device.rows.has(`task:${card.id}`));
+  });
+
+  it('brings what was said in a conversation that comes back out of the trash to whoever came in meanwhile', async () => {
+    const p = await project({ visibility: 'private' });
+    const channel = await make('channels', { name: 'x', kind: 'channel', project_id: p.id });
+    const line = await make('messages', { channel_id: channel.id, body: 'x' });
+    await api(ada, `/api/projects/${p.id}`, undefined, 'DELETE');
+    await make('project-members', { project_id: p.id, user_id: lin.id, role: 'member' });
+    const device = await new Device(lin).pull();
+    await change(`projects/${p.id}`, { deleted_at: null });
+    await same(device, lin, 'restored');
+    assert.ok(device.rows.has(`message:${line.id}`));
+  });
+
   it('leaves what somebody wrote in there without a connection to be refused, and with its reason', async () => {
     await change(`projects/${secret.id}`, { visibility: 'private' });
     const edit = { id: crypto.randomUUID(), entity: 'task', entityId: inside.card.id, op: 'upsert', patch: { title: 'Mine' }, hlc: serverClock.now() };

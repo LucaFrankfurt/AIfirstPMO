@@ -1894,10 +1894,22 @@ CREATE TABLE column_removals (
   undone_at    INTEGER
 );
 
-CREATE TABLE withdrawn (
+CREATE TABLE closed_to (
+  entity       TEXT NOT NULL,
+  row_id       TEXT NOT NULL,
+  user_id      TEXT NOT NULL,
+  workspace_id TEXT NOT NULL,
+  seq          INTEGER NOT NULL,
+  PRIMARY KEY (entity, row_id, user_id)
+);
+
+CREATE TABLE opened_to (
+  user_id      TEXT NOT NULL,
   entity       TEXT NOT NULL,
   row_id       TEXT NOT NULL,
   workspace_id TEXT NOT NULL,
+  after        INTEGER NOT NULL,
+  until        INTEGER NOT NULL,
   seq          INTEGER NOT NULL,
-  PRIMARY KEY (entity, row_id)
+  PRIMARY KEY (user_id, entity, row_id, after)
 );

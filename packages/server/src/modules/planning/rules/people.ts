@@ -12,7 +12,7 @@ import { whyStays, type EntityName, type PersonIn } from '@kolibri/shared';
 import { all, get, nextSeq, run, type Row } from '../../../kernel/platform/db/index.ts';
 import { HttpError } from '../../../kernel/platform/http.ts';
 import { uid } from '../../../kernel/platform/ids.ts';
-import { canSeeProject, type EntityRule, writeEntity, type WriteOpts } from '../../../kernel/write-path/repo.ts';
+import { type EntityRule, writeEntity, type WriteOpts } from '../../../kernel/write-path/repo.ts';
 
 /** What a membership is one of, and the column that says so. */
 const MEMBER_OF = { projectMember: ['project_members', 'project_id'], teamMember: ['team_members', 'team_id'] } as const;
@@ -30,7 +30,8 @@ function guardLeaving(values: Record<string, unknown>, existing: Row, opts: Writ
   const leaves = opts.op === 'delete' || (['project_id', 'user_id'] as const).some((field) => values[field] !== undefined && values[field] !== existing[field]);
   if (!leaves || existing.deleted_at) return;
   const project = get<Row>(`SELECT visibility, lead_id, deleted_at FROM projects WHERE id = ?`, existing.project_id);
-  if (!project || !isPrivate(project)) return;
+  // In the trash too: whoever is on the list then is who can put it back.
+  if (!project || project.visibility === 'public') return;
   const why = whyStays(peopleOf(String(existing.project_id)), project.lead_id as string | null, String(existing.user_id));
   if (why === 'last') throw new HttpError(409, 'Somebody who can invite others has to stay in a private project', 'project_last_person');
   if (why === 'lead') throw new HttpError(409, 'Whoever leads a private project stays in it until somebody else leads it', 'project_lead_stays');
@@ -58,12 +59,14 @@ function onlyOne(entity: keyof typeof MEMBER_OF, id: string, values: Record<stri
   }
 }
 
-/** Into the project with them, unless they are in it or are not in the workspace. */
+/** Onto the project's list with them, unless they are on it or are not in the workspace. */
 function letIn(project: Row, userId: unknown, opts: WriteOpts): void {
-  if (!userId || canSeeProject(String(userId), String(project.id))) return;
+  if (!userId || get(`SELECT 1 FROM project_members WHERE project_id = ? AND user_id = ? AND deleted_at IS NULL`, project.id, userId)) return;
   if (!get(`SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ? AND deleted_at IS NULL`, project.workspace_id, userId)) return;
   writeEntity('projectMember', uid(), { project_id: project.id, user_id: userId, role: 'member' }, { ...opts, op: 'upsert' });
 }
+
+const asServer = (opts: WriteOpts): WriteOpts => ({ ...opts, system: true, announce: false });
 
 export const peopleRules = {
   entities: ['projectMember', 'teamMember', 'project'],
@@ -72,6 +75,10 @@ export const peopleRules = {
   },
   invariants(entity: EntityName, id, values, existing, _forced, opts) {
     if (!existing && (entity === 'projectMember' || entity === 'teamMember')) onlyOne(entity, id, values, opts.workspaceId);
+    // Before the door shuts: they could open it all along, and are not sent all of it once more for having been let in.
+    if (entity === 'project' && !opts.system && existing?.visibility === 'public' && (values.visibility ?? 'public') !== 'public') {
+      for (const who of [opts.actorId, values.lead_id === undefined ? existing.lead_id : values.lead_id]) letIn(existing, who, asServer(opts));
+    }
   },
   /**
    * Whoever closes a project is in it, and so is its lead.
@@ -86,10 +93,9 @@ export const peopleRules = {
    */
   effects(entity, row, before, changed, opts) {
     if (entity !== 'project' || opts.system || !isPrivate(row)) return;
-    const asServer: WriteOpts = { ...opts, system: true, announce: false };
     if (!isPrivate(before)) {
-      letIn(row, opts.actorId, asServer);
-      letIn(row, row.lead_id, asServer);
-    } else if (changed.lead_id !== undefined) letIn(row, row.lead_id, { ...asServer, announce: true });
+      letIn(row, opts.actorId, asServer(opts));
+      letIn(row, row.lead_id, asServer(opts));
+    } else if (changed.lead_id !== undefined) letIn(row, row.lead_id, { ...asServer(opts), announce: true });
   },
 } satisfies EntityRule;

@@ -24,7 +24,7 @@ import { hasRole, requireAuth, requireWorkspace, type Auth } from '../../identit
 import { badRequest, forbidden, HttpError, notFound, readJson, type Ctx, type Router } from '../../platform/http.ts';
 import { canSeeProject, serializeFor, visiblePageSql, visibleProjectsSql, visibleTaskSql, writeEntity, type Cause, type WriteResult } from '../../write-path/repo.ts';
 import { serverClock } from '../../write-path/bootstrap.ts';
-import { hangingOn, withdrawnFrom } from '../by-place.ts';
+import { closedTo, hangingOn, ITS_OWN, openedTo, PAGE_SIZE } from '../by-place.ts';
 import { BY_ROLE, type ByRole } from '../by-role.ts';
 import { subscribe, subscribeUser, type BusEvent } from '../../platform/bus.ts';
 import { snapshot, subscribePresence, touch, visiblePeople } from '../../../modules/chat/presence.ts';
@@ -34,8 +34,6 @@ import { openEnvironmentSql } from '../../../modules/secrets/rules/environments.
 
 /** Activities are history, not state: they are read on demand, never mirrored. */
 const SYNCED: EntityName[] = ENTITY_NAMES.filter((name) => name !== 'activity');
-
-const PAGE_SIZE = 2000;
 
 /** How far ahead of the server a device's stamp may run before it is restamped on arrival. */
 const STAMP_LEEWAY = 60_000;
@@ -380,7 +378,7 @@ function filterFor(entity: EntityName, table: string = ENTITIES[entity].table): 
       return `AND (${table}.project_id IS NULL OR ${table}.project_id IN (${VISIBLE_PROJECTS}))`;
     case 'page':
       return `AND (${table}.project_id IS NULL OR ${table}.project_id IN (${VISIBLE_PROJECTS}))
-              AND (${table}.access <> 'private' OR ${table}.created_by = ?2)`;
+              AND ${ITS_OWN[entity](table)}`;
     /*
      * A secret answers the same two questions as a page, and it is the same
      * clause on purpose: one rule about who a thing is for, applied to the row
@@ -394,14 +392,13 @@ function filterFor(entity: EntityName, table: string = ENTITIES[entity].table): 
     case 'secret':
       return `AND ${ROLE_CLAUSE.secret(table)}
               AND (${table}.project_id IS NULL OR ${table}.project_id IN (${VISIBLE_PROJECTS}))
-              AND (${table}.access <> 'private' OR ${table}.created_by = ?2)`;
+              AND ${ITS_OWN[entity](table)}`;
     // A conversation is visible when it is not private, or when the person is
     // named in it. A channel tied to a project follows that project as well:
     // an open channel inside a project people cannot see is still not theirs.
     case 'channel':
       return `AND (${table}.project_id IS NULL OR ${table}.project_id IN (${VISIBLE_PROJECTS}))
-              AND (${table}.is_private = 0
-                   OR EXISTS (SELECT 1 FROM json_each(${table}.members) WHERE json_each.value = ?2))`;
+              AND ${ITS_OWN.channel(table)}`;
     // Messages inherit their channel's answer, exactly — including `deleted_at`.
     // Leaving that out was a real bug: a deleted conversation kept sending its
     // messages to members whose devices no longer had a channel to put them in.
@@ -554,21 +551,26 @@ const takenBack = (entity: EntityName, row: Row, reason: 'role' | 'place'): Row 
   created_at: row.updated_at, updated_at: row.updated_at, seq: row.seq,
 });
 
+/** That a row reaches this reader, for a query that has no other condition. */
+const seen = (entity: EntityName): string => `1 ${workspaceClause(entity, ENTITIES[entity].table)} ${filterFor(entity)}`;
+
 /**
  * What this reader may not see any more of what was closed between two cursors.
  *
  * Asked of the rows as they are now and with the clause that keeps them out of
  * a pull, so what came back into sight, or is in sight by another way, is left
  * alone. Not a page at a time: the rows are ids, and they are all of one moment.
+ * What was somebody else's alone in there, or not for their role, they never
+ * had, and are not told of now.
  */
-function closedTo({ workspaceId, userId }: Scope, since: number, upto: number): Row[] {
-  const seen = (entity: EntityName): string => `1 ${workspaceClause(entity, ENTITIES[entity].table)} ${filterFor(entity)}`;
-  return [...withdrawnFrom(workspaceId, userId, since, upto)].flatMap(([root, ids]) => {
+function goneFrom({ workspaceId, userId }: Scope, since: number, upto: number): Row[] {
+  return [...closedTo(workspaceId, userId, since, upto)].flatMap(([root, ids]) => {
     const { table } = ENTITIES[root];
     const open = new Set(all<Row>(`SELECT ${table}.id FROM ${table} WHERE ${table}.id IN (SELECT value FROM json_each(?3)) AND ${seen(root)}`, workspaceId, userId, JSON.stringify(ids)).map((row) => row.id));
     const gone = ids.filter((id) => !open.has(id));
-    return gone.length ? hangingOn(root).flatMap(([entity, clause]) => all<Row>(
-      `SELECT ${ENTITIES[entity].table}.id FROM ${ENTITIES[entity].table} WHERE (${clause}) AND (${seen(entity)}) IS NOT TRUE`,
+    return gone.length ? hangingOn(root, 'theirs').flatMap(([entity, clause]) => all<Row>(
+      `SELECT ${ENTITIES[entity].table}.id FROM ${ENTITIES[entity].table} WHERE (${clause}) AND (${seen(entity)}) IS NOT TRUE
+        ${entity in BY_ROLE ? `AND ${ROLE_CLAUSE[entity as ByRole](ENTITIES[entity].table)}` : ''}`,
       workspaceId, userId, JSON.stringify(gone),
     ).map(({ id }) => takenBack(entity, { id, workspace_id: workspaceId, updated_at: Date.now(), seq: upto }, 'place'))) : [];
   });
@@ -582,7 +584,7 @@ function closedTo({ workspaceId, userId }: Scope, since: number, upto: number): 
  * passed over for good — and several rows may share one: they were written in
  * one go. Where one `seq` alone is more than a page, that page is longer.
  */
-function fetchChanges(scope: Scope, since: number, upto: number): { changes: ChangeSet; cursor: number; hasMore: boolean } {
+function fetchChanges(scope: Scope, since: number, upto: number, fresh: number): { changes: ChangeSet; cursor: number; hasMore: boolean } {
   const raw = new Map<EntityName, Row[]>();
   let cursor = upto;
 
@@ -606,11 +608,26 @@ function fetchChanges(scope: Scope, since: number, upto: number): { changes: Cha
     return whole;
   };
   for (const entity of SYNCED) raw.set(entity, page(entity, filterFor(entity)));
-  // A device that begins now holds nothing that could be taken back from it.
+  // A device that begins now holds nothing that could be taken back from it, on none of its pages.
   if (since) raw.get('purge')!.push(...(Object.keys(BY_ROLE) as ByRole[]).flatMap((entity) =>
-    page(entity, `AND NOT (${ROLE_CLAUSE[entity](ENTITIES[entity].table)})`).map((row) => takenBack(entity, row, 'role'))));
-  // Up to where this page ends, which every page above has settled by now.
-  if (since) raw.get('purge')!.push(...closedTo(scope, since, cursor));
+    page(entity, `AND NOT (${ROLE_CLAUSE[entity](ENTITIES[entity].table)})`).filter((row) => Number(row.seq) > fresh).map((row) => takenBack(entity, row, 'role'))));
+  const news = Math.max(since, fresh);
+  // What was there before this reader was let into it, which has not moved. What has since is in the pages above.
+  let room = PAGE_SIZE;
+  if (since) for (const { entity: root, id, after, until, seq } of openedTo(scope.workspaceId, scope.userId, news, cursor)) {
+    if (room <= 0) { cursor = seq - 1; break; }
+    for (const [entity, clause] of hangingOn(root)) {
+      const { table } = ENTITIES[entity];
+      const rows = all<Row>(
+        `SELECT ${table}.* FROM ${table} WHERE (${clause}) AND ${table}.seq > ?4 AND ${table}.seq <= ?5 AND ${seen(entity)}`,
+        scope.workspaceId, scope.userId, JSON.stringify([id]), after, Math.min(until, since),
+      );
+      raw.get(entity)!.push(...rows);
+      room -= rows.length;
+    }
+  }
+  // Up to where this page ends, which everything above has settled by now.
+  if (since) raw.get('purge')!.push(...goneFrom(scope, news, cursor));
 
   const changes: ChangeSet = {};
   for (const [entity, rows] of raw) {
@@ -645,9 +662,10 @@ export function registerSyncRoutes(router: Router): void {
     requireWorkspace(ctx, workspaceId);
     const since = Number(ctx.query.get('since') ?? 0) || 0;
     const upto = currentSeq();
-    const { changes, cursor, hasMore } = fetchChanges({ workspaceId, userId: auth.userId }, since, upto);
+    const fresh = Number(ctx.query.get('fresh') ?? 0) || 0;
+    const { changes, cursor, hasMore } = fetchChanges({ workspaceId, userId: auth.userId }, since, upto, fresh);
     if (!(ctx.query.get('knows') ?? '').split(',').includes('rules')) withoutNewRules(changes);
-    const response: PullResponse = { changes, cursor, hasMore, now: Date.now(), reset: since === 0 };
+    const response: PullResponse = { changes, cursor, hasMore, now: Date.now(), reset: since === 0, upto };
     return response;
   });
 
