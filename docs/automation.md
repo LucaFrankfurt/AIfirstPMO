@@ -9,7 +9,7 @@ when it has waited too long.
 
 All three are under **Settings → Automation**, with the webhooks a rule is set off by or sends out on
 below them; a project's own are in its settings too. The search palette (⌘K) finds each of them by name,
-and with a task open it presses a button on that task. Every member can write them. A button and a
+and with a task open or some selected it presses a button on those. Every member can write them. A button and a
 rule are the same thing with a different beginning, so nearly everything below is about both.
 
 ## What a rule says

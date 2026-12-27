@@ -18,6 +18,7 @@ const { inScope } = await import('../src/modules/automation/mirror');
 const { reasons } = await import('../src/modules/automation/outcome');
 const { pausedText, reasonShown } = await import('../src/modules/automation/paused');
 const { suggestName } = await import('../src/modules/automation/suggest-name');
+const { sayTicked, tickedTasks } = await import('../src/modules/work/ticked');
 
 const LOCALES = ['en', 'de', 'fr'] as const;
 const speaking = (locale: (typeof LOCALES)[number]) => ((key: never, vars: never) => translate(locale, key, vars)) as never;
@@ -140,17 +141,29 @@ describe('a name for a rule without one', () => {
   });
 });
 
-describe('the buttons of the task that is open', () => {
-  it('are there to be pressed on it, and only while it is', () => {
-    const task = row({ id: '1', identifier: 'WEB-1', title: 'x', project_id: 'web', state_id: 'w-done', assignees: [], labels: [], archived: 0 }) as unknown as Task;
-    applyChanges({ task: [task], automation: [row({ id: 'r', name: 'Reject', project_id: 'web', enabled: 1, trigger_kind: 'definition', definition: rule([{ do: 'archive' }], { when: { on: 'button', icon: '🚫' } }) })] } as never);
+describe('the buttons the search palette offers', () => {
+  it('are pressed on the task that is open, or on all that are ticked, and on nothing else', () => {
+    const [task, second, elsewhere] = [['1', 'web'], ['2', 'web'], ['3', 'app']].map(([id, project_id]) =>
+      row({ id, identifier: `T-${id}`, title: 'x', project_id, state_id: 'w-done', assignees: [], labels: [], archived: 0 }) as unknown as Task);
+    applyChanges({ task: [task, second, elsewhere], automation: [row({ id: 'r', name: 'Reject', project_id: 'web', enabled: 1, trigger_kind: 'definition', definition: rule([{ do: 'archive' }], { when: { on: 'button', icon: '🚫' } }) })] } as never);
     const asked: unknown[] = [];
     const stop = onRuleRequest((request) => { asked.push([request.open, (request as { rule: Automation }).rule.id, (request as { tasks: Task[] }).tasks.map((one) => one.id)]); });
-    const [button] = pressable(task);
+    const [button] = pressable([task]);
     assert.deepEqual([button.name, button.icon], ['Reject', '🚫']);
     button.press();
+    pressable([task, second])[0].press();
     stop();
-    assert.deepEqual(asked, [['press', 'r', ['1']]]);
-    assert.deepEqual(pressable(undefined), []);
+    assert.deepEqual(asked, [['press', 'r', ['1']], ['press', 'r', ['1', '2']]]);
+    assert.deepEqual([pressable([]), pressable([task, elsewhere])], [[], []], 'a button of one project is not for a task of another');
+  });
+
+  it('hears what is ticked for as long as the bar over it stands', () => {
+    const end = sayTicked(['1', '2']);
+    assert.deepEqual(tickedTasks(), ['1', '2']);
+    const next = sayTicked(['2']);
+    end();
+    assert.deepEqual(tickedTasks(), ['2'], 'the end of an older selection is not the end of this one');
+    next();
+    assert.deepEqual(tickedTasks(), []);
   });
 });

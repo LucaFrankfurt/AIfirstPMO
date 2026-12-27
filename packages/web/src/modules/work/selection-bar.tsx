@@ -4,7 +4,7 @@
  * Separate from `selection.tsx` so the checkbox can be used by the row
  * components this file imports, without the two ending up in a cycle.
  */
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import type { Task } from '@kolibri/shared';
 import { PRIORITIES, coversProject, labelApplies, mayEnter } from '@kolibri/shared';
 import { priorityKey, useT, type TranslationKey } from '../../kernel/i18n/i18n';
@@ -16,6 +16,7 @@ import { useSelectionBar, type Selection } from '../../kernel/design-system/sele
 import { choicesFor, columnsOf, namesakes, type Choice } from './choices';
 import { useCycles, useDeleteTask, useLabels, useRefile, useStates } from './task-parts';
 import { TaskExtras } from './task-extras';
+import { sayTicked } from './ticked';
 import { Button } from '../../kernel/design-system/ui/button';
 import { Avatar } from '../../kernel/design-system/ui/avatar';
 import { Icon } from '../../kernel/design-system/ui/icon';
@@ -39,6 +40,7 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
 
   const selected = useMemo(() => (canWrite ? tasks.filter((task) => selection.has(task.id)) : []), [canWrite, tasks, selection]);
   const bar = useSelectionBar(selection, selected.length > 0);
+  useEffect(() => sayTicked(selected.map((task) => task.id)), [selected]);
   const projectIds = new Set(selected.map((task) => task.project_id));
   const soleProject = projectIds.size === 1 ? [...projectIds][0] : undefined;
 

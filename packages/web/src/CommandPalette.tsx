@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { asIdentifier, matchesTerms, pageExcerpt, parseTerms, pathOf, RULE_VERSION } from '@kolibri/shared';
+import { asIdentifier, matchesTerms, pageExcerpt, parseTerms, pathOf, RULE_VERSION, type Task } from '@kolibri/shared';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { useNavigate } from 'react-router-dom';
 import { byId, list, useQuery } from './kernel/sync/store';
@@ -18,6 +18,7 @@ import { builtIn, pressable } from './modules/automation/built';
 import { openRule } from './modules/automation/host-events';
 import { useMayEdit } from './modules/automation/use-may-edit';
 import { stateOf } from './modules/work/task-parts';
+import { tickedTasks } from './modules/work/ticked';
 
 interface Command {
   id: string;
@@ -75,8 +76,13 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   const opened = useOpenedTask();
   const onTask = useQuery(() => {
     const task = opened ? byId('task', opened) : undefined;
-    return { task, buttons: canWrite ? pressable(task) : [] };
+    return { task, buttons: canWrite && task ? pressable([task]) : [] };
   }, [opened, canWrite]);
+  const [ticked] = useState(tickedTasks);
+  const onTicked = useQuery(() => {
+    const picked = ticked.map((id) => byId('task', id)).filter((task): task is Task => !!task);
+    return { count: picked.length, buttons: pressable(picked) };
+  }, [ticked]);
 
   const recents = useRecents(workspaceId, RECENT);
 
@@ -184,21 +190,33 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
         run: go(`/pages/${page.id}`),
       }));
 
-    const pressCommands: Command[] = onTask.buttons.filter((button) => match(button.name)).map((button) => ({
-      id: `press-${button.id}`,
-      section: 'palette.buttons',
-      mark: button.icon || icon('bolt'),
-      title: button.name,
-      hint: onTask.task?.identifier,
-      run: () => { onClose(); button.press(); },
-    }));
+    // For the ones that are ticked before the one that is open beside them.
+    const pressCommands: Command[] = [
+      ...onTicked.buttons.filter((button) => match(button.name)).map((button): Command => ({
+        id: `press-ticked-${button.id}`,
+        section: 'palette.ticked',
+        mark: button.icon || icon('bolt'),
+        title: t('palette.pressTicked', { name: button.name, count: onTicked.count }),
+        run: () => { onClose(); button.press(); },
+      })),
+      ...onTask.buttons.filter((button) => match(button.name)).map((button): Command => ({
+        id: `press-${button.id}`,
+        section: 'palette.buttons',
+        mark: button.icon || icon('bolt'),
+        title: button.name,
+        hint: onTask.task?.identifier,
+        run: () => { onClose(); button.press(); },
+      })),
+    ];
 
     const builtCommands = built.filter((entry) => match(entry.name)).slice(0, 8).map((entry) => ({
       id: entry.id,
       section: 'palette.rules' as const,
       mark: entry.icon || icon(entry.what === 'template' ? 'agenda' : 'bolt'),
-      // A button's name reads as pressing it. This entry does not.
-      title: entry.what === 'button' && entry.open ? t('palette.editButton', { name: entry.name }) : entry.name,
+      // A button's name reads as pressing it. This entry does not, and neither
+      // does one that only leads to where it is written down.
+      title: !entry.open ? t('palette.inSettings', { name: entry.name })
+        : entry.what === 'button' ? t('palette.editButton', { name: entry.name }) : entry.name,
       hint: entry.project ? projects.find((project) => project.id === entry.project)?.key : undefined,
       run: entry.open ? () => { onClose(); entry.open!(); } : go('/settings?tab=automation'),
     }));
@@ -249,7 +267,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       ...[...navigation, rulesScreen].filter((command) => match(`${command.title} ${command.words ?? ''}`)),
       ...fullText,
     ];
-  }, [query, tasks, projects, pages, built, onTask, recents, navigate, openTask, onClose, t, has, canWrite, activeProject, me]);
+  }, [query, tasks, projects, pages, built, onTask, onTicked, recents, navigate, openTask, onClose, t, has, canWrite, activeProject, me]);
 
   useEffect(() => setActive(0), [query]);
 

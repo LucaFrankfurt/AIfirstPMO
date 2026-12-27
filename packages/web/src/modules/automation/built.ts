@@ -2,8 +2,9 @@
  * What this workspace built itself, by name: rules, buttons and templates, for
  * the search palette.
  *
- * A button is there twice while a task is open: to be pressed on that task,
- * which is what somebody means who types its name there, and to be changed.
+ * A button is there twice while a task is open or some are ticked: to be
+ * pressed on those, which is what somebody means who types its name there, and
+ * to be changed.
  *
  * Somebody who may not change one still finds it. Looking for a rule by name
  * is usually asking what it does, and the list in the settings says that.
@@ -43,8 +44,8 @@ export function builtIn(workspaceId: string, mayEdit: (row: Owned) => boolean): 
   ];
 }
 
-/** The buttons the open task offers, each ready to be pressed on it. */
-export const pressable = (task: Task | undefined): { id: string; name: string; icon: string | null; press: () => void }[] =>
-  (task ? buttonsFor([task]) : []).map(({ rule, definition }) => ({
-    id: rule.id, name: rule.name, icon: (definition.when.on === 'button' && definition.when.icon) || null, press: () => askToPress(rule, [task!]),
+/** The buttons these tasks offer together, each ready to be pressed on all of them. */
+export const pressable = (tasks: Task[]): { id: string; name: string; icon: string | null; press: () => void }[] =>
+  buttonsFor(tasks).map(({ rule, definition }) => ({
+    id: rule.id, name: rule.name, icon: (definition.when.on === 'button' && definition.when.icon) || null, press: () => askToPress(rule, tasks),
   }));
