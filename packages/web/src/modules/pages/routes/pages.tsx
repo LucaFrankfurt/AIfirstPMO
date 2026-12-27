@@ -1387,7 +1387,7 @@ export function PageDetail() {
                   {bubble}
                   {owner && (
                     <LineOwnerPicker
-                      request={owner} source={page.content ?? ''}
+                      request={owner} source={page.content ?? ''} projectId={page.project_id}
                       onWrite={rewrite} onClose={() => setOwner(null)}
                     />
                   )}

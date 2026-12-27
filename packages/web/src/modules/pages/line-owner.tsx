@@ -15,6 +15,7 @@ import { useMemo, useState } from 'react';
 import {
   addOwner, assignedLines, assignLines, handleFor, matchesTerms, ownableLines, parseTerms, removeOwner,
 } from '@kolibri/shared';
+import { useProjectPeople } from '../../kernel/identity/project-people';
 import { useMe, useMembers } from '../../kernel/identity/session';
 import { useT } from '../../kernel/i18n/i18n';
 import { Avatar } from '../../kernel/design-system/ui/avatar';
@@ -35,8 +36,10 @@ export interface OwnerRequest {
   y: number;
 }
 
-export function LineOwnerPicker({ request, source, onWrite, onClose }: {
+export function LineOwnerPicker({ request, source, projectId, onWrite, onClose }: {
   request: OwnerRequest;
+  /** Where the page is: in a private project, only its people can hold a line of it. */
+  projectId: string | null | undefined;
   /** The page's text as it is now — what the rewrite is made against. */
   source: string;
   onWrite: (next: string) => void;
@@ -48,10 +51,7 @@ export function LineOwnerPicker({ request, source, onWrite, onClose }: {
   const members = useMembers();
   const [query, setQuery] = useState('');
 
-  const people = useMemo(
-    () => [...members].sort((a, b) => Number(b.id === me) - Number(a.id === me)),
-    [members, me],
-  );
+  const { people: here } = useProjectPeople(projectId);
   /**
    * How many of the lines each person holds, and whether anybody holds any —
    * handles nobody answers to included, since "remove all" takes those too.
@@ -69,6 +69,11 @@ export function LineOwnerPicker({ request, source, onWrite, onClose }: {
     }
     return { count, marked };
   }, [source, members, lines]);
+  // Whoever holds one of these lines and has left the project since stays in the list, to be taken off.
+  const people = useMemo(
+    () => members.filter((one) => here.includes(one) || holding.count.has(one.id)).sort((a, b) => Number(b.id === me) - Number(a.id === me)),
+    [members, here, holding, me],
+  );
 
   const terms = useMemo(() => parseTerms(query), [query]);
   const shown = people.filter((person) => matchesTerms(`${person.name ?? ''} ${person.email ?? ''}`, terms));
