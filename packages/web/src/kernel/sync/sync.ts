@@ -8,7 +8,7 @@
  */
 import {
   Clock, COLLECTIONS, ENTITY_NAMES,
-  type ChangeSet, type EntityName, type Mutation, type PullResponse, type PushResponse, type QueuedPress, type StepShort,
+  type ChangeSet, type EntityName, type Mutation, type PullResponse, type Purge, type PushResponse, type QueuedPress, type StepShort,
 } from '@kolibri/shared';
 import { api, ApiError, refusalText } from './api';
 import { now } from './clock';
@@ -354,11 +354,12 @@ const called = (entity: EntityName, id: string): Called | undefined => {
  * that says so has to say which task it was.
  */
 function rememberNames(changes: ChangeSet): void {
-  if (!outbox.length || !changes.purge?.length) return;
+  const purges = (changes.purge ?? []) as unknown as Purge[];
+  if (!outbox.length || !purges.length) return;
   const waiting = new Set(outbox.map((mutation) => rowKey(mutation.entity, mutation.entityId)));
-  for (const { entity, row_id } of changes.purge) {
+  for (const { entity, row_id } of purges) {
     const key = rowKey(entity, row_id);
-    const names = waiting.has(key) && called(entity as EntityName, row_id);
+    const names = waiting.has(key) && called(entity, row_id);
     if (names) departed.set(key, names);
   }
 }
