@@ -21,6 +21,15 @@ export const projectsForTasks = (workspaceId: string): Project[] =>
     .sort((a, b) => a.name.localeCompare(b.name));
 
 /**
+ * Where the new-task sheet stands when it opens: in the project of the screen,
+ * in the one used last, or in the first there is. Only ever in one a task can go
+ * to: what this device remembers may have been put away since, or closed to its
+ * person, and a task filed there is one nobody finds.
+ */
+export const standsIn = (projects: Project[], ...asked: (string | null | undefined)[]): string =>
+  asked.find((id) => projects.some((project) => project.id === id)) ?? projects[0]?.id ?? '';
+
+/**
  * The project a template names itself: where it says its tasks go, or the one
  * it belongs to. Nothing where it names none that is open here, and then
  * whoever uses it is asked.

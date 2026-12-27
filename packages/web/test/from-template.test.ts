@@ -7,7 +7,7 @@ import { installBrowser } from './browser.ts';
 installBrowser();
 
 const { applyChanges, reset } = await import('../src/kernel/sync/store');
-const { fromTemplate, projectOf, projectsForTasks } = await import('../src/modules/work/from-template');
+const { fromTemplate, projectOf, projectsForTasks, standsIn } = await import('../src/modules/work/from-template');
 
 const project = (id: string, extra: object = {}) => ({ id, name: id, key: id.toUpperCase(), workspace_id: 'w', archived: 0, is_container: 0, ...extra });
 const template = (extra: Partial<Template> = {}) => ({ id: 't', workspace_id: 'w', project_id: null, target_project_id: null, ...extra }) as Template;
@@ -34,6 +34,24 @@ describe('where a template used by hand goes', () => {
     assert.equal(projectOf(template({ project_id: 'old' })), undefined);
     assert.equal(projectOf(template({ target_project_id: 'somebody-elses' })), undefined);
     assert.equal(projectOf(template({ project_id: 'web', target_project_id: 'somebody-elses' })), 'web');
+  });
+});
+
+describe('where a new task goes that names no project', () => {
+  const stands = (...asked: (string | null | undefined)[]) => standsIn(projectsForTasks('w'), ...asked);
+
+  it('is where the screen is, then where the last one went, then the first there is', () => {
+    assert.equal(stands('web', 'api'), 'web');
+    assert.equal(stands(undefined, 'web'), 'web');
+    assert.equal(stands(undefined, null), 'api');
+  });
+
+  it('is never a project that takes none, or that this person cannot open any more', () => {
+    for (const gone of ['old', 'folder', 'elsewhere', 'closed-since']) {
+      assert.equal(stands(undefined, gone), 'api', gone);
+      assert.equal(stands(gone, 'web'), 'web', gone);
+    }
+    assert.equal(standsIn([], 'web'), '', 'and nowhere where there is none');
   });
 });
 

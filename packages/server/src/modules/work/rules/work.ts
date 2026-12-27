@@ -125,7 +125,7 @@ function guardProjectTarget(values: Record<string, unknown>, existing: Row | und
   if (!project) throw badRequest('task.project_id must reference an existing project');
   // Another workspace's project is `guardReferences`' refusal to make.
   if (project.workspace_id === opts.workspaceId && !canSeeProject(opts.actorId, String(values.project_id))) {
-    throw forbidden('That project is private');
+    throw new HttpError(403, 'That project is private', 'project_closed');
   }
 }
 

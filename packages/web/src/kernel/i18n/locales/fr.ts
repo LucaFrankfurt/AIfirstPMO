@@ -66,6 +66,7 @@ export const fr: Catalogue = {
   'error.pressChanged': 'Quelqu’un a modifié le bouton avant que le reste soit fait. Appuyez à nouveau s’il convient toujours.',
   'error.pressUnfit': 'Le bouton ne convient plus à cette tâche : le reste n’a donc pas été fait.',
   'error.outOfReach': 'Ce dont il s’agissait a été supprimé, ou vous ne pouvez plus l’ouvrir.',
+  'error.projectClosed': 'Vous ne pouvez plus ouvrir le projet auquel cette tâche était destinée.',
   'error.pressRefused': 'La modification de la tâche a été refusée : le reste du bouton n’a donc pas été fait non plus.',
   'error.columnNeedsForbidden': 'Seuls le responsable du projet ou un administrateur peuvent dire ce qu’il faut à une tâche pour entrer dans une colonne. La modification a été annulée',
   'error.filedAtStart': 'La colonne n’a pas accepté cette tâche. Elle se trouve là où commencent les nouvelles tâches. Tout le reste est enregistré',
@@ -342,6 +343,7 @@ export const fr: Catalogue = {
   'quickAdd.saveAndNewHint': 'Créer et garder le formulaire ouvert',
   'quickAdd.create': 'Créer la tâche',
   'quickAdd.needProject': 'Créez d’abord un projet — les tâches vivent dans les projets.',
+  'quickAdd.projectGone': 'Le projet a été archivé ou supprimé, ou vous ne pouvez plus l’ouvrir. Choisissez-en un autre.',
   'quickAdd.added': 'Ajoutée à {project}',
   /* --------------------------------------------------------------- views */
   'view.list': 'Liste',

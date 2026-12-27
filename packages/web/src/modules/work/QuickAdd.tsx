@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { labelApplies, PRIORITIES, parseQuickAdd, QUICK_ADD_SYNTAX, type Priority, type Template } from '@kolibri/shared';
-import { list, useQuery } from '../../kernel/sync/store';
+import { coversProject, labelApplies, PRIORITIES, parseQuickAdd, QUICK_ADD_SYNTAX, type Priority, type Template } from '@kolibri/shared';
+import { byId, list, useQuery } from '../../kernel/sync/store';
 import { createTask, defaultStateId } from '../../kernel/sync/mutations';
 import { api } from '../../kernel/sync/api';
 import { pull } from '../../kernel/sync/sync';
@@ -9,7 +9,7 @@ import { useProjectPeople } from '../../kernel/identity/project-people';
 import { useMe, useMembers, useSession } from '../../kernel/identity/session';
 import { MarkdownEditor } from '../pages/Markdown';
 import { gateNew, gateSentence } from '../planning/needs';
-import { fromTemplate, projectOf } from './from-template';
+import { fromTemplate, projectOf, projectsForTasks, standsIn } from './from-template';
 import { useStates } from './task-parts';
 import { Button } from '../../kernel/design-system/ui/button';
 import { Input } from '../../kernel/design-system/ui/field';
@@ -36,17 +36,10 @@ export function QuickAdd({ onClose, projectId: initialProject, cycleId }: { onCl
   const members = useMembers();
   const toast = useToast();
 
-  // A container holds projects, not tasks, so it is not somewhere a task can
-  // go — in the menu or through a `#KEY` token.
-  const projects = useQuery(
-    () => list('project', (p) => p.workspace_id === workspaceId && !p.archived && !p.is_container)
-      .sort((a, b) => a.name.localeCompare(b.name)),
-    [workspaceId],
-  );
-
-  const [projectId, setProjectId] = useState(
-    initialProject ?? localStorage.getItem(LAST_PROJECT_KEY) ?? projects[0]?.id ?? '',
-  );
+  // Somewhere a task can go — in the menu, through a `#KEY` token, and where the sheet stands.
+  const projects = useQuery(() => projectsForTasks(workspaceId), [workspaceId]);
+  const start = () => standsIn(projects, initialProject, localStorage.getItem(LAST_PROJECT_KEY));
+  const [projectId, setProjectId] = useState(start);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [priority, setPriority] = useState<Priority>('none');
@@ -119,7 +112,11 @@ export function QuickAdd({ onClose, projectId: initialProject, cycleId }: { onCl
     assignees: parsed.assignees.length ? parsed.assignees : picked,
     due: parsed.dueDate ?? due,
   };
+  // None where it was closed to this person or put away under the open sheet. What
+  // is written stays, and goes nowhere until another one is chosen.
   const project = projects.find((p) => p.id === effective.projectId);
+  const nowhere = !projects.length ? t('quickAdd.needProject') : projectId && !project ? t('quickAdd.projectGone') : null;
+  const written = !!title.trim() || !!description.trim();
 
   // Templates for the project it says above, plus the workspace-wide ones.
   const templates = useQuery(
@@ -129,18 +126,24 @@ export function QuickAdd({ onClose, projectId: initialProject, cycleId }: { onCl
   );
 
   useEffect(() => {
-    if (!projectId && projects[0]) setProjectId(projects[0].id);
+    if (!projectId && projects[0]) setProjectId(start());
   }, [projects, projectId]);
 
   useEffect(() => setStateId(defaultStateId(projectId)), [projectId]);
 
+  /** The sprint the sheet was opened from, where it is one of the project the task goes to. */
+  const cycleOf = (goes: string) => {
+    const cycle = byId('cycle', cycleId);
+    return cycle && coversProject(cycle, goes) ? cycle.id : undefined;
+  };
+
   const submit = (keepOpen = false) => {
-    if (!parsed.title.trim() || !effective.projectId) return;
+    if (!parsed.title.trim() || !project) return;
     const column = parsed.projectId && parsed.projectId !== projectId ? undefined : stateId;
-    const asked = gateNew(effective.projectId, column, { assignees: effective.assignees, due_date: effective.due || null });
+    const asked = gateNew(project.id, column, { assignees: effective.assignees, due_date: effective.due || null });
     if (asked.kept.length) { toast(gateSentence(asked, t, locale)); return; }
     createTask({
-      project_id: effective.projectId,
+      project_id: project.id,
       title: parsed.title.trim(),
       description: description.trim() || undefined,
       priority: effective.priority,
@@ -151,11 +154,11 @@ export function QuickAdd({ onClose, projectId: initialProject, cycleId }: { onCl
       // after it was picked.
       state_id: column,
       due_date: effective.due || null,
-      cycle_id: cycleId ?? null,
+      cycle_id: cycleOf(project.id) ?? null,
       recurrence: parsed.recurrence,
     }, me);
-    localStorage.setItem(LAST_PROJECT_KEY, effective.projectId);
-    toast([t('quickAdd.added', { project: project?.name ?? t('quickAdd.project') }), gateSentence(asked, t, locale)].filter(Boolean).join('. '));
+    localStorage.setItem(LAST_PROJECT_KEY, project.id);
+    toast([t('quickAdd.added', { project: project.name }), gateSentence(asked, t, locale)].filter(Boolean).join('. '));
     if (keepOpen) {
       setTitle('');
       setDescription('');
@@ -184,8 +187,7 @@ export function QuickAdd({ onClose, projectId: initialProject, cycleId }: { onCl
       const task = await api.applyTemplate(template.id, fromTemplate(goes, {
         title: parsed.title, description, labels: parsed.labels, assignees: effective.assignees, due: effective.due,
         priority: parsed.priority ?? (priority === 'none' ? undefined : priority),
-        // A cycle is of the project the sheet stands in, as the column is.
-        stateId: column, cycleId: goes === projectId ? cycleId : undefined, recurrence: parsed.recurrence,
+        stateId: column, cycleId: cycleOf(goes), recurrence: parsed.recurrence,
       }));
       await pull();
       toast(t('tpl.used', { identifier: task.identifier }));
@@ -218,21 +220,20 @@ export function QuickAdd({ onClose, projectId: initialProject, cycleId }: { onCl
     <Sheet
       title={t('quickAdd.title')}
       onClose={onClose}
-      dirty={!!title.trim() || !!description.trim()}
+      dirty={written}
       footer={
         <>
-          <Button onClick={() => submit(true)} disabled={!parsed.title.trim() || !effective.projectId} title={t('quickAdd.saveAndNewHint')}>
+          <Button onClick={() => submit(true)} disabled={!parsed.title.trim() || !project} title={t('quickAdd.saveAndNewHint')}>
             {t('quickAdd.saveAndNew')}
           </Button>
-          <Button variant="primary" onClick={() => submit(false)} disabled={!parsed.title.trim() || !effective.projectId}>
+          <Button variant="primary" onClick={() => submit(false)} disabled={!parsed.title.trim() || !project}>
             {t('quickAdd.create')}
           </Button>
         </>
       }
     >
-      {!projects.length ? (
-        <p className="text-muted">{t('quickAdd.needProject')}</p>
-      ) : (
+      {nowhere && <p role="status" className="mb-2.5 text-muted">{nowhere}</p>}
+      {(projects.length > 0 || written) && (
         <>
           <Input
             autoFocus
@@ -331,7 +332,7 @@ export function QuickAdd({ onClose, projectId: initialProject, cycleId }: { onCl
 
             <MenuButton
               variant="secondary" size="sm"
-              disabled={applying}
+              disabled={applying || !project}
               empty={t('tpl.pickEmpty')}
               items={templates.map((template) => ({
                 id: template.id,

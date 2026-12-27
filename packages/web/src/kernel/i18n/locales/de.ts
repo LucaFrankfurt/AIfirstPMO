@@ -59,6 +59,7 @@ export const de: Catalogue = {
   'error.pressChanged': 'Jemand hat den Knopf geändert, bevor der Rest erledigt war. Drück ihn noch einmal, wenn er noch passt.',
   'error.pressUnfit': 'Der Knopf passt nicht mehr zu dieser Aufgabe. Deshalb ist der Rest davon nicht passiert.',
   'error.outOfReach': 'Das, worum es ging, wurde gelöscht, oder du kannst es nicht mehr öffnen.',
+  'error.projectClosed': 'Das Projekt, in das diese Aufgabe sollte, kannst du nicht mehr öffnen.',
   'error.pressRefused': 'Die Änderung an der Aufgabe wurde abgelehnt. Deshalb ist auch der Rest des Knopfs nicht passiert.',
   'error.columnNeedsForbidden': 'Nur die Projektleitung oder Admins können sagen, was eine Aufgabe für eine Spalte braucht. Die Änderung wurde zurückgenommen',
   'error.filedAtStart': 'Die Spalte hat diese Aufgabe nicht angenommen. Sie steht jetzt dort, wo neue Aufgaben anfangen. Alles andere ist gespeichert',
@@ -335,6 +336,7 @@ export const de: Catalogue = {
   'quickAdd.saveAndNewHint': 'Anlegen und das Formular offen lassen',
   'quickAdd.create': 'Aufgabe anlegen',
   'quickAdd.needProject': 'Zuerst ein Projekt anlegen — Aufgaben gehören immer zu einem Projekt.',
+  'quickAdd.projectGone': 'Das Projekt wurde archiviert oder gelöscht, oder du kannst es nicht mehr öffnen. Wähle ein anderes.',
   'quickAdd.added': 'Zu {project} hinzugefügt',
 
   /* --------------------------------------------------------------- views */

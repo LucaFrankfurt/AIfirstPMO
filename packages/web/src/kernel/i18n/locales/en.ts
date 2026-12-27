@@ -58,6 +58,7 @@ export const en = {
   'error.pressChanged': 'Somebody changed the button before the rest of it could be done. Press it again if it still fits.',
   'error.pressUnfit': 'The button is not for this task as it is now, so the rest of it was not done.',
   'error.outOfReach': 'What this was about was deleted, or you can no longer open it.',
+  'error.projectClosed': 'You can no longer open the project this task was meant for.',
   'error.pressRefused': 'The change to the task was refused, so the rest of the button was not done either.',
   'error.columnNeedsForbidden': 'Only the project’s lead or an admin can say what a task needs before it comes into a column, so the change was undone',
   'error.filedAtStart': 'The column did not take this task, so it is where new tasks start. Everything else is saved',
@@ -340,6 +341,7 @@ export const en = {
   'quickAdd.saveAndNewHint': 'Create and keep the form open',
   'quickAdd.create': 'Create task',
   'quickAdd.needProject': 'Create a project first — tasks live inside projects.',
+  'quickAdd.projectGone': 'The project was archived or deleted, or you can no longer open it. Choose another one.',
   'quickAdd.added': 'Added to {project}',
 
   /* --------------------------------------------------------------- views */

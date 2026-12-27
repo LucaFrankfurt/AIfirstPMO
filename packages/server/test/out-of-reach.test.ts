@@ -110,7 +110,9 @@ describe('what a row out of a device’s queue names', () => {
       assert.deepEqual(got, cases.map(([, , what]) => [`There is no such ${what}`, undefined]));
       for (const [entity, body] of [['task', { title: 'x', project_id: secret.id }], ['comment', { task_id: card, body: 'x' }]] as const) {
         const id = crypto.randomUUID();
-        assert.deepEqual([(await push(mut(entity, id, { id, ...body }))).rejected[0].status, stored(entity, id)], [403, undefined]);
+        const [refused] = (await push(mut(entity, id, { id, ...body }))).rejected;
+        // By a code, so that the device can say it in its reader's language.
+        assert.deepEqual([refused.status, refused.code, stored(entity, id)], [403, entity === 'task' ? 'project_closed' : 'out_of_reach', undefined]);
       }
     });
   });
