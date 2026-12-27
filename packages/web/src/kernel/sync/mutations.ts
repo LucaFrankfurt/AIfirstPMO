@@ -249,8 +249,7 @@ export function withSubtasks(taskIds: string[]): string[] {
  * the answer comes, and what the server refuses is put back row by row.
  *
  * They come back in the reverse of the order they went. What connects two of
- * them went with the first and can only return with the last; see
- * `cascadeProject` on the server.
+ * the ticked ones went with the first and can only return with the last.
  */
 export function removeTasks(taskIds: string[]): { ids: string[]; undo: () => void } {
   const ids = withSubtasks(taskIds);

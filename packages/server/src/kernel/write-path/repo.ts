@@ -59,6 +59,8 @@ export interface WriteOpts {
   /** Client id that produced the change; echoed on the event stream. */
   origin?: string;
   op?: 'upsert' | 'delete';
+  /** When the deletion this one is a part of was made: what went together has one date, and is told by it when it comes back. */
+  goneAt?: number;
   silent?: boolean;
   /**
    * A system write that is still news: recorded in the trail and handed to the
@@ -276,9 +278,8 @@ export function writeEntity(entity: EntityName, id: string, patch: Record<string
 
     const deleting = opts.op === 'delete';
     if (deleting && (opts.system || hlcGreater(opts.hlc, clocks.__deleted))) {
-      // One that is in the trash already went there when it went: what a restore
-      // brings back with it is told by that date.
-      values.deleted_at = existing?.deleted_at ?? now;
+      // One that is in the trash already went there when it went.
+      values.deleted_at = existing?.deleted_at ?? opts.goneAt ?? now;
       clocks.__deleted = opts.hlc;
     } else if (!deleting && existing?.deleted_at && (opts.system || hlcGreater(opts.hlc, clocks.__deleted))) {
       values.deleted_at = null; // an edit resurrects a row deleted concurrently elsewhere

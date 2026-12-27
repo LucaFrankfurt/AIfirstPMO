@@ -192,8 +192,8 @@ describe('what hangs off it', () => {
       const { task, child } = await parts('Both ticked');
       const said = await remark(child.id);
       await remove([task.id, child.id]);
-      const went = get<any>(`SELECT deleted_at FROM tasks WHERE id = ?`, child.id)!.deleted_at;
-      assert.ok(went < get<any>(`SELECT max(deleted_at) AS at FROM comments WHERE id = ?`, said)!.at, 'it is in the trash since it went there');
+      const went = (table: string, id: string) => get<any>(`SELECT deleted_at FROM ${table} WHERE id = ?`, id)!.deleted_at;
+      assert.deepEqual([went('tasks', child.id), went('comments', said)], [went('tasks', task.id), went('tasks', task.id)], 'one deletion, one date');
       await restore([child.id, task.id]);
       assert.deepEqual([live('tasks', task.id), live('tasks', child.id), live('comments', said)], [true, true, true]);
     });
@@ -206,6 +206,18 @@ describe('what hangs off it', () => {
       assert.equal(live('task_relations', between), false);
       await restore([task.id]);
       assert.deepEqual([live('tasks', one.id), live('tasks', two.id), live('task_relations', between)], [true, true, true]);
+      // Each by itself as well, whichever is first: a device puts back row by row.
+      for (const order of [[one.id, two.id, task.id], [two.id, one.id, task.id]]) {
+        await remove([task.id, one.id, two.id]);
+        await restore(order);
+        assert.ok(live('task_relations', between));
+      }
+      // Two that were ticked and have nothing above them go one after the other, and come back the other way round.
+      const [left, right] = [await makeTask('left'), await makeTask('right')];
+      const beside = await link(left.id, right.id);
+      await remove([left.id, right.id]);
+      await restore([right.id, left.id]);
+      assert.ok(live('task_relations', beside));
 
       const project = await ok(`/api/workspaces/${workspaceId}/projects`, { name: 'Whole', key: 'WHL' });
       const [first, second] = await Promise.all(['first', 'second'].map((title) => ok(`/api/workspaces/${workspaceId}/tasks`, { project_id: project.id, title })));

@@ -331,18 +331,18 @@ const CONTAINED = ENTITY_NAMES.filter(
  * in the same millisecond as the project, which comes back with it — a
  * bounded, harmless mistake next to keeping a list of what was taken.
  *
- * And in the reverse of the order it went. What connects two tasks goes with
- * the first of them and can only come back with the last, so that has to be the
- * same one: its date is the one that is not later than the connection's.
+ * One deletion, one date, all the way down (`goneAt`). What connects two tasks
+ * goes with the first of them and can only come back with the last, and stayed
+ * in the trash where that one had gone a millisecond later than it.
  */
 function cascadeProject(project: Row, restoring: boolean, opts: WriteOpts): void {
   const write = (entity: EntityName, id: string) =>
-    writeEntity(entity, id, {}, { ...opts, system: true, silent: true, ...(restoring ? {} : { op: 'delete' as const }) });
+    writeEntity(entity, id, {}, { ...opts, system: true, silent: true, ...(restoring ? {} : { op: 'delete' as const, goneAt: Number(project.deleted_at) }) });
 
   for (const entity of CONTAINED) {
     const rows = restoring
       ? all<Row>(
-        `SELECT id FROM ${ENTITIES[entity].table} WHERE project_id = ? AND deleted_at >= ? ORDER BY deleted_at DESC`,
+        `SELECT id FROM ${ENTITIES[entity].table} WHERE project_id = ? AND deleted_at >= ?`,
         project.id, Number(project.deleted_at ?? 0),
       )
       : all<Row>(
@@ -365,10 +365,10 @@ const TASK_PARTS: [EntityName, string][] = [['comment', 'task_id'], ['attachment
 /** `cascadeProject` for a task: otherwise purging it leaves its parts live and unpurgeable. */
 function cascadeTask(task: Row, restoring: boolean, opts: WriteOpts): void {
   const write = (entity: EntityName, id: unknown) =>
-    writeEntity(entity, String(id), {}, { ...opts, system: true, silent: true, ...(restoring ? {} : { op: 'delete' as const }) });
+    writeEntity(entity, String(id), {}, { ...opts, system: true, silent: true, ...(restoring ? {} : { op: 'delete' as const, goneAt: Number(task.deleted_at) }) });
   const since = Number(task.deleted_at ?? 0);
   const pick = (table: string, where: string, ...params: unknown[]): Row[] => restoring
-    ? all<Row>(`SELECT id FROM ${table} r WHERE (${where}) AND r.deleted_at >= ? ORDER BY r.deleted_at DESC`, ...params, since)
+    ? all<Row>(`SELECT id FROM ${table} r WHERE (${where}) AND r.deleted_at >= ?`, ...params, since)
     : all<Row>(`SELECT id FROM ${table} r WHERE (${where}) AND r.deleted_at IS NULL`, ...params);
 
   for (const [entity, column] of TASK_PARTS) {
