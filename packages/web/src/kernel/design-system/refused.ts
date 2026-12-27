@@ -42,7 +42,7 @@ function about({ entity, entityId, patch, called }: RejectedChange, t: Translate
   const text = words(patch.title ?? patch.name ?? patch.content ?? patch.body ?? patch.note ?? row?.title ?? row?.name);
   if (entity === 'task') return [words(row?.identifier), text].filter(Boolean).join(' ') || t('trash.kindTask');
   const word = WORDS[entity];
-  const on = byId('task', words(patch.task_id ?? row?.task_id))?.identifier;
+  const on = byId('task', words(patch.task_id ?? row?.task_id))?.identifier ?? called?.on;
   // Hours are what somebody has to book again, and nowhere else says how many they were.
   const hours = patch.minutes ? duration(Number(patch.minutes)) : '';
   return [word ? t(word) : on || text ? '' : entity, on, hours, text].filter(Boolean).join(' · ');

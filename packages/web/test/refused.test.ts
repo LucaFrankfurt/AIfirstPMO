@@ -43,10 +43,11 @@ describe('any other change', () => {
       { entity: 'task', entityId: 't0', patch: { priority: 'high' } },
       { entity: 'task', entityId: 'new', patch: { title: 'Two hours of notes' } },
       { entity: 'task', entityId: 'closed', patch: { priority: 'high' }, called: { identifier: 'MRG-1', title: 'Prices' } },
+      { entity: 'comment', entityId: 'gone', patch: { task_id: 'closed', body: 'Too high' }, called: { on: 'MRG-1' } },
       { entity: 'comment', entityId: 'c', patch: { task_id: 't1', body: 'Finished' } },
       { entity: 'page', entityId: 'p', patch: { title: 'Handbook' } },
       { entity: 'view', entityId: 'v', patch: { name: 'Mine' } },
       { entity: 'timeEntry', entityId: 'h', patch: { task_id: 't2', minutes: 240, note: 'New bulb' } },
-    ).map((line) => line.what), ['WEB-1 Till', 'Two hours of notes', 'MRG-1 Prices', 'Kommentar · WEB-2 · Finished', 'Seite · Handbook', 'Mine', 'Zeiteintrag · WEB-3 · 4h · New bulb']);
+    ).map((line) => line.what), ['WEB-1 Till', 'Two hours of notes', 'MRG-1 Prices', 'Kommentar · MRG-1 · Too high', 'Kommentar · WEB-2 · Finished', 'Seite · Handbook', 'Mine', 'Zeiteintrag · WEB-3 · 4h · New bulb']);
   });
 });

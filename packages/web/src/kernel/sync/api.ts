@@ -52,6 +52,7 @@ const BY_CODE: Partial<Record<string, TranslationKey>> = {
   press_changed: 'error.pressChanged',
   press_refused: 'error.pressRefused',
   press_unfit: 'error.pressUnfit',
+  out_of_reach: 'error.outOfReach',
 };
 
 /** What a failed request says in the reader's language; the server writes English, so an English reader gets its words. */
@@ -72,10 +73,11 @@ export function errorText(locale: Locale, status: number, code: string, detail: 
  * Not `errorText`, which turns every other 403 into "you are not allowed to do
  * that": a refused change is listed with its content until somebody dismisses
  * it, and there the server's specific sentence, even in English, says more
- * than a translated generic one.
+ * than a translated generic one. "Not found" is none: the change was written
+ * to something that was there.
  */
 export function refusalText(locale: Locale, refusal: { reason: string; code?: string }): string {
-  const key = refusal.code ? BY_CODE[refusal.code] : undefined;
+  const key = refusal.code ? BY_CODE[refusal.code === 'not_found' ? 'out_of_reach' : refusal.code] : undefined;
   return key ? translate(locale, key) : refusal.reason;
 }
 

@@ -26,7 +26,7 @@ export interface RejectedChange extends Mutation {
   called?: Called;
 }
 
-type Called = { identifier?: string; title?: string; name?: string };
+type Called = { identifier?: string; title?: string; name?: string; /** The task it was about, for what is said about one. */ on?: string };
 
 export interface SyncStatus {
   state: SyncState;
@@ -343,10 +343,11 @@ export function pull(): Promise<void> {
 /** What rows were called that have left this device with a change to them still in the queue. */
 const departed = new Map<string, Called>();
 
-const called = (entity: EntityName, id: string): Called | undefined => {
+const nameOf = (entity: EntityName, id: string): Called | undefined => {
   const row = tables[entity].get(id) as Called | undefined;
   return row ? { identifier: row.identifier, title: row.title, name: row.name } : departed.get(rowKey(entity, id));
 };
+const called = ({ entity, entityId, patch }: Mutation): Called => ({ ...nameOf(entity, entityId), on: nameOf('task', String(patch.task_id))?.identifier });
 
 /**
  * Before a pull takes rows away: a project was closed while somebody still had
@@ -356,10 +357,10 @@ const called = (entity: EntityName, id: string): Called | undefined => {
 function rememberNames(changes: ChangeSet): void {
   const purges = (changes.purge ?? []) as unknown as Purge[];
   if (!outbox.length || !purges.length) return;
-  const waiting = new Set(outbox.map((mutation) => rowKey(mutation.entity, mutation.entityId)));
+  const waiting = new Set(outbox.flatMap(({ entity, entityId, patch }) => [rowKey(entity, entityId), rowKey('task', String(patch.task_id))]));
   for (const { entity, row_id } of purges) {
     const key = rowKey(entity, row_id);
-    const names = waiting.has(key) && called(entity, row_id);
+    const names = waiting.has(key) && nameOf(entity, row_id);
     if (names) departed.set(key, names);
   }
 }
@@ -612,7 +613,7 @@ async function push(): Promise<void> {
         if (refusal === undefined) return [];
         // A new task that was taken, but for the column: that is all there is to keep of it.
         const patch = refusal.code === 'filed_at_start' ? { state_id: mutation.patch.state_id } : mutation.patch;
-        return [{ ...mutation, patch, called: called(mutation.entity, mutation.entityId), reason: refusalText(currentLocale(), refusal) }];
+        return [{ ...mutation, patch, called: called(mutation), reason: refusalText(currentLocale(), refusal) }];
       }), db);
     }
     const done = new Set([...response.accepted, ...declined.map((r) => r.id)]);

@@ -591,9 +591,9 @@ function guardCommentWrite(values: Record<string, unknown>, existing: Row | unde
     // Said about something the writer can see, or not said. A new comment was
     // waved through, so a member could leave one on a colleague's private page
     // — or pin one to a board on their private canvas — by naming its id.
-    if (values.task_id && values.task_id !== opts.pressedOn && !canSeeTask(opts.actorId, String(values.task_id))) throw forbidden('That task is not yours to see');
+    if (values.task_id && values.task_id !== opts.pressedOn && !canSeeTask(opts.actorId, String(values.task_id))) throw new HttpError(403, 'That task is not yours to see', 'out_of_reach');
     if (!values.task_id && values.page_id && !canSeePage(opts.actorId, String(values.page_id))) {
-      throw forbidden('That page is private');
+      throw new HttpError(403, 'That page is private', 'out_of_reach');
     }
     return;
   }

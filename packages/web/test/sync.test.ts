@@ -365,13 +365,19 @@ describe('a project that is closed while the app is in use', () => {
 
     // A change is under way when it closes: refused, and the line says to which task, which has gone by then.
     net.online = false;
+    const { identifier } = store.byId('task', card.id)!;
     mutations.updateTasks([store.byId('task', card.id)!], { priority: 'high' });
+    mutations.comment({ task_id: card.id }, 'Still too high', userId);
     write('project', closed.id, { visibility: 'private' });
     net.online = true;
-    assert.deepEqual(await holds(), [0, 0, 0, 0, 0]);
+    await sync.pull();
+    assert.equal(store.byId('task', card.id), undefined);
     await sync.flush();
     await settle();
-    assert.deepEqual(sync.getStatus().rejected.map(({ patch, called }) => [patch, called?.title]), [[{ priority: 'high' }, 'Prices']]);
+    assert.deepEqual(await holds(), [0, 0, 0, 0, 0]);
+    const { rejected } = sync.getStatus();
+    assert.deepEqual(rejected.map(({ called }) => [called?.title, called?.on]), [['Prices', undefined], [undefined, identifier]]);
+    assert.deepEqual([...new Set(rejected.map(({ reason }) => reason))], ['What this was about was deleted, or you can no longer open it.']);
     await sync.dismissRejected();
 
     write('project', closed.id, { visibility: 'public' });
