@@ -178,6 +178,19 @@ for, it goes out as a `purge` with the reason `role`, which names the row and sa
 device drops its copy. `BY_ROLE` in `kernel/sync/by-role.ts` is the list, and what a new kind of row
 with a role in its pull filter has to be added to.
 
+Everything else reaches a device because of the place it is in, and `kernel/sync/by-place.ts` does the same for
+those places: a project that is opened or closed, somebody who is let into one, taken out or let back in, a task
+that is carried into another project, a page that becomes its author's alone, a budget, a KPI, a sprint or a
+milestone whose projects change, a private conversation whose people do. Where more people may see it than before,
+it and everything that hangs on it gets a new sequence, once at the end of the transaction, and comes down as if it
+had just been written. Where fewer may, one line in `withdrawn` says that it happened, and a pull that passes that
+line tells its reader which rows of it they may not see now, as `purge` with the reason `place`. Somebody taken out
+of a project is told by their own membership, so nobody else hears of it. The rows are asked with the pull's own
+filter as they are at that moment, so what came back, or is in sight by another way, is left alone. What hangs on what
+is `ABOVE` in that file, and a new kind of row whose filter asks about another row has to be added to it. What
+somebody had changed in there and not sent yet is refused when it arrives, and stays in the list of changes that were
+not saved with the name of the task.
+
 ## Push: idempotent by construction
 
 Mutations have client-generated UUIDs. The server records applied ids in `applied_mutations` and
@@ -255,7 +268,7 @@ Which means emptying the trash cannot just drop the row either: every device hol
 would keep showing it in its own trash, with a button offering to put it back. So a purge writes a
 **`purge` marker** in its place — `{ entity, row_id, reason }` — and that marker syncs like anything
 else. A client applying one deletes its copy of the row the marker names, from the store and from
-IndexedDB.
+IndexedDB, and does not keep the marker.
 
 The markers are small and are kept. They are the only remaining record that the thing was ever here,
 and dropping them would bring the original problem back one level up.

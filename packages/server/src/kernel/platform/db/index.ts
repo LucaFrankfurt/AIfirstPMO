@@ -823,6 +823,13 @@ export function nextSeq(): number {
   return Number(pluck<number>(`SELECT value FROM counters WHERE name = 'seq'`) ?? 1);
 }
 
+/** That many of them in a row, for rows that are moved together. Answers with the first. */
+export function nextSeqs(count: number): number {
+  const first = nextSeq();
+  run(`UPDATE counters SET value = value + ? WHERE name = 'seq'`, count - 1);
+  return first;
+}
+
 export const currentSeq = (): number => Number(pluck<number>(`SELECT value FROM counters WHERE name = 'seq'`) ?? 0);
 
 /** Idempotent column addition, so upgrades never need a migration runner. */

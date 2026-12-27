@@ -24,6 +24,7 @@ import { hasRole, requireAuth, requireWorkspace, type Auth } from '../../identit
 import { badRequest, forbidden, HttpError, notFound, readJson, type Ctx, type Router } from '../../platform/http.ts';
 import { canSeeProject, serializeFor, visiblePageSql, visibleProjectsSql, visibleTaskSql, writeEntity, type Cause, type WriteResult } from '../../write-path/repo.ts';
 import { serverClock } from '../../write-path/bootstrap.ts';
+import { hangingOn, withdrawnFrom } from '../by-place.ts';
 import { BY_ROLE, type ByRole } from '../by-role.ts';
 import { subscribe, subscribeUser, type BusEvent } from '../../platform/bus.ts';
 import { snapshot, subscribePresence, touch, visiblePeople } from '../../../modules/chat/presence.ts';
@@ -538,18 +539,40 @@ function workspaceClause(entity: EntityName, table: string): string {
 }
 
 /**
- * A row the reader's role does not reach, as the word that it is gone.
+ * A row that is not for this reader any more, as the word that it is gone.
  *
- * Said of every such row that moves, because the pull cannot know which of them
- * this device was sent while its owner's role was another one. It is what a
- * device is told of a row emptied out of the trash, so an app from before this
- * drops it as well, and it names the row by its id and nothing else. Stored
- * nowhere: with the role that changes back, the row itself is sent again.
+ * It is what a device is told of a row emptied out of the trash, so an app from
+ * before this drops it as well, and it names the row by its id and nothing
+ * else. Stored nowhere: when it is for them again, the row itself is sent.
+ *
+ * With the reason `role` it is said of every such row that moves, because the
+ * pull cannot know which of them this device was sent while its owner's role
+ * was another one.
  */
-const takenBack = (entity: ByRole, row: Row): Row => ({
-  id: `${entity}:${row.id}`, workspace_id: row.workspace_id, entity, row_id: row.id, reason: 'role',
+const takenBack = (entity: EntityName, row: Row, reason: 'role' | 'place'): Row => ({
+  id: `${entity}:${row.id}`, workspace_id: row.workspace_id, entity, row_id: row.id, reason,
   created_at: row.updated_at, updated_at: row.updated_at, seq: row.seq,
 });
+
+/**
+ * What this reader may not see any more of what was closed between two cursors.
+ *
+ * Asked of the rows as they are now and with the clause that keeps them out of
+ * a pull, so what came back into sight, or is in sight by another way, is left
+ * alone. Not a page at a time: the rows are ids, and they are all of one moment.
+ */
+function closedTo({ workspaceId, userId }: Scope, since: number, upto: number): Row[] {
+  const seen = (entity: EntityName): string => `1 ${workspaceClause(entity, ENTITIES[entity].table)} ${filterFor(entity)}`;
+  return [...withdrawnFrom(workspaceId, userId, since, upto)].flatMap(([root, ids]) => {
+    const { table } = ENTITIES[root];
+    const open = new Set(all<Row>(`SELECT ${table}.id FROM ${table} WHERE ${table}.id IN (SELECT value FROM json_each(?3)) AND ${seen(root)}`, workspaceId, userId, JSON.stringify(ids)).map((row) => row.id));
+    const gone = ids.filter((id) => !open.has(id));
+    return gone.length ? hangingOn(root).flatMap(([entity, clause]) => all<Row>(
+      `SELECT ${ENTITIES[entity].table}.id FROM ${ENTITIES[entity].table} WHERE (${clause}) AND (${seen(entity)}) IS NOT TRUE`,
+      workspaceId, userId, JSON.stringify(gone),
+    ).map(({ id }) => takenBack(entity, { id, workspace_id: workspaceId, updated_at: Date.now(), seq: upto }, 'place'))) : [];
+  });
+}
 
 /**
  * What moved between two cursors, a page at a time.
@@ -585,7 +608,9 @@ function fetchChanges(scope: Scope, since: number, upto: number): { changes: Cha
   for (const entity of SYNCED) raw.set(entity, page(entity, filterFor(entity)));
   // A device that begins now holds nothing that could be taken back from it.
   if (since) raw.get('purge')!.push(...(Object.keys(BY_ROLE) as ByRole[]).flatMap((entity) =>
-    page(entity, `AND NOT (${ROLE_CLAUSE[entity](ENTITIES[entity].table)})`).map((row) => takenBack(entity, row))));
+    page(entity, `AND NOT (${ROLE_CLAUSE[entity](ENTITIES[entity].table)})`).map((row) => takenBack(entity, row, 'role'))));
+  // Up to where this page ends, which every page above has settled by now.
+  if (since) raw.get('purge')!.push(...closedTo(scope, since, cursor));
 
   const changes: ChangeSet = {};
   for (const [entity, rows] of raw) {

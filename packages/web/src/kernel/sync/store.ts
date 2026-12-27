@@ -277,7 +277,8 @@ export function applyChanges(changes: ChangeSet, unsent: Unsent = NOTHING_UNSENT
   let touched = false;
   for (const entity of ENTITY_NAMES) {
     const rows = (changes as Record<string, any[]>)[entity];
-    if (!rows?.length) continue;
+    // A purge is done and not kept: a closed project is one for each row in it, and nothing here asks after them again.
+    if (!rows?.length || entity === 'purge') continue;
     const table = tables[entity];
     const merging = entityDef(entity)?.crdt;
     for (const row of rows) {

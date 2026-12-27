@@ -344,6 +344,41 @@ describe('a role that changes while the app is in use', () => {
   });
 });
 
+describe('a project that is closed while the app is in use', () => {
+  it('leaves the screen and the disk with everything in it, and comes back whole', async () => {
+    const closed = await otherDevice(`/api/workspaces/${workspaceId}/projects`, { name: 'Merger', key: 'MRG' });
+    const card = await otherDevice(`/api/workspaces/${workspaceId}/tasks`, { project_id: closed.id, title: 'Prices' });
+    await otherDevice(`/api/workspaces/${workspaceId}/comments`, { task_id: card.id, body: 'Too high' });
+    await sync.pull();
+    const own = store.list('projectMember', (row) => row.project_id === closed.id && row.user_id === userId)[0];
+    const write = (entity: 'project' | 'projectMember', id: string, patch: Record<string, unknown>, op?: 'delete') =>
+      writeEntity(entity, id, patch, { workspaceId, actorId: userId, hlc: serverClock.now(), system: true, op });
+    const holds = async () => {
+      await sync.pull();
+      const saved = (await Promise.all((['project', 'task', 'comment', 'state', 'purge'] as const).map((entity) => idb.readAll<any>(entity)))).flat();
+      const about = (rows: any[]) => rows.filter((row) => [row.id, row.project_id, row.task_id].some((id) => id === closed.id || id === card.id)).length;
+      return [about(store.listAll('project')), about(store.listAll('task')), about(store.listAll('comment')), about(saved), store.listAll('purge').length];
+    };
+    if (own) write('projectMember', own.id, {}, 'delete');
+    const open = await holds();
+    assert.ok(open[0] === 1 && open[1] === 1 && open[2] === 1 && open[3] > 3);
+
+    // A change is under way when it closes: refused, and the line says to which task, which has gone by then.
+    net.online = false;
+    mutations.updateTasks([store.byId('task', card.id)!], { priority: 'high' });
+    write('project', closed.id, { visibility: 'private' });
+    net.online = true;
+    assert.deepEqual(await holds(), [0, 0, 0, 0, 0]);
+    await sync.flush();
+    await settle();
+    assert.deepEqual(sync.getStatus().rejected.map(({ patch, called }) => [patch, called?.title]), [[{ priority: 'high' }, 'Prices']]);
+    await sync.dismissRejected();
+
+    write('project', closed.id, { visibility: 'public' });
+    assert.deepEqual(await holds(), open);
+  });
+});
+
 describe('a write the server refuses', () => {
   it('leaves nothing behind when it was a create', async () => {
     /*

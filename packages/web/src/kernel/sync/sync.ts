@@ -22,7 +22,11 @@ export type SyncState = 'starting' | 'synced' | 'syncing' | 'offline' | 'error';
 /** A change the server refused, kept with its content until somebody dismisses it. */
 export interface RejectedChange extends Mutation {
   reason: string;
+  /** What the row was called. It may be gone from this device by the time the line is read: refused, because a project was closed. */
+  called?: Called;
 }
+
+type Called = { identifier?: string; title?: string; name?: string };
 
 export interface SyncStatus {
   state: SyncState;
@@ -312,6 +316,7 @@ export function pull(): Promise<void> {
           // The rows only: the queue is unsent work and the snapshot does not contain it.
           await idb.clear(ENTITY_NAMES, db);
         }
+        rememberNames(response.changes);
         applyChanges(response.changes, unsentByRow());
         await persist(response.changes, db);
         if (mine.generation !== generation) return;
@@ -335,9 +340,32 @@ export function pull(): Promise<void> {
   return mine.done;
 }
 
+/** What rows were called that have left this device with a change to them still in the queue. */
+const departed = new Map<string, Called>();
+
+const called = (entity: EntityName, id: string): Called | undefined => {
+  const row = tables[entity].get(id) as Called | undefined;
+  return row ? { identifier: row.identifier, title: row.title, name: row.name } : departed.get(rowKey(entity, id));
+};
+
+/**
+ * Before a pull takes rows away: a project was closed while somebody still had
+ * a change to a task in it under way. The change will be refused, and the line
+ * that says so has to say which task it was.
+ */
+function rememberNames(changes: ChangeSet): void {
+  if (!outbox.length || !changes.purge?.length) return;
+  const waiting = new Set(outbox.map((mutation) => rowKey(mutation.entity, mutation.entityId)));
+  for (const { entity, row_id } of changes.purge) {
+    const key = rowKey(entity, row_id);
+    const names = waiting.has(key) && called(entity as EntityName, row_id);
+    if (names) departed.set(key, names);
+  }
+}
+
 async function persist(changes: ChangeSet, db = idb.currentMirror()): Promise<void> {
   const entries = Object.entries(changes)
-    .filter(([, rows]) => rows?.length)
+    .filter(([entity, rows]) => rows?.length && entity !== 'purge')
     .map(([entity, rows]) => ({ store: entity, values: rows as unknown[] }));
   if (entries.length) await idb.putMany(entries, db);
   // A purge names a row that is gone for good, so it leaves the device too —
@@ -583,7 +611,7 @@ async function push(): Promise<void> {
         if (refusal === undefined) return [];
         // A new task that was taken, but for the column: that is all there is to keep of it.
         const patch = refusal.code === 'filed_at_start' ? { state_id: mutation.patch.state_id } : mutation.patch;
-        return [{ ...mutation, patch, reason: refusalText(currentLocale(), refusal) }];
+        return [{ ...mutation, patch, called: called(mutation.entity, mutation.entityId), reason: refusalText(currentLocale(), refusal) }];
       }), db);
     }
     const done = new Set([...response.accepted, ...declined.map((r) => r.id)]);

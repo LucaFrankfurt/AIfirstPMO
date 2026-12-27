@@ -1893,3 +1893,11 @@ CREATE TABLE column_removals (
   created_at   INTEGER NOT NULL,
   undone_at    INTEGER
 );
+
+CREATE TABLE withdrawn (
+  entity       TEXT NOT NULL,
+  row_id       TEXT NOT NULL,
+  workspace_id TEXT NOT NULL,
+  seq          INTEGER NOT NULL,
+  PRIMARY KEY (entity, row_id)
+);

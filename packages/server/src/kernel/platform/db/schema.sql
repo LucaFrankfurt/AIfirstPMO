@@ -2086,6 +2086,20 @@ CREATE TABLE IF NOT EXISTS purges (
 );
 CREATE INDEX IF NOT EXISTS idx_purges_workspace ON purges(workspace_id, seq);
 
+-- That fewer people may see a thing from here on: a project that was closed, a
+-- task carried into one, a page that is its author's alone now. The row is still
+-- there, and what hangs on it. A pull that passes `seq` tells whoever may not
+-- see it any more to drop it; see `kernel/sync/by-place.ts`. One line for each
+-- thing, with the last time.
+CREATE TABLE IF NOT EXISTS withdrawn (
+  entity       TEXT NOT NULL,
+  row_id       TEXT NOT NULL,
+  workspace_id TEXT NOT NULL,
+  seq          INTEGER NOT NULL,
+  PRIMARY KEY (entity, row_id)
+);
+CREATE INDEX IF NOT EXISTS withdrawn_workspace ON withdrawn (workspace_id, seq);
+
 CREATE TABLE IF NOT EXISTS activities (
   id           TEXT PRIMARY KEY,
   workspace_id TEXT NOT NULL,

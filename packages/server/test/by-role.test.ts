@@ -8,33 +8,13 @@
 import assert from 'node:assert/strict';
 import { before, describe, it } from 'node:test';
 import { base } from './doors-kit.ts';
-import { ada, api, get, guest, lin, place, project } from './rules-kit.ts';
+import { Device, kinds } from './mirror-kit.ts';
+import { ada, api, get, guest, lin, place, project, type Who } from './rules-kit.ts';
 
-type Who = typeof ada;
 const KINDS = ['rate', 'intake', 'meeting', 'agendaItem', 'application', 'incident', 'incidentUpdate', 'secret', 'attachment'];
-
-/** A mirror, kept the way the app keeps one: rows put over rows, and what a purge names dropped. */
-class Device {
-  cursor = 0;
-  rows = new Map<string, any>();
-  private readonly who: Who;
-  constructor(who: Who) { this.who = who; }
-  async pull(): Promise<Device> {
-    for (let more = true; more;) {
-      const { changes, cursor, hasMore } = await api(this.who, `/api/sync/pull?workspace=${place.ws}&since=${this.cursor}&knows=rules`);
-      for (const [entity, rows] of Object.entries<any[]>(changes)) for (const row of rows) this.rows.set(`${entity}:${row.id}`, row);
-      for (const { entity, row_id } of changes.purge ?? []) this.rows.delete(`${entity}:${row_id}`);
-      this.cursor = cursor;
-      more = hasMore;
-    }
-    return this;
-  }
-  holds = (kinds = KINDS): string[] => [...this.rows.keys()].filter((key) => kinds.includes(key.split(':')[0])).sort();
-}
+const ofRole = (kind: string) => KINDS.includes(kind);
 const role = (who: Who, next: string) => api(ada, `/api/workspaces/${place.ws}/members/${who.id}`, { role: next }, 'PATCH');
 const make = (path: string, body: unknown) => api(ada, `/api/workspaces/${place.ws}/${path}`, body);
-/** Which kinds are among the keys of a mirror. */
-const kinds = (keys: string[]) => [...new Set(keys.map((key) => key.split(':')[0]))].sort();
 
 let production = '';
 let report: any;
@@ -63,13 +43,13 @@ describe('a role that changes', () => {
 
   it('leaves a device in use with what a new one is sent, on every step up and down', async () => {
     const device = await new Device(guest).pull();
-    assert.deepEqual(device.holds(), [], 'a guest is sent none of it');
+    assert.deepEqual(device.holds(ofRole), [], 'a guest is sent none of it');
     const seen: Record<string, string[]> = {};
     for (const next of ['member', 'admin', 'member', 'guest', 'admin', 'guest']) {
       await role(guest, next);
       await device.pull();
-      assert.deepEqual(device.holds(), (await new Device(guest).pull()).holds(), `as ${next}`);
-      seen[next] = device.holds();
+      assert.deepEqual(device.holds(ofRole), (await new Device(guest).pull()).holds(ofRole), `as ${next}`);
+      seen[next] = device.holds(ofRole);
     }
     assert.deepEqual(kinds(seen.admin), [...KINDS].sort(), 'each kind is among what was asked about');
     assert.deepEqual(kinds(seen.member), KINDS.filter((kind) => kind !== 'rate').sort());
@@ -83,9 +63,9 @@ describe('a role that changes', () => {
     await api(ada, `/api/workspaces/${place.ws}/members/${lin.id}`, undefined, 'DELETE');
     const invite = await make('invites', { role: 'guest' });
     await api(lin, `/api/invites/${invite.code}/accept`, {});
-    assert.deepEqual((await device.pull()).holds(), []);
+    assert.deepEqual((await device.pull()).holds(ofRole), []);
     await role(lin, 'member');
-    assert.deepEqual((await device.pull()).holds(), (await new Device(lin).pull()).holds());
+    assert.deepEqual((await device.pull()).holds(ofRole), (await new Device(lin).pull()).holds(ofRole));
   });
 
   it('says of a row it takes back nothing but which one it is', async () => {

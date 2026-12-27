@@ -13,9 +13,9 @@
  * What asks for a role inside a row instead, as a hook's address does, is
  * resent by its own area.
  */
-import { ENTITIES, WORKSPACE_ROLES, type EntityName, type WorkspaceRole } from '@kolibri/shared';
-import { all, nextSeq, run, type Row } from '../platform/db/index.ts';
+import { WORKSPACE_ROLES, type EntityName, type WorkspaceRole } from '@kolibri/shared';
 import type { EntityRule } from '../write-path/repo.ts';
+import { sendAgain } from './by-place.ts';
 
 /** The role each kind asks for. A secret's is its environment's to say, so any change of role may be about it. */
 export const BY_ROLE = {
@@ -33,11 +33,8 @@ export const BY_ROLE = {
 
 export type ByRole = keyof typeof BY_ROLE;
 
-/** Deleted ones too: a tombstone holds everything the row did. A number each, because a pull pages by it. */
 export function resendRows(entity: ByRole, column: 'workspace_id' | 'environment_id', id: string): void {
-  const { table } = ENTITIES[entity];
-  const only = entity === 'attachment' ? `AND subject_kind = 'incident'` : '';
-  for (const row of all<Row>(`SELECT id FROM ${table} WHERE ${column} = ? ${only}`, id)) run(`UPDATE ${table} SET seq = ? WHERE id = ?`, nextSeq(), row.id);
+  sendAgain(entity, `${column} = ? ${entity === 'attachment' ? `AND subject_kind = 'incident'` : ''}`, id);
 }
 
 /** The registry lists the roles with the one that may do most first. */

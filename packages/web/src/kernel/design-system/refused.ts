@@ -37,8 +37,8 @@ const words = (value: unknown): string => (typeof value === 'string' ? value : '
  * the row it was made to. Without that the line read "product" and nothing
  * else, which is a refusal nobody can act on.
  */
-function about({ entity, entityId, patch }: RejectedChange, t: Translate): string {
-  const row = byId(entity, entityId) as Record<string, unknown> | undefined;
+function about({ entity, entityId, patch, called }: RejectedChange, t: Translate): string {
+  const row = (byId(entity, entityId) ?? called) as Record<string, unknown> | undefined;
   const text = words(patch.title ?? patch.name ?? patch.content ?? patch.body ?? patch.note ?? row?.title ?? row?.name);
   if (entity === 'task') return [words(row?.identifier), text].filter(Boolean).join(' ') || t('trash.kindTask');
   const word = WORDS[entity];
