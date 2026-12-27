@@ -137,10 +137,19 @@ function guardProjectTarget(values: Record<string, unknown>, existing: Row | und
  * the notice, the list and the task itself are all kept from them. Asked of
  * the change and not of the field, so a task whose reviewer has since left can
  * still be edited by a client that sends it back whole.
+ *
+ * Out of a device's queue it is no reason to lose the rest: the project was
+ * closed to them while somebody wrote two hours of notes and put their name on
+ * it. Then the name is left out, as `leaveOut` does with what the writer cannot
+ * see, unless it was all the change was about.
  */
-function guardReviewer(values: Record<string, unknown>, existing: Row | undefined): void {
-  if (!values.reviewer_id || values.reviewer_id === existing?.reviewer_id) return;
-  if (canSeeProject(String(values.reviewer_id), String(values.project_id ?? existing?.project_id ?? ''))) return;
+const outsideReviewer = (values: Record<string, unknown>, existing: Row | undefined): boolean => !!values.reviewer_id
+  && values.reviewer_id !== existing?.reviewer_id && !canSeeProject(String(values.reviewer_id), String(values.project_id ?? existing?.project_id ?? ''));
+
+function guardReviewer(values: Record<string, unknown>, existing: Row | undefined, opts: WriteOpts): void {
+  if (!outsideReviewer(values, existing)) return;
+  const beside = !existing || Object.keys(values).some((field) => field !== 'reviewer_id' && values[field] !== existing[field]);
+  if (opts.queued && beside) return;
   throw new HttpError(400, 'Only somebody who can open this project can be asked to review a task in it', 'reviewer_outside');
 }
 
@@ -834,7 +843,7 @@ export const workRules = {
     if (entity === 'task') {
       guardTaskFields(values);
       guardProjectTarget(values, existing, opts);
-      guardReviewer(values, existing);
+      guardReviewer(values, existing, opts);
     }
     // Not of a write that names the column it is in: nothing is moved.
     if (entity === 'task' && values.state_id !== undefined && values.state_id !== existing?.state_id) guardTransition(String(values.state_id), existing, opts);
@@ -895,6 +904,10 @@ export const workRules = {
     if (entity === 'task' && existing && typeof values.project_id === 'string'
         && values.project_id !== existing.project_id) {
       settleProjectMove(values, existing, forced);
+    }
+    if (entity === 'task' && opts.queued && outsideReviewer(values, existing)) {
+      values.reviewer_id = existing?.reviewer_id ?? null;
+      forced.reviewer_id = values.reviewer_id;
     }
     if (entity === 'task') guardNeeds(id, values, existing, opts);
     // A project cannot sit under itself, directly or at any remove. Two devices

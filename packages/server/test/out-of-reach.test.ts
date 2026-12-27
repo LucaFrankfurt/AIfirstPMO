@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { before, describe, it } from 'node:test';
 import { carryOver, Clock, ENTITIES, type EntityName } from '@kolibri/shared';
 import { tokenOf, tool } from './doors-kit.ts';
-import { ada, all, api, get, lin, patch, place, project, pull, raw, read, task, template, type Project } from './rules-kit.ts';
+import { ada, all, api, get, lin, max, patch, place, project, pull, raw, read, task, template, type Project } from './rules-kit.ts';
 
 // A step ahead, so that what was changed a moment ago by hand is never the later of the two.
 const clock = new Clock('train', () => Date.now() + 20);
@@ -130,6 +130,17 @@ describe('what a row out of a device’s queue names', () => {
       const answer = await push(mut('agendaItem', point.id, { projects: [secret.id, open.id] }));
       assert.deepEqual([reasons(answer), answer.patched.agendaItem[0].projects], [[], [open.id]]);
       assert.deepEqual(JSON.parse(stored('agendaItem', point.id).projects), [open.id]);
+    });
+
+    it('goes without a reviewer who cannot open the project any more', async () => {
+      const id = crypto.randomUUID();
+      const closed = await project({ visibility: 'private' });
+      await api(ada, at('project-members'), { project_id: closed.id, user_id: lin.id, role: 'member' });
+      const answer = await push(mut('task', id, { id, title: 'Two hours of notes', project_id: closed.id, reviewer_id: max.id }), mut('task', own.task.id, { title: 'Look', project_id: closed.id, reviewer_id: max.id }));
+      assert.deepEqual([reasons(answer), answer.patched.task.map((row: any) => row.reviewer_id)], [[], [null, null]]);
+      assert.deepEqual([read(id).title, read(own.task.id).title, read(own.task.id).reviewer_id], ['Two hours of notes', 'Look', null]);
+      assert.equal((await push(mut('task', id, { reviewer_id: max.id }))).rejected[0].code, 'reviewer_outside');
+      await patch(own.task.id, { project_id: open.id });
     });
 
     it('is refused when it was about nothing else, and stays with whoever wrote it', async () => {
