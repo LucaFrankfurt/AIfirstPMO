@@ -540,8 +540,8 @@ const BESIDE: Partial<Record<EntityName, readonly string[]>> = {
   kpi: ['projects'],
 };
 
-/** Whose list of projects says who reads it, and an empty one says everybody. */
-const SCOPED_BY_LIST: ReadonlySet<EntityName> = new Set<EntityName>(['cycle', 'module', 'field', 'budget', 'kpi']);
+/** Whose list of projects says who reads it, and an empty one says everybody. A point of an agenda has one too, and goes to every member. */
+export const SCOPED_BY_LIST: ReadonlySet<EntityName> = new Set<EntityName>(['cycle', 'module', 'field', 'budget', 'kpi']);
 
 /**
  * Take off what a row out of a queue names in passing and its writer may not

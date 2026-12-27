@@ -184,8 +184,8 @@ that is carried into another project, a page that becomes its author's alone, a 
 milestone whose projects change, a private conversation whose people do. Where more people may see it than before,
 it and everything that hangs on it gets a new sequence, once at the end of the transaction, and comes down as if it
 had just been written. Where fewer may, one line in `withdrawn` says that it happened, and a pull that passes that
-line tells its reader which rows of it they may not see now, as `purge` with the reason `place`. Somebody taken out
-of a project is told by their own membership, so nobody else hears of it. The rows are asked with the pull's own
+line tells its reader which rows of it they may not see now, as `purge` with the reason `place`. For somebody taken
+out of a project that line names their membership, and nobody else hears of it. The rows are asked with the pull's own
 filter as they are at that moment, so what came back, or is in sight by another way, is left alone. What hangs on what
 is `ABOVE` in that file, and a new kind of row whose filter asks about another row has to be added to it. What
 somebody had changed in there and not sent yet is refused when it arrives, and stays in the list of changes that were

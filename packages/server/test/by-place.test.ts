@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { before, describe, it } from 'node:test';
 import { voteId, type EntityName } from '@kolibri/shared';
 import { Device, kinds } from './mirror-kit.ts';
-import { ada, api, get, lin, max, patch, place, project, raw, rule, run, task, type Project, type Who } from './rules-kit.ts';
+import { ada, api, get, guest, lin, max, patch, place, project, raw, rule, run, task, type Project, type Who } from './rules-kit.ts';
 
 const { hangingOn } = await import('../src/kernel/sync/by-place.ts');
 const { serverClock } = await import('../src/kernel/write-path/bootstrap.ts');
@@ -85,6 +85,8 @@ describe('the place a thing is in', () => {
     await same(device, lin, 'out');
     assert.ok(!device.rows.has(`task:${inside.card.id}`) && !device.rows.has(`project:${secret.id}`));
     assert.ok(!JSON.stringify((await others.pull()).news).includes(inside.card.id), 'and nobody else hears of what is in there');
+    await make('project-members', { project_id: secret.id, user_id: guest.id, role: 'member' });
+    assert.ok(!JSON.stringify((await device.pull()).news).includes(inside.card.id), 'nor do they, when somebody comes in after them');
     await change(`project-members/${member.id}`, { role: 'lead' });
     await same(device, lin, 'back in');
     assert.ok(device.rows.has(`task:${inside.card.id}`));

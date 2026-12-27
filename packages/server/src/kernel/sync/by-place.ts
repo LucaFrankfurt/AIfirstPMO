@@ -20,16 +20,13 @@
  */
 import { ENTITIES, ENTITY_NAMES, GENERIC_SUBJECTS, PRODUCT_LINK_KINDS, type EntityName } from '@kolibri/shared';
 import { all, beforeCommit, get, nextSeq, nextSeqs, run, type Row } from '../platform/db/index.ts';
-import { parseIds, type EntityRule } from '../write-path/repo.ts';
+import { parseIds, SCOPED_BY_LIST, type EntityRule } from '../write-path/repo.ts';
 
 type Shape = { fields: readonly string[]; serverOnly?: readonly string[]; opensProject?: readonly string[] };
 const has = (entity: EntityName, column: string): boolean => {
   const { fields, serverOnly = [] } = ENTITIES[entity] as Shape;
   return fields.includes(column) || serverOnly.includes(column);
 };
-
-/** Whose list of projects says who sees it. A point of an agenda has one too, and goes to every member. */
-const LISTED: ReadonlySet<EntityName> = new Set<EntityName>(['cycle', 'module', 'field', 'budget', 'kpi']);
 
 /** What names a project and is not seen by it: the log is never mirrored, a notice is one person's, and a rate goes by role. */
 const NOT_ITS: ReadonlySet<EntityName> = new Set<EntityName>(['activity', 'notification', 'rate']);
@@ -65,7 +62,7 @@ function below(root: EntityName, entity: EntityName, table: string = ENTITIES[en
   };
   return [
     ...(inProject(entity) ? over('project_id', 'project') : []),
-    ...(root === 'project' && LISTED.has(entity) ? [`EXISTS (SELECT 1 FROM json_each(${table}.projects) WHERE json_each.value IN (${ROOTS}))`] : []),
+    ...(root === 'project' && SCOPED_BY_LIST.has(entity) ? [`EXISTS (SELECT 1 FROM json_each(${table}.projects) WHERE json_each.value IN (${ROOTS}))`] : []),
     ...Object.entries(ABOVE[entity] ?? {}).flatMap(([column, above]) => over(column, above)),
     ...(SUBJECTS[entity] ?? []).flatMap((kind) => over('subject_id', kind, `${table}.subject_kind = '${kind}' AND `)),
   ].join(' OR ');
@@ -111,9 +108,10 @@ function close(root: EntityName, id: string, workspaceId: unknown): void {
 export function withdrawnFrom(workspaceId: string, userId: string, since: number, upto: number): Map<EntityName, string[]> {
   const out = new Map<EntityName, string[]>();
   for (const { entity, id } of all<{ entity: EntityName; id: string }>(
-    `SELECT entity, row_id AS id FROM withdrawn WHERE workspace_id = ?1 AND seq > ?3 AND seq <= ?4
+    `SELECT entity, row_id AS id FROM withdrawn WHERE workspace_id = ?1 AND seq > ?3 AND seq <= ?4 AND entity <> 'projectMember'
      UNION
-     SELECT 'project', project_id FROM project_members WHERE workspace_id = ?1 AND user_id = ?2 AND deleted_at IS NOT NULL AND seq > ?3 AND seq <= ?4`,
+     SELECT 'project', m.project_id FROM withdrawn w JOIN project_members m ON m.id = w.row_id AND m.user_id = ?2
+      WHERE w.workspace_id = ?1 AND w.seq > ?3 AND w.seq <= ?4 AND w.entity = 'projectMember'`,
     workspaceId, userId, since, upto,
   )) out.set(entity, [...(out.get(entity) ?? []), id]);
   return out;
@@ -127,7 +125,7 @@ const SEEN_BY = ['project_id', 'projects', 'access', 'is_private', 'members', 'v
 /** Whether it goes to everybody a role lets have such a thing. */
 function isOpen(entity: EntityName, row: Row): boolean {
   if (entity === 'project') return row.visibility === 'public';
-  const listed = LISTED.has(entity) ? parseIds(row.projects) : [];
+  const listed = SCOPED_BY_LIST.has(entity) ? parseIds(row.projects) : [];
   if (entity === 'mailbox') return row.access === 'workspace';
   return (listed.length ? listed.some(isPublic) : isPublic(row.project_id)) && row.access !== 'private' && !Number(row.is_private);
 }
@@ -146,7 +144,8 @@ export const byPlaceRules = {
       const [was, is] = [!!before && !before.deleted_at, !row.deleted_at];
       const same = was && is && before!.user_id === row.user_id && before!.project_id === row.project_id;
       if (is && !same && !isPublic(row.project_id)) sendBelow('project', String(row.project_id));
-      // Somebody taken out is asked after by their own row. One that was made over to somebody else says nothing about them.
+      // Somebody taken out is the only one it is about. One made over to somebody else no longer says who it was about.
+      if (was && !is) close(entity, String(row.id), row.workspace_id);
       if (was && is && !same) close('project', String(before!.project_id), before!.workspace_id);
       return;
     }
