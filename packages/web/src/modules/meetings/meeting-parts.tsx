@@ -449,7 +449,8 @@ function PointTasks({ item, canWrite }: { item: AgendaItem; canWrite: boolean })
   const [projectId, setProjectId] = useState('');
   const [assignee, setAssignee] = useState('');
 
-  const chosenProject = projectId || item.projects.find((id) => projects.some((project) => project.id === id)) || projects[0]?.id || '';
+  // One that is there, or the list would show the first and the task go into the one that has gone.
+  const chosenProject = [projectId, ...item.projects].find((id) => projects.some((project) => project.id === id)) ?? projects[0]?.id ?? '';
   const { people } = useProjectPeople(chosenProject);
   const members = everybody.filter((user) => people.includes(user));
   // Whoever was chosen for another project and cannot open this one is not given its task.

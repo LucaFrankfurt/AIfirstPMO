@@ -338,6 +338,8 @@ function Links({ incident, disabled }: { incident: Incident; disabled: boolean }
   const linkedPages = incident.pages ?? [];
   const linkedTasks = incident.tasks ?? [];
   const [projectId, setProjectId] = useState('');
+  // One that is there, or the list would show the first and the task go into the one that has gone.
+  const followUpIn = projects.find((project) => project.id === projectId)?.id ?? projects[0]?.id ?? '';
   const [title, setTitle] = useState('');
 
   const setPages = (next: string[]) => update('incident', incident.id, { pages: next });
@@ -428,10 +430,9 @@ function Links({ incident, disabled }: { incident: Incident; disabled: boolean }
                 className="flex flex-wrap items-end gap-2"
                 onSubmit={(event) => {
                   event.preventDefault();
-                  const chosen = projectId || projects[0].id;
                   if (!title.trim()) return;
                   const taskId = createTask({
-                    project_id: chosen,
+                    project_id: followUpIn,
                     title: title.trim(),
                     description: `${incident.identifier}: ${incident.summary}`,
                     assignees: [me],
@@ -441,7 +442,7 @@ function Links({ incident, disabled }: { incident: Incident; disabled: boolean }
                 }}
               >
                 <Label label={t('incident.followUpProject')}>
-                  <Select inputSize="sm" value={projectId || projects[0].id} onChange={(event) => setProjectId(event.target.value)}>
+                  <Select inputSize="sm" value={followUpIn} onChange={(event) => setProjectId(event.target.value)}>
                     {projects.map((project) => <option key={project.id} value={project.id}>{project.key} · {project.name}</option>)}
                   </Select>
                 </Label>
