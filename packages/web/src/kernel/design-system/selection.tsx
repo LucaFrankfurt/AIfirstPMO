@@ -15,7 +15,7 @@
  * for pages. Every action either bar takes is an ordinary local write, so a
  * bulk change made on a train lands in the outbox with everything else.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type React from 'react';
 
 export interface Selection {
@@ -148,11 +148,14 @@ export function useSelectionBar(selection: Selection, shown: boolean) {
     return () => document.removeEventListener('keydown', onKey);
   }, [shown]);
 
-  useEffect(() => {
+  // Before it is painted, so a message is never on it for a frame either.
+  useLayoutEffect(() => {
     const node = bar.current;
     if (!shown || !node) return undefined;
     const page = document.documentElement.style;
-    const watch = new ResizeObserver(() => page.setProperty('--selection-bar', `${Math.ceil(window.innerHeight - node.getBoundingClientRect().top)}px`));
+    const say = () => page.setProperty('--selection-bar', `${Math.ceil(window.innerHeight - node.getBoundingClientRect().top)}px`);
+    say();
+    const watch = new ResizeObserver(say);
     watch.observe(node);
     return () => { watch.disconnect(); page.removeProperty('--selection-bar'); };
   }, [shown]);

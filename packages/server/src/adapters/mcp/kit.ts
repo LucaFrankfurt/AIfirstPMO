@@ -702,7 +702,7 @@ export function vocabularyFor(workspaceId: string, userId?: string): Vocabulary 
   return {
     today: todayFor(userId),
     people: all<Row>(
-      `SELECT u.id, u.name FROM users u
+      `SELECT u.id, u.name, u.email FROM users u
          JOIN workspace_members m ON m.user_id = u.id
         WHERE m.workspace_id = ? AND m.deleted_at IS NULL AND u.deleted_at IS NULL`,
       workspaceId,

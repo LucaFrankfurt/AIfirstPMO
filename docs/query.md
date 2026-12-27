@@ -20,7 +20,7 @@ Press `c`, or the **+** button. Everything except the words is optional.
 | You type | It means |
 |---|---|
 | `!urgent` `!high` `!medium` `!low` — or `!1` … `!4` | Priority. `!1` is the urgent end, the way every tool that numbers them does it |
-| `@ada` `@"Ada Lovelace"` `@me` | Assignee. Repeatable |
+| `@ada` `@"Ada Lovelace"` `@ada@example.com` `@me` | Assignee. Repeatable |
 | `#WEB` `#"Public API"` | Project, by key or by name |
 | `*design` `*"needs research"` | Label. Repeatable |
 | `due:friday` `due:tomorrow` `due:2026-09-04` `due:+3d` | Due date |

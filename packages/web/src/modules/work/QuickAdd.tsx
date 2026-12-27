@@ -77,7 +77,7 @@ export function QuickAdd({ onClose, projectId: initialProject, cycleId }: { onCl
   const vocabulary = useMemo(() => ({
     today: today(),
     meId: me,
-    people: members.map((member) => ({ id: member.id, name: member.name })),
+    people: members.map((member) => ({ id: member.id, name: member.name, email: member.email })),
     projects: projects.map((row) => ({ id: row.id, key: row.key, name: row.name })),
     labels: labels.map((row) => ({ id: row.id, name: row.name })),
   }), [me, members, projects, labels]);
@@ -102,7 +102,7 @@ export function QuickAdd({ onClose, projectId: initialProject, cycleId }: { onCl
      */
     return parseQuickAdd(title, {
       ...vocabulary,
-      people: people.map((person) => ({ id: person.id, name: person.name })),
+      people: people.map((person) => ({ id: person.id, name: person.name, email: person.email })),
       labels: labels
         .filter((row) => !row.project_id || row.project_id === scope)
         .map((row) => ({ id: row.id, name: row.name })),
@@ -184,7 +184,8 @@ export function QuickAdd({ onClose, projectId: initialProject, cycleId }: { onCl
       const task = await api.applyTemplate(template.id, fromTemplate(goes, {
         title: parsed.title, description, labels: parsed.labels, assignees: effective.assignees, due: effective.due,
         priority: parsed.priority ?? (priority === 'none' ? undefined : priority),
-        stateId: column, cycleId, recurrence: parsed.recurrence,
+        // A cycle is of the project the sheet stands in, as the column is.
+        stateId: column, cycleId: goes === projectId ? cycleId : undefined, recurrence: parsed.recurrence,
       }));
       await pull();
       toast(t('tpl.used', { identifier: task.identifier }));

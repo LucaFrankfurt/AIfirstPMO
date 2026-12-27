@@ -28,7 +28,7 @@ import { PRIORITIES, type Priority } from '../../kernel/registry/types.ts';
 
 /** What the caller knows exists, so a token can be recognised or left alone. */
 export interface Vocabulary {
-  people?: { id: string; name: string }[];
+  people?: { id: string; name: string; email?: string | null }[];
   projects?: { id: string; key?: string | null; name: string }[];
   labels?: { id: string; name: string }[];
   /** `YYYY-MM-DD`. Passed in rather than read, so a test can pick a Wednesday. */
