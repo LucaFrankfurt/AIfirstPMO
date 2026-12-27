@@ -276,7 +276,9 @@ export function writeEntity(entity: EntityName, id: string, patch: Record<string
 
     const deleting = opts.op === 'delete';
     if (deleting && (opts.system || hlcGreater(opts.hlc, clocks.__deleted))) {
-      values.deleted_at = now;
+      // One that is in the trash already went there when it went: what a restore
+      // brings back with it is told by that date.
+      values.deleted_at = existing?.deleted_at ?? now;
       clocks.__deleted = opts.hlc;
     } else if (!deleting && existing?.deleted_at && (opts.system || hlcGreater(opts.hlc, clocks.__deleted))) {
       values.deleted_at = null; // an edit resurrects a row deleted concurrently elsewhere

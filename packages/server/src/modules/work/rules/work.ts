@@ -330,6 +330,10 @@ const CONTAINED = ENTITY_NAMES.filter(
  * deleted last week is before it. The one case it reads wrong is a row deleted
  * in the same millisecond as the project, which comes back with it — a
  * bounded, harmless mistake next to keeping a list of what was taken.
+ *
+ * And in the reverse of the order it went. What connects two tasks goes with
+ * the first of them and can only come back with the last, so that has to be the
+ * same one: its date is the one that is not later than the connection's.
  */
 function cascadeProject(project: Row, restoring: boolean, opts: WriteOpts): void {
   const write = (entity: EntityName, id: string) =>
@@ -338,7 +342,7 @@ function cascadeProject(project: Row, restoring: boolean, opts: WriteOpts): void
   for (const entity of CONTAINED) {
     const rows = restoring
       ? all<Row>(
-        `SELECT id FROM ${ENTITIES[entity].table} WHERE project_id = ? AND deleted_at >= ?`,
+        `SELECT id FROM ${ENTITIES[entity].table} WHERE project_id = ? AND deleted_at >= ? ORDER BY deleted_at DESC`,
         project.id, Number(project.deleted_at ?? 0),
       )
       : all<Row>(
@@ -364,7 +368,7 @@ function cascadeTask(task: Row, restoring: boolean, opts: WriteOpts): void {
     writeEntity(entity, String(id), {}, { ...opts, system: true, silent: true, ...(restoring ? {} : { op: 'delete' as const }) });
   const since = Number(task.deleted_at ?? 0);
   const pick = (table: string, where: string, ...params: unknown[]): Row[] => restoring
-    ? all<Row>(`SELECT id FROM ${table} r WHERE (${where}) AND r.deleted_at >= ?`, ...params, since)
+    ? all<Row>(`SELECT id FROM ${table} r WHERE (${where}) AND r.deleted_at >= ? ORDER BY r.deleted_at DESC`, ...params, since)
     : all<Row>(`SELECT id FROM ${table} r WHERE (${where}) AND r.deleted_at IS NULL`, ...params);
 
   for (const [entity, column] of TASK_PARTS) {
