@@ -194,6 +194,23 @@ export const EMPTY_SELECTION: Selection = {
 };
 
 /**
+ * The click a long press ends in, kept from whatever it lands on.
+ *
+ * Not from the row that was pressed alone, which is what this did: the first
+ * tick brings the boxes, the titles have less room and wrap, and the rows slide
+ * down under the finger — so it is lifted over another one, and the click that
+ * follows opened that task over the selection.
+ */
+function swallowClick(): void {
+  const over = new AbortController();
+  const once = { capture: true, signal: over.signal };
+  document.addEventListener('click', (event) => { event.preventDefault(); event.stopPropagation(); over.abort(); }, once);
+  // Some phones send none after a long hold, and the next one is somebody's own.
+  document.addEventListener('pointerdown', () => over.abort(), once);
+  document.addEventListener('pointerup', () => setTimeout(() => over.abort(), 400), once);
+}
+
+/**
  * Long press to start selecting, for the screens with no hover.
  *
  * Returns handlers for the row. Once something is selected the checkboxes are
@@ -202,7 +219,6 @@ export const EMPTY_SELECTION: Selection = {
  */
 export function useLongPressSelect(id: string, order: string[], selection: Selection) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const fired = useRef(false);
 
   const cancel = () => {
     if (timer.current) clearTimeout(timer.current);
@@ -214,9 +230,8 @@ export function useLongPressSelect(id: string, order: string[], selection: Selec
       // Mouse users have the checkbox on hover; holding a mouse button down
       // over a row is not a gesture anybody makes on purpose.
       if (event.pointerType === 'mouse') return;
-      fired.current = false;
       timer.current = setTimeout(() => {
-        fired.current = true;
+        swallowClick();
         selection.toggle(id, order);
         // A press that became a selection should feel like it did something.
         navigator.vibrate?.(12);
@@ -225,11 +240,5 @@ export function useLongPressSelect(id: string, order: string[], selection: Selec
     onPointerUp: cancel,
     onPointerCancel: cancel,
     onPointerMove: cancel,
-    /** True when the click that follows is the tail of a long press. */
-    swallowClick: () => {
-      if (!fired.current) return false;
-      fired.current = false;
-      return true;
-    },
   };
 }

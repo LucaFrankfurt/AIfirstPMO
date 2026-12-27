@@ -4028,11 +4028,23 @@ await step('a drawer on a phone opens into the menu, and a tap in it acts', asyn
   await m.locator(`button[aria-pressed][title="${LABELS.list}"]`).click();
   const row = m.locator('.task-row').first();
   await row.waitFor({ timeout: 6000 });
-  await row.dispatchEvent('pointerdown', { pointerType: 'touch', bubbles: true });
-  await m.waitForTimeout(600);
-  await row.dispatchEvent('pointerup', { pointerType: 'touch', bubbles: true });
+  // A finger held on a row, for real: the lift ends in a click, and another row
+  // is there by then. The boxes take room from the titles, which wrap, and the
+  // rows slide down; which ones wrap is up to their titles, so here it is the
+  // one above the finger.
+  const held = m.locator('.task-row + .task-row').first();
+  const above = await held.evaluate((node) => node.previousElementSibling.dataset.task);
+  const wraps = await m.addStyleTag({ content: `[data-task="${above}"]:has(.select-box:not(.idle)) { padding-bottom: 72px }` });
+  const box = await held.boundingBox();
+  const finger = await phone.newCDPSession(m);
+  await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] });
+  await m.waitForTimeout(700);
+  await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   const bar = m.locator('.selection-bar');
   await bar.waitFor({ timeout: 5000 });
+  await m.waitForTimeout(400);
+  if (await m.locator('.sheet').count()) throw new Error('the long press that starts a selection opened a task as well');
+  await wraps.evaluate((node) => node.remove());
   const nameless = await bar.locator('button').evaluateAll((buttons) => buttons
     .filter((button) => !(button.getAttribute('aria-label') || button.title || button.innerText.trim())).length);
   if (nameless) throw new Error(`${nameless} buttons on the selection bar have no name where their words are hidden`);

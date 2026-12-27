@@ -505,17 +505,14 @@ export function TaskRow({
   const reviewer = members.get(useOpenReview(task) ?? '')?.name;
   const looking = review ?? (reviewer && t('task.reviewBy', { name: reviewer }));
   const picked = !!selection?.has(task.id);
-  const { swallowClick, ...press } = useLongPressSelect(task.id, order ?? [task.id], selection ?? EMPTY_SELECTION);
+  const press = useLongPressSelect(task.id, order ?? [task.id], selection ?? EMPTY_SELECTION);
 
   return (
     <div
       className={`task-row${done ? ' done' : ''}${picked ? ' selected' : ''}${open === task.id ? ' opened' : ''}`}
       data-task={task.id}
       {...(selection ? press : {})}
-      onClick={() => {
-        if (selection && swallowClick()) return;
-        onOpen(task);
-      }}
+      onClick={() => onOpen(task)}
     >
       {selection && <SelectBox id={task.id} order={order ?? [task.id]} selection={selection} label={t('select.selectRow')} />}
       {canWrite ? (
