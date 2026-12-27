@@ -287,6 +287,7 @@ export function ProjectNew() {
               <option value="public">{t('project.visibilityPublic')}</option>
               <option value="private">{t('project.visibilityPrivate')}</option>
             </Select>
+            {form.visibility === 'private' && <span className="text-label text-muted">{t('people.startAlone')}</span>}
           </div>
           {/* `type="submit"` is not decoration: `Button` defaults to
               `type="button"`, which is right everywhere except inside a form,

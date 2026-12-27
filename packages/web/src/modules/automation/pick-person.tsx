@@ -8,7 +8,8 @@
  */
 import { useMemo, useState } from 'react';
 import { matchesTerms, parseTerms } from '@kolibri/shared';
-import { useMe, useMembers } from '../../kernel/identity/session';
+import { useProjectPeople } from '../../kernel/identity/project-people';
+import { useMe } from '../../kernel/identity/session';
 import { useT } from '../../kernel/i18n/i18n';
 import { cn } from '../../kernel/design-system/cn';
 import { Avatar } from '../../kernel/design-system/ui/avatar';
@@ -22,8 +23,10 @@ const AROUND = 9;
 /** `max-h-52`. */
 const MOST = 208;
 
-export function PickPerson({ id, label, first, value, onChange, onTyped, onEnter }: {
+export function PickPerson({ id, label, first, projects, value, onChange, onTyped, onEnter }: {
   id: string; label: string; first: boolean; value: string; onChange: (id: string) => void;
+  /** The projects of the tasks it is pressed on: whoever is named has to be able to open them. */
+  projects: string[];
   /** Said as somebody types, because a name typed and not taken is an answer too, to whoever submits. */
   onTyped: (typed: Typed) => void;
   /** Enter on a name: chosen, and on to whatever comes next. */
@@ -31,7 +34,7 @@ export function PickPerson({ id, label, first, value, onChange, onTyped, onEnter
 }) {
   const t = useT();
   const me = useMe();
-  const members = useMembers();
+  const { people: members, invite } = useProjectPeople(projects);
   const [query, setQuery] = useState('');
   // Oneself first: "who takes it" is answered with "I do" more often than with any other name.
   const found = (text: string) => {
@@ -80,6 +83,15 @@ export function PickPerson({ id, label, first, value, onChange, onTyped, onEnter
         ))}
         {!people.length && <div className="px-2 py-2 text-label text-muted">{t('common.nothingHere')}</div>}
       </div>
+      {/* After the list and not in it: it is no answer to the question. */}
+      {invite.map((row) => (
+        <button
+          type="button" key={row.id} onClick={row.onSelect}
+          className="flex h-9 w-full cursor-pointer items-center gap-2 border-t border-line px-3 text-start text-body text-soft hover:bg-hover"
+        >
+          {row.icon} {row.label}
+        </button>
+      ))}
     </div>
   );
 }

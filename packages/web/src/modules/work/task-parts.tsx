@@ -17,6 +17,7 @@ import { useChangeTasks } from './use-gate';
 import { dueClass, dueWord, shiftDay, shortDate, today } from '../../kernel/design-system/format';
 import { useOpenedTask } from '../../kernel/design-system/navigation';
 import { priorityKey, useI18n, useT, type Translate } from '../../kernel/i18n/i18n';
+import { useProjectPeople } from '../../kernel/identity/project-people';
 import { useCanWrite, useMemberMap, useMembers, useSession } from '../../kernel/identity/session';
 import { EMPTY_SELECTION, SelectBox, useLongPressSelect, type Selection } from '../../kernel/design-system/selection';
 import { cn } from '../../kernel/design-system/cn';
@@ -207,16 +208,20 @@ export function PriorityPicker({ task, compact }: { task: Task; compact?: boolea
 export function AssigneePicker({ task, compact }: { task: Task; compact?: boolean }) {
   const t = useT();
   const members = useMembers();
+  const { people: here, invite } = useProjectPeople(task.project_id);
   const assigned = new Set(task.assignees ?? []);
-  const items: MenuItem[] = members.map((user) => ({
+  // Whoever has the task and has since left the project stays in the list, or nobody could take them off it.
+  const outside = members.filter((user) => assigned.has(user.id) && !here.includes(user));
+  const items: MenuItem[] = [...[...here, ...outside].map((user) => ({
     id: user.id,
     label: user.name,
+    hint: outside.includes(user) ? t('people.notIn') : undefined,
     selected: assigned.has(user.id),
     icon: <Avatar user={user} size={20} />,
     onSelect: () => toggleAssignee(task, user.id),
     // Two people on a task is one visit to the list, not two.
     keepOpen: true,
-  }));
+  })), ...invite];
   const people = (task.assignees ?? []).map((id) => members.find((m) => m.id === id)).filter(Boolean) as any[];
   return (
     <MenuButton items={items} search variant="ghost" size={compact ? 'iconSm' : 'sm'} title={t('task.assignees')}>

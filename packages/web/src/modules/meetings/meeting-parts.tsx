@@ -36,6 +36,7 @@ import { exactTime, longDate, clockTime } from '../../kernel/design-system/forma
 import { useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { create, createTask, remove, update } from '../../kernel/sync/mutations';
 import { byId, list, useQuery, useRow } from '../../kernel/sync/store';
+import { useProjectPeople } from '../../kernel/identity/project-people';
 import { useCanWrite, useFeature, useMe, useMemberMap, useSession } from '../../kernel/identity/session';
 import { useCollaborativeText, type CollabTarget } from '../pages/collab';
 import { setTyping, useTypists } from '../chat/presence';
@@ -440,7 +441,7 @@ function PointTasks({ item, canWrite }: { item: AgendaItem; canWrite: boolean })
   const t = useT();
   const me = useMe();
   const toast = useToast();
-  const members = useMeetingPeople();
+  const everybody = useMeetingPeople();
   const projects = useTaggableProjects();
   const tasks = useQuery(() => list('task', (task) => task.agenda_item_id === item.id && !task.deleted_at), [item.id]);
   const [open, setOpen] = useState(false);
@@ -449,6 +450,10 @@ function PointTasks({ item, canWrite }: { item: AgendaItem; canWrite: boolean })
   const [assignee, setAssignee] = useState('');
 
   const chosenProject = projectId || item.projects.find((id) => projects.some((project) => project.id === id)) || projects[0]?.id || '';
+  const { people } = useProjectPeople(chosenProject);
+  const members = everybody.filter((user) => people.includes(user));
+  // Whoever was chosen for another project and cannot open this one is not given its task.
+  const owner = members.some((user) => user.id === assignee) ? assignee : '';
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -482,7 +487,7 @@ function PointTasks({ item, canWrite }: { item: AgendaItem; canWrite: boolean })
             createTask({
               project_id: chosenProject,
               title: title.trim() || item.title,
-              assignees: assignee ? [assignee] : [],
+              assignees: owner ? [owner] : [],
               agenda_item_id: item.id,
             }, me);
             toast(t('meeting.taskCreated', { title: title.trim() || item.title }));
@@ -500,7 +505,7 @@ function PointTasks({ item, canWrite }: { item: AgendaItem; canWrite: boolean })
             </Select>
           </Label>
           <Label label={t('meeting.taskAssignee')}>
-            <Select inputSize="sm" value={assignee} onChange={(event) => setAssignee(event.target.value)}>
+            <Select inputSize="sm" value={owner} onChange={(event) => setAssignee(event.target.value)}>
               <option value="">{t('meeting.nobody')}</option>
               {members.map((user) => <option key={user.id} value={user.id}>{user.name ?? user.email}</option>)}
             </Select>

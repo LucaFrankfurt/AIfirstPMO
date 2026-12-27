@@ -5,11 +5,11 @@ import {
 } from '@kolibri/shared';
 import { isPackaged } from '../../kernel/sync/server';
 import { list, useQuery } from '../../kernel/sync/store';
-import { useMembers } from '../../kernel/identity/session';
+import { useProjectPeople } from '../../kernel/identity/project-people';
 import { groupKey, roleKey, useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { Icon } from '../../kernel/design-system/ui/icon';
 import { Chip } from '../../kernel/design-system/ui/chip';
-import { MenuButton, type MenuEntry } from '../../kernel/design-system/ui/menu-button';
+import { MenuButton, type MenuEntry, type MenuItem } from '../../kernel/design-system/ui/menu-button';
 import { StateDot } from '../../kernel/design-system/ui/marks';
 import { Input, Textarea } from '../../kernel/design-system/ui/field';
 import { columnsFor, labelsFor, namesOf } from './mirror';
@@ -90,7 +90,7 @@ export const nobodyDid = (when: RuleWhen): boolean => !!triggerSpec(when.on)?.cl
 const KINDS = ['responsible', 'assignees', 'reviewer', 'lead', 'actor', 'creator'] as const;
 const ROLES: WorkspaceRole[] = ['owner', 'admin', 'member'];
 
-export function People({ who, onChange, when, label, clock }: {
+export function People({ who, onChange, when, label, clock, projectId }: {
   who: Recipient[];
   onChange: (who: Recipient[]) => void;
   when: RuleWhen;
@@ -98,9 +98,11 @@ export function People({ who, onChange, when, label, clock }: {
   label: string;
   /** A clock has nobody who set it off. */
   clock?: boolean;
+  /** Where the work is that they are for: in a private project nobody else could be given it or told. */
+  projectId: string | null;
 }) {
   const t = useT();
-  const members = useMembers();
+  const { people: members, invite } = useProjectPeople(projectId);
   const teams = useQuery(() => list('team', (row) => !row.archived), []);
   const names = namesOf();
   const asked = when.on === 'button' ? (when.ask ?? []).filter((question) => question.kind === 'person') : [];
@@ -122,7 +124,7 @@ export function People({ who, onChange, when, label, clock }: {
     })),
     {
       id: 'people', label: t('rule.who.people'), search: members.length > 8,
-      items: members.map((member) => ({ id: member.id, label: member.name, onSelect: () => add({ kind: 'user', ref: member.id }) })),
+      items: [...members.map((member) => ({ id: member.id, label: member.name, onSelect: () => add({ kind: 'user', ref: member.id }) })), ...invite],
     },
     ...(teams.length ? [{
       id: 'teams', label: t('rule.who.teams'), search: teams.length > 8,
@@ -208,13 +210,15 @@ export function Labels({ projectId, ids, onChange, label, none }: {
 }
 
 /** Any number of things from a list, by name. */
-export function Things({ ids, options, onChange, label, missing }: {
+export function Things({ ids, options, onChange, label, missing, more = [] }: {
   ids: string[];
   options: { id: string; label: string }[];
   onChange: (ids: string[]) => void;
   label: string;
   /** What to call one that is not in the list: deleted, or another project's. */
   missing: string | ((id: string) => string);
+  /** Rows after the last one that are not things to choose. */
+  more?: MenuItem[];
 }) {
   return (
     <span className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
@@ -223,10 +227,10 @@ export function Things({ ids, options, onChange, label, missing }: {
       ))}
       <MenuButton
         size="sm" label={label} search={options.length > 8}
-        items={options.map((option) => ({
+        items={[...options.map((option) => ({
           id: option.id || 'none', label: option.label, selected: ids.includes(option.id), keepOpen: true,
           onSelect: () => onChange(ids.includes(option.id) ? ids.filter((one) => one !== option.id) : [...ids, option.id]),
-        }))}
+        })), ...more]}
       >
         <Icon name="plus" size={13} /> {!ids.length && <span>{label}</span>}
       </MenuButton>

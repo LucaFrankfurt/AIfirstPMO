@@ -11,11 +11,12 @@ import { Icon } from '../../kernel/design-system/ui/icon';
 import { MenuButton, type MenuEntry, type MenuItem } from '../../kernel/design-system/ui/menu-button';
 import { Sheet } from '../../kernel/design-system/ui/sheet';
 import { useToast } from '../../kernel/design-system/ui/toast';
-import { useCanWrite, useMe, useMemberMap, useMembers, useSession } from '../../kernel/identity/session';
+import { useProjectPeople } from '../../kernel/identity/project-people';
+import { useCanWrite, useMe, useMemberMap, useSession } from '../../kernel/identity/session';
 import { useI18n, useT } from '../../kernel/i18n/i18n';
 import { update } from '../../kernel/sync/mutations';
 import { useQuery } from '../../kernel/sync/store';
-import { answersFor, askable, inReview, reviewsFor, sendBack, useOpenReview, waitingSince } from './review';
+import { answersFor, inReview, reviewsFor, sendBack, useOpenReview, waitingSince } from './review';
 import { gate, gateSentence } from '../planning/needs';
 import { TaskRow } from './task-parts';
 import { useChangeTasks } from './use-gate';
@@ -23,14 +24,14 @@ import { useChangeTasks } from './use-gate';
 /** The people who can be asked, as rows of a menu. */
 function useReviewerItems(projectId: string, chosen: string | null | undefined, choose: (id: string | null) => void): MenuItem[] {
   const t = useT();
-  const members = useMembers();
-  const people = useQuery(() => askable(members, [projectId]), [members, projectId]);
+  const { people, invite } = useProjectPeople(projectId);
   return [
     { id: 'nobody', label: t('common.nobody'), selected: !chosen, onSelect: () => choose(null) },
     ...people.map((person) => ({
       id: person.id, label: person.name, icon: <Avatar user={person} size={20} />,
       selected: person.id === chosen, onSelect: () => choose(person.id),
     })),
+    ...invite,
   ];
 }
 

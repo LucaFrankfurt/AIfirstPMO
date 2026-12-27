@@ -23,6 +23,8 @@ export interface SearchableItem {
   id: string;
   label: unknown;
   hint?: string;
+  /** Not looked for: there whatever is typed. */
+  always?: boolean;
 }
 
 export interface SearchableGroup<I> {
@@ -58,11 +60,12 @@ export function menuMatches<I extends SearchableItem>(
   const out: Entry<I>[] = [];
   for (const entry of entries) {
     if (!isGroup(entry)) {
-      if (matchesTerms(words(entry), terms)) out.push(entry);
+      if (entry.always || matchesTerms(words(entry), terms)) out.push(entry);
       continue;
     }
     for (const item of entry.items) {
-      if (matchesTerms(words(item, entry.label), terms)) out.push(from(item, entry));
+      if (item.always) out.push(item);
+      else if (matchesTerms(words(item, entry.label), terms)) out.push(from(item, entry));
     }
   }
   return out;

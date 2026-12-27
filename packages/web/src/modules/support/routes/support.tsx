@@ -31,7 +31,8 @@ import { Chip } from '../../../kernel/design-system/ui/chip';
 import { Input, Select } from '../../../kernel/design-system/ui/field';
 import { navItem } from '../../../kernel/design-system/ui/nav';
 import { useI18n, useT } from '../../../kernel/i18n/i18n';
-import { useCanWrite, useFeature, useMe, useMemberMap, useMembers, usePeople, useSession } from '../../../kernel/identity/session';
+import { useProjectPeople } from '../../../kernel/identity/project-people';
+import { useCanWrite, useFeature, useMe, useMemberMap, usePeople, useSession } from '../../../kernel/identity/session';
 import { api } from '../../../kernel/sync/api';
 import { now } from '../../../kernel/sync/clock';
 import { create, update } from '../../../kernel/sync/mutations';
@@ -217,7 +218,6 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
   const members = useMemberMap();
   // Whoever answered, and not only who is still in the workspace.
   const known = usePeople();
-  const everybody = useMembers();
   /*
    * Whom the conversation may be given to: everybody who can see its project.
    * The server refuses anybody else — an assignee who cannot see it was a
@@ -225,12 +225,7 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
    * names that silently bounce. A private project's members are synced to
    * whoever can see it, which the person looking at this conversation can.
    */
-  const project = useQuery(() => byId('project', conversation.project_id), [conversation.project_id]);
-  const insiders = useQuery(
-    () => new Set(list('projectMember', (row) => row.project_id === conversation.project_id).map((row) => row.user_id)),
-    [conversation.project_id],
-  );
-  const people = project?.visibility === 'private' ? everybody.filter((person) => insiders.has(person.id)) : everybody;
+  const { people, invite } = useProjectPeople(conversation.project_id);
   const [typing, setTyping] = useState(false);
   const [attached, setAttached] = useState<ConversationFile[]>([]);
   // Held here rather than in the box, so a suggested reply can be put in it.
@@ -414,6 +409,7 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
                   icon: <Avatar user={person} size={16} />,
                   onSelect: () => update('conversation', conversation.id, { assignee_id: person.id }),
                 })),
+                ...invite,
               ]}
             >
               {assignee ? <Avatar user={assignee} size={18} /> : <Icon name="users" size={14} />}

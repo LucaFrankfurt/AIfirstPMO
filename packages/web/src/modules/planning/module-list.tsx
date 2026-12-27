@@ -14,6 +14,7 @@ import { shortDate } from '../../kernel/design-system/format';
 import { create, remove, update } from '../../kernel/sync/mutations';
 import { useSaveChanges } from '../../kernel/design-system/row-form';
 import { byId, list, useQuery, useRow } from '../../kernel/sync/store';
+import { useProjectPeople } from '../../kernel/identity/project-people';
 import { useCanWrite, useMembers } from '../../kernel/identity/session';
 import { useT } from '../../kernel/i18n/i18n';
 import { Button } from '../../kernel/design-system/ui/button';
@@ -29,6 +30,7 @@ export function Modules({ projectId, Editor, heading }: {
 }) {
   const t = useT();
   const members = useMembers();
+  const { people, invite } = useProjectPeople(projectId);
   // This project's own, plus the ones it shares — the same rule, and the same
   // function, the Cycles tab beside it follows.
   const modules = useQuery(() => list('module', (m) => coversProject(m, projectId)), [projectId]);
@@ -81,10 +83,10 @@ export function Modules({ projectId, Editor, heading }: {
                     label={t('common.moreActions')}
                     items={[
                       { id: 'edit', label: t('action.edit'), onSelect: () => setEditing(module.id) },
-                      ...members.map((member) => ({
-                        id: member.id, section: t('project.lead'), label: member.name,
+                      ...[...people.map((member) => ({
+                        id: member.id, label: member.name,
                         onSelect: () => update('module', module.id, { lead_id: member.id }),
-                      })),
+                      })), ...invite].map((row) => ({ ...row, section: t('project.lead') })),
                       { id: 'delete', section: t('module.danger'), label: t('module.delete'), danger: true, onSelect: async () => {
                         if (await confirm(t(module.project_id ? 'module.deleteConfirm' : 'module.deleteSharedConfirm', { name: module.name }))) remove('module', module.id);
                       } },

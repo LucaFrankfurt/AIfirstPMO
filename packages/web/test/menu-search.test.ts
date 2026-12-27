@@ -59,6 +59,14 @@ describe('what a query leaves', () => {
     assert.deepEqual(ids(find('arch')), ['archive']);
   });
 
+  it('leaves the row that is always there, last, also out of a drawer', () => {
+    const more: SearchableItem = { id: 'invite', label: 'Invite somebody…', always: true };
+    const people: Entry<SearchableItem>[] = [row('ada', 'Ada'), { id: 'team', label: 'Team', items: [row('lin', 'Lin'), more] }];
+    assert.deepEqual(ids(menuMatches(people, parseTerms('lin'))), ['lin', 'invite']);
+    assert.deepEqual(ids(menuMatches(people, parseTerms('grace'))), ['invite'], 'which is when it is needed');
+    assert.deepEqual(exactFirst(menuMatches(people, parseTerms('invite')), 'invite').map((one) => one.id), ['invite']);
+  });
+
   /**
    * Eight projects each seeded a label called "Bug". The name alone names
    * nothing, so the drawer's own word is searched too — which is what makes

@@ -5,6 +5,7 @@ import { createTask, defaultStateId } from '../../kernel/sync/mutations';
 import { api } from '../../kernel/sync/api';
 import { pull } from '../../kernel/sync/sync';
 import { priorityKey, useI18n } from '../../kernel/i18n/i18n';
+import { useProjectPeople } from '../../kernel/identity/project-people';
 import { useMe, useMembers, useSession } from '../../kernel/identity/session';
 import { MarkdownEditor } from '../pages/Markdown';
 import { gateNew, gateSentence } from '../planning/needs';
@@ -77,16 +78,20 @@ export function QuickAdd({ onClose, projectId: initialProject, cycleId }: { onCl
    * `!high` visible in the box, which is why the token wins — the alternative
    * is a form that disagrees with the words next to it.
    */
+  const vocabulary = useMemo(() => ({
+    today: today(),
+    meId: me,
+    people: members.map((member) => ({ id: member.id, name: member.name })),
+    projects: projects.map((row) => ({ id: row.id, key: row.key, name: row.name })),
+    labels: labels.map((row) => ({ id: row.id, name: row.name })),
+  }), [me, members, projects, labels]);
+  const spoken = useMemo(() => parseQuickAdd(title, vocabulary), [title, vocabulary]);
+  const scope = spoken.projectId ?? projectId;
+  const { people, invite } = useProjectPeople(scope);
   const parsed = useMemo(() => {
-    const vocabulary = {
-      today: today(),
-      meId: me,
-      people: members.map((member) => ({ id: member.id, name: member.name })),
-      projects: projects.map((row) => ({ id: row.id, key: row.key, name: row.name })),
-      labels: labels.map((row) => ({ id: row.id, name: row.name })),
-    };
     /*
-     * Twice, and the second time with the labels narrowed to one project.
+     * Twice, and the second time with the labels narrowed to one project, and
+     * the people to those who can open it.
      *
      * A label belongs to a project, so a workspace with three projects has
      * three rows called `bug` — and the parser drops a token that matches more
@@ -99,19 +104,23 @@ export function QuickAdd({ onClose, projectId: initialProject, cycleId }: { onCl
      * first pass is only there to find `#KEY`. Both passes are pure and run on
      * a string somebody is still typing, so this costs nothing worth counting.
      */
-    const scope = parseQuickAdd(title, vocabulary).projectId ?? projectId;
     return parseQuickAdd(title, {
       ...vocabulary,
+      people: people.map((person) => ({ id: person.id, name: person.name })),
       labels: labels
         .filter((row) => !row.project_id || row.project_id === scope)
         .map((row) => ({ id: row.id, name: row.name })),
     });
-  }, [title, me, members, projects, labels, projectId]);
+  }, [title, vocabulary, people, labels, scope]);
+  // Named in the line, or chosen before the project was another one: said rather than dropped.
+  const mayHaveIt = new Set(people.map((person) => person.id));
+  const chosen = assignees.filter((id) => mayHaveIt.has(id));
+  const outside = [...new Set([...spoken.assignees, ...assignees])].filter((id) => !mayHaveIt.has(id));
 
   const effective = {
     projectId: parsed.projectId ?? projectId,
     priority: parsed.priority ?? priority,
-    assignees: parsed.assignees.length ? parsed.assignees : assignees,
+    assignees: parsed.assignees.length ? parsed.assignees : chosen,
     due: parsed.dueDate ?? due,
   };
   const project = projects.find((p) => p.id === effective.projectId);
@@ -161,14 +170,14 @@ export function QuickAdd({ onClose, projectId: initialProject, cycleId }: { onCl
     onSelect: () => setProjectId(p.id),
   }));
 
-  const memberItems: MenuItem[] = members.map((member) => ({
+  const memberItems: MenuItem[] = [...people.map((member) => ({
     id: member.id,
     label: member.name,
     selected: assignees.includes(member.id),
     icon: <Avatar user={member} size={20} />,
     onSelect: () => setAssignees((current) => (current.includes(member.id) ? current.filter((id) => id !== member.id) : [...current, member.id])),
     keepOpen: true,
-  }));
+  })), ...invite];
 
   return (
     <Sheet
@@ -220,6 +229,16 @@ export function QuickAdd({ onClose, projectId: initialProject, cycleId }: { onCl
           )}
           {!parsed.found.length && title.trim().length > 2 && (
             <p className="mb-2.5 text-label text-muted font-mono truncate">{QUICK_ADD_SYNTAX}</p>
+          )}
+
+          {outside.length > 0 && project && (
+            <p role="status" className="mb-2.5 flex flex-wrap items-center gap-1.5 text-label text-soft">
+              {t('people.cannotHave', {
+                count: outside.length, project: project.name,
+                names: new Intl.ListFormat(locale, { type: 'conjunction' }).format(outside.map((id) => members.find((member) => member.id === id)?.name ?? t('common.someone'))),
+              })}
+              {invite.map((row) => <Button key={row.id} size="sm" onClick={row.onSelect}>{t('people.invite')}</Button>)}
+            </p>
           )}
 
           <div className="flex items-center flex-wrap gap-1.5 mb-2.5">
@@ -285,7 +304,7 @@ export function QuickAdd({ onClose, projectId: initialProject, cycleId }: { onCl
                 onSelect: async () => {
                   setApplying(true);
                   try {
-                    const task = await api.applyTemplate(template.id, { project_id: projectId, assignees });
+                    const task = await api.applyTemplate(template.id, { project_id: projectId, assignees: chosen });
                     await pull();
                     toast(t('tpl.used', { identifier: task.identifier }));
                     onClose();

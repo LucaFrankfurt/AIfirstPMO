@@ -47,6 +47,8 @@ export interface MenuItem {
    * that would have taken the second was gone.
    */
   keepOpen?: boolean;
+  /** There whatever is typed: the way on for somebody who does not find the name they are looking for. */
+  always?: boolean;
 }
 
 /**
@@ -319,7 +321,7 @@ function DrawerRows({ group, box, opened, onBack }: {
   const terms = useMemo(() => parseTerms(query), [query]);
   const rows = useMemo(
     () => (terms.length
-      ? exactFirst(group.items.filter((item) => matchesTerms(`${typeof item.label === 'string' ? item.label : ''} ${item.hint ?? ''}`, terms)), query)
+      ? exactFirst(group.items.filter((item) => item.always || matchesTerms(`${typeof item.label === 'string' ? item.label : ''} ${item.hint ?? ''}`, terms)), query)
       : group.items),
     [group.items, terms, query],
   );

@@ -12,6 +12,7 @@ import {
   type Automation, type Filters, type Label, type NameOf, type PlanContext, type Project, type ProjectVocabulary, type Recipient, type RefKind,
   type RuleDefinition, type RuleFacts, type Scoped, type State, type StateGroup, type Task,
 } from '@kolibri/shared';
+import { closedOf, peopleOf } from '../../kernel/identity/who-is-in';
 import { byId, list, tables } from '../../kernel/sync/store';
 import { byOrder, followsParent } from '../../kernel/sync/mutations';
 import { today } from '../../kernel/design-system/format';
@@ -175,9 +176,7 @@ export function holds(rule: Automation, definition: RuleDefinition, task: Task):
 /** Whether somebody here may open this project, as far as a device knows: a member of the workspace, and in a private project one of its own. */
 function insiders(projectId: string): (userId: string) => boolean {
   const members = new Set(list('member').map((row) => row.user_id));
-  const inside = byId('project', projectId)?.visibility === 'private'
-    ? new Set(list('projectMember', (row) => row.project_id === projectId).map((row) => row.user_id))
-    : null;
+  const inside = closedOf([projectId]).length ? peopleOf(projectId) : null;
   return (userId) => members.has(userId) && (!inside || inside.has(userId));
 }
 

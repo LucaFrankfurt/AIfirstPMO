@@ -109,13 +109,13 @@ function StepDetails({ id, step, when, conditions, projectId, to, onChange }: {
           <Select className="w-auto" aria-label={t('rule.assignHow')} value={step.how} onChange={(event) => onChange({ ...step, how: event.target.value as typeof step.how })}>
             {ASSIGN_HOW.map((how) => <option key={how} value={how}>{t(`rule.how.${how}` as TranslationKey)}</option>)}
           </Select>
-          <People who={step.who} when={when} clock={clock} label={t('rule.pickPeople')} onChange={(who) => onChange({ ...step, who })} />
+          <People who={step.who} projectId={projectId} when={when} clock={clock} label={t('rule.pickPeople')} onChange={(who) => onChange({ ...step, who })} />
         </div>
       );
     case 'review':
       return (
         <>
-          <div className="rule-line"><People who={step.who} when={when} clock={clock} label={t('rule.pickPeople')} onChange={(who) => onChange({ ...step, who })} /></div>
+          <div className="rule-line"><People who={step.who} projectId={projectId} when={when} clock={clock} label={t('rule.pickPeople')} onChange={(who) => onChange({ ...step, who })} /></div>
           <p className="mb-0 mt-1 text-label text-muted">{t('rule.reviewHint')}</p>
         </>
       );
@@ -163,7 +163,7 @@ function StepDetails({ id, step, when, conditions, projectId, to, onChange }: {
     case 'tell':
       return (
         <>
-          <div className="rule-line"><People who={step.who} when={when} clock={clock} label={t('rule.pickPeople')} onChange={(who) => onChange({ ...step, who })} /></div>
+          <div className="rule-line"><People who={step.who} projectId={projectId} when={when} clock={clock} label={t('rule.pickPeople')} onChange={(who) => onChange({ ...step, who })} /></div>
           <TextWithNames id={id} label={t('rule.message')} value={step.text} when={when} onChange={(text) => onChange({ ...step, text })} />
         </>
       );
@@ -315,7 +315,7 @@ function File({ step, when, clock, projectId, onChange }: {
           {templates.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
         </Select>
         <span className="text-label text-soft">{t('rule.forWhom')}</span>
-        <People who={step.who} when={when} clock={clock} label={t('rule.pickPeople')} onChange={(who) => onChange({ ...step, who })} />
+        <People who={step.who} projectId={projectId} when={when} clock={clock} label={t('rule.pickPeople')} onChange={(who) => onChange({ ...step, who })} />
       </div>
       <div className="rule-line">
         <label className={checkRow}>
@@ -345,7 +345,7 @@ function NewTask({ id, step, when, clock, projectId, onChange }: {
           {projects.filter((project) => project.id !== projectId).map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
         </Select>
         <span className="text-label text-soft">{t('rule.forWhom')}</span>
-        <People who={step.who ?? []} when={when} clock={clock} label={t('rule.nobodyYet')} onChange={(who) => onChange({ ...step, who: who.length ? who : undefined })} />
+        <People who={step.who ?? []} projectId={step.project ?? projectId} when={when} clock={clock} label={t('rule.nobodyYet')} onChange={(who) => onChange({ ...step, who: who.length ? who : undefined })} />
       </div>
       <TextWithNames id={`${id}-title`} label={t('rule.taskTitle')} rows={1} value={step.title} when={when} onChange={(title) => onChange({ ...step, title })} />
       <TextWithNames id={`${id}-body`} label={t('rule.taskBody')} value={step.body ?? ''} when={when} onChange={(body) => onChange({ ...step, body: body || undefined })} />

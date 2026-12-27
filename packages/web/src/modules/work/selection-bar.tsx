@@ -11,9 +11,9 @@ import { priorityKey, useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { remove, restore } from '../../kernel/sync/mutations';
 import { useChangeTasks } from './use-gate';
 import { byId, list, together, useQuery } from '../../kernel/sync/store';
-import { useCanWrite, useMembers, useSession } from '../../kernel/identity/session';
+import { useProjectPeople } from '../../kernel/identity/project-people';
+import { useCanWrite, useSession } from '../../kernel/identity/session';
 import { useSelectionBar, type Selection } from '../../kernel/design-system/selection';
-import { askable } from './review';
 import { choicesFor, columnsOf, namesakes, type Choice } from './choices';
 import { useCycles, useLabels, useRefile, useStates } from './task-parts';
 import { TaskExtras } from './task-extras';
@@ -36,7 +36,6 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
   const t = useT();
   const toast = useToast();
   const { confirm, dialog } = useConfirm();
-  const members = useMembers();
   const { workspaceId, role } = useSession();
   const refile = useRefile();
   const change = useChangeTasks();
@@ -81,8 +80,7 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
   );
 
   // Whoever can open all of it: one person, however many projects.
-  const inProjects = [...projectIds].sort().join();
-  const reviewers = useQuery(() => askable(members, inProjects ? inProjects.split(',') : []), [members, inProjects]);
+  const { people, invite } = useProjectPeople(projectIds);
 
   if (!selected.length) return null;
 
@@ -162,7 +160,7 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
    */
   const peopleItems = (
     way: string, holds: (task: Task, id: string) => boolean, after: (task: Task, id: string) => string[],
-  ): MenuItem[] => members.map((member) => ({
+  ): MenuItem[] => people.map((member) => ({
     // Told apart, because a search lays both drawers out in one list.
     id: `${way}-${member.id}`,
     label: member.name,
@@ -175,18 +173,18 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
       id: 'add',
       label: t('select.addAssignee'),
       icon: <Icon name="plus" size={14} />,
-      search: members.length > 8,
-      items: peopleItems(
+      search: people.length > 8,
+      items: [...peopleItems(
         'add',
         (task, id) => (task.assignees ?? []).includes(id),
         (task, id) => [...new Set([...(task.assignees ?? []), id])],
-      ),
+      ), ...invite],
     },
     {
       id: 'replace',
       label: t('select.replaceAssignees'),
       icon: <Icon name="users" size={14} />,
-      search: members.length > 8,
+      search: people.length > 8,
       items: peopleItems(
         'replace',
         (task, id) => task.assignees?.length === 1 && task.assignees[0] === id,
@@ -272,7 +270,7 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
         <MenuButton variant="secondary" size="sm" label={t('task.priority')} items={priorityItems}>
           <Icon name="bolt" size={14} /> <span className="hide-sm">{t('task.priority')}</span>
         </MenuButton>
-        <MenuButton variant="secondary" size="sm" label={t('task.assignees')} items={assigneeItems} search={members.length > 8}>
+        <MenuButton variant="secondary" size="sm" label={t('task.assignees')} items={assigneeItems} search={people.length > 8}>
           <Icon name="users" size={14} /> <span className="hide-sm">{t('task.assignees')}</span>
         </MenuButton>
         {targets.length > 0 && (
@@ -299,9 +297,9 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
               id: 'ask-review',
               label: t('task.askReview'),
               icon: <Icon name="eye" size={14} />,
-              search: reviewers.length > 8,
+              search: people.length > 8,
               items: [
-                ...reviewers.map((member) => ({
+                ...people.map((member) => ({
                   id: `review-${member.id}`,
                   label: member.name,
                   icon: <Avatar user={member} size={18} />,
@@ -313,6 +311,7 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
                   selected: all((task) => !task.reviewer_id),
                   onSelect: () => applyToAll({ reviewer_id: null }),
                 },
+                ...invite,
               ],
             },
             {

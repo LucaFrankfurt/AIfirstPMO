@@ -9,7 +9,7 @@
  * Apart from the components so a test can read it; the runner does not load JSX.
  */
 import {
-  approvedInto, isReviewColumn, mayEnter, SENT_BACK, sentBackInto, waitsForReview, type State, type Task, type User,
+  approvedInto, isReviewColumn, mayEnter, SENT_BACK, sentBackInto, waitsForReview, type State, type Task,
 } from '@kolibri/shared';
 import { comment, unsay, updateTasks } from '../../kernel/sync/mutations';
 import { byId, list, useQuery } from '../../kernel/sync/store';
@@ -55,18 +55,6 @@ export function reviewsFor(me: string, workspaceId: string): { task: Task; since
     .filter((task) => task.workspace_id === workspaceId)
     .map((task) => ({ task, since: waitingSince(task, me) }))
     .sort((a, b) => a.since - b.since);
-}
-
-/**
- * Whom one can ask: everybody who can open every one of these projects.
- *
- * The server refuses the others, and a change made offline would come back
- * refused an hour later. So they are not offered.
- */
-export function askable(people: User[], projectIds: Iterable<string>): User[] {
-  const closed = [...projectIds].filter((id) => byId('project', id)?.visibility === 'private')
-    .map((id) => new Set(list('projectMember', (row) => row.project_id === id).map((row) => row.user_id)));
-  return people.filter((person) => closed.every((inside) => inside.has(person.id)));
 }
 
 /** The two answers, each with the column it leads to. One that is missing cannot be given here. */

@@ -144,7 +144,7 @@ function Questions({ rule, tasks, onClose, onAnswer }: {
           <div className={formField} key={question.id}>
             <label htmlFor={`rule-ask-${question.id}`}>{question.label}{question.required ? '' : ` ${t('rule.optional')}`}</label>
             <Answer
-              question={question} first={index === 0} value={answers[question.id] ?? ''} onChange={(value) => setAnswers({ ...answers, [question.id]: value })}
+              question={question} projects={tasks.map((task) => task.project_id)} first={index === 0} value={answers[question.id] ?? ''} onChange={(value) => setAnswers({ ...answers, [question.id]: value })}
               onTyped={(value) => setTyped((before) => ({ ...before, [question.id]: value }))} onEnter={(value) => chosen(question, value)}
             />
             {asked && (now.unclear.includes(question.id) || missing.includes(question)) && (
@@ -161,11 +161,11 @@ function Questions({ rule, tasks, onClose, onAnswer }: {
   );
 }
 
-function Answer({ question, first, value, onChange, onTyped, onEnter }: {
-  question: RuleQuestion; first: boolean; value: string; onChange: (value: string) => void; onTyped: (typed: Typed) => void; onEnter: (value: string) => void;
+function Answer({ question, projects, first, value, onChange, onTyped, onEnter }: {
+  question: RuleQuestion; projects: string[]; first: boolean; value: string; onChange: (value: string) => void; onTyped: (typed: Typed) => void; onEnter: (value: string) => void;
 }) {
   const id = `rule-ask-${question.id}`;
   if (question.kind === 'date') return <DateField id={id} value={value || null} onChange={(next) => onChange(next ?? '')} />;
-  if (question.kind === 'person') return <PickPerson id={id} label={question.label} first={first} value={value} onChange={onChange} onTyped={onTyped} onEnter={onEnter} />;
+  if (question.kind === 'person') return <PickPerson id={id} label={question.label} projects={projects} first={first} value={value} onChange={onChange} onTyped={onTyped} onEnter={onEnter} />;
   return <Input id={id} autoFocus={first} value={value} onChange={(event) => onChange(event.target.value)} />;
 }

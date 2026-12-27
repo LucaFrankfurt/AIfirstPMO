@@ -10,6 +10,7 @@ import {
   type Field, type ID, type RuleCondition,
 } from '@kolibri/shared';
 import { list, useQuery } from '../../kernel/sync/store';
+import { useProjectPeople } from '../../kernel/identity/project-people';
 import { useMembers } from '../../kernel/identity/session';
 import { groupKey, priorityKey, useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { Icon } from '../../kernel/design-system/ui/icon';
@@ -160,7 +161,7 @@ function ListLine({ line, filters, projectId, onChange }: {
         : <span className="text-soft">{t('rule.is')}</span>}
       <Things
         ids={ids} options={options} onChange={(next) => onChange(put(next, not))} label={t('rule.choose')}
-        missing={(id) => ((key === 'state' || key === 'label') && namesOf()(key, id)) || t('rule.goneThing')}
+        missing={(id) => ((key === 'state' || key === 'label') && namesOf()(key, id)) || (key === 'assignee' || key === 'reviewer') && namesOf()('user', id) || t('rule.goneThing')}
       />
     </>
   );
@@ -169,6 +170,8 @@ function ListLine({ line, filters, projectId, onChange }: {
 function useOptions(key: ListKey, projectId: string | null): { id: string; label: string }[] {
   const t = useT();
   const members = useMembers();
+  // Who may have work here. Whoever wrote it down may have left since, so that question is asked about everybody.
+  const { people } = useProjectPeople(projectId);
   const cycles = useCycles(projectId ?? undefined);
   const modules = useModules(projectId ?? undefined);
   const columns = useQuery(() => columnsFor(projectId), [projectId]);
@@ -180,9 +183,9 @@ function useOptions(key: ListKey, projectId: string | null): { id: string; label
     case 'state': return named(columns);
     case 'group': return STATE_GROUPS.map((group) => ({ id: group, label: t(groupKey(group)) }));
     case 'priority': return PRIORITIES.map((priority) => ({ id: priority, label: t(priorityKey(priority)) }));
-    case 'assignee': return [{ id: '', label: t('task.unassigned') }, ...named(members)];
+    case 'assignee': return [{ id: '', label: t('task.unassigned') }, ...named(people)];
     case 'created_by': return named(members);
-    case 'reviewer': return [{ id: '', label: t('common.nobody') }, ...named(members)];
+    case 'reviewer': return [{ id: '', label: t('common.nobody') }, ...named(people)];
     case 'label': return [none, ...named(labels)];
     case 'cycle': return [none, ...named(cycles)];
     case 'module': return [none, ...named(modules)];
@@ -194,14 +197,15 @@ function useOptions(key: ListKey, projectId: string | null): { id: string; label
 
 function FieldLine({ id, filters, projectId, onChange }: { id: ID; filters: Filters; projectId: string | null; onChange: (filters: Filters) => void }) {
   const t = useT();
-  const members = useMembers();
+  const { people } = useProjectPeople(projectId);
   const field = useFields(projectId ?? undefined).find((row) => row.id === id);
   const set = (next: string[]) => onChange({ ...filters, field: { ...filters.field, [id]: next } });
   return (
     <>
       <span className="text-body">{field?.name ?? t('rule.kind.field')}</span>
       <span className="text-soft">{t('rule.is')}</span>
-      <Things ids={filters.field?.[id] ?? []} onChange={set} label={t('rule.choose')} missing={t('rule.goneThing')} options={field ? answers(field, members, t) : []} />
+      <Things ids={filters.field?.[id] ?? []} onChange={set} label={t('rule.choose')} options={field ? answers(field, people, t) : []}
+        missing={(one) => (field?.kind === 'person' && namesOf()('user', one)) || t('rule.goneThing')} />
     </>
   );
 }

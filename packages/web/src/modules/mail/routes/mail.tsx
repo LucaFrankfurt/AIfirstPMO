@@ -35,7 +35,8 @@ import { Chip } from '../../../kernel/design-system/ui/chip';
 import { api } from '../../../kernel/sync/api';
 import { useT } from '../../../kernel/i18n/i18n';
 import { useOpenTask } from '../../../kernel/design-system/navigation';
-import { useCanWrite, useMembers, useSession } from '../../../kernel/identity/session';
+import { PersonSelect, useProjectPeople } from '../../../kernel/identity/project-people';
+import { useCanWrite, useSession } from '../../../kernel/identity/session';
 import { list, useQuery } from '../../../kernel/sync/store';
 import { pull } from '../../../kernel/sync/sync';
 import { useTabStrip } from '../../../kernel/design-system/tab-strip';
@@ -422,7 +423,6 @@ function FileMail({ message, onOpenTask, onBack, onDone }: {
   const { workspaceId } = useSession();
   const toast = useToast();
   const action = useAction();
-  const members = useMembers();
   const projects = useQuery(
     () => list('project', (row) => row.workspace_id === workspaceId && !row.archived && !row.is_container)
       .sort((a, b) => a.name.localeCompare(b.name)),
@@ -431,11 +431,9 @@ function FileMail({ message, onOpenTask, onBack, onDone }: {
   const [chosen, setChosen] = useState(() => localStorage.getItem(LAST_PROJECT) ?? '');
   const project = projects.find((row) => row.id === chosen) ?? projects[0];
   // Nobody is offered who could not open the task: the server would leave them off it.
-  const inside = useQuery(() => (project?.visibility === 'private'
-    ? new Set(list('projectMember', (row) => row.project_id === project.id).map((row) => row.user_id)) : null), [project]);
+  const { people } = useProjectPeople(project?.id);
   const [title, setTitle] = useState(message.subject);
   const [picked, setPicked] = useState('');
-  const people = members.filter((member) => !inside || inside.has(member.id));
   const assignee = people.some((member) => member.id === picked) ? picked : '';
 
   const create = () => action.run(async () => {
@@ -465,10 +463,7 @@ function FileMail({ message, onOpenTask, onBack, onDone }: {
             </div>
             <div className={formField}>
               <label htmlFor="mail-task-assignee">{t('task.assignees')}</label>
-              <Select id="mail-task-assignee" value={assignee} onChange={(event) => setPicked(event.target.value)}>
-                <option value="">{t('mail.nobodyYet')}</option>
-                {people.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
-              </Select>
+              <PersonSelect id="mail-task-assignee" projectId={project.id} value={assignee} nobody={t('mail.nobodyYet')} onChange={(id) => setPicked(id ?? '')} />
             </div>
           </div>
           <p className="m-0 text-label text-muted">{t(message.attachments.length ? 'mail.makeTaskHintFiles' : 'mail.makeTaskHint')}</p>

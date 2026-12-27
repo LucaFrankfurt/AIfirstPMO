@@ -13,6 +13,7 @@ import { currentLocale, priorityKey, useT, type TranslationKey } from '../../ker
 import { dueWord, shiftDay, shortDate, today } from '../../kernel/design-system/format';
 import { useMinute } from '../../kernel/design-system/minute';
 import { idFrom, isDrag, startDrag, STATE_DRAG, TASK_DRAG } from '../../kernel/design-system/drag';
+import { useProjectPeople, useTurnedAway } from '../../kernel/identity/project-people';
 import { useCanWrite, useMe, useMemberMap, useMembers } from '../../kernel/identity/session';
 import {
   DueDate, fieldGroupId, groupedField, groupTasks, LabelChips, listOrder, TaskCard, TaskRow,
@@ -598,7 +599,14 @@ export function BoardView({
   const t = useT();
   const states = useStates(projectId);
   const labels = useLabels(projectId);
-  const members = useMembers();
+  const everybody = useMembers();
+  const { people } = useProjectPeople(projectId);
+  // A lane for whoever can have work here, and for whoever still has some.
+  const members = useMemo(
+    () => everybody.filter((member) => people.includes(member) || tasks.some((task) => task.assignees?.includes(member.id))),
+    [everybody, people, tasks],
+  );
+  const turnedAway = useTurnedAway();
   // Called for the subscription, not the value: a board redraws when a custom
   // field changes, and the cards read the field rows themselves.
   useFields(projectId);
@@ -691,6 +699,7 @@ export function BoardView({
       toast(t('board.notThere', { project: byId('project', task.project_id)?.name ?? '', name: column?.title ?? '' }));
       return;
     }
+    if (view.groupBy === 'assignee' && groupId !== 'none' && !task.assignees?.includes(groupId) && turnedAway(groupId, task.project_id)) return;
     const others = (column?.tasks ?? []).filter((other) => other.id !== task.id);
     const index = at === undefined ? others.length : Math.max(0, Math.min(at, others.length));
     const patch: Record<string, unknown> = placed

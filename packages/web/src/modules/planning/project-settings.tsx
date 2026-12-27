@@ -24,6 +24,8 @@ import { chipDot, chipVariants } from '../../kernel/design-system/ui/chip';
 import { Attachments } from '../../kernel/files/Attachments';
 import { pageBody } from '../../kernel/design-system/ui/page';
 import { DateField } from '../../kernel/design-system/ui/date-field';
+import { PersonSelect } from '../../kernel/identity/project-people';
+import { ProjectPeople, useClose } from './people';
 
 /** Monday first, because a working week starts on one. `day` is getUTCDay. */
 const WEEKDAYS: { day: number; key: TranslationKey }[] = [
@@ -72,6 +74,7 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
   const me = useMe();
   const runsWorkspace = useRunsWorkspace();
   const deleteLabel = useConfirmUsed({ me, admin: runsWorkspace });
+  const closing = useClose(projectId);
   const states = useQuery(
     () => list('state', (s) => s.project_id === projectId).sort(byOrder),
     [projectId],
@@ -149,13 +152,11 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
       <Attachments on={{ kind: 'project', id: projectId }} className="mb-4" />
 
       {/*
-        Both of these could only ever be chosen once, at the moment the project
-        was created, and never again — so a project made private by accident
-        stayed private, and one whose name changed kept a key that no longer
-        matched it.
+        The key could only ever be chosen once, at the moment the project was
+        created, and never again, so one whose name changed kept a key that no
+        longer matched it.
 
-        The key is the sharper of the two, because changing it does not go back
-        and rewrite the identifiers already minted from it: BUS-39 stays BUS-39
+        Changing it does not go back and rewrite the identifiers already minted from it: BUS-39 stays BUS-39
         while the next task becomes NEW-40. That is the honest behaviour — a
         pasted identifier has to keep pointing at what it pointed at — but it is
         only honest if it is said, so it is said under the field.
@@ -173,13 +174,16 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
               ? <span className="text-label" style={{ color: 'var(--danger)' }}>{t('project.keyTaken', { name: keyTaken })}</span>
               : <span className="text-label text-muted">{t('project.keyChangeHint')}</span>}
           </div>
-          <div className={formField}>
-            <label htmlFor="s-vis">{t('project.visibility')}</label>
-            <Select id="s-vis" value={project.visibility ?? 'public'}
-              onChange={(event) => update('project', projectId, { visibility: event.target.value })}>
-              <option value="public">{t('project.visibilityPublic')}</option>
-              <option value="private">{t('project.visibilityPrivate')}</option>
+          <div className={cn(formField, 'flex-1 min-w-0')}>
+            <label htmlFor="s-parent">{t('project.parent')}</label>
+            <Select
+              id="s-parent" value={project.parent_id ?? ''}
+              onChange={(event) => update('project', projectId, { parent_id: event.target.value || null })}
+            >
+              <option value="">{t('project.parentNone')}</option>
+              {siblings.map((other) => <option key={other.id} value={other.id}>{other.icon} {other.name}</option>)}
             </Select>
+            <span className="text-label text-muted">{t('project.parentHint')}</span>
           </div>
         </div>
         {/*
@@ -203,35 +207,9 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
 
         <div className={formRow}>
           <div className={cn(formField, 'flex-1 min-w-0')}>
-            <label htmlFor="s-parent">{t('project.parent')}</label>
-            <Select
-              id="s-parent" value={project.parent_id ?? ''}
-              onChange={(event) => update('project', projectId, { parent_id: event.target.value || null })}
-            >
-              <option value="">{t('project.parentNone')}</option>
-              {siblings.map((other) => <option key={other.id} value={other.id}>{other.icon} {other.name}</option>)}
-            </Select>
-            <span className="text-label text-muted">{t('project.parentHint')}</span>
-          </div>
-          <div className={cn(formField, 'flex-1 min-w-0')}>
             <label htmlFor="s-start">{t('project.startDate')}</label>
             <DateField id="s-start" value={project.start_date ?? ''}
               onChange={(value) => update('project', projectId, { start_date: value })} />
-          </div>
-        </div>
-
-        <div className={formRow}>
-          <div className={cn(formField, 'flex-1 min-w-0')}>
-            <label htmlFor="s-lead">{t('project.lead')}</label>
-            <Select id="s-lead" value={project.lead_id ?? ''} disabled={!namesLead}
-              aria-describedby={namesLead ? undefined : 's-lead-why'}
-              onChange={(event) => update('project', projectId, { lead_id: event.target.value || null })}>
-              <option value="">{t('common.nobody')}</option>
-              {members.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
-            </Select>
-            {canWrite && !namesLead && lead && (
-              <span id="s-lead-why" className="text-label text-muted">{t('project.leadLocked', { name: lead.name })}</span>
-            )}
           </div>
           <div className={cn(formField, 'flex-1 min-w-0')}>
             <label htmlFor="s-target">{t('project.targetDate')}</label>
@@ -266,6 +244,34 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
           </div>
           <span className="text-label text-muted">{t('project.workingDaysHint')}</span>
         </div>
+
+        {/* Three answers to one question, so they stand together: who may see
+            the project, who leads it, and who is in it. */}
+        <SectionHeading>{t('people.title')}</SectionHeading>
+        <div className={formRow}>
+          <div className={formField}>
+            <label htmlFor="s-vis">{t('project.visibility')}</label>
+            {/* Opening it takes nothing from anybody. Closing it does, so that is asked. */}
+            <Select id="s-vis" value={project.visibility ?? 'public'}
+              onChange={(event) => {
+                if (event.target.value === 'private') void closing.ask();
+                else update('project', projectId, { visibility: event.target.value });
+              }}>
+              <option value="public">{t('project.visibilityPublic')}</option>
+              <option value="private">{t('project.visibilityPrivate')}</option>
+            </Select>
+          </div>
+          <div className={cn(formField, 'flex-1 min-w-0')}>
+            <label htmlFor="s-lead">{t('project.lead')}</label>
+            <PersonSelect id="s-lead" projectId={projectId} value={project.lead_id} nobody={t('common.nobody')} disabled={!namesLead}
+              aria-describedby={namesLead ? undefined : 's-lead-why'}
+              onChange={(id) => update('project', projectId, { lead_id: id })} />
+            {canWrite && !namesLead && lead && (
+              <span id="s-lead-why" className="text-label text-muted">{t('project.leadLocked', { name: lead.name })}</span>
+            )}
+          </div>
+        </div>
+        <ProjectPeople projectId={projectId} />
 
         <div className="flex items-center gap-2" style={{ margin: '18px 0 8px' }}>
           <SectionHeading tight>{t('project.workflowStates')}</SectionHeading>
@@ -464,6 +470,7 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
         </>
       )}
       {dialog}
+      {closing.dialog}
       {deleteState.dialog}
       {deleteLabel.dialog}
     </div>

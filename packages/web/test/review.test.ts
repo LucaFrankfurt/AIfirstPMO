@@ -7,7 +7,7 @@
  */
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
-import type { Mutation, User } from '@kolibri/shared';
+import type { Mutation } from '@kolibri/shared';
 import { installBrowser, net, settle } from './browser.ts';
 
 installBrowser();
@@ -16,7 +16,7 @@ net.online = false;
 const { applyChanges, byId, list, reset } = await import('../src/kernel/sync/store');
 const idb = await import('../src/kernel/sync/idb');
 const { moveTasksToProject, update, updateTasks } = await import('../src/kernel/sync/mutations');
-const { answersFor, askable, inReview, openReviews, reviewsFor, sendBack } = await import('../src/modules/work/review');
+const { answersFor, inReview, openReviews, reviewsFor, sendBack } = await import('../src/modules/work/review');
 
 const column = (id: string, group_key: string, sort_order: string) =>
   ({ id, name: id.split('/')[1], project_id: id.split('/')[0], group_key, sort_order, allowed_roles: [] });
@@ -82,16 +82,6 @@ describe('what waits for somebody', () => {
     applyChanges({ task: [task('a', { project_id: 'plain', state_id: 'plain/Doing' }), task('b', { project_id: 'plain', state_id: 'plain/Done' })] } as never);
     assert.deepEqual([...openReviews()], [['a', 'ada']]);
     assert.equal(inReview(at('a')), false);
-  });
-});
-
-describe('who can be asked', () => {
-  it('is everybody who can open every one of the projects', () => {
-    const people = ['ada', 'lin', 'grace'].map((id) => ({ id, name: id })) as User[];
-    const names = (projects: string[]) => askable(people, projects).map((one) => one.id);
-    assert.deepEqual(names(['web', 'plain']), ['ada', 'lin', 'grace']);
-    assert.deepEqual(names(['web', 'closed']), ['ada'], 'Lin was taken off it');
-    assert.deepEqual(names([]), ['ada', 'lin', 'grace']);
   });
 });
 

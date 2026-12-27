@@ -14,7 +14,8 @@ import { api } from '../../kernel/sync/api';
 import { byId, list, useQuery } from '../../kernel/sync/store';
 import { create, remove, update } from '../../kernel/sync/mutations';
 import { pull } from '../../kernel/sync/sync';
-import { useCanWrite, useMe, useMembers, useRunsWorkspace, useSession } from '../../kernel/identity/session';
+import { useProjectPeople } from '../../kernel/identity/project-people';
+import { useCanWrite, useMe, useRunsWorkspace, useSession } from '../../kernel/identity/session';
 import { priorityKey, useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { cn } from '../../kernel/design-system/cn';
 import { Button } from '../../kernel/design-system/ui/button';
@@ -122,7 +123,6 @@ export function TemplateEditor({
 }: { templateId?: string; projectId?: string; onClose: () => void; onDelete: (id: string, name: string) => void }) {
   const t = useT();
   const { workspaceId } = useSession();
-  const members = useMembers();
   const existing = useQuery(() => (templateId ? byId('template', templateId) : undefined), [templateId]);
   const projects = useQuery(
     () => list('project', (p) => p.workspace_id === workspaceId && !p.archived),
@@ -148,8 +148,9 @@ export function TemplateEditor({
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => setForm((f) => ({ ...f, [key]: value }));
 
   const dirty = useDirty(form);
-  // Where it lands decides which labels it can wear.
+  // Where it lands decides which labels it can wear, and who can have it.
   const lands = form.target_project_id ?? form.project_id;
+  const { people, invite } = useProjectPeople(lands);
   const labels = useQuery(
     () => list('label', (row) => labelApplies(row, 'task') && (!row.project_id || row.project_id === lands)).sort((a, b) => a.name.localeCompare(b.name)),
     [lands],
@@ -279,8 +280,8 @@ export function TemplateEditor({
       </div>
       <div className={formField}>
         <span className="text-label font-[550] text-soft">{t('tpl.people')}</span>
-        <Things ids={form.assignees} onChange={(next) => set('assignees', next)} label={t('rule.pickPeople')} missing={t('rule.kind.user')}
-          options={members.map((member) => ({ id: member.id, label: member.name }))} />
+        <Things ids={form.assignees} onChange={(next) => set('assignees', next)} label={t('rule.pickPeople')} missing={(id) => byId('user', id)?.name ?? t('rule.kind.user')}
+          options={people.map((person) => ({ id: person.id, label: person.name }))} more={invite} />
         <span className="text-label text-muted">{t('tpl.peopleHint')}</span>
       </div>
       <div className={formRow}>
