@@ -24,7 +24,7 @@
  * No React here on purpose: this is the part worth testing.
  */
 import {
-  fold, parseQuery,
+  fold, insideClause, parseQuery,
   type Filters, type QueryError, type QueryVocabulary,
 } from '@kolibri/shared';
 
@@ -78,6 +78,10 @@ export interface Suggestion {
 
 const isBoundary = (char: string | undefined): boolean => char === undefined || /[\s(,;]/.test(char);
 
+/** Whether a name can begin at this character: at the start of a word, or behind the minus that leaves somebody out. */
+const opensAt = (input: string, index: number): boolean => isBoundary(input[index - 1])
+  || (KIND_OF[input[index]] === 'person' && input[index - 1] === '-' && isBoundary(input[index - 2]));
+
 /**
  * Lift the names out of the box: which ones are in it, and what is left over.
  *
@@ -85,6 +89,10 @@ const isBoundary = (char: string | undefined): boolean => char === undefined || 
  * in a search is an e-mail address, and it only counts when a name it was
  * given actually follows — the longest one, so "@Anna Schmidt" beats a
  * colleague called "Anna" and the surname does not fall out into the text.
+ *
+ * Inside a clause, `reviewer = @Anna Schmidt`, and behind a minus it is no
+ * filter of its own. It stays where it is then, in quotes, so that `parseQuery`
+ * reads the whole of it.
  */
 export function parseFacets(input: string, options: FacetOption[]): ParsedQuery {
   const facets: Facet[] = [];
@@ -93,8 +101,14 @@ export function parseFacets(input: string, options: FacetOption[]): ParsedQuery 
 
   while (index < input.length) {
     const kind = KIND_OF[input[index]];
-    if (kind && isBoundary(input[index - 1])) {
+    if (kind && opensAt(input, index)) {
       const match = matchAt(input, index + 1, options, kind);
+      if (match && (input[index - 1] === '-' || insideClause(input.slice(0, index)))) {
+        const mark = match.option.name.includes('"') ? "'" : '"';
+        text += `${input[index]}${mark}${match.option.name}${mark}`;
+        index = match.end;
+        continue;
+      }
       if (match) {
         facets.push({ ...match.option, start: index, end: match.end });
         // A space, so "a@Bb" cannot be stitched into one word once the name in
@@ -157,7 +171,7 @@ function triggerAt(input: string, caret: number): Trigger | null {
     if (char === '\n') return null;
     const kind = KIND_OF[char];
     if (!kind) continue;
-    if (!isBoundary(input[index - 1])) return null;
+    if (!opensAt(input, index)) return null;
     return { kind, start: index, end: caret, term: input.slice(index + 1, caret) };
   }
   return null;

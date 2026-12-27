@@ -81,6 +81,15 @@ describe('what a query can ask', () => {
     assert.deepEqual(parse('@').filters, {}, 'a name somebody is about to type');
   });
 
+  it('leaves somebody out with a minus before the `@`, and takes a whole name in a clause', () => {
+    for (const typed of ['-@ada', '-@"Ada Lovelace"', 'assignee != @"Ada Lovelace"']) {
+      assert.deepEqual(parse(typed), { filters: { not: { assignee: ['u-ada'] } }, errors: [] }, typed);
+    }
+    assert.deepEqual(parse('reviewer in (@"Ada Lovelace", @me) label = #design'), { filters: { reviewer: ['u-ada', 'u-me'], label: ['l-design'] }, errors: [] });
+    assert.deepEqual(parse('-@nobody').errors.map((error) => error.code), ['person']);
+    assert.deepEqual(parse('-"@media" print').filters, { text: '-"@media" print' }, 'in quotes it is a word');
+  });
+
   it('asks who reviews it in the same words as who is on it', () => {
     assert.deepEqual(parse('reviewer = me').filters.reviewer, ['u-me']);
     assert.deepEqual(parse('reviewer in (ada@example.com, none)').filters.reviewer, ['u-ada', '']);
@@ -402,6 +411,8 @@ describe('printing one back', () => {
     assert.deepEqual(parse(printed).errors, []);
     assert.equal(printQuery(parse(printed).filters, vocabulary), printed, 'and settles there');
     assert.equal(round('@ada kiosk'), 'assignee = "Ada Lovelace" AND kiosk');
+    assert.equal(printQuery({ text: 'print -@media' }, vocabulary), 'print -"@media"');
+    assert.deepEqual(parse('print -"@media"'), { filters: { text: 'print -"@media"' }, errors: [] });
   });
 
   it('says `me` rather than an id, and quotes what needs quoting', () => {

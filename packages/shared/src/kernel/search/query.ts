@@ -297,6 +297,12 @@ const MARK = /^(?:[(),=<>~:]|[!<>]=)$/;
 /** Whether a word is somebody's name rather than one of a search. In quotes it is a word. */
 const isPerson = (token: Token): boolean => !token.quoted && token.text.startsWith('@');
 
+/** `-@ada`: the same name, and what is hers is left out. */
+const isNotPerson = (token: Token): boolean => !token.quoted && token.text.startsWith('-@');
+
+/** What a name of each kind is opened with in the box, where the clause is about that kind. */
+const OPENS: Partial<Record<FilterKey, string>> = { label: '#', project: '+' };
+
 /** Whether the token there is this word, and not somebody's quotation of it. */
 const plain = (tokens: Token[], at: number, word: string): boolean =>
   !!tokens[at] && !tokens[at].quoted && fold(tokens[at].text) === word;
@@ -332,6 +338,23 @@ function clauseAt(tokens: Token[], at: number): FilterKey | 'unknown' | undefine
   }
   if (!/^[a-z][\w-]*$/.test(word)) return undefined;
   return compared || listAt(tokens, at + 1) || (operator.text === ':' && nearest(word, 1)) ? 'unknown' : undefined;
+}
+
+/**
+ * Whether what is typed next is a value of the clause before it: behind
+ * `reviewer =`, or inside the brackets of `reviewer in (`.
+ *
+ * Asked by the box, which lifts a picked name out of the line as a filter of
+ * its own. Lifted out of a clause it left one without a value behind, and
+ * `reviewer = @ada` looked for the tasks assigned to her.
+ */
+export function insideClause(before: string): boolean {
+  const tokens = scan(before);
+  const open = tokens.findLastIndex((_, at) => plain(tokens, at, '('));
+  const end = open < 0 || tokens.some((_, at) => at > open && plain(tokens, at, ')')) ? tokens.length : open;
+  const asks = (at: number): boolean => at >= 0 && !!clauseAt(tokens, at);
+  // `reviewer =` and `reviewer in` are two words, `reviewer not in` is three.
+  return asks(end - 2) || (asks(end - 3) && plain(tokens, end - 2, 'not') && plain(tokens, end - 1, 'in'));
 }
 
 /** A row a clause can name, and the other two things some are known by. */
@@ -399,6 +422,12 @@ export function parseQuery(input: string, vocabulary: QueryVocabulary = {}): Que
   let i = 0;
   const peek = (): Token | undefined => tokens[i];
   const next = (): Token => tokens[i++];
+  /** `@"Ada Lovelace"` is two tokens with nothing between them, and one name. */
+  const nameAt = (token: Token): Token => {
+    const then = peek();
+    const one = !token.quoted && /^-?[@#+]$/.test(token.text) && then?.quoted && !then.minus && then.at === token.at + token.text.length;
+    return one ? { ...token, text: token.text + next().text } : token;
+  };
 
   while (i < tokens.length) {
     const start = next();
@@ -414,10 +443,10 @@ export function parseQuery(input: string, vocabulary: QueryVocabulary = {}): Que
     }
 
     const key = clauseAt(tokens, i - 1);
-    if (!key && isPerson(start)) {
-      // `@"Ada Lovelace"` is two tokens with nothing between them. An `@` alone is a name somebody is about to type.
-      const spelt = start.text === '@' && peek()?.quoted && !peek()!.minus && peek()!.at === start.at + 1 ? next().text : start.text.slice(1);
-      if (spelt) add('assignee', [person(start, spelt)], false);
+    if (!key && (isPerson(start) || isNotPerson(start))) {
+      // An `@` alone is a name somebody is about to type.
+      const spelt = nameAt(start).text.replace(/^-?@/, '');
+      if (spelt) add('assignee', [person(start, spelt)], isNotPerson(start));
       continue;
     }
     if (!key) {
@@ -442,12 +471,12 @@ export function parseQuery(input: string, vocabulary: QueryVocabulary = {}): Que
       next();
       while (i < tokens.length && !plain(tokens, i, ')')) {
         if (plain(tokens, i, ',')) next();
-        else take(next());
+        else take(nameAt(next()));
       }
       if (peek()) next();
       else fail('bracket', start);
     } else if (peek()) {
-      take(next());
+      take(nameAt(next()));
     }
 
     // The whole clause goes, and the sentence says so. What it asked is not
@@ -567,7 +596,8 @@ export function parseQuery(input: string, vocabulary: QueryVocabulary = {}): Que
         resolved.push(person(value, value.text.slice(1)));
         continue;
       }
-      const found = rowsCalled(rows, value.text);
+      const called = rowsCalled(rows, value.text);
+      const found = called.length || value.quoted || value.text[0] !== OPENS[key] ? called : rowsCalled(rows, value.text.slice(1));
       // `me` and `none` are words of this language, unless somebody put them in
       // quotes and something here is called that: a label can be named "None".
       const spoken = !(value.quoted && found.length);
@@ -653,7 +683,8 @@ function printSearch(text: string): string {
   const out: string[] = [];
   for (let at = 0; at < tokens.length; at++) {
     const token = tokens[at];
-    out.push(isPerson(token) || (!token.quoted && CONNECTORS.has(token.text.toLowerCase())) ? quote(token.text) : asSearch(token));
+    if (isNotPerson(token)) out.push(`-${quote(token.text.slice(1))}`);
+    else out.push(isPerson(token) || (!token.quoted && CONNECTORS.has(token.text.toLowerCase())) ? quote(token.text) : asSearch(token));
     if (clauseAt(tokens, at)) out.push(quote(tokens[++at].text));
   }
   return out.join(' ');

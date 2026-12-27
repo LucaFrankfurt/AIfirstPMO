@@ -130,7 +130,8 @@ holds, `14d` and `2w` are read as well, and it prints back as `quiet > 14`.
 "Fewer than" is refused: a view has no way to hold it.
 
 An `@` at the start of a word is somebody, by the names quick add knows: `@me`, `@ada`,
-`@"Ada Lovelace"`. It asks what `assignee =` asks, and `reviewer = @ada` reads it too. The box offers names
+`@"Ada Lovelace"`. It asks what `assignee =` asks, and with a minus, `-@ada`, it leaves out what is hers. In a
+clause it is the name that clause is about: `reviewer = @ada`, `reviewer in (@me, @ada)`. The box offers names
 after `@`, labels after `#` and projects after `+`. A label or a project nobody has is a word to search
 for; a person nobody here is called is said under the box, and so is a first name two people share. In
 quotes, `"@media"` is a word.
