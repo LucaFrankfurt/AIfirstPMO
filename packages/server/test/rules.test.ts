@@ -350,7 +350,7 @@ describe('what sets a rule off', () => {
     const mine = await task(p, { title: 'A' });
     await patch(mine.id, { state_id: p.states['In Progress'] });
     await patch(mine.id, { state_id: p.states['In Review'] });
-    await patch(mine.id, { state_id: p.states['In Progress'] });
+    await patch(mine.id, { state_id: p.states['In Progress'] }, lin);
     await patch(mine.id, { assignees: [lin.id] });
     await patch(mine.id, { assignees: [] });
     await patch(mine.id, { priority: 'high' });

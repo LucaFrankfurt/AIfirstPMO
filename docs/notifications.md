@@ -63,6 +63,15 @@ for each would be one nobody looks at; these are the moves that end something so
 waiting for, or hand it back. "Back" is read off the project's own columns — by group first, then by
 their order inside it — and is defined once, in `packages/shared/src/modules/work/state-news.ts`.
 
+**A slip that is taken back is taken back from the lists too.** Somebody who puts a card on Done by mistake
+and presses *Undo*, or drags it back within ten minutes, has sent nothing back: nobody is told so, and what
+was told about the first half goes, as far as nobody has read it. That is the finish, what it had set free, whom
+it had asked to review and whom it had put on the task, and a comment that is deleted takes its own notice along. What
+somebody has read stays, and what a phone or a chat has shown is out. So is what a rule made of the move: the
+log says that it was said. Pressing *Send back* is an answer, whoever had put the card there, and a card that
+somebody else moves back is sent back as before. The server knows a way back by its own trail
+(`kernel/write-path/takeback.ts`), so it is the same for an undo and for a card that is dragged.
+
 ## Whoever did it is not told — and an assistant is not them
 
 Nobody needs telling what they have just done. That was asked as "is this the actor?", and the actor

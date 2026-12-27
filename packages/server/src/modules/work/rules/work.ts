@@ -14,7 +14,7 @@ import {
 import { all, get, nextSeq, type Row, run } from '../../../kernel/platform/db/index.ts';
 import { badRequest, forbidden, HttpError } from '../../../kernel/platform/http.ts';
 import { hasOpenSubtasks, isBlocked } from '../open.ts';
-import { byHand, cameFrom, datesBefore } from '../takeback.ts';
+import { byHand, cameFrom, datesBefore } from '../../../kernel/write-path/takeback.ts';
 import {
   canSeePage, canSeeProject, canSeeSubject, canSeeTask, type EntityRule, isWorkspaceAdmin, parseIds, settleAuthored,
   settleProjectScope, wouldLoop, writeEntity, type WriteOpts,

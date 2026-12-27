@@ -22,9 +22,10 @@ import {
   writeEntity, type WriteOpts,
 } from '../../kernel/write-path/repo.ts';
 import { cameAbout, didItThemselves, faceFor, isNews } from './audience.ts';
-import { createNotification } from './notify.ts';
+import { asShown, createNotification } from './notify.ts';
 import { goesWithEnding, noteTogether, saidWith, toldTogether } from './one-act.ts';
 import { aboutChat, aboutReview, aboutState, tellFreed } from './task-news.ts';
+import { withdrawUndone } from './withdraw.ts';
 import { hasFeature } from '../../kernel/platform/features.ts';
 
 /**
@@ -88,7 +89,7 @@ function notify(entity: EntityName, row: Row, before: Row | undefined, changed: 
       targets.set(userId, {
         kind: 'mention',
         title: (t) => t('notify.mentionedIn', { context: context?.identifier ?? context?.title ?? 'Kolibri' }),
-        body: String(mentionSource ?? '').slice(0, 280),
+        body: asShown(mentionSource),
       });
     }
   }
@@ -114,7 +115,7 @@ function notify(entity: EntityName, row: Row, before: Row | undefined, changed: 
         targets.set(userId, {
           kind: 'comment',
           title: (t) => t('notify.newComment', { identifier: task.identifier }),
-          body: String(row.body ?? '').slice(0, 280),
+          body: asShown(row.body),
         });
       }
       // What a reviewer wrote on sending it back: whoever is on it hears it
@@ -156,7 +157,7 @@ function notify(entity: EntityName, row: Row, before: Row | undefined, changed: 
         targets.set(userId, {
           kind: 'comment',
           title: (t) => t('notify.newPageComment', { title: page.title }),
-          body: String(row.body ?? '').slice(0, 280),
+          body: asShown(row.body),
         });
       }
     }
@@ -664,6 +665,7 @@ function commentContext(row: Row): Row | undefined {
 
 /** Hung off the write path by `wiring.ts`. `tellFreed` and `noteTogether` say why they are the ones that do not wait. */
 export const installNotifications = (): void => {
+  onCommitted(withdrawUndone);
   onCommitted(notify);
   onWrite(tellFreed);
   onWrite(noteTogether);

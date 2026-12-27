@@ -10,6 +10,7 @@
 import { isDoneGroup, isSentBack, RULE_FIELDS, waitOf, type EntityName, type RuleField, type RuleMaker, type RuleTrigger, type StateGroup } from '@kolibri/shared';
 import { all, get, type Row } from '../../kernel/platform/db/index.ts';
 import { parseIds, type Door, type WriteOpts } from '../../kernel/write-path/repo.ts';
+import { takenBack } from '../../kernel/write-path/takeback.ts';
 import { hasOpenSubtasks, isBlocked } from './facts.ts';
 
 export interface RuleEvent {
@@ -69,10 +70,10 @@ export function eventsOf(entity: EntityName, row: Row, before: Row | undefined, 
       ? [{ on: 'page_edited', subject: row }] : [];
   }
   if (entity !== 'task') return [];
-  return taskEvents(row, before, changed);
+  return taskEvents(row, before, changed, opts);
 }
 
-function taskEvents(row: Row, before: Row | undefined, changed: Record<string, unknown>): RuleEvent[] {
+function taskEvents(row: Row, before: Row | undefined, changed: Record<string, unknown>, opts: WriteOpts): RuleEvent[] {
   const out: RuleEvent[] = [];
   const state = stateRow(row.state_id);
   const was = before ? stateRow(before.state_id) : undefined;
@@ -90,7 +91,8 @@ function taskEvents(row: Row, before: Row | undefined, changed: Record<string, u
       // next is not "started" a second time.
       group: !before || was?.group_key !== state.group_key ? state.group_key as StateGroup : null,
     });
-    if (was && before?.project_id === row.project_id && isSentBack(was as never, state as never)) out.push({ on: 'sent_back', subject: row });
+    // Nor is it sent back by whoever takes back their own move of a moment ago.
+    if (was && before?.project_id === row.project_id && isSentBack(was as never, state as never) && !takenBack(row, 'state_id', opts)) out.push({ on: 'sent_back', subject: row });
   }
 
   const people = parseIds(row.assignees);

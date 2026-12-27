@@ -54,6 +54,9 @@ next round of a repeating task. So does a label, a cycle or a module it is creat
 tasks that were there before, and "no priority" is not something a new task has become. The editor says
 which of the two it is under the field.
 
+*Is sent back* means by somebody: whoever takes back their own move of the last ten minutes, with *Undo* or by
+hand, sets no such rule off.
+
 In a rule for every project a column stands for its name. "To Be Reviewed" was picked in one project
 and means the column called the same in the next; a project without one is left alone. The definition
 keeps the names it was saved with, so that still holds after the project it was picked in is gone.

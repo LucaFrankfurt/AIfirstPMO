@@ -20,6 +20,7 @@ import { all, get, type Row } from '../../kernel/platform/db/index.ts';
 import { hasFeature } from '../../kernel/platform/features.ts';
 import { translatorFor } from '../../kernel/i18n/i18n.ts';
 import { canSeeSubject, displayName, parseIds, type WriteOpts } from '../../kernel/write-path/repo.ts';
+import { takenBack } from '../../kernel/write-path/takeback.ts';
 import { cameAbout, didItThemselves, faceFor, isNews } from './audience.ts';
 import { createNotification } from './notify.ts';
 
@@ -54,6 +55,8 @@ export function aboutState(
   // Filed under another project, its column was picked by meaning from a
   // different set. Two orders that were never one line have no "back".
   if (news === 'sent_back' && before.project_id !== row.project_id) return told;
+  // Whoever takes back their own move of a moment ago sends nobody anything back.
+  if (news === 'sent_back' && !answered && takenBack(row, 'state_id', opts)) return told;
 
   const names = { identifier: row.identifier, title: row.title };
   const notice: TaskNotice = {

@@ -290,6 +290,19 @@ describe('sent back', () => {
     assert.equal(row.reviewer_id, grace.id, 'the next round is hers as well');
   });
 
+  it('is off everybody’s list again when the reviewer takes it back, sentence and all', async () => {
+    const it_ = await make({ state_id: states['In Review'], assignees: [lin.id], reviewer_id: grace.id });
+    forget();
+    await sendBack(grace, it_, 'The prices are missing', { state_id: states['In Progress'] });
+    const said = get<any>(`SELECT id FROM comments WHERE task_id = ?`, it_.id).id;
+    // What the app's Undo sends: two ordinary writes that say nothing about being one.
+    const plain = (mutation: Record<string, unknown>) => ({ id: crypto.randomUUID(), op: 'upsert', patch: {}, hlc: device.now(), ...mutation });
+    await pushAs(grace, [
+      plain({ entity: 'task', entityId: it_.id, patch: { state_id: states['In Review'] } }), plain({ entity: 'comment', entityId: said, op: 'delete' }),
+    ]);
+    assert.equal(all(`SELECT 1 FROM notifications WHERE deleted_at IS NULL`).length, 0);
+  });
+
   it('is told where the card moved on in the line, or did not move at all', async () => {
     const plain = (await call(ada, `/api/workspaces/${ws}/projects`, { name: 'Plain', key: 'PLA' })).id;
     run(`UPDATE automations SET enabled = 0`);

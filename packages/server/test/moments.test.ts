@@ -157,6 +157,8 @@ describe('a support chat', () => {
     assert.equal(notice.task_id, null, 'it opens the chat, where the answer is written');
     assert.equal(told(lin, 'finished').length, 0, 'one notice about one thing');
     assert.equal(all(`SELECT 1 FROM conversation_messages WHERE conversation_id = ? AND author <> 'visitor'`, chat.id).length, 0);
+    await api(ada, `/api/tasks/${task.id}`, { state_id: p.states['In Progress'] }, 'PATCH');
+    assert.ok(told(lin, 'support_task')[0].deleted_at, 'taken back, there is nothing to tell them');
   });
 
   it('says with it what was written on the task by the rule that finished it', async () => {

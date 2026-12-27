@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { Clock } from '@kolibri/shared';
-import { ada, api, DAY, get, lin, max, patch, place, project, raw, read, rule, run, task, type Who } from './rules-kit.ts';
+import { ada, api, DAY, get, lin, max, patch, place, project, raw, read, rule, run, runs, task, type Who } from './rules-kit.ts';
 
 const column = (id: string, body: unknown) => api(ada, `/api/states/${id}`, body, 'PATCH');
 const at = (id: string): string => get<any>(`SELECT s.name FROM tasks t JOIN states s ON s.id = t.state_id WHERE t.id = ?`, id).name;
@@ -111,6 +111,30 @@ describe('it is asked like any other', () => {
     await patch(one.id, { state_id: p.states.Todo });
     await api(ada, `/api/workspaces/${place.ws}/comments`, { task_id: one.id, body: 'go' });
     assert.equal(at(one.id), 'Todo');
+  });
+});
+
+describe('a rule that waits for work to be sent back', () => {
+  it('is not set off by whoever takes back their own move, and is by anybody else', async () => {
+    const p = await project();
+    const made = await rule(p, { when: { on: 'sent_back' }, then: [{ do: 'priority', to: 'high' }] });
+    const one = await task(p, { state_id: p.states['In Progress'] });
+    await push(ada, one.id, { state_id: p.states.Done });
+    await push(ada, one.id, { state_id: p.states['In Progress'] });
+    assert.equal(runs(made.id).length, 0);
+    await push(ada, one.id, { state_id: p.states.Done });
+    await push(lin, one.id, { state_id: p.states['In Progress'] });
+    assert.equal(runs(made.id).length, 1);
+  });
+
+  it('is set off by a move back that is no slip any more', async () => {
+    const p = await project();
+    const made = await rule(p, { when: { on: 'sent_back' }, then: [{ do: 'priority', to: 'high' }] });
+    const one = await task(p, { state_id: p.states['In Progress'] });
+    await patch(one.id, { state_id: p.states['In Review'] });
+    run(`UPDATE activities SET created_at = created_at - ? WHERE task_id = ?`, 20 * 60_000, one.id);
+    await patch(one.id, { state_id: p.states['In Progress'] });
+    assert.equal(runs(made.id).length, 1);
   });
 });
 

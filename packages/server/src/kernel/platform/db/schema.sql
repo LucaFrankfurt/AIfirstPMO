@@ -2126,7 +2126,7 @@ CREATE TABLE IF NOT EXISTS activities (
   cause_name   TEXT,
   -- What the change wrote over on a task: since when it had been in its column
   -- and when it was last touched. The way back out of a slip puts both back,
-  -- see modules/work/takeback.ts. No client is sent them.
+  -- see kernel/write-path/takeback.ts. No client is sent them.
   was_since    INTEGER,
   was_touched  INTEGER,
   created_at   INTEGER NOT NULL,

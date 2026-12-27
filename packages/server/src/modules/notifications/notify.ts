@@ -109,3 +109,13 @@ export function createNotification(input: NewNotification): string {
 
   return id;
 }
+
+/** As much of somebody's words as a notice of them repeats, which is also how the notice of a comment is found again. */
+export const asShown = (text: unknown): string => String(text ?? '').slice(0, 280);
+
+/** Take one back that is about nothing any more. A tombstone, because the devices that have the row are told by nothing else. */
+export function withdrawNotification(row: Row): void {
+  const [seq, now] = [nextSeq(), Date.now()];
+  run(`UPDATE notifications SET deleted_at = ?, updated_at = ?, seq = ? WHERE id = ?`, now, now, seq, row.id);
+  afterCommit(() => publish({ workspaceId: String(row.workspace_id ?? ''), seq, kind: 'notification', users: [String(row.user_id)] }));
+}

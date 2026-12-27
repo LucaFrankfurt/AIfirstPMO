@@ -2,12 +2,13 @@
  * The way back out of a slip.
  *
  * An undo is an ordinary edit: the app writes back what stood there before, and
- * it does so from a queue, so nothing about it says that it is one. Two rules
+ * it does so from a queue, so nothing about it says that it is one. Three things
  * have to know all the same. A column asks for something at the door, or is
  * kept to some roles — and a card that stood in it a minute ago was refused
  * its way back, while the screen had long shown it there. And putting a card
  * back counted as touching it, so a slip over the stuck work, taken back at
- * once, left nothing on the list of stuck work.
+ * once, left nothing on the list of stuck work. And whoever heard of the slip
+ * heard of the way back as "sent back", as if somebody had looked at it.
  *
  * What is asked is the trail, never the client: whether this person, with
  * their own hands and a few minutes ago, changed the very field from the very
@@ -17,10 +18,13 @@
  * And only as long as nobody else has changed that field since. Whoever took
  * the card out after them has decided something about it, and what they decided
  * is not a slip of the first one's to take back.
+ *
+ * Beside the write path, because the door of a column, the notices and the
+ * rules all ask it, and none of those may lean on another for it.
  */
 import { asTrail, touchedFields } from '@kolibri/shared';
-import { all, type Row } from '../../kernel/platform/db/index.ts';
-import type { Door, WriteOpts } from '../../kernel/write-path/repo.ts';
+import { all, type Row } from '../platform/db/index.ts';
+import type { Door, WriteOpts } from './repo.ts';
 
 /** How long after a change its way back is one. A toast stands for seconds; a tunnel takes minutes. */
 const LATELY = 10 * 60_000;
@@ -45,6 +49,15 @@ function lineFrom(task: Row, field: string, value: unknown, opts: WriteOpts): Ro
   return (others < 0 ? lines : lines.slice(0, others))
     .find((line) => theirs(line.via) && asTrail(line.old_value) === asTrail(value));
 }
+
+/**
+ * The line of the change this one takes back, if it takes one back: `task` as it
+ * is after it. For what is said about a change, to people and to rules. Nothing
+ * for a press or an answer, whatever it comes to: somebody who presses *Send
+ * back* on a card they had put there themselves is sending it back.
+ */
+export const takenBack = (task: Row, field: string, opts: WriteOpts): Row | undefined =>
+  (opts.cause?.ref ? undefined : lineFrom(task, field, task[field], opts));
 
 /** Whether this person has just taken the task out of this column. Then it may go back, whatever the column asks of others. */
 export const cameFrom = (task: Row | undefined, stateId: unknown, opts: WriteOpts): boolean =>

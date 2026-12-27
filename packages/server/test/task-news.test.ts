@@ -157,6 +157,77 @@ describe('a task that was finished, dropped or sent back', () => {
   });
 });
 
+describe('a change somebody takes back themselves', () => {
+  /** What is still on somebody's list. */
+  const list = (who: Person) => all<any>(`SELECT kind FROM notifications WHERE user_id = ? AND deleted_at IS NULL ORDER BY created_at, rowid`, who.id).map((one) => one.kind);
+
+  it('is gone from the lists of those it was told to, and is not told as sent back', async () => {
+    const mine = await task({ assignees: [grace.id], subscribers: [lin.id], state_id: states['In Progress'] });
+    forget();
+    await move(ada, mine.id, 'Done');
+    assert.deepEqual([list(grace), list(lin)], [['finished'], ['finished']]);
+    run(`UPDATE notifications SET read_at = 1 WHERE user_id = ?`, lin.id);
+    const since = Number(get<any>(`SELECT max(seq) AS seq FROM notifications`).seq);
+    await move(ada, mine.id, 'In Progress');
+    assert.deepEqual([list(grace), list(lin)], [[], ['finished']], 'what somebody has read they know');
+    assert.deepEqual(kinds(grace), ['finished'], 'and nothing about the way back');
+    const { changes } = await call(grace, `/api/sync/pull?workspace=${ws}&since=${since}&knows=rules`);
+    assert.deepEqual(changes.notification.map((row: any) => !!row.deleted_at), [true], 'a device that has it is told to let go of it');
+  });
+
+  it('and done again is news again', async () => {
+    const mine = await task({ assignees: [grace.id] });
+    forget();
+    for (const column of ['Done', 'Todo', 'Done']) await move(ada, mine.id, column);
+    assert.deepEqual(list(grace), ['finished']);
+  });
+
+  it('is sent back when somebody else does it, or says so', async () => {
+    const mine = await task({ assignees: [grace.id], state_id: states['In Progress'] });
+    await move(ada, mine.id, 'In Review');
+    forget();
+    await move(lin, mine.id, 'In Progress');
+    assert.deepEqual(list(grace), ['sent_back']);
+    await move(ada, mine.id, 'In Review');
+    forget();
+    await call(ada, '/api/sync/push', { workspaceId: ws, clientId: 'd', mutations: [{
+      id: 'answer', entity: 'task', entityId: mine.id, op: 'upsert', patch: { state_id: states['In Progress'] }, hlc: serverClock.now(), button: 'sent_back',
+    }] });
+    assert.deepEqual(list(grace), ['sent_back'], 'pressing Send back is an answer, whoever had put it there');
+  });
+
+  it('takes along what it had set free, whom it had asked and whom it had put on it', async () => {
+    const [mine, waits] = [await task({ state_id: states['In Progress'] }), await task({ assignees: [grace.id] })];
+    await blocks(mine, waits);
+    forget();
+    await move(ada, mine.id, 'Done');
+    assert.deepEqual(list(grace), ['unblocked']);
+    await move(ada, mine.id, 'In Progress');
+    assert.deepEqual(list(grace), []);
+
+    await patch(ada, mine.id, { assignees: [grace.id], reviewer_id: lin.id });
+    assert.deepEqual([list(grace), list(lin)], [['assigned'], ['review_requested']]);
+    await patch(ada, mine.id, { assignees: [], reviewer_id: null });
+    assert.deepEqual([list(grace), list(lin)], [[], []]);
+    // Asked for by itself, it is not part of the move that is undone.
+    await move(ada, mine.id, 'In Review');
+    await patch(ada, mine.id, { reviewer_id: lin.id });
+    await move(ada, mine.id, 'In Progress');
+    assert.deepEqual(list(lin), ['review_requested']);
+  });
+
+  it('and a comment that is gone is nothing to go and read', async () => {
+    const mine = await task({ assignees: [grace.id] });
+    forget();
+    const say = (body: string) => call(ada, `/api/workspaces/${ws}/comments`, { task_id: mine.id, body });
+    await say('We do this next week');
+    const said = await say('No budget, @lin');
+    assert.deepEqual([list(grace), list(lin)], [['comment', 'comment'], ['mention']]);
+    await call(ada, `/api/comments/${said.id}`, undefined, 'DELETE');
+    assert.deepEqual([list(grace), list(lin)], [['comment'], []]);
+  });
+});
+
 describe('who did it themselves', () => {
   it('is not the person whose assistant did', async () => {
     const it_ = await task({ assignees: [ada.id] });
