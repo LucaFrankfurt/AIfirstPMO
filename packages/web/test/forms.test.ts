@@ -697,7 +697,10 @@ describe('a bulk delete or archive', () => {
     );
     assert.match(tasks, /applyToAll\(\{ archived: 1 \}/, 'archiving tasks bypasses the undo');
     assert.doesNotMatch(tasks, /\bupdate\(/, 'a bulk change is written without an undo');
-    assert.match(tasks.slice(tasks.indexOf("id: 'delete'")), /label: t\('action\.undo'\)[^]*restore\('task'/, 'deleting tasks offers no undo');
+    // One task and a selection are deleted by the same function, which counts what goes along. What its undo
+    // brings back is in deletion.test.ts.
+    assert.match(tasks.slice(tasks.indexOf("id: 'delete'")), /removal\.ask\(selected\)/, 'deleting tasks goes around the one that offers the undo');
+    assert.match(functionBody('modules/work/task-parts.tsx', 'useDeleteTask'), /label: t\('action\.undo'\), run: removeTasks\([^]*\)\.undo/, 'deleting tasks offers no undo');
 
     const pages = readFileSync(join(SRC, 'modules/pages/page-bulk.tsx'), 'utf8');
     assert.doesNotMatch(pages, /applyTo\([^)]*\{ archived: 1 \}\)/, 'archiving pages bypasses the undo');

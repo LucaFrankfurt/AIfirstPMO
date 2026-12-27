@@ -1618,7 +1618,7 @@
               "string",
               "null"
             ],
-            "description": "Why it is off, when nobody switched it off: `failed`, `gone:…` for something it needs, `same:…` for the rule for every project that does the same in a project that was opened, or an assistant wrote it (`drafted`) or changed it (`redrafted`) and nobody has switched it on since.",
+            "description": "Why it is off, when nobody switched it off: `failed`, `gone:…` for something it needs, `same:…` for the rule for every project that does the same in a project that was opened, or an assistant wrote it (`drafted`) or changed it (`redrafted`) and nobody has switched it on since. On a rule that is on, `idle:…` says why not all of it can be done any more.",
             "readOnly": true
           },
           "project_id": {
@@ -6594,9 +6594,10 @@
             "enum": [
               "role",
               "manual",
-              "retention"
+              "retention",
+              "place"
             ],
-            "description": "`manual` if somebody pressed the button, `retention` if the clock did, `role` if it is only gone for whoever is told."
+            "description": "`manual` if somebody pressed the button, `retention` if the clock did; `role` and `place` if it is only gone for whoever is told."
           },
           "row_id": {
             "type": "string"
