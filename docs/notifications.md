@@ -15,6 +15,7 @@ every channel off never means missing something — it just means you have to lo
 | `finished` | A task you are on, filed, or asked to hear about was finished | no |
 | `dropped` | …or was dropped | no |
 | `sent_back` | A task you are on went back a step: from *In Review* to *In Progress*, or out of *Done* again — not when somebody takes back their own move of a moment ago | yes |
+| `put_back` | Somebody took back their own move of a moment ago, and you had read by then that the task was finished, dropped or sent back: *"WEB-12 was moved back to In Progress"* | no |
 | `review_requested` | Somebody asks you to look at a task, or one you were already asked about reaches the review column | yes |
 | `unblocked` | The last open task yours was waiting for is finished or dropped — told to the project's lead when nobody is on it | yes |
 | `support_task` | The task made from a support chat you look after is finished or dropped: *"WEB-12 from the chat with X is finished. Tell them?"* — it opens the chat, and nothing is sent to the visitor by itself | yes |
@@ -67,8 +68,9 @@ their order inside it — and is defined once, in `packages/shared/src/modules/w
 and presses *Undo*, or drags it back within ten minutes, has sent nothing back: nobody is told so, and what
 was told about the first half goes, as far as nobody has read it. That is the finish, what it had set free, whom
 it had asked to review and whom it had put on the task, and a comment that is deleted takes its own notice along. What
-somebody has read stays, and what a phone or a chat has shown is out. So is what a rule made of the move: the
-log says that it was said. Pressing *Send back* is an answer, whoever had put the card there, and a card that
+somebody has read stays, and what a phone or a chat has shown is out. Whoever has read where the card had gone
+hears once where it is again (`put_back`), and whoever has not hears nothing. What a rule
+made of the move is out as well: the log says that it was said. Pressing *Send back* is an answer, whoever had put the card there, and a card that
 somebody else moves back is sent back as before. The server knows a way back by its own trail
 (`kernel/write-path/takeback.ts`), so it is the same for an undo and for a card that is dragged.
 

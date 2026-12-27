@@ -21,6 +21,7 @@ const en = {
   'notify.finishedParts': 'Finished: {count} sub-tasks of {identifier} {title}',
   'notify.dropped': 'Dropped: {identifier} {title}',
   'notify.sentBack': 'Sent back to {state}: {identifier} {title}',
+  'notify.putBack': '{identifier} was moved back to {state}',
   // Being asked to look at a task: by somebody, by its reaching the column for it, and ahead of time.
   'notify.reviewAsked': '{name} asks you to look at {identifier} {title}',
   'notify.reviewWaiting': 'Waiting for your review: {identifier} {title}',
@@ -357,6 +358,7 @@ const de: Catalogue = {
   'notify.finishedParts': 'Fertig: {count} Teilaufgaben von {identifier} {title}',
   'notify.dropped': 'Verworfen: {identifier} {title}',
   'notify.sentBack': 'Zurück in „{state}“: {identifier} {title}',
+  'notify.putBack': '{identifier} steht wieder in „{state}“',
   'notify.reviewAsked': '{name} bittet dich, dir {identifier} {title} anzusehen',
   'notify.reviewWaiting': 'Wartet auf deine Prüfung: {identifier} {title}',
   'notify.reviewNamed': 'Du prüfst das, wenn es so weit ist: {identifier} {title}',
@@ -672,6 +674,7 @@ const fr: Catalogue = {
   'notify.finishedParts': 'Terminées : {count} sous-tâches de {identifier} {title}',
   'notify.dropped': 'Abandonnée : {identifier} {title}',
   'notify.sentBack': 'Renvoyée dans « {state} » : {identifier} {title}',
+  'notify.putBack': '{identifier} est de nouveau dans « {state} »',
   'notify.reviewAsked': '{name} vous demande de regarder {identifier} {title}',
   'notify.reviewWaiting': 'En attente de votre relecture : {identifier} {title}',
   'notify.reviewNamed': 'À relire par vous, une fois prête : {identifier} {title}',

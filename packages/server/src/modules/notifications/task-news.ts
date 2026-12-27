@@ -276,11 +276,23 @@ export function tellMoved(task: Row, field: 'due_date' | 'start_date', blocker: 
   }
 }
 
-/** One notice about one task, to whoever of these may open it and did not do it. */
+/* --------------------------------------------------------- a slip put back */
+
+/**
+ * A task is back where it was a moment ago, for those who had read by then that
+ * it had gone somewhere else. Not "sent back": nobody has looked at it and
+ * wants it done again. Called by `withdraw.ts`, which knows who had read it.
+ */
+export function tellPutBack(audience: string[], task: Row, opts: WriteOpts): void {
+  if (!audience.length || !isNews(opts)) return;
+  tell(audience, task, 'put_back', opts, (t) => t('notify.putBack', { identifier: task.identifier, state: columnOf(task.state_id)?.name ?? '' }));
+}
+
 /** Its key, for somebody who may open it. What waits for something private is told that it does, and not for what. */
 const called = (blocker: Row, t: Translator, userId: string): string =>
   (canSeeSubject(userId, 'task', String(blocker.id)) ? String(blocker.identifier) : t('notify.hiddenTask'));
 
+/** One notice about one task, to whoever of these may open it and did not do it. */
 function tell(audience: string[], task: Row, kind: string, opts: WriteOpts, title: (t: Translator, userId: string) => string): void {
   for (const userId of new Set(audience)) {
     if (!userId || didItThemselves(userId, opts) || !canSeeSubject(userId, 'task', String(task.id))) continue;

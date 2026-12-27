@@ -169,7 +169,8 @@ describe('a change somebody takes back themselves', () => {
     run(`UPDATE notifications SET read_at = 1 WHERE user_id = ?`, lin.id);
     const since = Number(get<any>(`SELECT max(seq) AS seq FROM notifications`).seq);
     await move(ada, mine.id, 'In Progress');
-    assert.deepEqual([list(grace), list(lin)], [[], ['finished']], 'what somebody has read they know');
+    assert.deepEqual([list(grace), list(lin)], [[], ['finished', 'put_back']], 'what somebody has read they know, and hear that it is not so any more');
+    assert.deepEqual(heard(lin).map((one) => [one.title, one.body]).at(-1), [`${mine.identifier} was moved back to In Progress`, mine.title]);
     assert.deepEqual(kinds(grace), ['finished'], 'and nothing about the way back');
     const { changes } = await call(grace, `/api/sync/pull?workspace=${ws}&since=${since}&knows=rules`);
     assert.deepEqual(changes.notification.map((row: any) => !!row.deleted_at), [true], 'a device that has it is told to let go of it');
@@ -180,6 +181,31 @@ describe('a change somebody takes back themselves', () => {
     forget();
     for (const column of ['Done', 'Todo', 'Done']) await move(ada, mine.id, column);
     assert.deepEqual(list(grace), ['finished']);
+  });
+
+  it('is told once to whoever had read where it had gone, whatever that was, and never to whoever moved it', async () => {
+    const mine = await task({ assignees: [grace.id, ada.id], reviewer_id: lin.id, state_id: states['In Progress'] });
+    const reads = (...who: Person[]) => { for (const one of who) run(`UPDATE notifications SET read_at = 1 WHERE user_id = ?`, one.id); };
+    forget();
+    await move(ada, mine.id, 'In Review');
+    assert.deepEqual([list(grace), list(lin)], [[], ['review_requested']]);
+    reads(lin);
+    await move(ada, mine.id, 'In Progress');
+    assert.deepEqual([list(grace), list(lin)], [[], ['review_requested', 'put_back']]);
+    // Twice in a row, and only the first was seen: the last thing Grace reads is where it is.
+    forget();
+    await move(ada, mine.id, 'Done');
+    reads(grace);
+    for (const column of ['In Progress', 'Done', 'In Progress']) await move(ada, mine.id, column);
+    assert.deepEqual([list(grace), list(ada)], [['finished', 'put_back'], []]);
+    // Waiting for a review again says where it is by itself.
+    await move(ada, mine.id, 'In Review');
+    forget();
+    await patch(ada, mine.id, { subscribers: [lin.id] });
+    await move(ada, mine.id, 'Done');
+    reads(lin);
+    await move(ada, mine.id, 'In Review');
+    assert.deepEqual(list(lin), ['finished', 'review_requested']);
   });
 
   it('is sent back when somebody else does it, or says so', async () => {

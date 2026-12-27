@@ -9,8 +9,10 @@
  * has read them.
  *
  * What has been read stays: somebody knows it, and a list that forgets what
- * they have seen is worse than one that is a step behind. What a phone or a
- * chat has shown is out, too. And so is what a *rule* made of the first half: it
+ * they have seen is worse than one that is a step behind. Where it was about the
+ * column, they are told where the task is again, or the last thing they know
+ * would be that it is finished; whoever had not read it has nothing to be told.
+ * What a phone or a chat has shown is out, too. And so is what a *rule* made of the first half: it
  * said that by itself, the log says that it did, and a rule can say the
  * opposite when the card comes back.
  *
@@ -22,6 +24,7 @@ import { all, get, type Row } from '../../kernel/platform/db/index.ts';
 import { parseIds, type WriteOpts } from '../../kernel/write-path/repo.ts';
 import { takenBack } from '../../kernel/write-path/takeback.ts';
 import { asShown, withdrawNotification } from './notify.ts';
+import { aboutReview, tellPutBack } from './task-news.ts';
 
 /** The notices one change can have caused, by the field it was a change of. */
 const NOTICES = {
@@ -40,9 +43,17 @@ export function withdrawUndone(entity: EntityName, row: Row, before: Row | undef
     if (!since) continue;
     const chats = field === 'state_id' ? all<Row>(`SELECT id FROM conversations WHERE task_id = ?`, row.id).map(({ id }) => id) : [];
     const freed = field === 'state_id' ? waitingFor(String(row.id)) : [];
-    for (const notice of unread(NOTICES[field], since, opts, [row.id], chats)) if (!stillTrue(notice, row, since)) withdrawNotification(notice);
+    const know = new Set<string>();
+    for (const notice of caused(NOTICES[field], since, opts, [row.id], chats)) {
+      if (stillTrue(notice, row, since)) continue;
+      if (!notice.read_at) withdrawNotification(notice);
+      else if (field === 'state_id') know.add(String(notice.user_id));
+    }
+    // Asked to review it again, they are told where it is by that.
+    for (const userId of aboutReview(row, before, opts).keys()) know.delete(userId);
+    tellPutBack([...know], row, opts);
     // Whatever was free to start because this was finished waits for it again.
-    for (const notice of unread(['unblocked'], since, opts, freed)) withdrawNotification(notice);
+    for (const notice of caused(['unblocked'], since, opts, freed)) if (!notice.read_at) withdrawNotification(notice);
   }
   return undefined;
 }
@@ -54,9 +65,9 @@ function stillTrue(notice: Row, row: Row, since: unknown): boolean {
     && !!get(`SELECT 1 FROM activities WHERE task_id = ? AND field = 'reviewer_id' AND new_value = ? AND created_at >= ?`, row.id, notice.user_id, since);
 }
 
-const unread = (kinds: readonly string[], since: unknown, opts: WriteOpts, tasks: unknown[], chats: unknown[] = []): Row[] => (tasks.length || chats.length ? all<Row>(
+const caused = (kinds: readonly string[], since: unknown, opts: WriteOpts, tasks: unknown[], chats: unknown[] = []): Row[] => (tasks.length || chats.length ? all<Row>(
   `SELECT * FROM notifications WHERE kind IN (SELECT value FROM json_each(?)) AND created_at >= ? AND (actor_id = ? OR actor_id IS NULL)
-      AND (task_id IN (SELECT value FROM json_each(?)) OR conversation_id IN (SELECT value FROM json_each(?))) AND read_at IS NULL AND deleted_at IS NULL`,
+      AND (task_id IN (SELECT value FROM json_each(?)) OR conversation_id IN (SELECT value FROM json_each(?))) AND deleted_at IS NULL`,
   JSON.stringify(kinds), since, opts.actorId, JSON.stringify(tasks), JSON.stringify(chats),
 ) : []);
 
