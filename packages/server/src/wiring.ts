@@ -26,7 +26,7 @@ import { installRules } from './modules/automation/engine.ts';
 import { hearMoment } from './modules/automation/moments.ts';
 import { onMoment } from './kernel/write-path/moments.ts';
 import { installGone } from './modules/automation/save.ts';
-import { ruleRules } from './modules/automation/rules/automation.ts';
+import { idleRules, ruleRules } from './modules/automation/rules/automation.ts';
 import { upgradeRules } from './modules/automation/upgrade.ts';
 import { backfillTaskStamps } from './modules/work/stamps.ts';
 import { restampTasks } from './modules/work/restamp.ts';
@@ -150,7 +150,7 @@ export function installEffects(): void {
     workRules, pageRules, chatRules, planningRules, peopleRules, labelRules,
     budgetRules, productRules, workCountRules, rateRules, kpiRules, landscapeRules,
     mailRules, secretRules, environmentRules, decisionRules, meetingRules, incidentRules, artboardRules,
-    shareRules, webhookRules, supportRules, dashboardRules, ruleRules, byRoleRules, byPlaceRules,
+    shareRules, webhookRules, supportRules, dashboardRules, ruleRules, idleRules, byRoleRules, byPlaceRules,
   ]) onEntity(rule);
 
   // Not effects, and here because this is the one thing every entry point that

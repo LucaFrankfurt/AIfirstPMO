@@ -225,10 +225,11 @@ deleted: the people it names have left, or their team is empty; a connection it 
 switched off, or the area it listens to; the project it puts work into is archived, or private by now; its template or its connection
 is not what it was read with; it turns to the project's lead, and there is none. Whoever saved the rule is
 told once, and the row in the list says it for as long as it is so. The rule stays on, because most of
-this comes right by itself: once the connection is on again, the mark goes. It is looked at whenever a step comes to
-nothing and once an hour, so it is mostly noticed before anything has been missed. A step that comes to nothing
-because of one task, nobody is on it or somebody had moved it already, is no news and stands in the log. One place
-decides which is which, `idle.ts`.
+this comes right by itself: once the connection is on again, the mark goes, at once and not at the next look. So it does
+when the person is let into the project or the project has a lead, and when the rule has done its work again. It is looked
+at whenever a step comes to nothing and once an hour, so it is mostly noticed before anything has been missed. A step that
+comes to nothing because of one task, nobody is on it, somebody had moved it already or whoever is on it did it
+themselves, is no news and stands in the log. One place decides which is which, `idle.ts`.
 
 One change can be news to several tasks: what finishes frees everything that waited only for it, and the
 rule runs for each of them.

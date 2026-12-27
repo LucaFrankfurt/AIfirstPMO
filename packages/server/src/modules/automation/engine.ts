@@ -564,7 +564,9 @@ function runOne(rule: Rule, event: RuleEvent, context: RunContext): Outcome {
     // The clock asks again every hour, and "not yet" is not worth a line each time.
     if (outcome.skipped === 'conditions' && event.days !== undefined) return outcome;
     record({ ...where, skipped: outcome.skipped, detail: outcome.detail, createdTaskId: outcome.createdTaskId });
-    if (!context.trying && outcome.detail.skipped?.some((step) => MAY_LAST.has(step.why))) lookAfter(String(row.id), { seen: true });
+    if (!context.trying && outcome.detail.skipped?.some((step) => MAY_LAST.has(step.why))) {
+      lookAfter(String(row.id), { seen: about === 'task' ? get<Row>(`SELECT * FROM tasks WHERE id = ?`, id) : {} });
+    } else if (!context.trying && outcome.skipped === '' && isIdle(row)) lookAfter(String(row.id));
     if (outcome.skipped === '') {
       // Kept whether or not the rule says "once" today: somebody may say so
       // tomorrow, and means the times before as well.
@@ -1027,6 +1029,7 @@ function heldBack(row: Row, { waits }: RunDetail, about: string, note: () => voi
 
 /** What the row of a rule that is on says about itself: that not all of it can be done, and why. */
 const IDLE = 'idle:';
+const isIdle = (row: Row): boolean => String(row.paused_reason ?? '').startsWith(IDLE);
 
 /**
  * Whether a rule can still do what it says, told once where it cannot.
@@ -1037,15 +1040,17 @@ const IDLE = 'idle:';
  * mark is also what "once" means here, and not a day: a rule that nobody has
  * put right is told about when it stops and not every morning after.
  *
- * `seen` says that a run has just come to nothing for want of somebody to turn
- * to. `quiet` is for a save: whoever saved it is looking at the list.
+ * `seen` is the task a run has just come to nothing for, for want of somebody
+ * to turn to; a rule that is marked for it stays so until there is a lead, and
+ * not until a task has somebody on it. `quiet` is for a save: whoever saved it
+ * is looking at the list.
  */
-export function lookAfter(ruleId: string, { seen, quiet }: { seen?: boolean; quiet?: boolean } = {}): void {
+export function lookAfter(ruleId: string, { seen, quiet }: { seen?: Row; quiet?: boolean } = {}): void {
   const row = get<Row>(`SELECT * FROM automations WHERE id = ? AND enabled = 1 AND deleted_at IS NULL`, ruleId);
   const definition = row && definitionFor(row);
   if (!row || !definition) return;
   const [rule, before] = [{ row, definition }, String(row.paused_reason ?? '')];
-  const idle = idleWhere(rule, homesOf(row), !!seen || before === `${IDLE}lead`);
+  const idle = idleWhere(rule, homesOf(row), before === `${IDLE}lead` ? {} : seen);
   const reason = idle && `${IDLE}${idle}`;
   if ((reason ?? '') !== before) {
     writeEntity('automation', ruleId, { paused_reason: reason }, {
@@ -1061,6 +1066,11 @@ export function lookAfterRules(): void {
   for (const { id } of all<Row>(`SELECT id FROM automations WHERE enabled = 1 AND deleted_at IS NULL`)) lookAfter(String(id));
 }
 
+/** Those that say they cannot do it all, now that something has come back they may have been waiting for. */
+export function lookAgain(workspaceId: string): void {
+  for (const row of all<Row>(`SELECT * FROM automations WHERE workspace_id = ? AND enabled = 1 AND deleted_at IS NULL AND paused_reason LIKE 'idle:%'`, workspaceId)) lookAfter(String(row.id));
+}
+
 /** Where a rule is at work: its own project, or every one it reaches. Nowhere once its project is closed. */
 const homesOf = (row: Row): string[] => all<Row>(
   `SELECT id FROM projects WHERE workspace_id = ? AND deleted_at IS NULL AND archived = 0 AND coalesce(is_container, 0) = 0 AND (?2 IS NULL OR id = ?2)`,
@@ -1068,7 +1078,7 @@ const homesOf = (row: Row): string[] => all<Row>(
 ).map(({ id }) => String(id)).filter((id) => reaches(row, id));
 
 /** The reason that holds wherever it is at work. One project without a lead is no trouble of a rule for forty. */
-function idleWhere(rule: Rule, homes: readonly string[], seen: boolean): Idle | null {
+function idleWhere(rule: Rule, homes: readonly string[], seen: Row | undefined): Idle | null {
   if (rule.row.project_id && !homes.length) return null;
   const world = { within: (projectId: string) => within(rule.row, projectId), seen };
   let first: Idle | null = null;

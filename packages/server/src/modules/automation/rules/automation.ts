@@ -21,7 +21,7 @@ import { uid } from '../../../kernel/platform/ids.ts';
 import { canSeeProject, isWorkspaceAdmin, withoutMarks, type EntityRule, type WriteOpts } from '../../../kernel/write-path/repo.ts';
 import { guardTaskFields, mayMoveInto } from '../../work/rules/work.ts';
 import { settle } from '../clock.ts';
-import { definitionFor, FLAT, lookAfter } from '../engine.ts';
+import { definitionFor, FLAT, lookAfter, lookAgain } from '../engine.ts';
 import { columnIn, firstColumn, isOpen, lookFor, remember } from '../facts.ts';
 
 export const roleOf = (workspaceId: string, userId: string): string | null => (get<Row>(
@@ -212,6 +212,20 @@ export const ruleRules = {
       if (definition) settle(row, definition.when);
     }
     if (what === 'on' || what === 'restored') lookAfter(String(row.id), { quiet: true });
+  },
+} satisfies EntityRule;
+
+/**
+ * Somebody is let into a project or a team, a project gets a lead, a connection
+ * is switched on: a rule that said it was missing just that is asked at once,
+ * so that whoever did what its row asked for sees that this was it. Only what
+ * comes, and only rules that say so. What goes is found by the next run or
+ * within the hour, and is told to somebody.
+ */
+export const idleRules = {
+  entities: ['project', 'projectMember', 'member', 'teamMember', 'webhook'],
+  effects(_entity, row, _before, _changed, opts) {
+    if (!row.deleted_at) lookAgain(opts.workspaceId);
   },
 } satisfies EntityRule;
 

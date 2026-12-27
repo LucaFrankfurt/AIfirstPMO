@@ -22,7 +22,7 @@
 import { momentSpec, type Recipient, type RuleDefinition, type RuleStep } from '@kolibri/shared';
 import { all, get, type Row } from '../../kernel/platform/db/index.ts';
 import { hasFeature } from '../../kernel/platform/features.ts';
-import { canSeeProject } from '../../kernel/write-path/repo.ts';
+import { canSeeProject, parseIds } from '../../kernel/write-path/repo.ts';
 import { filesAsAgreed, isOpen, leadsAsAgreed, takesWork } from './facts.ts';
 
 export const IDLE = ['nobody', 'lead', 'no_connection', 'no_area', 'no_access', 'template_moved', 'connection_moved'] as const;
@@ -34,8 +34,8 @@ export const MAY_LAST: ReadonlySet<string> = new Set([...IDLE, 'no_project']);
 export interface World {
   /** Whether the rule may touch this project; `within`, asked by whoever knows the rule. */
   within: (projectId: string) => boolean;
-  /** A run has just come to nothing for want of somebody to turn to. */
-  seen?: boolean;
+  /** The task a run has just come to nothing for, for want of somebody to turn to; empty where that was about none. */
+  seen?: Row;
 }
 
 /** Why this rule does not do all it says in this project, or anywhere where it is about none. Null when it does. */
@@ -84,7 +84,10 @@ const switchedOn = (hook: string, direction: 'in' | 'out'): boolean =>
  * Whether nobody a step names can be reached whatever the task is.
  *
  * Whoever is on a task, filed it or pressed the button is another person each
- * time, so a step that names one of those is never written off.
+ * time, so a step that names one of those is never written off. The lead is who
+ * two of them turn to where the task has nobody (`resolveRecipients`), so only
+ * a task that has nobody says that one is missing: somebody who was left out
+ * for having done it themselves was there to be told.
  */
 function nobodyLeft(who: readonly Recipient[] | undefined, at: string | null, workspaceId: unknown, { seen }: World): Idle | null {
   if (!who?.length) return null;
@@ -105,7 +108,7 @@ function nobodyLeft(who: readonly Recipient[] | undefined, at: string | null, wo
           .some((row) => reached(row.user_id))) return null;
         break;
       case 'lead': case 'responsible': case 'reviewer':
-        if (!seen || lead()) return null;
+        if (!seen || (kind === 'responsible' && parseIds(seen.assignees).length) || (kind === 'reviewer' && seen.reviewer_id) || lead()) return null;
         turnsToLead = true;
         break;
       default: return null;

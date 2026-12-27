@@ -135,6 +135,43 @@ describe('a rule that can no longer do what it says', () => {
     assert.equal(state(made.id)[1], null);
   });
 
+  it('says so no longer once whoever or whatever it was missing is there, and not an hour later', async () => {
+    const secret = await project({ visibility: 'private' });
+    const made = await rule(secret, { when: created, then: [{ do: 'review', who: [{ kind: 'role', ref: 'guest' }] }] });
+    const team = await api(ada, at('/teams'), { name: 'Desk', key: 'DSK' });
+    const open = await leadless();
+    const asks = await rule(open, { when: created, then: [tell({ kind: 'team', ref: team.id })] });
+    const turns = await rule(open, { when: { on: 'commented' }, then: [tell({ kind: 'lead' })] });
+    const hook = await connection('Desk');
+    const sends = await rule(open, { when: { on: 'commented' }, then: [{ do: 'send', hook: hook.id, text: '{title}' }] });
+    await api(ada, `/api/webhooks/${hook.id}`, { enabled: 0 }, 'PATCH');
+    const about = await task(open);
+    await api(ada, at('/comments'), { task_id: about.id, body: 'x' });
+    lookAfterRules();
+    const marks = () => [made, asks, turns, sends].map((one) => state(one.id)[1]);
+    assert.deepEqual(marks(), ['idle:nobody', 'idle:nobody', 'idle:lead', 'idle:no_connection']);
+    const told = news(ada).length;
+    await join(secret, guest);
+    assert.deepEqual(marks(), [null, 'idle:nobody', 'idle:lead', 'idle:no_connection']);
+    await api(ada, at('/team-members'), { team_id: team.id, user_id: lin.id });
+    assert.deepEqual(marks(), [null, null, 'idle:lead', 'idle:no_connection']);
+    await api(ada, `/api/projects/${open.id}`, { lead_id: lin.id }, 'PATCH');
+    assert.deepEqual(marks(), [null, null, null, 'idle:no_connection']);
+    await api(ada, `/api/webhooks/${hook.id}`, { enabled: 1 }, 'PATCH');
+    assert.deepEqual([marks(), news(ada).length], [[null, null, null, null], told]);
+  });
+
+  it('says so no longer once it has done its work again', async () => {
+    const p = await project();
+    const made = await rule(p, { when: created, then: [tell(user(max))] });
+    run(`UPDATE workspace_members SET deleted_at = 1 WHERE user_id = ?`, max.id);
+    await task(p);
+    assert.deepEqual(state(made.id), [1, 'idle:nobody']);
+    run(`UPDATE workspace_members SET deleted_at = NULL WHERE user_id = ?`, max.id);
+    await task(p);
+    assert.deepEqual([state(made.id), told(max).length], [[1, null], 1]);
+  });
+
   it('says so to an assistant that reads the rules', async () => {
     const p = await project();
     const made = await rule(p, { when: created, then: [tell(user(max))] });
@@ -174,6 +211,20 @@ describe('what is no news', () => {
     lookAfterRules();
     assert.deepEqual(runs(made.id)[0].detail.skipped.map((step: any) => step.why), ['nobody', 'nobody']);
     assert.deepEqual([state(made.id)[1], news(ada)], [null, []]);
+  });
+
+  it('is a task whose own people did it themselves and are not told of it', async () => {
+    const p = await leadless();
+    const made = await rule(p, { when: { on: 'entered', groups: ['completed'] }, then: [tell({ kind: 'responsible' }), tell({ kind: 'reviewer' })], options: { skip_actor: true } });
+    const own = await task(p, { assignees: [lin.id], reviewer_id: lin.id });
+    await api(lin, `/api/tasks/${own.id}`, { state_id: p.states.Done }, 'PATCH');
+    assert.deepEqual([runs(made.id)[0].skipped, state(made.id)[1], news(ada)], ['no-recipients', null, []]);
+    const nobodys = await task(p);
+    await api(lin, `/api/tasks/${nobodys.id}`, { state_id: p.states.Done }, 'PATCH');
+    assert.deepEqual([state(made.id)[1], news(ada).length], ['idle:lead', 1], 'one that nobody is on turns to the lead');
+    const again = await task(p, { assignees: [lin.id], reviewer_id: lin.id });
+    await api(lin, `/api/tasks/${again.id}`, { state_id: p.states.Done }, 'PATCH');
+    assert.deepEqual([state(made.id)[1], news(ada).length], ['idle:lead', 1], 'and there is still none');
   });
 
   it('is a rule for every project that has nobody to turn to in one of them', async () => {
