@@ -233,7 +233,8 @@ export function pressButton(
    * `id` is the app's own name for this press, under which it is done once
    * however often it arrives. `steps` are the ones to do, where the app has
    * done the others. `offered` says that the button was for this task when the
-   * press began, and in which project: the task has moved on since by that very press.
+   * press began, and into which project its own steps took it: the rules have
+   * heard of the task since, and may have carried it on.
    */
   part: { id?: string; steps?: readonly number[]; offered?: Offer } = {},
 ): { task_id: string; outcome: Outcome }[] {
@@ -272,18 +273,18 @@ export function pressButton(
         task_id: id,
         outcome: runRule({ row: rule, definition: gone ? { ...definition, then: left.map((index) => definition.then[index]) } : definition }, { on: 'button', subject: task }, {
           actorId: userId, chain: newChain(), by, button: true, answers, numbers: gone ? left.map((index) => steps?.[index] ?? index) : steps, finished,
-          ...(gone ? { pressedIn: offered!.project } : {}),
+          ...(offered ? { pressedIn: offered.project } : {}),
         }),
       };
     });
   });
 }
 
-/** Under which it is remembered that this button was for this task when this person pressed it without a connection. The project the task was in stands behind it. */
+/** Under which it is remembered that this button was for this task when this person pressed it without a connection. The project the press left it in stands behind it. */
 const offerOf = (ruleId: unknown, taskId: unknown, userId: string): string => `offered:${ruleId}:${taskId}:${userId}:`;
 
 interface Offer {
-  /** Where the task was when the press began. */
+  /** Where the task was when the press began, or where the button itself has taken it. */
   project: string;
   at: number;
   /** A moment ago, as the parts of one press arrive. Later than that it opens no task that is closed to them by now. */
@@ -316,14 +317,16 @@ const forget = (ruleId: string, taskId: string, userId: string): void => {
  *
  * It arrives behind the move, and a rule may have handed the finished task to
  * people its writer is not among. As many as the button has, and in the moments
- * a press takes: it is no way to go on writing where somebody cannot look.
+ * a press takes: it is no way to go on writing where somebody cannot look. What
+ * a rule says meanwhile stands under their name as well, for having set it off,
+ * and is not one of the button's.
  */
 export function saidWith(ruleId: string, taskId: string, userId: string, after: readonly string[]): boolean {
   const offer = standing(ruleId, taskId, userId, after);
   if (!offer?.just) return false;
   const rule = get<Row>(`SELECT * FROM automations WHERE id = ?`, ruleId);
   const says = (rule && definitionFor(rule)?.then.filter((step) => step.do === 'comment').length) || 0;
-  return says > Number(get<Row>(`SELECT count(*) AS n FROM comments WHERE task_id = ? AND author_id = ? AND created_at >= ?`, taskId, userId, offer.at)!.n);
+  return says > Number(get<Row>(`SELECT count(*) AS n FROM comments WHERE task_id = ? AND author_id = ? AND rule_name IS NULL AND created_at >= ?`, taskId, userId, offer.at)!.n);
 }
 
 /**
@@ -334,10 +337,12 @@ export function saidWith(ruleId: string, taskId: string, userId: string, after: 
  * here, of the task as it still is, and kept for the rest: whether the button
  * reaches the task, and its conditions. Asked on the device alone it would be
  * the device's word, and the conditions are what a button that uses another
- * system is limited by. A later edit of the same press asks again and changes
- * nothing.
+ * system is limited by. What names an edit of the same press in `after` begins
+ * nothing: a rule may have carried the task on by then, and what was kept says
+ * where the press left it. `into` is the project this very edit takes it to.
  */
-export function pressBegins(ruleId: string, taskId: unknown, userId: string): void {
+export function pressBegins(ruleId: string, taskId: unknown, userId: string, after: readonly string[], into?: unknown): void {
+  if (after.length && standing(ruleId, String(taskId), userId, after)) return;
   const rule = get<Row>(`SELECT * FROM automations WHERE id = ?`, ruleId);
   const task = get<Row>(`SELECT * FROM tasks WHERE id = ? AND deleted_at IS NULL`, taskId);
   const definition = rule && definitionFor(rule);
@@ -347,7 +352,7 @@ export function pressBegins(ruleId: string, taskId: unknown, userId: string): vo
   // Asked of what they can open: this is what stands for it when they no longer can.
   if (!canSeeTask(userId, String(task.id)) || !reaches(rule, String(task.project_id)) || !fits({ row: rule, definition }, task, userId)) return;
   forget(ruleId, String(task.id), userId);
-  run(`INSERT INTO applied_mutations (id, workspace_id, applied_at) VALUES (?, ?, ?)`, `${offerOf(ruleId, task.id, userId)}${task.project_id}`, rule.workspace_id, Date.now());
+  run(`INSERT INTO applied_mutations (id, workspace_id, applied_at) VALUES (?, ?, ?)`, `${offerOf(ruleId, task.id, userId)}${into ?? task.project_id}`, rule.workspace_id, Date.now());
 }
 
 /** Remembered where every change a device sends is, under the same kind of id, so a press handed over and one that waited in the queue are one press. */

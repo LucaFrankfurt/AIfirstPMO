@@ -229,7 +229,8 @@ the first edit of the press arrives, before it is written, because the press its
 the button is for. Nothing the device says takes the place of that. The same answer holds where a rule has handed the
 task on by then to people the writer is not among: with a connection the rule hears of a press when all of it is done,
 so the comment and the message still go out, for the ten minutes a press may take on its way and for nothing but what
-the button does. The task itself is not changed again. The app sends the same id with a press it
+the button does. The task itself is not changed again. What it files and whom it tells as the lead go by the project the
+press left the task in, also where a rule has carried it on to another one since. The app sends the same id with a press it
 hands over directly, so one whose answer was lost on the way can be queued without being done twice.
 A comment said with the button names the same edits in an `after` of its own and is refused with them.
 An edit a press waits for is not coalesced away. An undo takes the press out of the queue first and then

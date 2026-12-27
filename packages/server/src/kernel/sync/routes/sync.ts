@@ -896,7 +896,10 @@ function applyMutation(mutation: Mutation, workspaceId: string, auth: Auth, clie
     // A program that syncs is one, whatever it says it did: its own door, with the button's name beside it.
     const { cause: own, pressedOn } = pressed(mutation, workspaceId, actorId);
     const through = auth.tokenId ? { cause: { ...own, door: 'api' as const } } : own ? { cause: own } : {};
-    if (own?.door === 'button') pressBegins(String(own.ref), entity === 'task' ? mutation.entityId : mutation.patch?.task_id, actorId);
+    if (own?.door === 'button') {
+      const [task, into] = entity === 'task' ? [mutation.entityId, mutation.patch?.project_id] : [mutation.patch?.task_id];
+      pressBegins(String(own.ref), task, actorId, awaited(mutation), into);
+    }
 
     const { written: { row, forced, created }, short } = filed(entity, existing, { ...mutation.patch }, (patch) => writeEntity(entity, mutation.entityId, patch, {
       workspaceId,

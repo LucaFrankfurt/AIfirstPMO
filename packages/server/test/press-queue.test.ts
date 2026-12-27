@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { Clock, type Mutation, type QueuedPress } from '@kolibri/shared';
-import { ada, all, api, count, DAY, guest, lin, place, project, raw, read, row, rule, run, runs, task, template, told, type Who } from './rules-kit.ts';
+import { ada, all, api, count, DAY, guest, lin, max, place, project, raw, read, row, rule, run, runs, task, template, told, type Who } from './rules-kit.ts';
 
 let made = 0;
 const clock = new Clock('press-queue');
@@ -180,6 +180,46 @@ describe('what is left of a press', () => {
       const online = became(`Here ${own}`);
       assert.deepEqual(online, { project: secret.id, said: ['Finished'], told: 1, filed: [open.id] });
       assert.deepEqual(became(`There ${own}`), online);
+    }
+  });
+
+  it('says its own comment beside the one of the rule that hands the task on', async () => {
+    const [open, secret] = [await project(), await project({ visibility: 'private' })];
+    await rule(open, { when: { on: 'entered', states: [open.states.Done] }, then: [{ do: 'comment', text: 'Handed over' }, { do: 'move', project: secret.id }] }, { name: 'Hand over' });
+    const button = await rule(open, { when: { on: 'button' }, then: [{ do: 'move', state: open.states.Done }, { do: 'comment', text: 'Finished' }] }, { name: 'Finish' });
+    const [here, there] = [await task(open, { title: 'Said here' }), await task(open, { title: 'Said there' })];
+    await api(lin, `/api/rules/${button.id}/press`, { task_ids: [here.id] });
+    const { moved, say } = finish(button, there.id, open.states.Done);
+    assert.deepEqual((await push(lin, moved, say())).rejected, []);
+    for (const title of ['Said here', 'Said there']) assert.deepEqual([became(title).project, became(title).said.sort()], [secret.id, ['Finished', 'Handed over']], title);
+    assert.equal((await push(lin, say('And another thing'))).rejected.length, 1, 'the button says one thing');
+  });
+
+  it('files where the press left the task and tells who leads there, whatever a rule has made of the task since', async () => {
+    const next = await template({ name: 'Next', title: 'After {title}' });
+    for (const own of [true, false]) for (const moves of [true, false]) {
+      const [from, into, on] = [await project(), await project(), await project()];
+      for (const [p, who] of [[from, max], [into, ada], [on, guest]] as const) await api(ada, `/api/projects/${p.id}`, { lead_id: who.id }, 'PATCH');
+      const left = moves ? into : from;
+      await rule(left, { when: { on: 'changed', field: 'priority', to: ['high'] }, then: [{ do: 'move', project: on.id }] }, { name: 'Carry on' });
+      const button = await rule(own ? from : null, {
+        when: { on: 'button' },
+        then: [...(moves ? [{ do: 'move', project: into.id, group: 'backlog' }] : []), { do: 'priority', to: 'high' }, { do: 'comment', text: 'On it' },
+          { do: 'file', template: next.id, who: [{ kind: 'actor' }] }, { do: 'tell', who: [{ kind: 'lead' }], text: '{title} from {project}' }],
+      }, { name: 'Go' });
+      const name = `${own} ${moves}`;
+      const [here, there] = [await task(from, { title: `Pressed ${name}` }), await task(from, { title: `Queued ${name}` })];
+      await api(lin, `/api/rules/${button.id}/press`, { task_ids: [here.id] });
+      const edited = edit('task', there.id, { priority: 'high', ...(moves ? { project_id: into.id, state_id: into.states.Backlog } : {}) }, button.id);
+      const said = { ...edit('comment', crypto.randomUUID(), { task_id: there.id, body: 'On it', author_id: lin.id }, button.id), after: [edited.id] };
+      const steps = moves ? [3, 4] : [2, 3];
+      assert.deepEqual((await push(lin, edited, said, rest(button, { task_id: there.id, steps, after: [edited.id] }))).rejected, [], name);
+      const what = (title: string) => [
+        read(title === 'Pressed' ? here.id : there.id).project_id, all<any>(`SELECT project_id FROM tasks WHERE title = ?`, `After ${title} ${name}`).map((entry) => entry.project_id),
+        [ada, max, guest].map((who) => told(who).filter((entry) => entry.title.startsWith(`${title} ${name} from`)).length),
+      ];
+      assert.deepEqual(what('Pressed'), [on.id, [left.id], moves ? [1, 0, 0] : [0, 1, 0]], name);
+      assert.deepEqual(what('Queued'), what('Pressed'), name);
     }
   });
 

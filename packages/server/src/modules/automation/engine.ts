@@ -424,9 +424,11 @@ export interface RunContext {
   /** Set when a person pressed a button: it is their change, with their rights. */
   button?: boolean;
   /**
-   * The project the task was in when the button was pressed, where that very
-   * press has taken it to one whoever pressed cannot open. What is written about
-   * the task is still theirs then, and what they file goes where it would have.
+   * The project the first part of the press left the task in, where the rest of
+   * it arrives by itself. A rule has heard of the first part and may have carried
+   * the task on, also to where whoever pressed cannot look. What is written about
+   * the task is still theirs then, and what they file, and whom they tell as the
+   * lead, is what it would have been with a connection.
    */
   pressedIn?: string;
   /** What the button asked, by question. */
@@ -680,7 +682,7 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
       }
     }
 
-    const project = get<Row>(`SELECT * FROM projects WHERE id = ?`, task.project_id ?? row.project_id);
+    const project = get<Row>(`SELECT * FROM projects WHERE id = ?`, context.pressedIn ?? task.project_id ?? row.project_id);
     const state = about === 'task' ? get<Row>(`SELECT * FROM states WHERE id = ?`, task.state_id) : undefined;
     const actorName = context.actorId && context.actorId !== 'system' ? displayName(context.actorId) : '';
     // Written by whoever wrote the rule or presses the button, and by nobody
