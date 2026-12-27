@@ -853,6 +853,12 @@ const awaited = (mutation: Mutation | undefined): string[] => {
   return Array.isArray(after) ? after.map(String) : [];
 };
 
+/** What a row is called now that another one took its place, for a device that has not heard yet: somebody two people put into a project is in it once. */
+function nowCalled(entity: EntityName, id: string): string {
+  const next = get<Row>(`SELECT replaced_by FROM purges WHERE row_id = ? AND entity = ? AND replaced_by IS NOT NULL`, id, entity)?.replaced_by;
+  return next ? nowCalled(entity, String(next)) : id;
+}
+
 interface Applied {
   /** What the server settled, for the device to take over. */
   row: Row | null;
@@ -897,10 +903,11 @@ function applyMutation(mutation: Mutation, workspaceId: string, auth: Auth, clie
     // A device may change only a row it may pull, and what PATCH's project guard allows.
     const entity = mutation.entity as EntityName;
     const table = def.table;
-    const existing = get<Row>(`SELECT * FROM ${table} WHERE id = ?`, mutation.entityId);
+    const entityId = nowCalled(entity, mutation.entityId);
+    const existing = get<Row>(`SELECT * FROM ${table} WHERE id = ?`, entityId);
     if (existing && (
       !get(`SELECT 1 FROM ${table} WHERE ${table}.id = ?3 ${workspaceClause(entity, table)} ${filterFor(entity)}`,
-        workspaceId, actorId, mutation.entityId)
+        workspaceId, actorId, entityId)
       || (existing.project_id && !canSeeProject(actorId, String(existing.project_id)))
     )) {
       throw notFound(`${mutation.entity} not found`);
@@ -919,7 +926,7 @@ function applyMutation(mutation: Mutation, workspaceId: string, auth: Auth, clie
       pressBegins(String(own.ref), task, actorId, awaited(mutation), into);
     }
 
-    const { written: { row, forced, created }, short } = filed(entity, existing, { ...mutation.patch }, (patch) => writeEntity(entity, mutation.entityId, patch, {
+    const { written: { row, forced, created }, short } = filed(entity, existing, { ...mutation.patch }, (patch) => writeEntity(entity, entityId, patch, {
       workspaceId,
       actorId,
       hlc,

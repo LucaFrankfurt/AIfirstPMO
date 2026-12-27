@@ -2081,6 +2081,9 @@ CREATE TABLE IF NOT EXISTS purges (
   entity       TEXT NOT NULL,
   row_id       TEXT NOT NULL,
   reason       TEXT NOT NULL DEFAULT 'manual',
+  -- The row that stands for the same thing now, for a device that has not heard
+  -- yet and changes it under the old id. See `onlyOne` in `planning/rules/people.ts`.
+  replaced_by  TEXT,
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL,
   deleted_at   INTEGER,

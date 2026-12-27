@@ -43,7 +43,9 @@ function guardLeaving(values: Record<string, unknown>, existing: Row, opts: Writ
  * The table holds one for each pair, and keeps the one of somebody who has been
  * taken out. So whoever came back, or was invited on two devices at once, was
  * refused with an error out of the database. The newer row takes the place of
- * the one there is, and the devices are told that the other is gone.
+ * the one there is, and the devices are told that the other is gone. A device
+ * that has not heard yet takes them out by the row it knows, so what is written
+ * down says which one stands for it now; the push goes by that (`nowCalled`).
  */
 function onlyOne(entity: keyof typeof MEMBER_OF, id: string, values: Record<string, unknown>, workspaceId: string): void {
   const [table, column] = MEMBER_OF[entity];
@@ -52,9 +54,9 @@ function onlyOne(entity: keyof typeof MEMBER_OF, id: string, values: Record<stri
   for (const other of all<Row>(`SELECT id FROM ${table} WHERE ${column} = ? AND user_id = ? AND id <> ?`, values[column], values.user_id, id)) {
     run(`DELETE FROM ${table} WHERE id = ?`, other.id);
     run(
-      `INSERT INTO purges (id, workspace_id, entity, row_id, reason, created_at, updated_at, seq, clocks)
-       VALUES (?, ?, ?, ?, 'replaced', ?, ?, ?, '{}')`,
-      uid(), workspaceId, entity, other.id, now, now, nextSeq(),
+      `INSERT INTO purges (id, workspace_id, entity, row_id, reason, replaced_by, created_at, updated_at, seq, clocks)
+       VALUES (?, ?, ?, ?, 'replaced', ?, ?, ?, ?, '{}')`,
+      uid(), workspaceId, entity, other.id, id, now, now, nextSeq(),
     );
   }
 }

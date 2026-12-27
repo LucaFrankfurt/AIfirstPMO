@@ -62,6 +62,22 @@ describe('the people of a private project', () => {
     assert.equal(heard(lin).length, 1, 'and it is one invitation');
   });
 
+  it('are out when they are taken out by a row that another one took the place of', async () => {
+    await join(ada, max, secret);
+    const first = await join(ada, lin, secret);
+    await join(max, lin, secret);
+    await join(max, lin, secret);
+    // Ada's device has not pulled since, and knows the first of the three.
+    assert.equal(await push(ada, 'projectMember', first.id, {}, 'delete'), undefined);
+    assert.equal(await opens(lin, secret), false);
+    assert.equal(await push(ada, 'projectMember', first.id, { deleted_at: null }), undefined);
+    assert.equal(await opens(lin, secret), true, 'and an undo brings them back');
+    assert.equal(await push(lin, 'projectMember', first.id, { role: 'lead' }), undefined);
+    assert.equal(get<any>(`SELECT role FROM project_members WHERE id = ?`, seat(secret, lin)).role, 'lead');
+    assert.ok(await push(guest, 'projectMember', first.id, {}, 'delete'), 'an old id opens nothing to anybody outside');
+    assert.equal(await opens(lin, secret), true);
+  });
+
   it('cannot be joined from outside, nor by a guest for somebody else', async () => {
     assert.ok((await join(lin, lin, secret)).refused);
     await join(ada, guest, secret);
