@@ -32,7 +32,7 @@ export function CopyProjectSheet({ projectId, onClose, onCopied }: {
     [workspaceId, projectId],
   );
 
-  const [name, setName] = useState(source ? `${source.name} (copy)` : '');
+  const [name, setName] = useState(source ? t('rule.copyName', { name: source.name }) : '');
   const [key, setKey] = useState('');
   const [parentId, setParentId] = useState(source?.parent_id ?? '');
   const [include, setInclude] = useState({
@@ -55,15 +55,14 @@ export function CopyProjectSheet({ projectId, onClose, onCopied }: {
     setBusy(true);
     setError('');
     try {
-      const result = await api.post<{ project: { id: string }; counts: Record<string, number>; off?: LeftOff[] }>(
+      const result = await api.post<{ project: { id: string }; off?: LeftOff[] }>(
         `/api/workspaces/${workspaceId}/projects/${projectId}/copy`,
         { name, key: key.trim() || undefined, parentId: parentId || null, include },
       );
       // The copy was made on the server, so the local mirror has to catch up
       // before anything can navigate to it.
       await pull();
-      const rows = Object.values(result.counts).reduce((sum, count) => sum + count, 0);
-      toast(t('copy.done', { count: rows }));
+      toast(t('copy.done'));
       if (result.off?.length) setMade({ id: result.project.id, off: result.off });
       else leave(result.project.id);
     } catch (problem) {

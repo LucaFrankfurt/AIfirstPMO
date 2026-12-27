@@ -7,7 +7,7 @@
  */
 import { readJson, badRequest, forbidden, type Ctx, type Router } from '../../../kernel/platform/http.ts';
 import { hasRole, requireAuth, requireWorkspace } from '../../../kernel/identity/auth.ts';
-import { namesRef, putRefsBack, replaceRefs } from '../../automation/save.ts';
+import { namersOf, namesRef, putRefsBack, replaceRefs } from '../../automation/save.ts';
 import { labelGroups, lastMerge, mergeLabels, undoMerge, type LabelRefs } from '../labels.ts';
 
 const refsIn = (workspaceId: string): LabelRefs => ({
@@ -15,6 +15,7 @@ const refsIn = (workspaceId: string): LabelRefs => ({
   replace: (to, opts) => replaceRefs(workspaceId, (kind, id) => (kind === 'label' ? to(id) : id), opts, { same: true }),
   putBack: (changes, apart, opts) => { putRefsBack(workspaceId, changes, apart, opts); },
   names: (label) => namesRef(workspaceId, 'label', label),
+  all: () => namersOf(workspaceId, 'label'),
 });
 
 function writer(ctx: Ctx): string {
@@ -42,7 +43,7 @@ export function registerLabelRoutes(router: Router): void {
     const userId = writer(ctx);
     const body = await readJson<{ names?: unknown; ids?: unknown; dry_run?: boolean }>(ctx);
     const { ws } = ctx.params;
-    if (body.dry_run !== false) return { groups: labelGroups(ws, userId), last: lastMerge(ws, userId) };
+    if (body.dry_run !== false) return { groups: labelGroups(ws, userId, refsIn(ws)), last: lastMerge(ws, userId) };
     return mergeLabels(ws, userId, { names: strings(body.names), ids: strings(body.ids) }, refsIn(ws));
   });
 

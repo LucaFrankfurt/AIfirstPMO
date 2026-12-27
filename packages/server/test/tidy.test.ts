@@ -151,6 +151,8 @@ describe('merging labels', () => {
     const view = await at.make('views', { project_id: one.id, name: 'Bugs', filters: { label: [bug(one)], not: { label: [bug(two)] } } });
     const inOne = await at.rule(one, { when: { on: 'changed', field: 'labels', to: [bug(one)] }, if: [{ label: [bug(one)] }], then: [{ do: 'label', add: [bug(one)] }, { do: 'priority', to: 'high' }] });
     const wide = await at.rule(null, { when: { on: 'created' }, then: [{ do: 'label', add: [bug(two)] }] }, { enabled: false });
+    await at.make('views', { project_id: null, name: 'Mine', shared: 0, filters: { label: [bug(one)] } }, lin);
+    await at.rule(secret, { when: { on: 'created' }, then: [{ do: 'label', add: [bug(secret)] }] }, {}, lin);
     await api(lin, `/api/projects/${secret.id}/let-in`, { rule_id: wide.id, allow: true, saved_at: wide.saved_at });
     run(`UPDATE tasks SET updated_at = 5, touched_at = 6 WHERE id = ?`, tasks[0].id);
     const news = () => get<any>(`SELECT (SELECT count(*) FROM activities) + (SELECT count(*) FROM notifications) + (SELECT count(*) FROM automation_runs) AS n`).n;
@@ -160,6 +162,7 @@ describe('merging labels', () => {
     assert.equal(last, null);
     const group = groups.find((entry: any) => entry.key === 'bug');
     assert.deepEqual([group.labels.length, group.tasks, group.pages, group.color, group.shared], [3, 4, 1, '#123456', false], 'the starter project’s, One’s and Two’s');
+    assert.deepEqual([group.rules, group.views, group.templates], [2, 1, 1], 'and what names it: not the view somebody keeps to themselves, and nothing of a project the asker cannot open');
     assert.ok(!JSON.stringify(groups).includes('Secret'), 'a project the asker cannot open is not named');
     assert.equal(row('labels', bug(one)).deleted_at, null, 'and nothing was changed by looking');
     assert.equal((await raw(ada, at.at('/labels/merge'), { dry_run: false })).status, 400, 'nor by saying nothing');

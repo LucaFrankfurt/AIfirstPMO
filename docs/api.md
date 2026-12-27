@@ -399,7 +399,7 @@ heading per task.
 
 | | |
 |---|---|
-| `POST /api/workspaces/:ws/labels/merge` | labels of the same name, case and accents aside, become one for the whole workspace. **Looks by default**: `{ groups, last }`, with the labels, projects, tasks and pages of each group. `{ "names": ["bug"], "dry_run": false }` (or `ids`) does it |
+| `POST /api/workspaces/:ws/labels/merge` | labels of the same name, case and accents aside, become one for the whole workspace. **Looks by default**: `{ groups, last }`, with the labels and projects of each group and how many tasks, pages, rules, saved views and templates use it. `{ "names": ["bug"], "dry_run": false }` (or `ids`) does it |
 | `POST /api/workspaces/:ws/labels/merge/:id/undo` | takes one back, within 30 days, by whoever merged or an administrator |
 
 Tasks, pages, saved views, templates, rules and buttons get the one id. Nobody is notified, no rule

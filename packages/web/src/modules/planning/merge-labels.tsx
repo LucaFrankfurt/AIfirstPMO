@@ -31,6 +31,10 @@ interface Group {
   projects: { id: string; name: string }[];
   tasks: number;
   pages: number;
+  /** Rules and buttons. */
+  rules: number;
+  views: number;
+  templates: number;
 }
 interface Found { groups: Group[]; last: { id: string; at: number; labels: number } | null }
 
@@ -130,10 +134,8 @@ function Preview({ groups, busy, onClose, onMerge }: { groups: Group[]; busy: bo
               ...(group.projects.length ? [t('labels.merge.in', { count: group.projects.length })] : []),
               ...(group.shared ? [t('labels.merge.everywhere')] : []),
             ];
-            const worn = [
-              ...(group.tasks ? [t('labels.merge.tasks', { count: group.tasks })] : []),
-              ...(group.pages ? [t('labels.merge.pages', { count: group.pages })] : []),
-            ];
+            const worn = (['tasks', 'pages', 'rules', 'views', 'templates'] as const)
+              .filter((what) => group[what]).map((what) => t(`labels.merge.${what}`, { count: group[what] }));
             return (
               <Tr key={group.key}>
                 <Td wraps className="align-top">

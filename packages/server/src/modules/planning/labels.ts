@@ -37,6 +37,8 @@ export interface LabelRefs {
   /** The way it was; or, where somebody has changed or written it since, only the label put back. */
   putBack: (changes: RefChange[], apart: { label: string; own: (projectId: string) => string; parts: string[]; open: string[]; made: boolean }, opts: QuietWrite) => void;
   names: (label: string) => boolean;
+  /** Each with the labels it names. */
+  all: () => { entity: RefChange['entity']; row: Row; ids: string[] }[];
 }
 type QuietWrite = Omit<WriteOpts, 'hlc' | 'workspaceId'>;
 
@@ -52,6 +54,10 @@ export interface LabelGroup {
   projects: { id: string; name: string }[];
   tasks: number;
   pages: number;
+  /** Rules and buttons. A label only one of these names is in use as well. */
+  rules: number;
+  views: number;
+  templates: number;
 }
 
 const HISTORY = 30 * 86_400_000;
@@ -68,7 +74,7 @@ const wearers = (table: 'tasks' | 'pages', workspaceId: string): Row[] => all<Ro
  * Those of the projects they can open. A private project's stay as they are
  * until somebody inside it asks, and nothing here says that there is one.
  */
-function groupsFor(workspaceId: string, userId: string): { group: LabelGroup; rows: Row[]; uses: Map<string, number> }[] {
+function groupsFor(workspaceId: string, userId: string, refs: LabelRefs): { group: LabelGroup; rows: Row[]; uses: Map<string, number> }[] {
   const names = new Map<string, string | null>();
   const open = (projectId: string): boolean => {
     if (!names.has(projectId)) {
@@ -92,6 +98,11 @@ function groupsFor(workspaceId: string, userId: string): { group: LabelGroup; ro
       for (const id of parseIds(row.labels)) worn[table].set(id, (worn[table].get(id) ?? new Set()).add(String(row.id)));
     }
   }
+  // The same goes for a rule of a project they cannot open, and for a view somebody keeps to themselves.
+  const named = refs.all().filter(({ entity, row }) => (!row.project_id || open(String(row.project_id)))
+    && !(entity === 'template' && row.archived) && !(entity === 'view' && !row.shared && row.owner_id !== userId));
+  const naming = (entity: RefChange['entity'], rows: Row[]): number =>
+    named.filter((ref) => ref.entity === entity && rows.some((row) => ref.ids.includes(String(row.id)))).length;
   const count = (table: 'tasks' | 'pages', rows: Row[]): number => new Set(rows.flatMap((row) => [...worn[table].get(String(row.id)) ?? []])).size;
 
   return [...byName].filter(([, rows]) => rows.length > 1).map(([key, rows]) => {
@@ -109,6 +120,9 @@ function groupsFor(workspaceId: string, userId: string): { group: LabelGroup; ro
         projects: [...new Set(rows.flatMap((row) => (row.project_id ? [String(row.project_id)] : [])))].map((id) => ({ id, name: names.get(id)! })),
         tasks: count('tasks', rows),
         pages: count('pages', rows),
+        rules: naming('automation', rows),
+        views: naming('view', rows),
+        templates: naming('template', rows),
       },
     };
   }).sort((a, b) => b.group.labels.length - a.group.labels.length || (a.group.key < b.group.key ? -1 : 1));
@@ -130,7 +144,7 @@ function scopeOfAll(rows: Row[]): LabelScope {
   return on('task') && on('page') ? 'all' : on('task') ? 'tasks' : 'pages';
 }
 
-export const labelGroups = (workspaceId: string, userId: string): LabelGroup[] => groupsFor(workspaceId, userId).map(({ group }) => group);
+export const labelGroups = (workspaceId: string, userId: string, refs: LabelRefs): LabelGroup[] => groupsFor(workspaceId, userId, refs).map(({ group }) => group);
 
 /* ----------------------------------------------------------------- merging */
 
@@ -165,7 +179,7 @@ export function mergeLabels(workspaceId: string, userId: string, wanted: { names
   return tx(() => {
     const quiet: QuietWrite = { actorId: userId, system: true, silent: true, cause: { door: 'cascade' } };
     const opts = (): WriteOpts => ({ ...quiet, workspaceId, hlc: serverClock.now() });
-    const chosen = groupsFor(workspaceId, userId).filter(({ group }) => keys.has(group.key) || group.labels.some((id) => ids.has(id)));
+    const chosen = groupsFor(workspaceId, userId, refs).filter(({ group }) => keys.has(group.key) || group.labels.some((id) => ids.has(id)));
     if (!chosen.length) throw notFound('There are no labels of the same name to merge');
 
     const merged = chosen.map(({ group, rows, uses }): Merged => {

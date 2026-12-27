@@ -613,6 +613,10 @@ function spread(filters: Filters, label: string, to: readonly string[]): Filters
   };
 }
 
+/** Every rule, button, saved view and template that names one of a kind, and which. */
+export const namersOf = (workspaceId: string, kind: RefKind): { entity: RefChange['entity']; row: Row; ids: string[] }[] =>
+  holders(workspaceId).map(({ entity, row, value }) => ({ entity, row, ids: idsIn(entity, value, kind) })).filter(({ ids }) => ids.length);
+
 /** Whether anything at all still names this. */
 export const namesRef = (workspaceId: string, kind: RefKind, id: string): boolean =>
   holders(workspaceId).some(({ entity, value }) => idsIn(entity, value, kind).includes(id));
