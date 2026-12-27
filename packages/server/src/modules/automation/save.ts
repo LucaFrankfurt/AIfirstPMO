@@ -442,16 +442,17 @@ function goneName(rule: Row, definition: RuleDefinition, kind: RefKind, id: stri
 }
 
 /**
- * On again, now that the column that switched them off is back.
+ * On again, now that what switched them off is over: the column is back, or
+ * nothing does the same as a rule that rested for that (`same.ts`).
  *
- * Only those that are still off for a column, and that miss nothing else: a
+ * Only those that are still off for `why`, and that miss nothing else: a
  * rule that is off is not asked when the next thing it needs is deleted, and
  * switched on without that it would run on every task and do nothing. It says
  * what is missing now, and waits for somebody to choose.
  */
-export function wakeRules(workspaceId: string, userId: string, ids: readonly string[]): void {
+export function wakeRules(workspaceId: string, userId: string, ids: readonly string[], why: 'gone:state:%' | 'same:%' = 'gone:state:%'): void {
   for (const id of ids) {
-    const rule = get<Row>(`SELECT * FROM automations WHERE id = ? AND deleted_at IS NULL AND enabled = 0 AND paused_reason LIKE 'gone:state:%'`, id);
+    const rule = get<Row>(`SELECT * FROM automations WHERE id = ? AND deleted_at IS NULL AND enabled = 0 AND paused_reason LIKE ?`, id, why);
     const definition = rule && definitionFor(rule);
     if (!rule || !definition) continue;
     const [missing] = missingIn(rule, definition);

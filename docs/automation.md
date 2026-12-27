@@ -300,7 +300,9 @@ message it writes and a comment it leaves say that it was a rule, and not which 
 
 A private project starts with a review rule of its own, because the one for every project does not come in.
 Once the project is opened to everybody it does, and then a rule of the project that does exactly the same
-is switched off and says which one stands in for it.
+is switched off and says which one stands in for it. It goes on by itself, without doing again what
+the other has done, once nothing does the same there any more: the project is closed again, or the one for
+every project is deleted, switched off or saved with something else in it. And it rests again when that is back.
 
 ## From outside
 

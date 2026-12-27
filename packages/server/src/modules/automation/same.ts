@@ -22,11 +22,12 @@ import { all, get, run, savepoint, tx, type Row } from '../../kernel/platform/db
 import { conflict, HttpError, notFound } from '../../kernel/platform/http.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 import { serverClock } from '../../kernel/write-path/bootstrap.ts';
-import { canSeeProject, deleteEntity, onWrite, parseIds, writeEntity, type WriteOpts } from '../../kernel/write-path/repo.ts';
-import { reaches, rulesOf } from './engine.ts';
-import { columnIn, labelIn, TABLES } from './facts.ts';
+import { canSeeProject, deleteEntity, onEntity, parseIds, writeEntity, type EntityRule, type WriteOpts } from '../../kernel/write-path/repo.ts';
+import { definitionFor, reaches, rulesOf } from './engine.ts';
+import { columnIn, isOpen, labelIn, TABLES } from './facts.ts';
+import { mark, marked, unmark } from './log.ts';
 import { mayEditRule, versionsOf } from './rules/automation.ts';
-import { namesRef, replaceRefs, restoreVersion, saveRule } from './save.ts';
+import { namesRef, replaceRefs, restoreVersion, saveRule, wakeRules } from './save.ts';
 
 export interface SameRules {
   /** What the one rule would be called and say. */
@@ -111,6 +112,16 @@ const couldRun = (definition: RuleDefinition, projectId: string): boolean => {
 const alikeIn = (projectId: string, one: RuleDefinition, own: RuleDefinition): boolean =>
   says(remapRule(one, spelt(projectId)).value) === says(remapRule(own, itself(projectId)).value);
 
+/** What the marks of a project's own rule remember: that it rests, or did, because one for every project does the same. */
+const RESTS = 'same';
+
+/** The rule for every project that does exactly in this one what the project's own does. */
+function standIn(own: Row, definition: RuleDefinition | null): Row | undefined {
+  const projectId = String(own.project_id);
+  return definition ? rulesOf(String(own.workspace_id))
+    .find((one) => !one.row.project_id && reaches(one.row, projectId) && alikeIn(projectId, one.definition, definition))?.row : undefined;
+}
+
 /**
  * A private project that is opened to everybody is reached by the rules for all
  * projects from then on, and it has brought its own: a private one is given a
@@ -119,20 +130,73 @@ const alikeIn = (projectId: string, one: RuleDefinition, own: RuleDefinition): b
  *
  * So its own rule rests where one for every project does exactly the same
  * there, and says which one that is. Whoever wants both switches it on again.
+ *
+ * And only for as long as one does. Once the project is closed, or that one is
+ * deleted, switched off or made to say something else, nobody would do it any
+ * more, and nobody would have decided that: its own rule goes on where it left
+ * off. It rests again when the other is back, because it is the same two rules.
+ *
+ * Asked after every write and not only somebody's: a rule is saved, and one
+ * that fails is switched off, by the server itself.
  */
-export const installSame = (): void => onWrite((entity, row, before, _changed, opts) => {
-  if (entity !== 'project' || !before || before.visibility === 'public' || row.visibility !== 'public' || row.deleted_at) return;
-  const [projectId, workspaceId] = [String(row.id), String(row.workspace_id)];
-  const rules = rulesOf(workspaceId);
-  const wide = rules.filter((rule) => !rule.row.project_id && reaches(rule.row, projectId));
-  for (const own of rules.filter((rule) => rule.row.project_id === projectId)) {
-    const same = wide.find((one) => alikeIn(projectId, one.definition, own.definition));
+export const sameRule: EntityRule = {
+  entities: ['project', 'automation'],
+  effects(entity, row, before, changed, opts) {
+    const [workspaceId, actorId] = [String(row.workspace_id), opts.actorId];
+    if (entity === 'project') {
+      if (!before || before.visibility === row.visibility || row.deleted_at) return;
+      if (row.visibility === 'public') rest(ownRules(workspaceId, String(row.id), 1), actorId);
+      else wake(ownRules(workspaceId, String(row.id), 0), actorId);
+      return;
+    }
+    if (row.project_id && (!before || before.project_id)) {
+      // Somebody has said about this one what they want of it, and it is theirs to say again.
+      if (changed.saved_at !== undefined || (!opts.system && changed.enabled !== undefined)) unmark(String(row.id), RESTS);
+      return;
+    }
+    if (!['enabled', 'definition', 'deleted_at', 'project_id'].some((field) => (before?.[field] ?? null) !== (row[field] ?? null))) return;
+    wake(ownRules(workspaceId, null, 0), actorId, row);
+    rest(ownRules(workspaceId, null, 1).filter((own) => marked(String(own.id), RESTS)), actorId);
+  },
+};
+
+/** The rules projects have of their own, on or resting. */
+const ownRules = (workspaceId: string, projectId: string | null, enabled: 0 | 1): Row[] => all<Row>(
+  `SELECT * FROM automations WHERE workspace_id = ? AND project_id IS NOT NULL AND (?2 IS NULL OR project_id = ?2) AND enabled = ?3 AND deleted_at IS NULL
+      AND (?3 = 1 OR paused_reason LIKE 'same:%')`, workspaceId, projectId, enabled,
+);
+
+function rest(rules: Row[], actorId: string): void {
+  for (const own of rules) {
+    const same = isOpen(own.project_id) && standIn(own, definitionFor(own));
     if (!same) continue;
-    writeEntity('automation', String(own.row.id), { enabled: 0, paused_reason: `same:${same.row.name}` }, {
-      workspaceId, actorId: opts.actorId, hlc: serverClock.now(), system: true,
+    writeEntity('automation', String(own.id), { enabled: 0, paused_reason: `same:${same.name}` }, {
+      workspaceId: String(own.workspace_id), actorId, hlc: serverClock.now(), system: true,
     });
+    mark(String(own.id), RESTS, String(same.id));
   }
-});
+}
+
+function wake(rules: Row[], actorId: string, gone?: Row): void {
+  for (const own of rules) {
+    const same = standIn(own, definitionFor(own));
+    if (same) {
+      if (own.paused_reason !== `same:${same.name}`) rest([own], actorId);
+      continue;
+    }
+    // What the other did meanwhile, this one need not do again.
+    const by = marked(String(own.id), RESTS)?.ref ?? gone?.id;
+    if (by) takeMarks(String(by), String(own.id));
+    wakeRules(String(own.workspace_id), actorId, [String(own.id)], 'same:%');
+  }
+}
+
+/** What one rule has dealt with is dealt with for the one that takes over from it: "at most once" is a promise about the task. */
+const takeMarks = (from: string, to: string): void => {
+  run(`INSERT OR IGNORE INTO rule_marks (rule_id, mark, ref, created_at) SELECT ?, mark, ref, created_at FROM rule_marks WHERE rule_id = ? AND mark <> ?`, to, from, RESTS);
+};
+
+export const installSame = (): void => onEntity(sameRule);
 
 export function sameRules(workspaceId: string, userId: string): SameRules[] {
   // Open to the whole workspace, because that is where a rule for it runs. A
@@ -229,10 +293,11 @@ export function replaceSame(workspaceId: string, userId: string, rules: readonly
     const definition = remapRule(group.definition, (kind, id) => (kind === 'template' ? into.get(id) ?? id : id)).value;
     // In the place of the first of them: the order decides which of two rules moves a task.
     const place = String(get<Row>(`SELECT sort_order FROM automations WHERE id = ?`, group.rules[0].id)!.sort_order);
+    // They go, and are not to rest first: taken back, they are to be on as they were.
+    for (const { id } of group.rules) unmark(id, RESTS);
     const rule = saveRule(workspaceId, userId, null, { name: group.name, project_id: null, definition, enabled: true }, undefined, { place });
     for (const { id } of group.rules) {
-      // What one of them has dealt with is dealt with: "at most once" is a promise about the task.
-      run(`INSERT OR IGNORE INTO rule_marks (rule_id, mark, ref, created_at) SELECT ?, mark, ref, created_at FROM rule_marks WHERE rule_id = ?`, rule.id, id);
+      takeMarks(id, String(rule.id));
       deleteEntity('automation', id, opts());
     }
     let templates = 0;
@@ -266,8 +331,7 @@ export function undoSame(workspaceId: string, userId: string, ruleId: string, re
       const returned = part(() => restoreVersion(old, { ...version, snapshot: JSON.stringify(version.snapshot) }, userId));
       if (!returned) continue;
       if (returned.paused_reason) off.push(String(get<Row>(`SELECT name FROM projects WHERE id = ?`, returned.project_id)?.name ?? returned.name));
-      // What the one rule did meanwhile, the old one need not do again.
-      run(`INSERT OR IGNORE INTO rule_marks (rule_id, mark, ref, created_at) SELECT ?, mark, ref, created_at FROM rule_marks WHERE rule_id = ?`, id, ruleId);
+      takeMarks(ruleId, id);
       back++;
     }
     if (back) deleteEntity('automation', ruleId, { workspaceId, actorId: userId, hlc: serverClock.now(), system: true });
