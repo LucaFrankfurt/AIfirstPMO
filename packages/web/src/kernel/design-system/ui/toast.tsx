@@ -84,7 +84,8 @@ export function ToastHost({ children }: { children: ReactNode }) {
         // Spanning the window rather than hung from its middle: a box that
         // starts at 50% has only the other half to be wide in, and a sentence
         // of two lines came out as nine on a phone. Above the bar over a
-        // selection while there is one: see `useSelectionBar`.
+        // selection while there is one, see `useSelectionBar`, and under a menu
+        // that opens from it, see `overMessages`.
         //
         // The area is what announces and not each message, because an open
         // sheet hides everything else on the page from a screen reader, and

@@ -73,7 +73,7 @@ const LABELS = {
     renameColumn: 'Rename', columnName: 'Column name', deleteColumn: 'Delete column',
     deleteAndMove: 'Move and delete', undo: 'Undo',
     addSubtask: 'Add a sub-task',
-    moveToProject: 'Move to project', selectRow: 'Select this task', list: 'List',
+    moveToProject: 'Move to project', priority: 'Priority', selectRow: 'Select this task', list: 'List',
     mailFeature: 'Connected mailboxes', mailboxesTab: 'Mailboxes',
     comment: 'Comment', editComment: 'Edit this comment', edited: 'edited',
     tidy: 'Tidy up', findPage: 'Find a page by title', selectPages: 'Select pages',
@@ -112,7 +112,7 @@ const LABELS = {
     renameColumn: 'Umbenennen', columnName: 'Name der Spalte', deleteColumn: 'Spalte löschen',
     deleteAndMove: 'Verschieben und löschen', undo: 'Rückgängig',
     addSubtask: 'Teilaufgabe hinzufügen',
-    moveToProject: 'In Projekt verschieben', selectRow: 'Diese Aufgabe auswählen', list: 'Liste',
+    moveToProject: 'In Projekt verschieben', priority: 'Priorität', selectRow: 'Diese Aufgabe auswählen', list: 'Liste',
     mailFeature: 'Verbundene Postfächer', mailboxesTab: 'Postfächer',
     comment: 'Kommentieren', editComment: 'Diesen Kommentar bearbeiten', edited: 'bearbeitet',
     tidy: 'Aufräumen', findPage: 'Seite nach Titel finden', selectPages: 'Seiten auswählen',
@@ -151,7 +151,7 @@ const LABELS = {
     renameColumn: 'Renommer', columnName: 'Nom de la colonne', deleteColumn: 'Supprimer la colonne',
     deleteAndMove: 'Déplacer et supprimer', undo: 'Annuler',
     addSubtask: 'Ajouter une sous-tâche',
-    moveToProject: 'Déplacer vers un projet', selectRow: 'Sélectionner cette tâche', list: 'Liste',
+    moveToProject: 'Déplacer vers un projet', priority: 'Priorité', selectRow: 'Sélectionner cette tâche', list: 'Liste',
     mailFeature: 'Boîtes mail connectées', mailboxesTab: 'Boîtes mail',
     comment: 'Commenter', editComment: 'Modifier ce commentaire', edited: 'modifié',
     tidy: 'Ranger', findPage: 'Trouver une page par son titre', selectPages: 'Sélectionner des pages',
@@ -257,20 +257,24 @@ const newTask = async (target) => {
   await target.waitForSelector('.sheet');
 };
 /**
- * The buttons of the bar over a selection that a message lies on.
+ * What a message lies on, of the buttons of the bar over a selection or of the
+ * choices in a menu that has been opened from it.
  *
  * Going through a list is one selection after another, and what the last one
  * did is still being said when the next one is ticked: the message received the
- * clicks meant for the buttons under it, for as long as it stood there.
+ * clicks meant for the buttons under it, for as long as it stood there. Asked by
+ * what a click would reach, because a menu lies over the message.
  */
-const underMessages = (target) => target.evaluate(() => {
-  const says = [...document.querySelectorAll('.toast')].map((one) => one.getBoundingClientRect());
-  if (!says.length) throw new Error('nothing was said, so nothing can be in the way');
-  return [...document.querySelectorAll('.selection-bar button')].filter((button) => {
-    const box = button.getBoundingClientRect();
-    return says.some((one) => one.top < box.bottom && one.bottom > box.top && one.left < box.right && one.right > box.left);
-  }).map((button) => button.textContent.trim() || button.getAttribute('aria-label'));
-});
+const CHOICES = '[role=menu] [role=menuitem]';
+const underMessages = (target, what = '.selection-bar button') => target.evaluate((what) => {
+  if (!document.querySelector('.toast')) throw new Error('nothing was said, so nothing can be in the way');
+  const all = [...document.querySelectorAll(what)];
+  if (!all.length) throw new Error(`nothing here is a ${what}`);
+  return all.filter((one) => {
+    const box = one.getBoundingClientRect();
+    return [0.1, 0.3, 0.5, 0.7, 0.9].some((at) => document.elementFromPoint(box.left + box.width * at, box.top + box.height / 2)?.closest('.toast'));
+  }).map((one) => one.textContent.trim() || one.getAttribute('aria-label'));
+}, what);
 const errors = [];
 const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale });
@@ -1681,6 +1685,12 @@ await step('a selection is filed elsewhere in one go, and taken back in one', as
   await bar.waitFor({ timeout: 5000 });
   const covered = await underMessages(page);
   if (covered.length) throw new Error(`the message lies on ${covered.join(', ')}`);
+  // Its menus open upwards, into the place where the message stands.
+  await bar.getByRole('button', { name: LABELS.priority }).click();
+  await page.waitForTimeout(400);
+  const hidden = await underMessages(page, CHOICES);
+  if (hidden.length) throw new Error(`the message lies on ${hidden.join(', ')} in the menu`);
+  await page.keyboard.press('Escape');
   await next.uncheck();
 
   await page.locator(`.toast:has-text("Mobile app") button:has-text("${LABELS.undo}")`).last().click();
@@ -4057,10 +4067,19 @@ await step('a drawer on a phone opens into the menu, and a tap in it acts', asyn
   await m.waitForTimeout(300);
   const covered = await underMessages(m);
   if (covered.length) throw new Error(`the message lies on ${covered.join(', ')}`);
+  // Its menus come up from the foot of the screen, over where the message stands.
+  await bar.getByRole('button', { name: LABELS.priority }).tap();
+  await m.waitForTimeout(400);
+  await say('Smoke: said under a menu, and wide enough to lie on its choices');
+  await m.waitForTimeout(300);
+  const hidden = await underMessages(m, CHOICES);
+  if (hidden.length) throw new Error(`the message lies on ${hidden.join(', ')} in the menu`);
+  await m.keyboard.press('Escape');
+  await m.waitForTimeout(400);
   await bar.locator(`button[title="${LABELS.moveToProject}"]`).tap();
   await m.waitForTimeout(600);
   if (!(await bar.count())) throw new Error('a tap on "move to project" moved the task instead of asking where to');
-  if (!(await m.locator('[role=menu] [role=menuitem]').count())) throw new Error('a tap on "move to project" opened nothing');
+  if (!(await m.locator(CHOICES).count())) throw new Error('a tap on "move to project" opened nothing');
   await m.keyboard.press('Escape');
 
   // Over an open sheet a message is still there for somebody who cannot see it.

@@ -15,3 +15,14 @@
  * one that had kept an older radius.
  */
 export const floatingSurface = 'rounded border border-line/70 bg-glass text-fg shadow backdrop-blur-xl backdrop-saturate-150';
+
+/**
+ * How high a menu or a popover floats: over everything, the messages included.
+ *
+ * A message stands above a sheet, so that its Undo can be reached from there.
+ * It stood above the menus as well, and the ones that open upwards from the bar
+ * over a selection open into the very place where the last change is still being
+ * said: two of the choices were under it, and a click on one of them was a click
+ * on Undo. A menu is open for a second, and the message is still there after it.
+ */
+export const overMessages = 'z-[110]';
