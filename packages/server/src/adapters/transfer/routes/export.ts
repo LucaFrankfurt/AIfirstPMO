@@ -131,6 +131,7 @@ export function registerExportRoutes(router: Router): void {
       projects: report.projects,
       unmatched: report.unmatched,
       missingFiles: report.missingFiles,
+      off: report.off,
     };
   });
 
@@ -165,6 +166,7 @@ export function registerExportRoutes(router: Router): void {
         projects: report.projects,
         unmatched: report.unmatched,
         missingFiles: report.missingFiles,
+        off: report.off,
         rejected,
       };
     }
@@ -182,7 +184,9 @@ export function registerExportRoutes(router: Router): void {
       counts: report.counts,
       unmatched: report.unmatched,
       updated: report.updated,
+      elsewhere: report.elsewhere,
       missingFiles: report.missingFiles,
+      off: report.off,
       rejected,
     };
   });
@@ -197,7 +201,7 @@ export function registerExportRoutes(router: Router): void {
     if (!project) throw notFound('Project not found');
     if (!canSeeProject(auth.userId, project.id)) throw forbidden('That project is private');
 
-    const doc = exportProject(ctx.params.ws, String(project.id));
+    const doc = exportProject(ctx.params.ws, String(project.id), { readerId: auth.userId });
     await sendArchive(ctx.res, `${safe(String(project.key ?? project.name))}-${today()}.kolibri.zip`, doc, String(project.name));
     return undefined;
   });

@@ -4,6 +4,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 export class HttpError extends Error {
   status: number;
   code: string | undefined;
+  /** What a caller can act on beside the sentence: which parts of a rule are wrong, what a row says now. */
+  details?: Record<string, unknown>;
 
   constructor(status: number, message: string, code?: string) {
     super(message);

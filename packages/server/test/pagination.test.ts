@@ -16,7 +16,8 @@ import type { AddressInfo } from 'node:net';
 import type { PullResponse } from '@kolibri/shared';
 
 const { server } = await import('../src/index.ts');
-const { run, nextSeq, limitOf } = await import('../src/kernel/platform/db/index.ts');
+const { get, run, nextSeq, limitOf } = await import('../src/kernel/platform/db/index.ts');
+const { backfillTaskStamps } = await import('../src/modules/work/stamps.ts');
 
 const PAGE_SIZE = 2000;
 let base = '';
@@ -109,6 +110,58 @@ describe('pulling more than fits in one page', () => {
     const nothingNew = await api<PullResponse>(`/api/sync/pull?workspace=${workspaceId}&since=${cursor}`);
     assert.equal(nothingNew.hasMore, false);
     assert.equal(nothingNew.changes.task, undefined, 'and nothing is sent twice');
+  });
+});
+
+describe('tasks that were written in one go, under one seq', () => {
+  /** Everything a device is sent from `since` on, the way the app asks for it. */
+  const drain = async (since: number) => {
+    const ids: string[] = [];
+    let cursor = since;
+    let more = true;
+    let pages = 0;
+    while (more) {
+      const page = await api<PullResponse>(`/api/sync/pull?workspace=${workspaceId}&since=${cursor}`);
+      ids.push(...(page.changes.task ?? []).map((row) => String(row.id)));
+      more = !!page.hasMore && page.cursor > cursor;
+      cursor = page.cursor;
+      assert.ok(++pages < 10, 'and the loop terminates');
+    }
+    return { ids, cursor };
+  };
+  const all = Array.from({ length: PAGE_SIZE + 25 }, (_, index) => `bulk-${index}`).sort();
+  const bulk = (ids: string[]) => ids.filter((id) => id.startsWith('bulk-')).sort();
+
+  it('arrive whole where a page would have ended between two of them', async () => {
+    run(`UPDATE tasks SET seq = ? WHERE id IN (SELECT id FROM tasks WHERE id LIKE 'bulk-%' ORDER BY seq LIMIT 50 OFFSET ?)`, nextSeq(), PAGE_SIZE - 30);
+    assert.deepEqual(bulk((await drain(0)).ids), all);
+  });
+
+  it('arrive whole where they are more than a page', async () => {
+    run(`UPDATE tasks SET seq = ? WHERE id LIKE 'bulk-%'`, nextSeq());
+    assert.deepEqual(bulk((await drain(0)).ids), all);
+  });
+
+  it('are sent again, each under its own, to a device that was left with some of them', async () => {
+    const { cursor } = await drain(0);
+    // As a start left them that had dated every task and given all of them one seq.
+    run(`UPDATE tasks SET state_since = created_at, touched_at = created_at`);
+    assert.equal(backfillTaskStamps(), 0, 'nothing is left to date');
+    const shared = () => get<{ n: number }>(`SELECT count(*) - count(DISTINCT seq) AS n FROM tasks`)!.n;
+    assert.equal(shared(), 0);
+    const again = await drain(cursor);
+    assert.deepEqual(bulk(again.ids), all);
+    // Once: the next start has nothing to repair and sends nobody anything.
+    backfillTaskStamps();
+    assert.deepEqual((await drain(again.cursor)).ids, []);
+  });
+
+  it('get their dates and a seq of their own in one start', async () => {
+    const { cursor } = await drain(0);
+    run(`UPDATE tasks SET state_since = NULL, touched_at = NULL`);
+    assert.ok(backfillTaskStamps() >= all.length);
+    assert.equal(get<{ n: number }>(`SELECT count(*) - count(DISTINCT seq) AS n FROM tasks`)!.n, 0);
+    assert.deepEqual(bulk((await drain(cursor)).ids), all);
   });
 });
 

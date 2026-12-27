@@ -14,6 +14,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { rmSync } from 'node:fs';
 import { after, before, describe, it } from 'node:test';
 import type { AddressInfo } from 'node:net';
+import { Clock } from '@kolibri/shared';
 
 const { server } = await import('../src/index.ts');
 const { sign } = await import('../src/adapters/webhooks/webhooks.ts');
@@ -466,6 +467,31 @@ describe('calling out', () => {
     behaviour = 'ok';
   });
 
+  it('waits out a name that does not resolve, and gives up at once on a forbidden address', async () => {
+    const [hook] = await api(`/api/workspaces/${workspaceId}/webhooks`);
+    const hear = async (url: string) => {
+      await api(`/api/webhooks/${hook.id}`, { events: 'task.created', url }, 'PATCH');
+      run(`DELETE FROM webhook_deliveries`);
+      await api(`/api/workspaces/${workspaceId}/tasks`, { project_id: projectId, title: 'Where to?' });
+      await settle();
+      return (await api(`/api/webhooks/${hook.id}/deliveries`)).deliveries[0];
+    };
+    try {
+      const nowhere = await hear('http://kolibri-does-not-exist.invalid/hook');
+      assert.match(nowhere.last_error, /does not resolve/);
+      assert.equal(nowhere.failed_at, null, 'a container being replaced has no address for a moment');
+      assert.ok(nowhere.send_after > Date.now());
+
+      env.outbound.allowPrivate = false;
+      const forbidden = await hear(receiverUrl);
+      assert.match(forbidden.last_error, /^Refused:/);
+      assert.ok(forbidden.failed_at);
+    } finally {
+      env.outbound.allowPrivate = true;
+      await api(`/api/webhooks/${hook.id}`, { url: receiverUrl }, 'PATCH');
+    }
+  });
+
   it('replays the event as it was, not the task as it has become', async () => {
     const [hook] = await api(`/api/workspaces/${workspaceId}/webhooks`);
     await api(`/api/webhooks/${hook.id}`, { events: 'task.created' }, 'PATCH');
@@ -500,6 +526,59 @@ describe('calling out', () => {
     }
     assert.equal(pruneDeliveries(Date.now()), 5);
     assert.equal((await api(`/api/webhooks/${hook.id}/deliveries`)).deliveries.length, 0);
+  });
+
+  it('never clears away a call that has not been made, and keeps a failure its two weeks', async () => {
+    const [hook] = await api(`/api/workspaces/${workspaceId}/webhooks`);
+    run(`DELETE FROM webhook_deliveries`);
+    const now = Date.now();
+    const day = 86_400_000;
+    const put = (id: string, created: number, sent: number | null, failed: number | null) => run(
+      `INSERT INTO webhook_deliveries (id, workspace_id, webhook_id, event, body, send_after, created_at, sent_at, failed_at)
+       VALUES (?, ?, ?, 'task.created', '{}', ?, ?, ?, ?)`,
+      id, workspaceId, hook.id, now + day, created, sent, failed,
+    );
+    // A bulk edit while the receiver is down: more waiting than the log keeps.
+    for (let i = 0; i < 130; i++) put(`waiting-${i}`, now - i, null, null);
+    put('waiting-long', now - 20 * day, null, null);
+    for (let i = 0; i < 120; i++) put(`sent-${i}`, now - 1000 - i, now, null);
+    put('failed-older-than-all-of-them', now - 3 * day, null, now - 3 * day);
+    put('failed-last-month', now - 30 * day, null, now - 30 * day);
+
+    pruneDeliveries(now);
+    const left = (like: string) => Number(get<any>(`SELECT count(*) AS n FROM webhook_deliveries WHERE id LIKE ?`, like).n);
+    assert.equal(left('waiting%'), 131, 'a waiting call is not a line in a log');
+    assert.equal(left('sent%'), 100, 'and it does not push arrived ones out of it either');
+    assert.equal(left('failed-older%'), 1);
+    assert.equal(left('failed-last%'), 0);
+    run(`DELETE FROM webhook_deliveries`);
+  });
+
+  it('hands out everything that is due in one pass, however much has piled up', async () => {
+    const [hook] = await api(`/api/workspaces/${workspaceId}/webhooks`);
+    run(`DELETE FROM webhook_deliveries`);
+    for (let i = 0; i < 120; i++) {
+      run(
+        `INSERT INTO webhook_deliveries (id, workspace_id, webhook_id, event, body, send_after, created_at)
+         VALUES (?, ?, ?, 'task.created', '{}', 0, ?)`,
+        `due-${i}`, workspaceId, hook.id, Date.now(),
+      );
+    }
+    assert.deepEqual(await flushDeliveries(), { sent: 120, failed: 0 });
+    run(`DELETE FROM webhook_deliveries`);
+  });
+
+  it('tells the screens how the last call went, not only the database', async () => {
+    const [hook] = await api(`/api/workspaces/${workspaceId}/webhooks`);
+    await api(`/api/webhooks/${hook.id}`, { events: 'task.created' }, 'PATCH');
+    run(`UPDATE webhooks SET last_sent_at = NULL, last_status = NULL WHERE id = ?`, hook.id);
+    const { seq } = get<any>(`SELECT seq FROM webhooks WHERE id = ?`, hook.id);
+    await api(`/api/workspaces/${workspaceId}/tasks`, { project_id: projectId, title: 'Say so on the card' });
+    await settle();
+    // A device pulls rows whose `seq` moved; without that the card said "Never
+    // sent" until somebody edited the hook.
+    const pulled = await api(`/api/sync/pull?workspace=${workspaceId}&since=${seq}`);
+    assert.match(JSON.stringify(pulled), /"last_status":204/);
   });
 
   it('shows the log to an admin and to nobody else', async () => {
@@ -686,5 +765,153 @@ describe('who a hook is for', () => {
     assert.ok(titles.includes('Out in the open'), 'the hook heard nothing at all, so this proved nothing');
     assert.equal(titles.includes('Lin’s plan'), false, 'a hook carried a private project to a server outside');
     await api(`/api/webhooks/${hook.id}`, undefined, 'DELETE');
+  });
+});
+
+describe('the address of a hook, by who is reading it', () => {
+  // For a chat service the address is the whole credential, so it is the
+  // administrators' and everybody else is told where it leads.
+  const address = 'https://hooks.example.com:8443/services/T000/B000/the-part-that-posts';
+  const short = 'https://hooks.example.com:8443/…';
+  const secret = /services|the-part-that-posts/;
+  let mia = '';
+  let miaId = '';
+  let hookId = '';
+
+  const as = async (who: string, path: string, body?: unknown, method?: string) => {
+    const response = await fetch(`${base}${path}`, {
+      method: method ?? (body === undefined ? 'GET' : 'POST'),
+      headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), cookie: who },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await response.text();
+    return { status: response.status, text, body: text ? JSON.parse(text) : null };
+  };
+  const pulled = async (who: string, since = 0) => {
+    const { body } = await as(who, `/api/sync/pull?workspace=${workspaceId}&since=${since}`);
+    return { cursor: Number(body.cursor), hook: (body.changes.webhook ?? []).find((row: any) => row.id === hookId) };
+  };
+  const stored = () => get<any>(`SELECT * FROM webhooks WHERE id = ?`, hookId);
+  const role = (next: string) => api(`/api/workspaces/${workspaceId}/members/${miaId}`, { role: next }, 'PATCH');
+
+  before(async () => {
+    const invite = await api(`/api/workspaces/${workspaceId}/invites`, { role: 'member' });
+    resetRateLimits();
+    const registered = await fetch(`${base}/api/auth/register`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: 'mia@example.com', name: 'Mia', password: 'one more fine password', invite: invite.code }),
+    });
+    mia = registered.headers.get('set-cookie')!.split(';')[0];
+    miaId = (await registered.json() as { user: { id: string } }).user.id;
+    hookId = (await api(`/api/workspaces/${workspaceId}/webhooks`, { name: 'Chat', url: address, events: '', enabled: 1 })).id;
+    run(`UPDATE webhooks SET last_error = ? WHERE id = ?`, `HTTP 404 after a redirect to ${address}`, hookId);
+  });
+
+  after(() => api(`/api/webhooks/${hookId}`, undefined, 'DELETE'));
+
+  it('is whole for an administrator, through every door', async () => {
+    assert.equal((await pulled(cookie)).hook.url, address);
+    assert.equal((await api(`/api/webhooks/${hookId}`)).url, address);
+    const listed = await api(`/api/workspaces/${workspaceId}/webhooks`);
+    assert.equal(listed.find((row: any) => row.id === hookId).url, address);
+  });
+
+  it('is its host for everybody else, through every door', async () => {
+    const { hook } = await pulled(mia);
+    assert.equal(hook.url, short, 'the pull');
+    assert.equal(hook.last_error, `HTTP 404 after a redirect to ${short}`, 'a failure repeats the address');
+    assert.equal(hook.name, 'Chat', 'and the rest of the row is there to be listed');
+
+    for (const path of [
+      `/api/webhooks/${hookId}`,
+      `/api/workspaces/${workspaceId}/webhooks`,
+      `/api/workspaces/${workspaceId}/webhooks?include_deleted=1`,
+      '/api/me/export',
+      `/api/workspaces/${workspaceId}/projects/${projectId}/export`,
+    ]) {
+      const answer = await fetch(`${base}${path}`, { headers: { cookie: mia } });
+      assert.equal(answer.status, 200, path);
+      assert.doesNotMatch(await answer.text(), secret, path);
+    }
+    // A write that changes nothing answers with the row, and it is a member's answer too.
+    assert.doesNotMatch((await as(mia, `/api/webhooks/${hookId}`, {}, 'PATCH')).text, secret);
+    assert.equal((await as(mia, `/api/workspaces/${workspaceId}/export`)).status, 403, 'the whole workspace is an administrator’s to export');
+  });
+
+  it('comes without the secret beside it, in the answer to the push that made the hook too', async () => {
+    const { body } = await as(cookie, '/api/sync/push', {
+      workspaceId, clientId: 'ada-device',
+      mutations: [{ id: 'make-1', entity: 'webhook', entityId: 'hook-by-push', op: 'upsert', patch: { url: '', events: '', direction: 'in' }, hlc: new Clock('ada').now() }],
+    });
+    assert.deepEqual(body.accepted, ['make-1']);
+    const minted = String(get<any>(`SELECT secret FROM webhooks WHERE id = 'hook-by-push'`)!.secret);
+    assert.ok(minted.length > 20);
+    assert.equal(JSON.stringify(body).includes(minted), false, 'for an incoming hook the secret is the address');
+    await api('/api/webhooks/hook-by-push', undefined, 'DELETE');
+  });
+
+  it('cannot be stored back shortened, by a member or by an administrator', async () => {
+    assert.equal((await as(mia, `/api/webhooks/${hookId}`, { url: short }, 'PATCH')).status, 403);
+    const pushed = await as(mia, '/api/sync/push', {
+      workspaceId, clientId: 'mia-device',
+      mutations: [{ id: 'shorten-1', entity: 'webhook', entityId: hookId, op: 'upsert', patch: { url: short }, hlc: new Clock('mia', () => Date.now() + 1000).now() }],
+    });
+    assert.deepEqual(pushed.body.accepted, []);
+    assert.equal(pushed.body.rejected[0].status, 403);
+    // Somebody made an admin a moment ago, saving a form that still holds it.
+    const own = await as(cookie, `/api/webhooks/${hookId}`, { url: short }, 'PATCH');
+    assert.equal(own.status, 400);
+    assert.equal(stored().url, address);
+  });
+
+  it('is sent again to somebody whose role changes, in both directions', async () => {
+    const before = await pulled(mia);
+    await role('admin');
+    const promoted = await pulled(mia, before.cursor);
+    assert.equal(promoted.hook?.url, address, 'a new administrator edits the real address');
+    await role('member');
+    const demoted = await pulled(mia, promoted.cursor);
+    assert.equal(demoted.hook?.url, short, 'and a former one does not keep it');
+    const { cursor } = demoted;
+    await role('guest');
+    assert.equal((await pulled(mia, cursor)).hook, undefined, 'a change that alters nothing about the address sends nothing');
+    await role('member');
+  });
+
+  it('is sent once more at boot where a device may still hold the whole of it', async () => {
+    const { resendHookAddresses } = await import('../src/adapters/webhooks/resend.ts');
+    // As the row was left by a version that sent the address to everybody, and
+    // one that is deleted: the tombstone on a device has the address in it too.
+    const gone = (await api(`/api/workspaces/${workspaceId}/webhooks`, { name: 'Gone', url: address, events: '' })).id;
+    await api(`/api/webhooks/${gone}`, undefined, 'DELETE');
+    run(`UPDATE webhooks SET clocks = json_remove(clocks, '$.__address_shortened')`);
+    const { cursor } = await pulled(mia);
+    const untouched = stored().updated_at;
+
+    assert.ok(resendHookAddresses() >= 2);
+    const again = await pulled(mia, cursor);
+    assert.equal(again.hook?.url, short, 'the copy on the device is overwritten');
+    const tombstone = (await as(mia, `/api/sync/pull?workspace=${workspaceId}&since=${cursor}`)).body.changes.webhook.find((row: any) => row.id === gone);
+    assert.equal(tombstone?.url, short);
+    assert.ok(tombstone.deleted_at);
+    assert.equal(stored().updated_at, untouched, 'nobody edited it');
+
+    assert.equal(resendHookAddresses(), 0, 'and the next start moves nothing');
+    assert.equal((await pulled(mia, again.cursor)).hook, undefined);
+    // An edit keeps the note, or every boot after one would send it again.
+    await api(`/api/webhooks/${hookId}`, { name: 'Chat room' }, 'PATCH');
+    assert.equal(resendHookAddresses(), 0);
+  });
+
+  it('says nothing about an address it cannot read', async () => {
+    const { shortenAddress, shortenAddressesIn } = await import('../src/kernel/write-path/addresses.ts');
+    assert.equal(shortenAddress(address), short);
+    assert.equal(shortenAddress('https://user:word@hooks.example.com/x?y=z#w'), 'https://hooks.example.com/…', 'nor a password typed into one');
+    assert.equal(shortenAddress('https://hooks.example.com'), 'https://hooks.example.com/…', 'one shape, whatever was behind the host');
+    assert.equal(shortenAddress('hooks.example.com/services/T000'), '…', 'without a scheme there is no host to name');
+    assert.equal(shortenAddress(''), '', 'an incoming hook has none');
+    assert.equal(shortenAddress(null), null);
+    assert.equal(shortenAddressesIn('HTTP 500'), 'HTTP 500');
+    assert.equal(shortenAddressesIn(null), null);
   });
 });

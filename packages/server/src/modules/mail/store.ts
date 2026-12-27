@@ -36,6 +36,12 @@ export interface FetchedMessage {
   /** Plain text, already decoded and with any HTML flattened. */
   body: string;
   attachments: { filename: string; mime: string; size: number; part: string }[];
+  /**
+   * Written by a program in answer to a message: an out-of-office reply, a
+   * bounce, a read receipt. Nobody wrote to this address then, and answering
+   * one only fetches the next.
+   */
+  automatic?: boolean;
 }
 
 /**

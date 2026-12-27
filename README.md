@@ -149,7 +149,7 @@ are the manual for running and extending it.
 | **Chat** | Channels and direct messages made of the same synced rows as everything else, so a message sends from a train and arrives when the tunnel ends — no socket to reconnect. Private channels with their own membership rules, pasted screenshots, reactions, replies, per-conversation mention settings, and presence held in memory rather than in a row. [Details](docs/chat.md) |
 | **Offline & sync** | A full IndexedDB mirror, an outbox with retry, and hybrid-logical-clock last-writer-wins **per field**, so two people editing one task offline both keep their change. Deletes are tombstones and can be restored. Installable PWA. [Protocol](docs/sync.md) |
 | **On a phone** | The same bundle inside a Capacitor shell, for the App Store and Google Play — one client, so a screen fixed once is fixed in three places. A packaged app loads from its own origin rather than the server's, so it asks once which Kolibri it belongs to and carries a bearer token instead of a cookie; a browser keeps its `HttpOnly` cookie and is never asked. Notifications reach the phone through a relay that is told a phone's token and a language, and never what happened. [Building one](docs/mobile.md) |
-| **Automation** | Task templates whose checklists become sub-tasks, repeating tasks, and rules that file work when something happens — including *n* days before a due date. Recipients are selectors (the lead, whoever is on it, a team), so they keep meaning the right people. [Details](docs/automation.md) |
+| **Automation** | Rules that say *when*, *only if* and *then*: move a task on, put somebody on it, tell the reviewer after three days. The same steps behind a button a workspace builds itself, task templates, and repeating tasks. People are named by what they are (the lead, whoever is on it, a team), so a rule keeps meaning the right ones. Try a rule on a task before it runs, read in its log why it did nothing, and bring back what it said before. An assistant can draft one, and a person switches it on. [Details](docs/automation.md) |
 | **Notifications** | In-app inbox; optional email batched into one message per person, with digests, reminders, per-user preferences, signed one-click unsubscribe, retry on failure and automatic suppression of hard bounces; native push sent with no payload; and Telegram, where each person connects their own chat and nothing ever learns a phone number. [Details](docs/notifications.md) |
 | **Collaboration** | Comments with markdown, attachments and reactions on tasks *and* pages; `@mentions` with autocomplete; following; a per-task activity trail; invite links; roles (owner / admin / member / guest); private projects. One markdown dialect across every box you can write in, escaped before anything is rendered rather than sanitised afterwards. [Syntax](docs/markdown.md) |
 | **Intake** | A link that is a form, for people who have no account and should not need one — no session, no script, works on any phone. What arrives waits in a queue and becomes a task only when somebody accepts it. |
@@ -158,7 +158,7 @@ are the manual for running and extending it.
 | **Files** | Content-addressed uploads with de-duplication, client-side image downscaling and offline caching; on the data volume by default, or in any S3-compatible bucket (MinIO, Ceph, R2, AWS) with pre-signed downloads. [Storage](docs/storage.md) |
 | **The vault** | Credentials kept somewhere better than a page: per person or per workspace, sealed with a key that lives beside the database rather than in it. A copied database, a backup, a workspace export, a synced device and an over-broad API token all come away with labels and no values — the value leaves the server through exactly one route, which writes an audit row naming who read what. A rotation cadence per secret, and the list says which have gone stale. An assistant gets the labels and never a value. The operator of your own server can read everything, which is what self-hosting means and is said on the screen too. [The vault](docs/secrets.md) |
 | **Calendar** | A subscribable `.ics` link per person or per saved view — Google, Apple, Outlook, Thunderbird, DAVx5. The link does not exist until you ask for it, and one button makes every copy of the old one stop working. [Details](docs/calendar.md) |
-| **Integration** | A REST API for every entity, scoped API tokens, signed outgoing webhooks with a delivery log, retries and a replay button (Slack and Discord shapes too) and incoming ones that link a commit to the task it names, plus an MCP server over HTTP and stdio with 172 tools, 6 prompts and page resources. [API](docs/api.md) · [OpenAPI](docs/openapi.json) · [MCP](docs/mcp.md) · [n8n](docs/n8n.md) |
+| **Integration** | A REST API for every entity, scoped API tokens, signed outgoing webhooks with a delivery log, retries and a replay button (Slack and Discord shapes too) and incoming ones that link a commit to the task it names or set off a rule for a merged pull request, an alert or any other call, plus an MCP server over HTTP and stdio with 179 tools, 6 prompts and page resources. [API](docs/api.md) · [OpenAPI](docs/openapi.json) · [MCP](docs/mcp.md) · [n8n](docs/n8n.md) |
 | **Task reviews** | Optional, manual and off by default: a button asks a model to read a task back and suggest clearer wording, with the replacement already written and applied only by a click. Anthropic, Gemini or OpenRouter, chosen by an environment variable. [What leaves the instance](docs/ai.md) |
 | **Languages** | English, German and French throughout — interface, notifications and emails, each in the recipient's own language. French is machine-written and says so under the language picker, because an unchecked translation is worth having and worth admitting to. [Adding one](docs/i18n.md) |
 | **Learning it** | A first-run tour that sets the instance up as it goes, a checklist ticked from your actual data, and a guide with animated, narrated diagrams of each area. A screen with nothing on it yet links to the card explaining what goes there. Press `?`. |
@@ -184,7 +184,7 @@ it grants is an ordinary token you can revoke in Settings.
 A read-only token (`scopes: "read"`) is refused for every write tool, so you can hand an assistant a
 view of the backlog without handing it a pen.
 
-**172 tools**, in these groups:
+**179 tools**, in these groups:
 
 | | |
 |---|---|
@@ -192,6 +192,7 @@ view of the backlog without handing it a pen.
 | Tasks | `list_tasks`, `get_task`, `create_task`, `create_tasks_batch`, `update_task`, `delete_task`, `comment_task`, `create_task_relation`, `my_work` |
 | Attachments | `upload_attachment`, `list_attachments`, `get_attachment`, `delete_attachment` |
 | Planning | `list_cycles`, `create_cycle`, `update_cycle`, `delete_cycle`, `list_modules`, `create_module`, `update_module`, `delete_module`, `log_time`, `list_time`, `list_templates`, `apply_template` |
+| Rules *(drafted, never switched on)* | `list_rules`, `get_rule`, `rule_vocabulary`, `draft_rule`, `test_rule`, `update_rule`, `press_button` |
 | Configuration | `list_states`, `create_state`, `update_state`, `list_labels`, `create_label`, `update_label` |
 | Pages | `list_pages`, `get_page`, `create_page`, `update_page`, `list_page_statuses`, `list_page_types`, `list_page_versions`, `save_page_version`, `new_series_entry`, `list_page_templates`, `create_page_from_template`, `comment_page`, `list_page_comments`, `suggest_page_edit`, `resolve_comment`, `assigned_lines`, `assign_lines` |
 | Canvas | `get_artboard`, `add_artboard`, `update_artboard`, `delete_artboard` |
@@ -278,7 +279,7 @@ length. Source in [`sites/docs`](sites/docs).
 | [`mcp.md`](docs/mcp.md) | Every tool, prompt and resource with examples |
 | [`query.md`](docs/query.md) | The two small languages: a task on one line, and a filter as text |
 | [`markdown.md`](docs/markdown.md) | The one dialect every box that takes writing accepts, what it deliberately leaves out, and why there is no sanitiser |
-| [`automation.md`](docs/automation.md) | Task templates, rules, who gets the task and why one might not fire |
+| [`automation.md`](docs/automation.md) | Rules, buttons and templates: what one can say, why rules may move tasks, who may do what, and why one did nothing |
 | [`chat.md`](docs/chat.md) | Channels and direct messages, why a direct conversation has no id of its own, and what is deliberately not in it |
 | [`time.md`](docs/time.md) | Logging time, what a running timer actually is, hourly rates and why they are dated, and who can see money |
 | [`infrastructure.md`](docs/infrastructure.md) | The estate, why a landscape is a date rather than a document, and how a move is checked against the register |
@@ -338,7 +339,7 @@ KOLIBRI_LOCALE=fr node scripts/smoke.mjs  # and the French one
 
 npm run check:openapi     # docs/openapi.json, against the registry and every route file
 npm run check:css         # every class the source uses is actually defined — no build needed
-npm run check:responsive  # 53 screens, 340px to 1600px in 20px steps, looking for overflow
+npm run check:responsive  # 57 screens, 340px to 1600px in 20px steps, looking for overflow
 npm run check:contrast    # WCAG ratios for every element that renders text, light and dark
 npm run check:a11y        # names, keyboard reach, focus rings, landmarks, 24px targets
 npm run check:packaged    # the iOS/Android way in: bundle on its own origin, server elsewhere

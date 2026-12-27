@@ -13,7 +13,7 @@
  * two remedies — delete and say it again, or leave it wrong.
  */
 import { useEffect, useRef, useState } from 'react';
-import { useT } from '../../kernel/i18n/i18n';
+import { useT, type Translate } from '../../kernel/i18n/i18n';
 import { relativeTime } from '../../kernel/design-system/format';
 import { comment as postComment, remove, update } from '../../kernel/sync/mutations';
 import { list, useQuery } from '../../kernel/sync/store';
@@ -37,6 +37,9 @@ export type CommentTarget = { task_id: string; page_id?: never } | { page_id: st
 const attachTarget = (target: CommentTarget): AttachTo =>
   (target.task_id ? { kind: 'task', id: target.task_id } : { kind: 'page', id: target.page_id! });
 
+/** By name, and without one where the rule is of a private project this task is not in. */
+const byRule = (name: string, t: Translate): string => (name ? t('comment.fromRule', { name }) : t('comment.fromSomeRule'));
+
 /**
  * The box a comment is written in, on one line until there is something in it.
  *
@@ -45,15 +48,19 @@ const attachTarget = (target: CommentTarget): AttachTo =>
  * began with scrolling past all of that. The editor underneath is the chat's —
  * `@`, `#`, a pasted screenshot — with the send button on the same line.
  */
-export function CommentBar({ target, reply }: { target: CommentTarget; reply?: boolean }) {
+export function CommentBar({ target, reply, start = '', onDraft }: {
+  target: CommentTarget;
+  reply?: boolean;
+  /** What was written here before the bar was drawn anew. */
+  start?: string;
+  /** What is written here and not sent, for a pane about to show something else. */
+  onDraft?: (text: string) => void;
+}) {
   const t = useT();
   const me = useMe();
   const canWrite = useCanWrite();
-  const [draft, setDraft] = useState('');
-  const key = target.task_id ?? target.page_id;
-  // A draft is about the thing it was typed under. The pane shows the next task
-  // in place of this one, and half a sentence must not follow somebody there.
-  useEffect(() => setDraft(''), [key]);
+  const [draft, setDraft] = useState(start);
+  useEffect(() => onDraft?.(draft), [draft, onDraft]);
   if (!canWrite) return null;
   const send = () => {
     if (!draft.trim()) return;
@@ -63,7 +70,6 @@ export function CommentBar({ target, reply }: { target: CommentTarget; reply?: b
   return (
     <div className="comment-bar">
       <MarkdownEditor
-        key={key}
         compact value={draft} onChange={setDraft} autoFocus={reply}
         placeholder={t('task.writeComment')} label={t('task.comment')}
         attachTo={attachTarget(target)} onSubmit={send}
@@ -239,6 +245,13 @@ export function Comments({ target, empty, anchor, onAnchorDone, source, active, 
                   {guest ? (entry.guest_name || t('comment.anonymous')) : (author?.name ?? t('common.someone'))}
                 </span>
                 {guest && <Chip>{t('comment.fromOutside')}</Chip>}
+                {/* Nobody typed it: a rule wrote it, set off by the person named here. */}
+                {typeof entry.rule_name === 'string' && (
+                  // It gives way before the name and the time do: whole in the tooltip, short in the line.
+                  <Chip className="comment-rule" title={byRule(entry.rule_name, t)}>
+                    <span className="truncate">{byRule(entry.rule_name, t)}</span>
+                  </Chip>
+                )}
                 <span className="when">{relativeTime(entry.created_at)}</span>
                 {/* Only that it was, not when: a second timestamp beside the
                     first reads as two comments, and what anybody actually

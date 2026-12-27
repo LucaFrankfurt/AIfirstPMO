@@ -679,10 +679,12 @@ would close them in — is in [`docs/comparison.md`](docs/comparison.md).
       format, below.
 - [x] **Outgoing webhooks** — the generic answer, rather than one integration per service. Signed
       with HMAC-SHA256 so a receiver can tell the call came from this instance, fire-and-forget with
-      a five-second timeout so no write ever waits on somebody else's endpoint.
+      a five-second timeout so no write ever waits on somebody else's endpoint. The address is sent
+      to admins; every other member is shown its host.
       Every call out is a row in `webhook_deliveries`: five attempts over about half an hour when
       the far end has a bad moment, given up on at once when the request itself is the problem, and
-      readable afterwards under the hook with a *Send again* beside each one. Receivers get
+      readable afterwards under the hook — which task, how it ended and why not — with a *Send
+      again* beside each one. One that is still waiting is never cleared away. Receivers get
       `x-kolibri-delivery`, stable across the attempts of one delivery, which is what makes
       retrying safe for them to act on.
       Fourteen events rather than five, listed once in `@kolibri/shared` and read from there by both
@@ -690,13 +692,27 @@ would close them in — is in [`docs/comparison.md`](docs/comparison.md).
       workflow trigger, and the one thing polling cannot reconstruct — and fires alongside
       `task.updated`/`task.completed` rather than instead of them, so a hook written before it
       existed does not go quiet. Pages, cycles, modules, logged time and public-form intakes are
-      events too, because those are what a report outside this app is usually about.
+      events too, because those are what a report outside this app is usually about. And every moment
+      of another area a rule can wait for: an incident, a support chat, a KPI, a budget, a mail, a
+      page's status, a decision.
+- [ ] **What still goes out through no event.** Each for a reason, and each open to a workflow over
+      the API. A **chat message** is said among people who are in the room, and a hook has no seat in
+      it; somebody who wants a channel elsewhere wants a bridge, which is another feature. A
+      **meeting** changes with every line somebody types into its agenda, and what comes out of one
+      is tasks and a page, which are events. A **product** moving on the roadmap tells its watchers,
+      and nobody has asked for it outside. **Vendors, components, rates, secrets** and who is in the
+      workspace are read when they are needed; a call for each would say to another server what the
+      company runs on, and who works there. A single **vote** and a KPI's **reading** are steps
+      towards something that is one.
 - [x] **Named integrations, both directions.** Outgoing: a hook can send Slack/Mattermost or
       Discord's shape instead of the signed Kolibri envelope — the transport is unchanged and only
       the body differs, which is the whole of what a named integration needs to be. Incoming: a hook
       can be given a URL to *receive* on, and a commit message naming a task gets commented on it —
-      `fixes SRV-12` moves it to Done. Reads GitHub and GitLab push payloads, and anything sending
-      the same three fields; a payload it does not recognise is accepted and ignored, because
+      `fixes SRV-12` moves it to Done once it is on the default branch, and the trail, the people on
+      the task, the rules and the outgoing hooks hear about it like about any other change. Reads GitHub and GitLab push payloads, and anything sending
+      the same three fields. Any other call can set off a rule built by pointing at the fields of the
+      last one that came, and every call is listed on the hook's card with what each rule made of it.
+      What nothing waits for is still accepted, because
       answering with an error trains people to turn the integration off.
       Which is also the whole of the n8n story: a webhook out, a token in, and MCP for the reports
       that would otherwise be a page of list-and-join nodes. Written down in
@@ -721,23 +737,49 @@ would close them in — is in [`docs/comparison.md`](docs/comparison.md).
       usable by hand, from the quick-add sheet and over MCP; rules that file one when a task enters
       a state or is created, with recipients as selectors rather than names.
       See [`docs/automation.md`](docs/automation.md).
-- [x] **A second rule action: change the task it watched.** Deliberately narrow — the priority
-      only. `state_id` is not settable, because a rule that moves a task can trigger a rule that
-      moves it back, and two rules editing one row is a merge problem rather than a feature flag.
+- [x] **A second rule action: change the task it watched.** Deliberately narrow at first, the
+      priority only. Moving a task used to be refused, because a rule that moves a task can trigger
+      a rule that moves it back, and two rules editing one row is a merge problem rather than a
+      feature flag. What changed is the engine and not the argument: everything one write sets off
+      is one chain now, in which a rule runs once per task and a task changes its column once, and
+      the first rule in the list is the one that does. See *Why rules may move tasks* in
+      [`docs/automation.md`](docs/automation.md).
 - [x] **Rule actions beyond the priority.** A rule can now add a label, assign somebody, and set a
       due date a number of days out. Two of those are not fields: adding a label is an *append*,
       because replacing the list would quietly strip what somebody had put there, and "due in three
-      days" is a calculation against the day the rule ran. Still never the state, for the reason it
-      never was: two rules editing one row is a merge problem rather than a feature flag.
-- [x] **Scheduled triggers.** `due_in`, swept once a day by `lib/scheduler.ts`. It records the day
-      it ran, so a restart does not re-fire it.
+      days" is a calculation against the day the rule ran. Still never the state, until the entry
+      below.
+- [x] **Rules as one definition, and buttons.** When, only if, then: several steps in order, the
+      task list's own filters as conditions, triggers for being assigned, sent back, unblocked,
+      waiting too long and touched by nobody, and steps that move a task on or to another project.
+      The same definition with a press in front of it is a button, which a workspace builds itself.
+      Each rule runs in a savepoint, a chain of them is bounded, and every version of a rule is kept.
+- [x] **Assistants draft rules.** Tools over MCP to read them, learn what can be said, draft,
+      try on a task, change, press a button. What is not there is deliberate: none of them switches
+      a rule on. A person does, and the list says which rules are waiting for one.
+- [x] **Labels once, the review rule once.** Every project used to bring its own four labels and its
+      own copy of the review rule, so ten projects had ten `Bug`s and ten rules saying one thing. The
+      workspace settings merge labels of the same name into one for everybody — in tasks, pages, views,
+      templates and rules, without telling anybody, and with a way back for a month — and a new project
+      no longer brings a label the workspace has. The rules screen offers administrators to replace
+      rules that say the same with one. New workspaces start with one.
+- [x] **A copy keeps its rules.** Copying a project, or reading one from a file, rewrites every column,
+      label, template and project a rule, button or saved view names. What has no counterpart arrives
+      switched off and is listed. Deleting a column, a label or a template names the rules that use it
+      and offers another one instead.
+- [x] **Scheduled triggers.** Near or past the due date, too long in one column, touched by nobody,
+      swept once an hour by `modules/automation/scheduler.ts`. What was handled is marked per task and
+      date, so a restart does not re-fire it and a deadline that moves is a new one. It used to be one
+      mark per rule and day, and one task that failed had its neighbours filed again every hour.
 - [x] **Rules that watch a page edit or a comment.** Both fire against the task or page they hang
       off; previously only a task changing state could trigger one.
 - [x] **Bulk actions in the list and table views.** Tick a row, shift-click for a range, long press
       on a touch screen; then state, labels, cycle, priority, assignee, archive or delete for all of
-      them. The actions that belong to a project disappear when the selection spans two, because
-      states and labels do. Written locally like every other change, so it works offline —
-      `POST /tasks/bulk` stays for API and MCP callers, who have no outbox.
+      them. When the selection spans several projects, columns, labels and cycles are matched by
+      name, and one that only some of them have says how many tasks it is for. Written locally like every other change, so it works offline —
+      `POST /tasks/bulk` stays for API and MCP callers, who have no outbox. Every one of them has an
+      Undo that puts back what each task had, and assigning says whether it adds a person or
+      replaces everybody.
 - [x] **Trash and archive browser, and the end of the trash.** Settings → Data lists what was
       deleted or archived, with a way back. The browser needed no new endpoint: a delete keeps the
       row and syncs it as a tombstone — that is how two devices agree it is gone — so the data was
@@ -836,9 +878,17 @@ would close them in — is in [`docs/comparison.md`](docs/comparison.md).
 - [x] **A task can be moved to another project from anywhere, and it takes its sub-tasks.**
       The rule for the move has been in `@kolibri/shared` since the board learned to drop a card on
       a project in the sidebar: re-resolve everything scoped to the old project against the new one
-      — the column by *meaning* rather than by name, so "In Arbeit" lands in "Doing"; labels by the
-      word they spell; a cycle or module cleared unless it covers the destination too — and keep the
-      identifier, because `WEB-3` is an address somebody pasted into a commit message.
+      — the column by *meaning* rather than by name, so "In Arbeit" lands in "Doing", except that
+      among several columns that mean the same the one by the same name wins, so a review arrives as
+      a review, and that a project can name the column its arrivals start in; labels by the word they
+      spell, and the whole workspace's as they are; a cycle or module cleared unless it covers the
+      destination too — and keep the identifier, because `WEB-3` is an address somebody pasted into a
+      commit message.
+      **The move says what it did and can be taken back.** The toast names the column and whatever
+      had no counterpart there, and Undo writes back what each row held — project, column, labels,
+      cycle, module, parent, place in the list and custom-field answers — rather than moving it back,
+      which would decide everything a second time. One toast and one Undo for a selection. The pane
+      goes on to the next task of the list it was opened from.
       **What was missing was every way in but one.** The move lived on the board card's own menu and
       on an HTML5 drag onto the sidebar, so a task opened from a list, a table, a search hit, the
       calendar, My Work or a pasted link could not leave its project at all, a selection of forty
@@ -904,11 +954,10 @@ would close them in — is in [`docs/comparison.md`](docs/comparison.md).
       the person may move cards into; the default moves with them; the last column cannot be deleted;
       and undo puts back the column, the default and every card that has not been moved on since.
       Both doors — the board and project settings — go through the same `useDeleteState`.
-      **Known and left open.** A rule triggered by a card entering the deleted column is not
-      re-pointed, so it simply never fires again. The cards are moved as ordinary edits, so each one
-      is a state change like any other — a rule watching the column they land in fires for each. A
-      device that was offline when the column went can still write a task into it: the server checks
-      a `state_id` is live only when the task changes project.
+      A rule that waited for the deleted column used to stay on and never fire again; it is switched
+      off now, says which column is gone, and whoever saved it last is told.
+      **Known and left open.** A device that was offline when the column went can still write a task
+      into it: the server checks a `state_id` is live only when the task changes project.
 - [x] **Comment reactions.** Six of them, counted, with who reacted in the tooltip.
 - [x] **Gantt layout, and the scheduling behind it.** All five layouts are built. Bars are dragged
       to move and resized at the edges, `blocks` relations are drawn as arrows, and moving a task
@@ -929,8 +978,12 @@ would close them in — is in [`docs/comparison.md`](docs/comparison.md).
       the shifted successors itself, so it works offline — which left a hole nobody could see from
       inside the app: a date set over REST, over MCP, by an import or by a rule moved one task and
       left everything waiting on it behind its blocker. The server now runs the same shared rule on
-      the write path. The cascade writes as the system, so it earns no activity entry, no
-      notification and no rule of its own: the schedule moving a task is not a person editing it.
+      the write path. The cascade writes as the system, so it starts no rule and no webhook: the
+      schedule moving a task is not a person editing it, and one drag would fire forty times.
+      It used to leave no trace either, on the same reasoning, and that half did not hold — a
+      deadline was two weeks later and neither the task nor the person on it could say why. So a
+      move leaves one line in the trail, naming the blocker, and one notice to whoever is on the
+      task. A copied or restored project still says nothing: its dates were settled long ago.
 - [x] **Internationalisation.** English and German, both as catalogue files — the interface, the
       notification titles and the emails, each written in the recipient's own language. Other
       locales are typed against English, so a missing key is a compile error.
@@ -964,6 +1017,31 @@ would close them in — is in [`docs/comparison.md`](docs/comparison.md).
 - [x] **Image lightbox** for images in any rendered markdown — delegated, because the renderer
       produces plain HTML and has no components to hand a handler to.
 - [x] **Per-task notification opt-in and out**, in the task menu.
+- [x] **People hear what became of their work.** Finished and cancelled go to whoever is on a task,
+      filed it or asked to be told; sent back and "can start" to whoever is on it; a date the
+      schedule moved, once per task; a review, to the one person asked. Nothing else that happens to a
+      column is a notice, on purpose: a bell for every card is one nobody looks at. And "whoever did
+      it is not told" is asked of the door a write came through rather than of whose name is on it, so
+      work done by somebody's assistant, token, hook or rule reaches them — see
+      `modules/notifications/audience.ts`.
+- [x] **Deleting a column is one request.** The client used to move the cards one by one before it
+      deleted the column, and each of those was the write a person dragging the card would make: the
+      people on them heard "sent back", and a rule that had just been pointed at the other column ran
+      for every card. Now the server moves the cards, points the rules elsewhere or switches them off
+      and deletes the column in one transaction, runs no rule for the cards and tells nobody. Undo takes
+      all of it back. Without a connection it is still card by card, and the dialog says so.
+- [x] **A review has one named person.** A task names its reviewer; they are told, find it at the top
+      of *My work* and answer it in the task: approve, or send back with a sentence. What counts as a
+      review column is read off its name, in the three languages the app speaks. Deliberately not
+      built: several reviewers, an approval that is stored, and a column nobody may leave without
+      one. A finished task goes on saying who looked at it, and the trail says when.
+- [ ] **A review column that is called something else.** A team whose column is *Four eyes* has only
+      the reviewer's name to say that something waits, and then every open task with a reviewer
+      counts as waiting. A switch on the column would settle it. Left until such a team turns up:
+      it is one more thing to set for everybody whose column is called what it is.
+- [ ] **A switch per kind of notice.** There are three levels per channel and no way to say "not when
+      something is finished". Left until somebody asks for a particular one: a page of twenty
+      switches is how a setting stops being read.
 - [x] **An iOS and an Android app**, as a Capacitor shell around the same bundle a browser gets —
       `day.kolibri.client` on both stores, both native projects committed, icons and launch screens
       generated from the same source art as the favicon. A packaged app loads from its own origin,
@@ -1151,8 +1229,10 @@ would close them in — is in [`docs/comparison.md`](docs/comparison.md).
       word "integration" suggests:
       **Already working, today, with no GitHub-specific code.** An *incoming* hook is a URL you give
       GitHub as a webhook; a commit message naming a task gets commented on that task, and
-      `fixes SRV-12` moves it to Done. GitHub's and GitLab's push payload shapes are both read, and a
-      payload neither recognises is accepted and ignored rather than answered with an error — an
+      `fixes SRV-12` moves it to Done once it is on the default branch. A rule can wait for a pull
+      request that names a task to be opened, merged or closed, and any other call can set a rule off
+      too. GitHub's and GitLab's shapes are both read, and a payload nothing here waits for is
+      accepted rather than answered with an error — an
       integration that returns 500 is an integration somebody switches off. An *outgoing* hook posts
       task and comment events anywhere, signed with HMAC-SHA256, and can wear Slack's or Discord's
       body shape instead of Kolibri's. See [`docs/api.md`](docs/api.md).
@@ -1340,9 +1420,10 @@ would close them in — is in [`docs/comparison.md`](docs/comparison.md).
 - [x] **Status transition rules per role.** A column can name the roles allowed to move work into
       it. Enforced on the write path, so it holds for REST, for MCP and for a phone that was offline
       while the rule was written — and the interface simply does not offer a column somebody may not
-      use, so nobody finds out by being refused. A rejected mutation now re-reads the row it was
-      wrong about, because an optimistic change the server refused would otherwise sit on screen
-      until the next full sync.
+      use, so nobody finds out by being refused. Naming the roles is for the project's lead and the
+      workspace's admins, and so is saying who the lead is. A rejected mutation now re-reads the
+      row it was wrong about, because an optimistic change the server refused would otherwise sit on
+      screen until the next full sync.
 - [x] **Work-in-progress limits** per column. Shown as a fraction and marked when it is broken,
       never enforced by refusing a drop: a board that will not take a card teaches people to keep
       their work somewhere it cannot be seen.
@@ -1595,7 +1676,9 @@ would close them in — is in [`docs/comparison.md`](docs/comparison.md).
 - [x] **A shared task view shows what the view shows.** The filter set was read with the interface's
       names (`state`, `type`, `cycle`) against the table's (`state_id`…), so only `priority` ever
       applied and a shared link quietly showed *more* tasks than the view it was made from — a leak
-      by another name. Fixed, custom fields included.
+      by another name. Fixed, custom fields included — and since then not by translating the filters
+      a second time: the server puts every task through the function the list on the screen uses, as
+      the person whose link or feed it is, with their projects and their day.
 - [x] **Public share links** for a page or a saved task view. Rendered by the *server* as one
       small self-contained document rather than handed to the app: somebody outside the workspace
       has no session, a link that opens as a document works in any browser, and the smaller the
@@ -1757,7 +1840,7 @@ confused later.
       bound. Nothing is wrong today and nothing has been measured. The options when it does start to
       hurt: a windowed sync, an age-based local prune, or paging the stream. The measurement to take
       first is the size of one device's mirror after a busy year.
-- [ ] **An assistant cannot read a conversation.** MCP exposes 172 tools over tasks, pages, time and
+- [ ] **An assistant cannot read a conversation.** MCP exposes 179 tools over tasks, pages, time and
       cycles, and none of them touch chat — so "what did we decide about the pricing page" finds the
       task and the page and misses the room the decision was actually made in. The permission story
       is already settled: a token acts as the person it belongs to, so it would see exactly what they
@@ -1860,7 +1943,7 @@ follows is what was deliberately *not* built, and why, so that none of it is re-
       that one column and can never invent one — and both the terminal and a comment above the table
       say so rather than leaving it to be inferred. Doing it properly means rebuilding the table
       instead of altering it, in a generator that so far only ever adds. It is one column out of the
-      **121** the list carries; the other undroppable-looking eight turned out to be something else
+      **168** the list carries; the other undroppable-looking eight turned out to be something else
       entirely, list entries for columns `CREATE TABLE` never creates at all, which is the shape
       everything here is trying to reach. The shape comparison inherits the same blind spot: the
       recorded table carries the `UNIQUE`, so the check believes an upgraded instance has it, while
@@ -2006,9 +2089,9 @@ MCP tools for running an outage and writing it up. See [`docs/incidents.md`](doc
 - [ ] **Not in the workspace export.** `exportWorkspace` carries meetings and nothing else of this
       kind — no decisions, KPIs or budgets either. An incident names applications, pages and tasks by
       id, so carrying it means remapping three lists on the way in.
-- [ ] **Nothing opens one on its own.** No alert integration: a monitor cannot page anybody here. An
-      incoming webhook that names an application would be the shape; wait for a workspace that has
-      a monitor to point at it.
+- [ ] **Nothing opens one on its own.** A monitor's alert opens a task, brings it up to date and
+      finishes it, through a rule on an incoming webhook. A step that opens an *incident* instead would
+      have to name the application, and nobody has asked for it yet.
 - [ ] **No status page.** Updates are for the workspace. Publishing one to customers is a share link
       of a new kind, with a visibility rule per line, and that is a design rather than a column.
 - [ ] **Not in the calendar feed, and no SLA.** A response or resolution target per priority would

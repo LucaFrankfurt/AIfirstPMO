@@ -2,7 +2,12 @@ import {
   ENTITY_NAMES,
   ENTITIES,
   GENERIC_SUBJECTS,
+  COLUMN_NEEDS,
+  MAX_STEPS,
+  STEP_SKIPS,
   PRODUCT_LINK_KINDS,
+  definitionOf,
+  SENT_BACK,
   entityDef,
   isCrossWorkspace,
   isGuestWritable,
@@ -12,20 +17,23 @@ import {
   type PullResponse,
   type PushRequest,
   type PushResponse,
+  type StepShort,
 } from '@kolibri/shared';
-import { all, constraintFailure, currentSeq, get, run, tx, type Row } from '../../platform/db/index.ts';
-import { hasRole, requireAuth, requireWorkspace } from '../../identity/auth.ts';
+import { all, constraintFailure, currentSeq, get, run, savepoint, tx, type Row } from '../../platform/db/index.ts';
+import { hasRole, requireAuth, requireWorkspace, type Auth } from '../../identity/auth.ts';
 import { badRequest, forbidden, HttpError, notFound, readJson, type Ctx, type Router } from '../../platform/http.ts';
-import { canSeeProject, serializeFor, visiblePageSql, visibleProjectsSql, visibleTaskSql, writeEntity } from '../../write-path/repo.ts';
+import { canSeeProject, serializeFor, visiblePageSql, visibleProjectsSql, visibleTaskSql, writeEntity, type Cause, type WriteResult } from '../../write-path/repo.ts';
 import { serverClock } from '../../write-path/bootstrap.ts';
+import { closedTo, hangingOn, ITS_OWN, openedTo, PAGE_SIZE } from '../by-place.ts';
+import { BY_ROLE, type ByRole } from '../by-role.ts';
 import { subscribe, subscribeUser, type BusEvent } from '../../platform/bus.ts';
 import { snapshot, subscribePresence, touch, visiblePeople } from '../../../modules/chat/presence.ts';
+import { tellUnheard } from '../../../modules/notifications/effects.ts';
+import { finishPress, pressBegins, saidWith } from '../../../modules/automation/save.ts';
 import { openEnvironmentSql } from '../../../modules/secrets/rules/environments.ts';
 
 /** Activities are history, not state: they are read on demand, never mirrored. */
 const SYNCED: EntityName[] = ENTITY_NAMES.filter((name) => name !== 'activity');
-
-const PAGE_SIZE = 2000;
 
 /** How far ahead of the server a device's stamp may run before it is restamped on arrival. */
 const STAMP_LEEWAY = 60_000;
@@ -63,6 +71,24 @@ const IS_MEMBER = `
   EXISTS (SELECT 1 FROM workspace_members wm
            WHERE wm.workspace_id = ?1 AND wm.user_id = ?2
              AND wm.role IN ('owner', 'admin', 'member') AND wm.deleted_at IS NULL)`;
+
+/** What `BY_ROLE` asks, in SQL: whether the caller's role lets a row of this kind onto their device. */
+const ROLE_CLAUSE: Record<ByRole, (table: string) => string> = {
+  rate: () => IS_ADMIN,
+  intake: () => IS_MEMBER,
+  meeting: () => IS_MEMBER,
+  agendaItem: () => IS_MEMBER,
+  application: () => IS_MEMBER,
+  incident: () => IS_MEMBER,
+  incidentUpdate: () => IS_MEMBER,
+  /* The environment's floor is the second half, and it is why a device
+     belonging to a member does not mirror the names of what is kept in an
+     admin-only production. It reads the rank out of `workspace_members`
+     itself rather than taking one passed in — see `openEnvironmentSql`,
+     which is the same rule the two read routes ask as a function. */
+  secret: (table) => `${IS_MEMBER} ${openEnvironmentSql(table, '?2')}`,
+  attachment: (table) => `(COALESCE(${table}.subject_kind, '') <> 'incident' OR ${IS_MEMBER})`,
+};
 
 /*
  * Read from `repo.ts` rather than written here, because REST asks the same
@@ -138,9 +164,12 @@ function filterFor(entity: EntityName, table: string = ENTITIES[entity].table): 
     // its `seq` (`last_message_at` is written then), so nothing is missed.
     case 'conversation':
       return `AND ${table}.project_id IN (${VISIBLE_PROJECTS}) AND ${table}.last_message_at IS NOT NULL`;
+    // A report about a project is visible to people who can see the project —
+    // the rule the tasks it may become already follow — and of those not to
+    // guests. It holds the address of whoever sent it and what they were written
+    // back, and the form told them that only the team sees it.
     case 'intake':
-      // A report about a project is only visible to people who can see the
-      // project — the same rule the tasks it may become already follow.
+      return `AND ${table}.project_id IN (${VISIBLE_PROJECTS}) AND ${ROLE_CLAUSE.intake(table)}`;
     case 'widget':
       // Support follows its project for the same reason intake does.
     case 'task':
@@ -280,7 +309,7 @@ function filterFor(entity: EntityName, table: string = ENTITIES[entity].table): 
      * would leave it sitting in the guest's IndexedDB.
      */
     case 'meeting':
-      return `AND ${IS_MEMBER}`;
+      return `AND ${ROLE_CLAUSE.meeting(table)}`;
     /*
      * An incident goes to the members of the workspace, and not to its guests.
      *
@@ -293,15 +322,15 @@ function filterFor(entity: EntityName, table: string = ENTITIES[entity].table): 
      */
     case 'application':
     case 'incident':
-      return `AND ${IS_MEMBER}`;
+      return `AND ${ROLE_CLAUSE[entity](table)}`;
     /* A timeline line inherits its incident's answer, `deleted_at` included. */
     case 'incidentUpdate':
-      return `AND ${IS_MEMBER}
+      return `AND ${ROLE_CLAUSE.incidentUpdate(table)}
               AND EXISTS (SELECT 1 FROM incidents i
                            WHERE i.id = ${table}.incident_id AND i.deleted_at IS NULL)`;
     /* A point inherits its meeting's answer, `deleted_at` included. */
     case 'agendaItem':
-      return `AND ${IS_MEMBER}
+      return `AND ${ROLE_CLAUSE.agendaItem(table)}
               AND EXISTS (SELECT 1 FROM meetings m
                            WHERE m.id = ${table}.meeting_id AND m.deleted_at IS NULL)`;
     /*
@@ -319,7 +348,7 @@ function filterFor(entity: EntityName, table: string = ENTITIES[entity].table): 
      * cost columns are empty rather than wrong.
      */
     case 'rate':
-      return `AND ${IS_ADMIN}`;
+      return `AND ${ROLE_CLAUSE.rate(table)}`;
     /*
      * A move tied to a project follows that project, the way everything else
      * tied to one does. Written here as well as in the REST list because the
@@ -349,7 +378,7 @@ function filterFor(entity: EntityName, table: string = ENTITIES[entity].table): 
       return `AND (${table}.project_id IS NULL OR ${table}.project_id IN (${VISIBLE_PROJECTS}))`;
     case 'page':
       return `AND (${table}.project_id IS NULL OR ${table}.project_id IN (${VISIBLE_PROJECTS}))
-              AND (${table}.access <> 'private' OR ${table}.created_by = ?2)`;
+              AND ${ITS_OWN[entity](table)}`;
     /*
      * A secret answers the same two questions as a page, and it is the same
      * clause on purpose: one rule about who a thing is for, applied to the row
@@ -361,22 +390,15 @@ function filterFor(entity: EntityName, table: string = ENTITIES[entity].table): 
      * yields a list of names.
      */
     case 'secret':
-      /* The environment's floor is the third clause, and it is why a device
-         belonging to a member does not mirror the names of what is kept in an
-         admin-only production. It reads the rank out of `workspace_members`
-         itself rather than taking one passed in — see `openEnvironmentSql`,
-         which is the same rule the two read routes ask as a function. */
-      return `AND ${IS_MEMBER}
+      return `AND ${ROLE_CLAUSE.secret(table)}
               AND (${table}.project_id IS NULL OR ${table}.project_id IN (${VISIBLE_PROJECTS}))
-              AND (${table}.access <> 'private' OR ${table}.created_by = ?2)
-              ${openEnvironmentSql(table, '?2')}`;
+              AND ${ITS_OWN[entity](table)}`;
     // A conversation is visible when it is not private, or when the person is
     // named in it. A channel tied to a project follows that project as well:
     // an open channel inside a project people cannot see is still not theirs.
     case 'channel':
       return `AND (${table}.project_id IS NULL OR ${table}.project_id IN (${VISIBLE_PROJECTS}))
-              AND (${table}.is_private = 0
-                   OR EXISTS (SELECT 1 FROM json_each(${table}.members) WHERE json_each.value = ?2))`;
+              AND ${ITS_OWN.channel(table)}`;
     // Messages inherit their channel's answer, exactly — including `deleted_at`.
     // Leaving that out was a real bug: a deleted conversation kept sending its
     // messages to members whose devices no longer had a channel to put them in.
@@ -513,27 +535,99 @@ function workspaceClause(entity: EntityName, table: string): string {
   return `AND ${table}.workspace_id = ?1`;
 }
 
-function fetchChanges(scope: Scope, since: number, upto: number): { changes: ChangeSet; cursor: number; hasMore: boolean } {
+/**
+ * A row that is not for this reader any more, as the word that it is gone.
+ *
+ * It is what a device is told of a row emptied out of the trash, so an app from
+ * before this drops it as well, and it names the row by its id and nothing
+ * else. Stored nowhere: when it is for them again, the row itself is sent.
+ *
+ * With the reason `role` it is said of every such row that moves, because the
+ * pull cannot know which of them this device was sent while its owner's role
+ * was another one.
+ */
+const takenBack = (entity: EntityName, row: Row, reason: 'role' | 'place'): Row => ({
+  id: `${entity}:${row.id}`, workspace_id: row.workspace_id, entity, row_id: row.id, reason,
+  created_at: row.updated_at, updated_at: row.updated_at, seq: row.seq,
+});
+
+/** That a row reaches this reader, for a query that has no other condition. */
+const seen = (entity: EntityName): string => `1 ${workspaceClause(entity, ENTITIES[entity].table)} ${filterFor(entity)}`;
+
+/**
+ * What this reader may not see any more of what was closed between two cursors.
+ *
+ * Asked of the rows as they are now and with the clause that keeps them out of
+ * a pull, so what came back into sight, or is in sight by another way, is left
+ * alone. Not a page at a time: the rows are ids, and they are all of one moment.
+ * What was somebody else's alone in there, or not for their role, they never
+ * had, and are not told of now.
+ */
+function goneFrom({ workspaceId, userId }: Scope, since: number, upto: number): Row[] {
+  return [...closedTo(workspaceId, userId, since, upto)].flatMap(([root, ids]) => {
+    const { table } = ENTITIES[root];
+    const open = new Set(all<Row>(`SELECT ${table}.id FROM ${table} WHERE ${table}.id IN (SELECT value FROM json_each(?3)) AND ${seen(root)}`, workspaceId, userId, JSON.stringify(ids)).map((row) => row.id));
+    const gone = ids.filter((id) => !open.has(id));
+    return gone.length ? hangingOn(root, 'theirs').flatMap(([entity, clause]) => all<Row>(
+      `SELECT ${ENTITIES[entity].table}.id FROM ${ENTITIES[entity].table} WHERE (${clause}) AND (${seen(entity)}) IS NOT TRUE
+        ${entity in BY_ROLE ? `AND ${ROLE_CLAUSE[entity as ByRole](ENTITIES[entity].table)}` : ''}`,
+      workspaceId, userId, JSON.stringify(gone),
+    ).map(({ id }) => takenBack(entity, { id, workspace_id: workspaceId, updated_at: Date.now(), seq: upto }, 'place'))) : [];
+  });
+}
+
+/**
+ * What moved between two cursors, a page at a time.
+ *
+ * A page ends between two `seq`s and never inside one. The client goes on
+ * behind the last one it was given, so whatever of it had not fitted would be
+ * passed over for good — and several rows may share one: they were written in
+ * one go. Where one `seq` alone is more than a page, that page is longer.
+ */
+function fetchChanges(scope: Scope, since: number, upto: number, fresh: number): { changes: ChangeSet; cursor: number; hasMore: boolean } {
   const raw = new Map<EntityName, Row[]>();
   let cursor = upto;
 
-  for (const entity of SYNCED) {
+  const page = (entity: EntityName, filter: string): Row[] => {
     const table = ENTITIES[entity].table;
     const ws = workspaceClause(entity, table);
-    const rows = all<Row>(
+    const read = (to: number, limit: number) => all<Row>(
       `SELECT ${table}.* FROM ${table}
-        WHERE ${table}.seq > ?3 AND ${table}.seq <= ?4 ${ws} ${filterFor(entity)}
+        WHERE ${table}.seq > ?3 AND ${table}.seq <= ?4 ${ws} ${filter}
         ORDER BY ${table}.seq LIMIT ?5`,
-      scope.workspaceId, scope.userId, since, upto, PAGE_SIZE + 1,
+      scope.workspaceId, scope.userId, since, to, limit,
     );
-    if (rows.length > PAGE_SIZE) {
-      // This entity is behind: stop the whole pull at its last complete seq so
-      // the client can simply ask again from the returned cursor.
-      rows.length = PAGE_SIZE;
-      cursor = Math.min(cursor, Number(rows[rows.length - 1].seq));
+    const rows = read(upto, PAGE_SIZE + 1);
+    if (rows.length <= PAGE_SIZE) return rows;
+    // This entity is behind: stop the whole pull at its last complete seq so
+    // the client can simply ask again from the returned cursor.
+    const next = Number(rows[PAGE_SIZE].seq);
+    const before = rows.filter((row) => Number(row.seq) < next);
+    const whole = before.length ? before : read(next, -1);
+    cursor = Math.min(cursor, Number(whole[whole.length - 1].seq));
+    return whole;
+  };
+  for (const entity of SYNCED) raw.set(entity, page(entity, filterFor(entity)));
+  // A device that begins now holds nothing that could be taken back from it, on none of its pages.
+  if (since) raw.get('purge')!.push(...(Object.keys(BY_ROLE) as ByRole[]).flatMap((entity) =>
+    page(entity, `AND NOT (${ROLE_CLAUSE[entity](ENTITIES[entity].table)})`).filter((row) => Number(row.seq) > fresh).map((row) => takenBack(entity, row, 'role'))));
+  const news = Math.max(since, fresh);
+  // What was there before this reader was let into it, which has not moved. What has since is in the pages above.
+  let room = PAGE_SIZE;
+  if (since) for (const { entity: root, id, after, until, seq } of openedTo(scope.workspaceId, scope.userId, news, cursor)) {
+    if (room <= 0) { cursor = seq - 1; break; }
+    for (const [entity, clause] of hangingOn(root)) {
+      const { table } = ENTITIES[entity];
+      const rows = all<Row>(
+        `SELECT ${table}.* FROM ${table} WHERE (${clause}) AND ${table}.seq > ?4 AND ${table}.seq <= ?5 AND ${seen(entity)}`,
+        scope.workspaceId, scope.userId, JSON.stringify([id]), after, Math.min(until, since),
+      );
+      raw.get(entity)!.push(...rows);
+      room -= rows.length;
     }
-    raw.set(entity, rows);
   }
+  // Up to where this page ends, which everything above has settled by now.
+  if (since) raw.get('purge')!.push(...goneFrom(scope, news, cursor));
 
   const changes: ChangeSet = {};
   for (const [entity, rows] of raw) {
@@ -547,6 +641,19 @@ function fetchChanges(scope: Scope, since: number, upto: number): { changes: Cha
   return { changes, cursor, hasMore: cursor < upto };
 }
 
+/**
+ * For an app from before a rule was one definition.
+ *
+ * It would draw such a rule as an empty form, and saving that form would write
+ * the old columns over it. So a rule it cannot read reaches it as one that was
+ * deleted, which it knows how to show. A newer app says so when it asks — and
+ * asks from the beginning once, because these rows are behind its cursor.
+ */
+function withoutNewRules(changes: ChangeSet): void {
+  if (!changes.automation) return;
+  changes.automation = changes.automation.map((row) => (row.definition ? { ...row, definition: undefined, deleted_at: row.deleted_at ?? row.updated_at } : row));
+}
+
 export function registerSyncRoutes(router: Router): void {
   /** Delta pull. `since=0` bootstraps a fresh client. */
   router.get('/api/sync/pull', (ctx: Ctx) => {
@@ -555,8 +662,10 @@ export function registerSyncRoutes(router: Router): void {
     requireWorkspace(ctx, workspaceId);
     const since = Number(ctx.query.get('since') ?? 0) || 0;
     const upto = currentSeq();
-    const { changes, cursor, hasMore } = fetchChanges({ workspaceId, userId: auth.userId }, since, upto);
-    const response: PullResponse = { changes, cursor, hasMore, now: Date.now(), reset: since === 0 };
+    const fresh = Number(ctx.query.get('fresh') ?? 0) || 0;
+    const { changes, cursor, hasMore } = fetchChanges({ workspaceId, userId: auth.userId }, since, upto, fresh);
+    if (!(ctx.query.get('knows') ?? '').split(',').includes('rules')) withoutNewRules(changes);
+    const response: PullResponse = { changes, cursor, hasMore, now: Date.now(), reset: since === 0, upto };
     return response;
   });
 
@@ -580,29 +689,42 @@ export function registerSyncRoutes(router: Router): void {
     const accepted: string[] = [];
     const rejected: PushResponse['rejected'] = [];
     const patched: ChangeSet = {};
+    // What reviewers wrote on sending work back, which is told with the move beside it.
+    const sentences: string[] = [];
+    const refuse = (id: string, err: unknown): void => {
+      const status = err instanceof HttpError ? err.status : constraintFailure(err) ? 400 : 500;
+      rejected.push({
+        id, reason: err instanceof Error ? err.message : 'failed', status,
+        ...(err instanceof HttpError && err.code ? { code: err.code } : {}),
+      });
+    };
 
     for (const mutation of body.mutations) {
+      // What a press left over, and what it said, goes the way of its own edits: refused with them, or kept to be sent again with them.
+      const stopped = rejected.find((entry) => awaited(mutation).includes(entry.id));
+      if (stopped) {
+        rejected.push({ ...stopped, id: mutation.id });
+        continue;
+      }
       try {
         if (guest && !isGuestWritable(mutation?.entity as EntityName)) {
           throw forbidden('Guests cannot modify this workspace');
         }
-        const result = applyMutation(mutation, workspaceId, auth.userId, body.clientId);
-        accepted.push(mutation.id);
-        if (result) {
+        const { row, created, short } = applyMutation(mutation, workspaceId, auth, body.clientId);
+        if (short) refuse(mutation.id, short);
+        else accepted.push(mutation.id);
+        if (row) {
           const list = ((patched as Record<string, Row[]>)[mutation.entity] ??= []);
-          list.push(result);
+          list.push(row);
         }
+        if (created && mutation.entity === 'comment' && mutation.button === SENT_BACK) sentences.push(mutation.entityId);
       } catch (err) {
-        const status = err instanceof HttpError ? err.status : constraintFailure(err) ? 400 : 500;
         // `mutation?.`: one malformed entry is rejected on its own rather than failing the batch.
-        rejected.push({
-          id: mutation?.id,
-          reason: err instanceof Error ? err.message : 'failed',
-          status,
-          ...(err instanceof HttpError && err.code ? { code: err.code } : {}),
-        });
+        refuse(mutation?.id, err);
       }
     }
+    // The move may have been refused, and the sentence stands all the same.
+    for (const id of sentences) tellUnheard(id);
 
     const response: PushResponse = { accepted, rejected, patched, cursor: currentSeq() };
     return response;
@@ -696,15 +818,80 @@ export function registerSyncRoutes(router: Router): void {
   });
 }
 
-export function applyMutation(mutation: Mutation, workspaceId: string, actorId: string, clientId?: string): Row | null {
+/**
+ * The button a queued change came from, by the name it has now.
+ *
+ * Only a button, and only one this person can see: the history and the rule's
+ * log would otherwise say whatever a device tells them to. One that is not
+ * there is not a reason to lose the change, which is somebody's own.
+ */
+function pressed(mutation: Mutation, workspaceId: string, actorId: string): { cause?: Cause; pressedOn?: string } {
+  const { button, short, entity, entityId, patch } = mutation;
+  if (typeof button !== 'string') return {};
+  // Not a rule's: the answer to a review, whose comment and move are told as one.
+  if (button === SENT_BACK) return { cause: { door: 'person', ref: SENT_BACK } };
+  const rule = get<Row>(`SELECT * FROM automations WHERE id = ? AND workspace_id = ?`, button, workspaceId);
+  // Of the task's own project, or of the workspace: a button is offered nowhere
+  // else. One that was switched off since it was pressed on a train did press.
+  const task = entity === 'task' ? entityId : (patch as Row | undefined)?.task_id;
+  const at = task && get<Row>(`SELECT project_id FROM tasks WHERE id = ?`, String(task))?.project_id;
+  if (!rule || rule.deleted_at || definitionOf(rule)?.when.on !== 'button' || !canSeeProject(actorId, rule.project_id as string | null)) return {};
+  // What the press said may arrive when a rule has taken the task on already.
+  const said = entity === 'comment' && !!task && saidWith(String(rule.id), String(task), actorId, awaited(mutation));
+  if (rule.project_id && rule.project_id !== at && !said) return {};
+  return { cause: { door: 'button', ref: String(rule.id), name: String(rule.name), short: shortOf(short) }, ...(said ? { pressedOn: String(task) } : {}) };
+}
+
+/** Only words the rules have: this goes into a log other people read. */
+const shortOf = (short: unknown): StepShort[] | undefined => (Array.isArray(short) ? (short as StepShort[])
+  .filter((step) => Number.isInteger(step?.index) && (STEP_SKIPS as readonly string[]).includes(step.why)).slice(0, MAX_STEPS)
+  .map(({ index, why, needs }) => ({ index, why, ...(Array.isArray(needs) ? { needs: COLUMN_NEEDS.filter((need) => needs.includes(need)) } : {}) })) : undefined);
+
+/** The edits the rest of a press goes out with, or not at all. So does what it said about the task. */
+const awaited = (mutation: Mutation | undefined): string[] => {
+  const after = mutation?.press ? mutation.press.after : mutation?.after;
+  return Array.isArray(after) ? after.map(String) : [];
+};
+
+/** What a row is called now that another one took its place, for a device that has not heard yet: somebody two people put into a project is in it once. */
+function nowCalled(entity: EntityName, id: string): string {
+  const next = get<Row>(`SELECT replaced_by FROM purges WHERE row_id = ? AND entity = ? AND replaced_by IS NOT NULL`, id, entity)?.replaced_by;
+  return next ? nowCalled(entity, String(next)) : id;
+}
+
+interface Applied {
+  /** What the server settled, for the device to take over. */
+  row: Row | null;
+  /** Whether it made the row, now and not with an earlier copy of the same push. */
+  created?: boolean;
+  /** The part of the change that was refused, where the rest of it was taken. */
+  short?: HttpError;
+}
+
+function applyMutation(mutation: Mutation, workspaceId: string, auth: Auth, clientId?: string): Applied {
+  const actorId = auth.userId;
   if (!mutation?.id || !mutation.entity || !mutation.entityId) throw badRequest('Malformed mutation');
   const def = entityDef(mutation.entity);
   if (!def) throw badRequest(`Unknown entity ${mutation.entity}`);
 
   return tx(() => {
     const seen = get(`SELECT id FROM applied_mutations WHERE id = ?`, mutation.id);
-    if (seen) return null; // retried push, already applied
+    if (seen) return { row: null }; // retried push, already applied
     run(`INSERT INTO applied_mutations (id, workspace_id, applied_at) VALUES (?, ?, ?)`, mutation.id, workspaceId, Date.now());
+
+    // In the queue they stand before it, so one that is not here by now was refused in an earlier push.
+    if (awaited(mutation).some((id) => !get(`SELECT 1 FROM applied_mutations WHERE id = ?`, id))) {
+      throw new HttpError(409, 'The change this belongs to was refused, so the rest of the button was not done', 'press_refused');
+    }
+
+    // Not an edit: the rest of a button somebody pressed without a connection.
+    if (mutation.press) {
+      const { press } = mutation;
+      // Named as what it is, so that whoever may not write a rule's row does not press one either.
+      if (mutation.entity !== 'automation') throw badRequest('Malformed mutation');
+      finishPress(mutation.entityId, workspaceId, actorId, press, auth.tokenId ? 'system' : 'person');
+      return { row: null };
+    }
 
     if (def.readOnly && !(mutation.entity === 'notification')) throw forbidden(`${mutation.entity} is read-only`);
     if (mutation.entity === 'notification') {
@@ -716,26 +903,77 @@ export function applyMutation(mutation: Mutation, workspaceId: string, actorId: 
     // A device may change only a row it may pull, and what PATCH's project guard allows.
     const entity = mutation.entity as EntityName;
     const table = def.table;
-    const existing = get<Row>(`SELECT * FROM ${table} WHERE id = ?`, mutation.entityId);
+    const entityId = nowCalled(entity, mutation.entityId);
+    const existing = get<Row>(`SELECT * FROM ${table} WHERE id = ?`, entityId);
     if (existing && (
       !get(`SELECT 1 FROM ${table} WHERE ${table}.id = ?3 ${workspaceClause(entity, table)} ${filterFor(entity)}`,
-        workspaceId, actorId, mutation.entityId)
+        workspaceId, actorId, entityId)
       || (existing.project_id && !canSeeProject(actorId, String(existing.project_id)))
     )) {
       throw notFound(`${mutation.entity} not found`);
     }
+    // Taken back before this server heard of it, by a device that could not know: it is gone, as asked.
+    if (!existing && mutation.op === 'delete') return { row: null };
 
     const hlc = serverClock.admit(mutation.hlc, STAMP_LEEWAY);
     if (!hlc) throw badRequest('Malformed hlc');
 
-    const { row, forced } = writeEntity(entity, mutation.entityId, mutation.patch ?? {}, {
+    // A program that syncs is one, whatever it says it did: its own door, with the button's name beside it.
+    const { cause: own, pressedOn } = pressed(mutation, workspaceId, actorId);
+    const through = auth.tokenId ? { cause: { ...own, door: 'api' as const } } : own ? { cause: own } : {};
+    if (own?.door === 'button') {
+      const [task, into] = entity === 'task' ? [mutation.entityId, mutation.patch?.project_id] : [mutation.patch?.task_id];
+      pressBegins(String(own.ref), task, actorId, awaited(mutation), into);
+    }
+
+    const { written: { row, forced, created }, short } = filed(entity, existing, { ...mutation.patch }, (patch) => writeEntity(entity, entityId, patch, {
       workspaceId,
       actorId,
       hlc,
       op: mutation.op === 'delete' ? 'delete' : 'upsert',
       origin: clientId,
-    });
+      queued: true,
+      ...(pressedOn ? { pressedOn } : {}),
+      ...through,
+    }));
 
-    return Object.keys(forced).length ? { id: row.id, ...forced, seq: row.seq, updated_at: row.updated_at } : null;
+    // What the server settled goes back as it is, past `serializeFor` — so a
+    // secret minted on create is taken out here, or the device that made a
+    // webhook keeps its signing key with the row.
+    for (const field of def.secret ?? []) delete forced[field];
+    return {
+      row: Object.keys(forced).length ? { id: row.id, ...forced, seq: row.seq, updated_at: row.updated_at } : null,
+      created, ...(short ? { short } : {}),
+    };
   });
+}
+
+/**
+ * Write it, and do not lose a new task over the column it was written into.
+ *
+ * On a train somebody writes two hours of notes into *In Progress*, and
+ * meanwhile the column has begun to ask for somebody on the task, or to be
+ * the administrators' to fill. Refused, the task and every comment on it were
+ * gone from the device but for a line in the list of refused changes. A move
+ * that is refused leaves the task where it was. A new one has nowhere to be
+ * left, so it goes where new tasks start, and the device is told that the
+ * column is the one thing it did not get.
+ */
+function filed(
+  entity: EntityName, existing: Row | undefined, patch: Record<string, unknown>, write: (patch: Record<string, unknown>) => WriteResult,
+): { written: WriteResult; short?: HttpError } {
+  if (entity !== 'task' || existing || !patch.state_id) return { written: write(patch) };
+  try {
+    return { written: savepoint(() => write(patch)) };
+  } catch (error) {
+    if (!(error instanceof HttpError)) throw error;
+    const { state_id: _column, ...rest } = patch;
+    try {
+      const written = savepoint(() => write(rest));
+      return { written, short: new HttpError(409, `${error.message}, so the task was filed where new tasks start`, 'filed_at_start') };
+    } catch {
+      // It was not about the column, or there is no other one for it either.
+      throw error;
+    }
+  }
 }

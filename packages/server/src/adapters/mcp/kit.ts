@@ -14,7 +14,7 @@
  * every tool that returns one uses. Everything is exported, because the point
  * of the file is to be imported from.
  */
-import { annualCost, catalogue, type CatalogueEntry, DEFAULT_ASSUMPTIONS, healthOfProduct, type Product, type ProductContributor, type ProductCost, type ProductPart, type ProductPrice, type Promotion, type Budget, type BudgetActual, type BudgetLine, type BudgetRollUp, type BudgetScenario, type Component, fieldValueId, formatMeasure, formatMoney, type Kpi, type KpiReading, type KpiTarget, type LandscapeCost, livenessOn, normaliseAllocations, oneOffCost, orderKey, parseMoney, parseQuickAdd, PRIORITIES, progressOf, projectScope, type Rate, type RelationKind, rollUp, STATE_GROUPS, type StateGroup, TASK_TITLE_MAX, type TimeEntry, todayIn, trendOf, type Vendor, type Vocabulary, writeFieldValue } from '@kolibri/shared';
+import { annualCost, catalogue, needsOf, refuses, type State, type CatalogueEntry, DEFAULT_ASSUMPTIONS, healthOfProduct, type Product, type ProductContributor, type ProductCost, type ProductPart, type ProductPrice, type Promotion, type Budget, type BudgetActual, type BudgetLine, type BudgetRollUp, type BudgetScenario, type Component, fieldValueId, formatMeasure, formatMoney, type Kpi, type KpiReading, type KpiTarget, type LandscapeCost, livenessOn, normaliseAllocations, oneOffCost, orderKey, parseMoney, parseQuickAdd, PRIORITIES, progressOf, projectScope, type Rate, type RelationKind, rollUp, STATE_GROUPS, type StateGroup, TASK_TITLE_MAX, type TimeEntry, todayIn, trendOf, type Vendor, type Vocabulary, writeFieldValue } from '@kolibri/shared';
 import { all, get, type Row } from '../../kernel/platform/db/index.ts';
 import { env } from '../../kernel/platform/env.ts';
 import { todayFor } from '../../kernel/i18n/i18n.ts';
@@ -535,6 +535,9 @@ export const stateView = (row: Row): Record<string, unknown> => ({
   group: String(row.group_key),
   color: row.color ?? null,
   wip_limit: Number(row.wip_limit ?? 0),
+  // What a task has to have to come in here, so an assistant brings it along
+  // instead of finding out by being refused. Left out where nothing is asked.
+  ...(needsOf(row as unknown as State).length ? { needs: needsOf(row as unknown as State), needs_mode: refuses(row as unknown as State) ? 'refuse' : 'warn' } : {}),
 });
 
 /** A state in a project the caller may see. */
@@ -699,11 +702,11 @@ export function vocabularyFor(workspaceId: string, userId?: string): Vocabulary 
   return {
     today: todayFor(userId),
     people: all<Row>(
-      `SELECT u.id, u.name FROM users u
+      `SELECT u.id, u.name, u.email FROM users u
          JOIN workspace_members m ON m.user_id = u.id
         WHERE m.workspace_id = ? AND m.deleted_at IS NULL AND u.deleted_at IS NULL`,
       workspaceId,
-    ).map((row) => ({ id: String(row.id), name: String(row.name ?? '') })),
+    ).map((row) => ({ id: String(row.id), name: String(row.name ?? ''), email: row.email as string | null })),
     projects: all<Row>(
       // A container holds projects, not tasks, so `#KEY` naming one would file
       // work somewhere it cannot be seen.
@@ -756,6 +759,9 @@ export const writeOpts = (workspaceId: string, ctx: McpCtx) => ({
   actorId: ctx.auth.userId,
   hlc: serverClock.now(),
   origin: 'mcp',
+  // An assistant works under its owner's token. The trail says so, and the
+  // owner is told about what it finished — they did not do it themselves.
+  cause: { door: 'assistant' as const },
 });
 
 /**
@@ -822,6 +828,7 @@ export const taskView = (row: Row) => ({
   state: get<Row>(`SELECT name, group_key FROM states WHERE id = ?`, row.state_id)?.name ?? null,
   priority: row.priority,
   assignees: JSON.parse(row.assignees ?? '[]'),
+  reviewer_id: row.reviewer_id ?? null,
   labels: JSON.parse(row.labels ?? '[]'),
   due_date: row.due_date,
   estimate: row.estimate,
@@ -837,6 +844,16 @@ export const taskView = (row: Row) => ({
   updated_at: row.updated_at,
   url: `${env.publicUrl}/t/${row.id}`,
 });
+
+/**
+ * A task as the answer to whoever has just written it.
+ *
+ * A rule may have taken it on already, into a project the account is not in.
+ * Then its key is all there is to say: which column it is in there, and who was
+ * put on it, are that project's. Every tool that writes a task answers with this.
+ */
+export const writtenView = (row: Row, ctx: McpCtx): Record<string, unknown> => (canSeeProject(ctx.auth.userId, String(row.project_id))
+  ? taskView(row) : { id: row.id, identifier: row.identifier, note: 'It is saved. A rule has taken it somewhere you cannot open.' });
 
 /**
  * Answers to the fields a task's project asks, addressed by name because a

@@ -170,6 +170,21 @@ describe('a subscribed device', () => {
     assert.match(latest.url, /^\/t\//);
   });
 
+  it('is kept when its push service has no address for a moment', async () => {
+    // A lookup that failed counted as a forbidden address, and a forbidden one
+    // is dropped at once: one bad minute at the resolver and the phone was silent
+    // until somebody subscribed it again.
+    const endpoint = 'https://push.kolibri-does-not-exist.invalid/abc';
+    subscribe(userId, { endpoint });
+    notifyDevices(userId);
+    await settle(400);
+    const row = get<any>(`SELECT failures, last_error FROM push_subscriptions WHERE endpoint = ?`, endpoint);
+    assert.ok(row, 'the subscription is gone');
+    assert.equal(row.failures, 1);
+    assert.match(row.last_error, /does not resolve/);
+    run(`DELETE FROM push_subscriptions WHERE endpoint = ?`, endpoint);
+  });
+
   it('is forgotten when the push service says it is gone', async () => {
     answer = 410;
     notifyDevices(userId);

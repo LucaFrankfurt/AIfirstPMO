@@ -22,6 +22,7 @@ import { shortDate, today } from '../../kernel/design-system/format';
 import { useT } from '../../kernel/i18n/i18n';
 import { byId, list, useQuery } from '../../kernel/sync/store';
 import { update } from '../../kernel/sync/mutations';
+import { useTurnedAway } from '../../kernel/identity/project-people';
 import { useCanWrite, useMembers, useSession } from '../../kernel/identity/session';
 import { Input, Select } from '../../kernel/design-system/ui/field';
 import { Avatar } from '../../kernel/design-system/ui/avatar';
@@ -75,6 +76,7 @@ export function Planner() {
   const canWrite = useCanWrite();
   const { workspaceId } = useSession();
   const members = useMembers();
+  const turnedAway = useTurnedAway();
   const [weeks, setWeeks] = useState(8);
   const [limit, setLimit] = useState(() => Number(localStorage.getItem(LIMIT_KEY)) || 3);
   const [drag, setDrag] = useState<{ id: string; x: number; y: number; days: number; lane: string | null } | null>(null);
@@ -238,7 +240,7 @@ export function Planner() {
       for (const move of moves) update('task', move.id, { start_date: move.start_date, due_date: move.due_date });
     }
 
-    if (state.lane && !(task.assignees ?? []).includes(state.lane)) {
+    if (state.lane && !(task.assignees ?? []).includes(state.lane) && (state.lane === UNASSIGNED || !turnedAway(state.lane, task.project_id))) {
       // Reassigning replaces rather than adds: dragging a card to somebody is
       // saying "you do this", not "you as well".
       update('task', task.id, { assignees: state.lane === UNASSIGNED ? [] : [state.lane] });

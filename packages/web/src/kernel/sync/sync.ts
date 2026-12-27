@@ -8,21 +8,25 @@
  */
 import {
   Clock, COLLECTIONS, ENTITY_NAMES,
-  type ChangeSet, type EntityName, type Mutation, type PullResponse, type PushResponse,
+  type ChangeSet, type EntityName, type Mutation, type PullResponse, type Purge, type PushResponse, type QueuedPress, type StepShort,
 } from '@kolibri/shared';
 import { api, ApiError, refusalText } from './api';
 import { now } from './clock';
 import { serverUrl, sessionToken } from './server';
 import * as idb from './idb';
 import { currentLocale, translate } from '../i18n/i18n';
-import { applyChanges, byId, forgetLocal, hydrate, notifyStore, purgedRows, reset, tables, type Unsent } from './store';
+import { afterwards, applyChanges, byId, forgetLocal, hydrate, notifyStore, purgedRows, reset, tables, together, type Unsent } from './store';
 
 export type SyncState = 'starting' | 'synced' | 'syncing' | 'offline' | 'error';
 
 /** A change the server refused, kept with its content until somebody dismisses it. */
 export interface RejectedChange extends Mutation {
   reason: string;
+  /** What the row was called. It may be gone from this device by the time the line is read: refused, because a project was closed. */
+  called?: Called;
 }
+
+type Called = { identifier?: string; title?: string; name?: string; /** The task it was about, for what is said about one. */ on?: string };
 
 export interface SyncStatus {
   state: SyncState;
@@ -41,12 +45,26 @@ export function subscribeSync(listener: (status: SyncStatus) => void): () => voi
   return () => listeners.delete(listener);
 }
 
+/** Whether the last request that has come to an end had no answer. */
+let unanswered = false;
+
 function setStatus(patch: Partial<SyncStatus>): void {
+  if (patch.state === 'offline') unanswered = true;
+  else if (patch.lastSyncedAt || (patch.state && patch.state !== 'syncing')) unanswered = false;
   status = { ...status, ...patch };
   for (const listener of listeners) listener(status);
 }
 
 export const getStatus = (): SyncStatus => status;
+
+/**
+ * Whether there is a server to ask something of right now, as far as this device knows.
+ *
+ * It knows by the last answer, and an attempt is none. While a server is away
+ * every retry is 'syncing' for as long as it runs, and what stands on the
+ * screen for the time without a connection went and came back with each.
+ */
+export const connected = (): boolean => navigator.onLine && !unanswered;
 
 /**
  * Whether this row is still waiting for the network.
@@ -117,7 +135,7 @@ let outbox: Mutation[] = [];
 let stream: EventSource | null = null;
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
-let pulling: { generation: number; done: Promise<void> } | null = null;
+let pulling: { generation: number; done: Promise<void>; failed?: boolean; again?: Promise<void> } | null = null;
 let flushing: { generation: number; done: Promise<void>; again?: Promise<void> } | null = null;
 let retryDelay = 1000;
 
@@ -134,7 +152,26 @@ let epoch = 0;
 /** A generation whose pushes the server refused outright; nothing is resent until the next `start`. */
 let refused = -1;
 
-interface SyncMeta { workspaceId: string; cursor: number; epoch?: number }
+/**
+ * What this version understands that an older one did not. The server leaves
+ * the rest out of what it sends, so a mirror filled by a version that knew
+ * less is missing it: it is read again from the start, once.
+ */
+const KNOWS = 'rules';
+
+/**
+ * Whether a version that knew less has written into this mirror beside this one.
+ *
+ * The tabs of a browser share it, and on the day of an update one of them is
+ * still the app from before. A rule it cannot read is sent to it as a deleted
+ * one, and it keeps that over the rule; `knows` beside the cursor is this
+ * version's word and says nothing about it. The row does: it says that it is a
+ * definition, and has none.
+ */
+const wroteBeside = (rules: Record<string, unknown>[]): boolean =>
+  rules.some((rule) => rule.trigger_kind === 'definition' && !rule.definition);
+
+interface SyncMeta { workspaceId: string; cursor: number; epoch?: number; knows?: string }
 
 /** The meta key of a mirror's refused changes. */
 const REJECTED = 'rejected';
@@ -168,7 +205,8 @@ export async function start(id: string, userId: string): Promise<void> {
   if (mine !== generation) return;
   epoch = signOuts ?? 0;
   // A 401 since the last pull may mean a restored server: download again, keep the queue.
-  cursor = cached && (cached.epoch ?? 0) >= epoch ? cached.cursor : 0;
+  const whole = cached?.knows === KNOWS && !wroteBeside(rows[ENTITY_NAMES.indexOf('automation')] as Record<string, unknown>[]);
+  cursor = cached && (cached.epoch ?? 0) >= epoch && whole ? cached.cursor : 0;
   ENTITY_NAMES.forEach((entity, i) => hydrate(entity, rows[i]));
   notifyStore();
   // Disk returns the queue by random id; the stamps are its order.
@@ -247,9 +285,21 @@ export async function unsentChanges(userId: string): Promise<number> {
 
 /* -------------------------------------------------------------------- pull */
 
+/**
+ * Fetch what has changed. One at a time; a call during a flight gets one
+ * follow-up after it.
+ *
+ * It used to get the flight itself, and what it had been called for may have
+ * happened after the server answered that one: a colleague's task then stayed
+ * away until the next minute's round, under a pill that said everything was
+ * there. A flight that failed is not followed up, since the retry is set by then.
+ */
 export function pull(): Promise<void> {
-  if (pulling?.generation === generation) return pulling.done;
-  const mine = { generation, done: Promise.resolve() };
+  const flight = pulling;
+  if (flight?.generation === generation) {
+    return (flight.again ??= flight.done.then(() => (flight.failed ? undefined : pull())));
+  }
+  const mine: NonNullable<typeof pulling> = { generation, done: Promise.resolve() };
   pulling = mine;
   mine.done = (async () => {
     try {
@@ -258,20 +308,24 @@ export function pull(): Promise<void> {
       const db = idb.currentMirror();
       setStatus({ state: 'syncing' });
       let more = true;
+      // Only while this pull goes on: one that is broken off says nothing the next time, and is told more than it needs.
+      let fresh = 0;
       while (more) {
-        const response = await api.get<PullResponse>(`/api/sync/pull?workspace=${ws}&since=${cursor}`, bounded());
+        const response = await api.get<PullResponse>(`/api/sync/pull?workspace=${ws}&since=${cursor}&knows=${KNOWS}${fresh ? `&fresh=${fresh}` : ''}`, bounded());
         if (mine.generation !== generation) return;
+        if (response.reset) fresh = response.upto ?? 0;
         if (response.reset && cursor === 0) {
           reset();
           // The rows only: the queue is unsent work and the snapshot does not contain it.
           await idb.clear(ENTITY_NAMES, db);
         }
+        rememberNames(response.changes);
         applyChanges(response.changes, unsentByRow());
         await persist(response.changes, db);
         if (mine.generation !== generation) return;
         const before = cursor;
         cursor = response.cursor;
-        await idb.setMeta('sync', { workspaceId: ws, cursor, epoch } satisfies SyncMeta, db);
+        await idb.setMeta('sync', { workspaceId: ws, cursor, epoch, knows: KNOWS } satisfies SyncMeta, db);
         // The server says whether it truncated. The `cursor > before` guard
         // stays: a server that ever answered without advancing would otherwise
         // spin here forever.
@@ -280,6 +334,7 @@ export function pull(): Promise<void> {
       retryDelay = 1000;
       setStatus({ state: outbox.length ? 'syncing' : 'synced', lastSyncedAt: Date.now(), message: undefined });
     } catch (err) {
+      mine.failed = true;
       if (mine.generation === generation) handleError(err);
     } finally {
       if (pulling === mine) pulling = null;
@@ -288,9 +343,34 @@ export function pull(): Promise<void> {
   return mine.done;
 }
 
+/** What rows were called that have left this device with a change to them still in the queue. */
+const departed = new Map<string, Called>();
+
+const nameOf = (entity: EntityName, id: string): Called | undefined => {
+  const row = tables[entity].get(id) as Called | undefined;
+  return row ? { identifier: row.identifier, title: row.title, name: row.name } : departed.get(rowKey(entity, id));
+};
+const called = ({ entity, entityId, patch }: Mutation): Called => ({ ...nameOf(entity, entityId), on: nameOf('task', String(patch.task_id))?.identifier });
+
+/**
+ * Before a pull takes rows away: a project was closed while somebody still had
+ * a change to a task in it under way. The change will be refused, and the line
+ * that says so has to say which task it was.
+ */
+function rememberNames(changes: ChangeSet): void {
+  const purges = (changes.purge ?? []) as unknown as Purge[];
+  if (!outbox.length || !purges.length) return;
+  const waiting = new Set(outbox.flatMap(({ entity, entityId, patch }) => [rowKey(entity, entityId), rowKey('task', String(patch.task_id))]));
+  for (const { entity, row_id } of purges) {
+    const key = rowKey(entity, row_id);
+    const names = waiting.has(key) && nameOf(entity, row_id);
+    if (names) departed.set(key, names);
+  }
+}
+
 async function persist(changes: ChangeSet, db = idb.currentMirror()): Promise<void> {
   const entries = Object.entries(changes)
-    .filter(([, rows]) => rows?.length)
+    .filter(([entity, rows]) => rows?.length && entity !== 'purge')
     .map(([entity, rows]) => ({ store: entity, values: rows as unknown[] }));
   if (entries.length) await idb.putMany(entries, db);
   // A purge names a row that is gone for good, so it leaves the device too —
@@ -299,12 +379,131 @@ async function persist(changes: ChangeSet, db = idb.currentMirror()): Promise<vo
   for (const { store, keys } of purgedRows(changes)) await idb.removeMany(store, keys, db);
 }
 
+/**
+ * The rows an answer to a push is about, whole.
+ *
+ * It names only what the server decided, a date or an identifier, and the disk
+ * keeps rows. Written down as it came, a task was its date and nothing else
+ * until the pull behind the push had been: a tunnel in between, and the app
+ * opened there again without the title, the project and the column.
+ */
+const asHeld = (echo: ChangeSet): ChangeSet => Object.fromEntries(Object.entries(echo).map(([entity, rows]) =>
+  [entity, (rows as { id: string }[]).map((row) => tables[entity as EntityName].get(row.id) ?? row)]));
+
 /* -------------------------------------------------------------------- push */
+
+/** The button whose changes are being queued right now, and what it has queued so far. */
+let pressing: { id: string; made: Mutation[]; short?: ReadonlyMap<string, StepShort[]> } | null = null;
+
+/**
+ * Everything `work` changes is the button's doing, and the history will say so: a rule's id, or `SENT_BACK`.
+ * `short` is what it did not do, by task, for the button's log. Answers with what was queued.
+ */
+export function asButton(id: string, work: () => void, short?: ReadonlyMap<string, StepShort[]>): readonly Mutation[] {
+  const mine = pressing = { id, made: [] as Mutation[], short };
+  try { together(work); } finally { pressing = null; }
+  return mine.made;
+}
+
+/**
+ * The part of a button only the server can do, queued behind its edits.
+ *
+ * One entry for each task, sent like any other change, so everything that is
+ * true of those holds here: it survives a reload, it waits for the edits before
+ * it, and however often it is sent the server carries it out once.
+ */
+export function enqueuePress(id: string, ruleId: string, press: QueuedPress): void {
+  const mutation: Mutation = { id, entity: 'automation', entityId: ruleId, op: 'upsert', patch: {}, hlc: clock.now(), press };
+  outbox.push(mutation);
+  setStatus({ pending: outbox.length });
+  void idb.putMany([{ store: idb.OUTBOX, values: [mutation] }]);
+  scheduleFlush();
+}
+
+/** The changes a push has on the wire right now, whose answer is still to come. */
+const leaving = new Set<string>();
+
+/**
+ * The changes that have been sent without an answer to say what became of them.
+ *
+ * They stay in the queue and go again, which does nothing twice. But a server
+ * that did all of it and could not say so has told somebody by now, and a thing
+ * is not taken back by forgetting it here. So they are out until an answer
+ * names them.
+ */
+const unheard = new Set<string>();
+
+const maybeOut = (id: string): boolean => leaving.has(id) || unheard.has(id);
+
+/**
+ * Take presses out of the queue again. False when one of them has left, or may just be leaving.
+ *
+ * Asked of the entries and not of whether anything is being sent: a flight ends
+ * with the pull behind it, and that one may hang for minutes over something else.
+ */
+export function withdraw(ids: readonly string[]): boolean {
+  if (!ids.length) return true;
+  const waiting = outbox.filter((mutation) => ids.includes(mutation.id));
+  outbox = outbox.filter((mutation) => !waiting.includes(mutation));
+  void idb.removeMany(idb.OUTBOX, waiting.map((mutation) => mutation.id));
+  setStatus({ pending: outbox.length });
+  return waiting.length === ids.length && !ids.some(maybeOut);
+}
+
+/**
+ * Take back a row this device has made and no server has heard of: it goes,
+ * and with it the changes that would have made it. False when any of it has
+ * left, and then it is deleted like every other.
+ *
+ * A row that is made and deleted in one push is a row all the same. A comment
+ * said with a button, both taken back on the train, was a notice on somebody's
+ * phone about words nobody can read any more.
+ */
+export function retract(entity: EntityName, entityId: string): boolean {
+  const own = outbox.filter((mutation) => mutation.entity === entity && mutation.entityId === entityId);
+  // Only what makes a row says its id: without it here, that part has left.
+  if (own[0]?.patch.id !== entityId || own.some(({ id }) => leaving.has(id))) return false;
+  // Where it may be out, the deletion goes alone: a server that has the row
+  // drops it, and one that never heard of it is not told of it first.
+  if (!withdraw(own.map(({ id }) => id))) return false;
+  forgetLocal(entity, entityId);
+  notifyStore();
+  void idb.remove(entity, entityId);
+  return true;
+}
+
+/** What has been queued and not written to disk yet: one change, or the lot of one act. */
+let unsaved: { queue: Mutation[]; rows: Map<EntityName, Map<string, Record<string, unknown>>>; replaced: string[] } = { queue: [], rows: new Map(), replaced: [] };
+
+/** One transaction for the changes and their rows, so a page left right after keeps both or neither. */
+function saveQueued(): void {
+  const { queue, rows, replaced } = unsaved;
+  unsaved = { queue: [], rows: new Map(), replaced: [] };
+  void idb.putMany([
+    ...(queue.length ? [{ store: idb.OUTBOX, values: queue }] : []),
+    ...[...rows].map(([entity, held]) => ({ store: idb.storeFor(entity), values: [...held.values()] })),
+  ]);
+  // After the put, so a reload in between finds both rather than neither.
+  if (replaced.length) void idb.removeMany(idb.OUTBOX, replaced);
+}
+
+/** Have a row written down with whatever is saved next. For one this device changed beside the row a change is about. */
+export function keepRow(entity: EntityName, row: Record<string, unknown>): void {
+  unsaved.rows.set(entity, (unsaved.rows.get(entity) ?? new Map()).set(String(row.id), row));
+  afterwards(saveQueued);
+}
+
+const sayQueued = (): void => {
+  setStatus({ pending: outbox.length, state: 'syncing' });
+  scheduleFlush();
+};
 
 /** Queue a local change: store first, network whenever it comes back. `row` is the optimistic row to save with it. */
 export function enqueue(
   entity: EntityName, entityId: string, patch: Record<string, unknown>, op: 'upsert' | 'delete' = 'upsert', row?: Record<string, unknown>,
 ): void {
+  const short = pressing?.short?.get(entity === 'task' ? entityId : String(patch.task_id ?? ''));
+  const after = pressing && entity === 'comment' ? pressing.made.filter((edit) => edit.entityId === patch.task_id).map((edit) => edit.id) : [];
   const mutation: Mutation = {
     id: crypto.randomUUID(),
     entity,
@@ -312,26 +511,40 @@ export function enqueue(
     op,
     patch,
     hlc: clock.now(),
+    ...(pressing ? { button: pressing.id } : {}),
+    ...(short?.length ? { short } : {}),
+    ...(after.length ? { after } : {}),
   };
+  pressing?.made.push(mutation);
   const replaced = op === 'upsert' ? supersededBy(mutation) : [];
   if (replaced.length) outbox = outbox.filter((queued) => !replaced.includes(queued));
   outbox.push(mutation);
-  setStatus({ pending: outbox.length, state: 'syncing' });
-  // One transaction for the change and its row, so a page left right after keeps both or neither.
-  void idb.putMany([{ store: idb.OUTBOX, values: [mutation] }, ...(row ? [{ store: idb.storeFor(entity), values: [row] }] : [])]);
-  // After the put, so a reload in between finds both rather than neither.
-  if (replaced.length) void idb.removeMany(idb.OUTBOX, replaced.map((queued) => queued.id));
-  scheduleFlush();
+  unsaved.queue.push(mutation);
+  unsaved.replaced.push(...replaced.map((queued) => queued.id));
+  if (row) unsaved.rows.set(entity, (unsaved.rows.get(entity) ?? new Map()).set(entityId, row));
+  afterwards(saveQueued);
+  afterwards(sayQueued);
 }
 
-/** Queued upserts this one fully supersedes; partial overlaps and a possible create stay. */
+/**
+ * Queued upserts this one fully supersedes; partial overlaps and a possible create stay.
+ *
+ * Only the latest ones of the row, up to the first that stays. What stays may
+ * rest on what came before it: somebody was put on a task, it was moved into a
+ * column that asks for somebody, and then it was to be somebody else. With the
+ * first of the three dropped, the server was asked for the move before anybody
+ * was on the task.
+ * A press stays, which changes no field at all, and so does what a press or a
+ * comment said with one waits for: they ask after those edits by their ids.
+ */
 function supersededBy(next: Mutation): Mutation[] {
   const keys = new Set(Object.keys(next.patch));
   const same = outbox.filter((queued) => queued.entity === next.entity && queued.entityId === next.entityId);
-  const deleted = same.findLastIndex((queued) => queued.op !== 'upsert');
   const known = !!tables[next.entity].get(next.entityId)?.seq;
-  return same.filter((queued, i) =>
-    i > deleted && (known || i > 0) && Object.keys(queued.patch).every((key) => keys.has(key)));
+  const awaited = new Set(outbox.flatMap((queued) => queued.after ?? queued.press?.after ?? []));
+  const stays = same.findLastIndex((queued, i) =>
+    queued.op !== 'upsert' || !!queued.press || awaited.has(queued.id) || (!known && i === 0) || Object.keys(queued.patch).some((key) => !keys.has(key)));
+  return same.slice(stays + 1);
 }
 
 function scheduleFlush(delay = 250): void {
@@ -380,15 +593,30 @@ async function push(): Promise<void> {
   const mine = generation;
   const db = idb.currentMirror();
   const { batch, bytes } = nextBatch();
+  for (const { id } of batch) leaving.add(id);
+  const sent = (heard: boolean) => {
+    for (const { id } of batch) {
+      leaving.delete(id);
+      if (heard) unheard.delete(id); else unheard.add(id);
+    }
+  };
   try {
-    const response = await api.post<PushResponse>('/api/sync/push', { workspaceId, clientId, mutations: batch }, bounded());
+    const response = await api.post<PushResponse>('/api/sync/push', { workspaceId, clientId, mutations: batch }, bounded()).catch((err: unknown) => {
+      // A refusal of all of it is an answer. A gateway's word about a server that did not finish is none.
+      sent(err instanceof ApiError && err.status > 0 && err.status < 500);
+      throw err;
+    });
+    sent(true);
     const failing = response.rejected.filter((r) => (r.status ?? 0) >= 500);
     const declined = response.rejected.filter((r) => !failing.includes(r));
     // Kept before it leaves the outbox, so a reload in between loses nothing.
     if (declined.length) {
       await keepRejected(batch.flatMap((mutation) => {
         const refusal = declined.find((r) => r.id === mutation.id);
-        return refusal === undefined ? [] : [{ ...mutation, reason: refusalText(currentLocale(), refusal) }];
+        if (refusal === undefined) return [];
+        // A new task that was taken, but for the column: that is all there is to keep of it.
+        const patch = refusal.code === 'filed_at_start' ? { state_id: mutation.patch.state_id } : mutation.patch;
+        return [{ ...mutation, patch, called: called(mutation), reason: refusalText(currentLocale(), refusal) }];
       }), db);
     }
     const done = new Set([...response.accepted, ...declined.map((r) => r.id)]);
@@ -408,7 +636,7 @@ async function push(): Promise<void> {
     }
     // The server may have decided values for us (task identifiers, defaults).
     applyChanges(response.patched, unsentByRow());
-    await persist(response.patched, db);
+    await persist(asHeld(response.patched), db);
     for (const mutation of batch) {
       const key = rowKey(mutation.entity, mutation.entityId);
       if (!response.accepted.includes(mutation.id) || !masked.has(key) || isPendingRow(mutation.entity, mutation.entityId)) continue;
@@ -454,6 +682,8 @@ function sendOnLeave(): void {
     batch.push(mutation);
   }
   if (!batch.length) return;
+  // Nobody waits for its answer, and the page may be come back to.
+  for (const { id } of batch) unheard.add(id);
   const body = new Blob([JSON.stringify({ workspaceId, clientId, mutations: batch })], { type: 'application/json' });
   navigator.sendBeacon(serverUrl('/api/sync/push'), body);
 }

@@ -99,7 +99,8 @@ falls, so a green line climbing would be a picture arguing with itself.
 ## What it is not
 
 - **Not OKRs.** No objectives above these, no grouping into key results, no scoring.
-- **Not alerting.** Nothing emails anybody when a KPI turns red.
+- **Not monitoring.** Its owner is told once when it falls behind, and again only after it was
+  back on target, once a day at most. Nothing pages anybody at night.
 - **Not a band.** A KPI is better going up or better going down. A target with a floor *and* a
   ceiling would need a second figure on every target and every screen, and is written down as a
   limit rather than half-built.

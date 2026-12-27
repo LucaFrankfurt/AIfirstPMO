@@ -25,7 +25,7 @@ import { registerMailFetcher, type MailFetcher } from '../../modules/mail/poll.t
 import type { FetchedMessage } from '../../modules/mail/store.ts';
 import { ImapConnection, ImapError, quote } from './imap.ts';
 import {
-  asList, asText, chooseParts, filenameParams, flattenStructure, isNil, type Token,
+  asList, asText, chooseParts, filenameParams, flattenStructure, isNil, type BodyPart, type Token,
 } from './protocol.ts';
 import { decodeBody, decodeParameter, decodeWords, htmlToText, parseHeaders } from './mime.ts';
 
@@ -154,10 +154,13 @@ interface Pending extends FetchedMessage {
   textIsHtml?: boolean;
 }
 
+/** The headers an envelope does not carry: what it answers, and the ones a program signs its answers with. */
+const HEADERS = 'REFERENCES IN-REPLY-TO AUTO-SUBMITTED PRECEDENCE X-AUTOREPLY X-AUTORESPOND X-AUTO-RESPONSE-SUPPRESS';
+
 /** Everything except the bodies, for a whole batch, in one command. */
 async function metadata(connection: ImapConnection, uids: number[]): Promise<Map<number, Pending>> {
   const response = await connection.expect(
-    `UID FETCH ${ranges(uids)} (UID FLAGS RFC822.SIZE INTERNALDATE ENVELOPE BODYSTRUCTURE BODY.PEEK[HEADER.FIELDS (REFERENCES IN-REPLY-TO)])`,
+    `UID FETCH ${ranges(uids)} (UID FLAGS RFC822.SIZE INTERNALDATE ENVELOPE BODYSTRUCTURE BODY.PEEK[HEADER.FIELDS (${HEADERS})])`,
   );
   const out = new Map<number, Pending>();
   for (const tokens of response.untagged) {
@@ -209,11 +212,30 @@ function readOne(items: Token[]): Pending | null {
       size: part.encoding === 'base64' ? Math.round(part.size * 0.75) : part.size,
       part: part.part,
     })),
+    automatic: automatic(headers, parts, references.length > 0),
     textPart: chosen?.part,
     textEncoding: chosen?.encoding,
     textCharset: chosen?.params.charset,
     textIsHtml: !!chosen && chosen === html,
   };
+}
+
+/**
+ * Whether a program answered, rather than a person writing.
+ *
+ * `Auto-Submitted: auto-replied` says it outright, and so do the older headers
+ * beside it and the shape of a bounce or a read receipt. `auto-generated` does
+ * not: a shop's order, a website's contact form and a monitor all say that of
+ * themselves, and they are what a shared mailbox is there for. Exchange says it
+ * of its out-of-office replies too, so with that one the question is whether
+ * the message answers another.
+ */
+function automatic(headers: Record<string, string>, parts: BodyPart[], answers: boolean): boolean {
+  const says = (name: string) => (headers[name] ?? '').toLowerCase();
+  const submitted = says('auto-submitted');
+  return submitted.startsWith('auto-replied') || !!says('x-autoreply') || !!says('x-autorespond') || says('precedence') === 'auto_reply'
+    || parts.some((part) => part.type === 'message' && (part.subtype === 'delivery-status' || part.subtype === 'disposition-notification'))
+    || (answers && (submitted.startsWith('auto-') || !!says('x-auto-response-suppress') || ['bulk', 'junk'].includes(says('precedence'))));
 }
 
 /**

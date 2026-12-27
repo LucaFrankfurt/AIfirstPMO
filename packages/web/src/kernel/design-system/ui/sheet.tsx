@@ -1,6 +1,7 @@
 /** The app's modal surface, and the confirmation that asks before anything is destroyed. They live together because each needs the other: a sheet with unsaved input confirms before it closes, and a confirmation is a sheet. */
 import { useCallback, useState, type ReactNode } from 'react';
 import { useT } from '../../i18n/i18n';
+import { goBackTo, openerNow } from '../way-back';
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from './dialog';
 import { Button } from './button';
 
@@ -20,6 +21,7 @@ export function Sheet({
 }: { title?: ReactNode; /** Buttons at the end of the title's line, before the X. */ tools?: ReactNode; children: ReactNode; onClose: () => void; footer?: ReactNode; wide?: boolean; dirty?: boolean }) {
   const t = useT();
   const discard = useConfirm();
+  const [opener] = useState(openerNow);
   // Escape, the backdrop and the X ask first when something typed would be lost (UX-13).
   const dismiss = () => {
     if (!dirty) return onClose();
@@ -30,7 +32,9 @@ export function Sheet({
       {/* `sheet` is kept as a hook, not a style — the CSS that used to draw it
           is gone, and this is what tests and the odd screen-specific rule use
           to find the surface. */}
-      <DialogContent className="sheet" wide={wide} closeLabel={t('action.close')} aria-describedby={undefined}>
+      <DialogContent className="sheet" wide={wide} closeLabel={t('action.close')} aria-describedby={undefined}
+        onCloseAutoFocus={(event) => { if (goBackTo(opener)) event.preventDefault(); }}
+      >
         {title
           ? (
             <DialogHeader>

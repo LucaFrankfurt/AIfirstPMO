@@ -164,7 +164,7 @@ export default defineConfig({
           items: [
             { label: 'Task templates', slug: 'automation/templates' },
             { label: 'Repeating tasks', slug: 'automation/repeating' },
-            { label: 'Rules', slug: 'automation/rules' },
+            { label: 'Rules and buttons', slug: 'automation/rules' },
           ],
         },
         {

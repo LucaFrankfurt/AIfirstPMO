@@ -206,6 +206,15 @@ CREATE TABLE IF NOT EXISTS projects (
   is_container     INTEGER NOT NULL DEFAULT 0,
   default_state_id TEXT,
   default_view_id  TEXT,
+  -- Where work moved in from another project lands. Null: the column that
+  -- means the same as the one it left.
+  arrival_state_id TEXT,
+  -- Where the messages of this project's rules go, as a list of channels; null
+  -- until somebody decides. And the workspace rules a private project lets in,
+  -- each with the version that was read — kept here, on the row only this
+  -- project's people receive, so nobody else learns it exists.
+  rule_channels    TEXT,
+  rules_let_in     TEXT NOT NULL DEFAULT '[]',
   sort_order       TEXT NOT NULL DEFAULT 'V',
   next_number      INTEGER NOT NULL DEFAULT 1,
   created_at       INTEGER NOT NULL,
@@ -243,6 +252,11 @@ CREATE TABLE IF NOT EXISTS states (
   wip_limit    INTEGER NOT NULL DEFAULT 0,
   -- Workspace roles allowed to move a task *into* it. Empty means anybody.
   allowed_roles TEXT NOT NULL DEFAULT '[]',
+  -- What a task has to have before it comes in here, as a list out of
+  -- `COLUMN_NEEDS`, and whether one without it is let in with a word ('warn')
+  -- or not at all ('refuse'). Empty means nothing is asked.
+  needs        TEXT NOT NULL DEFAULT '[]',
+  needs_mode   TEXT NOT NULL DEFAULT 'warn',
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL,
   deleted_at   INTEGER,
@@ -351,6 +365,11 @@ CREATE TABLE IF NOT EXISTS budgets (
   owner_id     TEXT,
   archived     INTEGER NOT NULL DEFAULT 0,
   sort_order   TEXT NOT NULL DEFAULT 'V',
+  -- Within its limit or over it when it was last looked at, so that crossing
+  -- it is news once. Server-only; null until somebody has looked. And when it
+  -- was last said: see `mayBeSaid` in `modules/notifications/audience.ts`.
+  standing     TEXT,
+  standing_told_at INTEGER,
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL,
   deleted_at   INTEGER,
@@ -825,6 +844,31 @@ CREATE TABLE IF NOT EXISTS labels (
 );
 CREATE INDEX IF NOT EXISTS labels_seq ON labels (workspace_id, seq);
 
+-- What a merge of labels changed, so that it can be taken back. Server-side
+-- bookkeeping: `snapshot` names the tasks and rules it touched and what each
+-- held, some of which not every member may open.
+CREATE TABLE IF NOT EXISTS label_merges (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  actor_id     TEXT NOT NULL,
+  snapshot     TEXT NOT NULL,
+  created_at   INTEGER NOT NULL,
+  undone_at    INTEGER
+);
+CREATE INDEX IF NOT EXISTS label_merges_recent ON label_merges (workspace_id, created_at);
+
+-- What deleting a column moved, pointed elsewhere and switched off, so that all
+-- of it can be taken back. Server-side bookkeeping, like the one above.
+CREATE TABLE IF NOT EXISTS column_removals (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  actor_id     TEXT NOT NULL,
+  snapshot     TEXT NOT NULL,
+  created_at   INTEGER NOT NULL,
+  undone_at    INTEGER
+);
+CREATE INDEX IF NOT EXISTS column_removals_recent ON column_removals (workspace_id, created_at);
+
 CREATE TABLE IF NOT EXISTS cycles (
   id           TEXT PRIMARY KEY,
   workspace_id TEXT NOT NULL,
@@ -912,6 +956,11 @@ CREATE TABLE IF NOT EXISTS kpis (
   owner_id     TEXT,
   archived     INTEGER NOT NULL DEFAULT 0,
   sort_order   TEXT NOT NULL DEFAULT 'V',
+  -- On its way or behind its target when it was last looked at — what a
+  -- budget's `standing` is, for the same reason, and when that was last said.
+  -- Server-only.
+  standing     TEXT,
+  standing_told_at INTEGER,
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL,
   deleted_at   INTEGER,
@@ -989,6 +1038,9 @@ CREATE TABLE IF NOT EXISTS decisions (
   -- option is added. Null until the question is answerable — see `announce` in
   -- `notifications/effects.ts` for why it is not stamped on creation.
   announced_at INTEGER,
+  -- 'open' or 'closed' when it was last looked at, so that a deadline passing is
+  -- noticed once. Server-only; null until somebody has looked.
+  standing     TEXT,
   voters       INTEGER NOT NULL DEFAULT 0,
   sort_order   TEXT NOT NULL DEFAULT 'V',
   created_at   INTEGER NOT NULL,
@@ -1215,6 +1267,17 @@ CREATE TABLE IF NOT EXISTS tasks (
   sort_order   TEXT NOT NULL DEFAULT 'V',
   completed_at INTEGER,
   archived     INTEGER NOT NULL DEFAULT 0,
+  -- Who is asked to look at it. One person: said to three it is said to nobody.
+  reviewer_id  TEXT,
+  -- When it came to its present column, and when a person last touched it.
+  -- Columns rather than a look at `clocks` or `updated_at`: a stamp in `clocks`
+  -- is the last write *to* a field and is missing where the server chose the
+  -- column, and every recount moves `updated_at`.
+  state_since  INTEGER,
+  touched_at   INTEGER,
+  -- The rule that filed it. Kept on the task because the rule's log is pruned
+  -- and a rule must go on knowing its own work.
+  rule_id      TEXT,
   created_by   TEXT,
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL,
@@ -1477,6 +1540,8 @@ CREATE TABLE IF NOT EXISTS comments (
   -- Who said it, when nobody here said it: a name typed into a public share
   -- link's comment box. Never verified, and shown as unverified.
   guest_name   TEXT,
+  -- The rule that wrote it, by name. `author_id` is whoever set the rule off.
+  rule_name    TEXT,
   reactions    TEXT NOT NULL DEFAULT '{}',
   -- The passage a comment is about, when it was made on a selection: the quote
   -- plus its surroundings, so it can be found again after an edit.
@@ -1739,6 +1804,11 @@ CREATE TABLE IF NOT EXISTS templates (
   subtasks          TEXT NOT NULL DEFAULT '[]',
   target_project_id TEXT,
   due_in_days       INTEGER,
+  -- Whether the checklist becomes tasks of its own or lines to tick in the
+  -- description. Lines are the default for a new one: a sub-task is work with
+  -- somebody on it, and three questions about a review are not.
+  as_subtasks       INTEGER NOT NULL DEFAULT 1,
+  created_by        TEXT,
   archived          INTEGER NOT NULL DEFAULT 0,
   sort_order        TEXT NOT NULL DEFAULT 'V',
   created_at        INTEGER NOT NULL,
@@ -1774,6 +1844,16 @@ CREATE TABLE IF NOT EXISTS webhooks (
   last_status  INTEGER,
   last_error   TEXT,
   last_sent_at INTEGER,
+  -- The incoming half: when something last arrived, and what came of it as the
+  -- JSON of `HookResult` — a card that says "never" about a hook that hears a
+  -- push a day sends people looking for a fault at the sender.
+  last_received_at INTEGER,
+  last_result  TEXT,
+  -- The receiver's own key, sent on every call where it asks for one: the
+  -- header's name, which devices are told, and the value, sealed under a key
+  -- that is not in the database and handed out by nothing.
+  auth_header  TEXT,
+  auth_value   TEXT,
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL,
   deleted_at   INTEGER,
@@ -1812,8 +1892,23 @@ CREATE TABLE IF NOT EXISTS automations (
   link_kind          TEXT NOT NULL DEFAULT 'relates_to',
   apply_to_generated INTEGER NOT NULL DEFAULT 0,
   once               INTEGER NOT NULL DEFAULT 0,
-  -- The last day a `due_in` rule swept, so a restart does not re-fire it.
+  -- The last day a `due_in` rule swept. Kept for a server that is rolled back;
+  -- `rule_marks` says what was handled now, per task rather than per day.
   last_run_day       TEXT,
+  -- The whole of the rule, as `RuleDefinition` in shared describes it. Null
+  -- for a rule nobody has saved since definitions existed: the columns above
+  -- are read as one then. Only the server writes it, so two people editing at
+  -- once cannot merge into a rule neither of them wrote.
+  definition         TEXT,
+  -- Who wrote it, who saved it last and when, and the role they had. The last
+  -- one is what the rule may do from then on, whoever has left since.
+  created_by         TEXT,
+  saved_by           TEXT,
+  saved_at           INTEGER,
+  saved_role         TEXT,
+  -- Failures in a row, and why it was switched off when nobody did.
+  failures           INTEGER NOT NULL DEFAULT 0,
+  paused_reason      TEXT,
   sort_order         TEXT NOT NULL DEFAULT 'V',
   created_at         INTEGER NOT NULL,
   updated_at         INTEGER NOT NULL,
@@ -1834,11 +1929,58 @@ CREATE TABLE IF NOT EXISTS automation_runs (
   created_task_id TEXT,
   actor_id        TEXT,
   skipped         TEXT NOT NULL DEFAULT '',
+  -- Where it ran, for whoever may only read some projects' work.
+  project_id      TEXT,
+  page_id         TEXT,
+  -- The run of rules it was part of, and what it did: fields with their old
+  -- and new values, tasks filed, people told, the condition that did not hold.
+  chain_id        TEXT,
+  detail          TEXT,
   created_at      INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS automation_runs_rule ON automation_runs (automation_id, created_at);
 CREATE INDEX IF NOT EXISTS automation_runs_task ON automation_runs (task_id);
 CREATE INDEX IF NOT EXISTS automation_runs_created ON automation_runs (created_task_id);
+CREATE INDEX IF NOT EXISTS automation_runs_recent ON automation_runs (workspace_id, created_at);
+
+-- What a rule has already dealt with, for as long as the rule exists.
+--
+-- Apart from the log on purpose. "At most once for any one task" and "this
+-- deadline has been handled" used to be read out of the log, and a log is
+-- pruned: ninety days later the rule would have started again on old work.
+CREATE TABLE IF NOT EXISTS rule_marks (
+  rule_id    TEXT NOT NULL,
+  mark       TEXT NOT NULL,
+  -- The task a call's key was filed as, so the next call about it finds it.
+  ref        TEXT,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (rule_id, mark)
+);
+
+-- A rule waiting for a quiet moment: a page is edited a letter at a time, and
+-- one sitting is one edit.
+CREATE TABLE IF NOT EXISTS rule_waits (
+  rule_id    TEXT NOT NULL,
+  subject_id TEXT NOT NULL,
+  actor_id   TEXT,
+  due_at     INTEGER NOT NULL,
+  PRIMARY KEY (rule_id, subject_id)
+);
+
+-- What a rule said, each time somebody changed it. Server-side like the log:
+-- a history to look at and go back to, not state a device needs.
+CREATE TABLE IF NOT EXISTS rule_versions (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  rule_id      TEXT NOT NULL,
+  -- 'saved' | 'on' | 'off' | 'moved' | 'deleted' | 'restored'
+  what         TEXT NOT NULL,
+  actor_id     TEXT,
+  via          TEXT,
+  snapshot     TEXT NOT NULL,
+  created_at   INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS rule_versions_rule ON rule_versions (rule_id, created_at);
 
 CREATE TABLE IF NOT EXISTS notifications (
   id           TEXT PRIMARY KEY,
@@ -1873,6 +2015,12 @@ CREATE TABLE IF NOT EXISTS notifications (
   -- ...or about an incident: somebody was put on one, or a P1 was opened. Read
   -- before `project_id` for the reason the three above are.
   incident_id  TEXT,
+  -- ...or about something with no column here: a path in the app, `/kpis/…` or
+  -- `/budgets/…`. Written by the server only, and read before `project_id` too.
+  link         TEXT,
+  -- Where this one may be carried, when its sender decided: a JSON list. Null
+  -- leaves it to each person's own settings, as every other kind does.
+  channels     TEXT,
   actor_id     TEXT,
   read_at      INTEGER,
   archived_at  INTEGER,
@@ -1890,6 +2038,9 @@ CREATE TABLE IF NOT EXISTS notifications (
   clocks       TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS notifications_user ON notifications (user_id, seq);
+-- What has been said about a task since a moment: a move that is taken back asks
+-- for each card, see `modules/notifications/withdraw.ts`.
+CREATE INDEX IF NOT EXISTS notifications_task ON notifications (task_id, created_at);
 
 -- A tombstone that was itself thrown away. Emptying the trash removes the row
 -- and leaves one of these, because a device holding the tombstone would
@@ -1911,6 +2062,10 @@ CREATE TABLE IF NOT EXISTS intakes (
   task_id      TEXT,
   handled_by   TEXT,
   handled_at   INTEGER,
+  -- The language the form was in when it was filled in.
+  locale       TEXT,
+  -- What the reporter has been written back, as a list: when, by whom, what.
+  answers      TEXT NOT NULL DEFAULT '[]',
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL,
   deleted_at   INTEGER,
@@ -1926,6 +2081,9 @@ CREATE TABLE IF NOT EXISTS purges (
   entity       TEXT NOT NULL,
   row_id       TEXT NOT NULL,
   reason       TEXT NOT NULL DEFAULT 'manual',
+  -- The row that stands for the same thing now, for a device that has not heard
+  -- yet and changes it under the old id. See `onlyOne` in `planning/rules/people.ts`.
+  replaced_by  TEXT,
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL,
   deleted_at   INTEGER,
@@ -1933,6 +2091,39 @@ CREATE TABLE IF NOT EXISTS purges (
   clocks       TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS idx_purges_workspace ON purges(workspace_id, seq);
+-- Every new row asks whether one with its id was ever thrown away.
+CREATE INDEX IF NOT EXISTS idx_purges_row ON purges(row_id);
+
+-- Whom a thing was closed to, and when: a project they were taken out of, a task
+-- carried into another one, a page that is its author's alone now. One person, or
+-- '' for everybody, where everybody had it. The row is still there, and what hangs
+-- on it. A pull that passes `seq` tells whoever may not see it any more to drop
+-- it; see `kernel/sync/by-place.ts`. It says itself who and what is meant, because
+-- the row that made it so may be emptied out of the trash before a device is back.
+CREATE TABLE IF NOT EXISTS closed_to (
+  entity       TEXT NOT NULL,
+  row_id       TEXT NOT NULL,
+  user_id      TEXT NOT NULL,
+  workspace_id TEXT NOT NULL,
+  seq          INTEGER NOT NULL,
+  PRIMARY KEY (entity, row_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS closed_to_workspace ON closed_to (workspace_id, seq);
+
+-- What was opened to one person alone, who was let into it. The rows in it do not
+-- move, because everybody else has them. So it says which of them were there: those
+-- with a `seq` behind `after` and up to `until`, a page of them to a line.
+CREATE TABLE IF NOT EXISTS opened_to (
+  user_id      TEXT NOT NULL,
+  entity       TEXT NOT NULL,
+  row_id       TEXT NOT NULL,
+  workspace_id TEXT NOT NULL,
+  after        INTEGER NOT NULL,
+  until        INTEGER NOT NULL,
+  seq          INTEGER NOT NULL,
+  PRIMARY KEY (user_id, entity, row_id, after)
+);
+CREATE INDEX IF NOT EXISTS opened_to_person ON opened_to (user_id, workspace_id, seq);
 
 CREATE TABLE IF NOT EXISTS activities (
   id           TEXT PRIMARY KEY,
@@ -1951,6 +2142,18 @@ CREATE TABLE IF NOT EXISTS activities (
   field        TEXT,
   old_value    TEXT,
   new_value    TEXT,
+  -- How it came about, when it was not the actor at a screen: 'assistant',
+  -- 'rule', 'hook' and the rest of `DOORS` in write-path/repo.ts. Which rule or
+  -- hook, and what it was called, because the row may be gone by the time
+  -- somebody asks who changed the priority.
+  via          TEXT,
+  cause_id     TEXT,
+  cause_name   TEXT,
+  -- What the change wrote over on a task: since when it had been in its column
+  -- and when it was last touched. The way back out of a slip puts both back,
+  -- see kernel/write-path/takeback.ts. No client is sent them.
+  was_since    INTEGER,
+  was_touched  INTEGER,
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL,
   deleted_at   INTEGER,
@@ -2183,6 +2386,13 @@ CREATE TABLE IF NOT EXISTS webhook_deliveries (
   webhook_id   TEXT NOT NULL,
   event        TEXT NOT NULL,
   body         TEXT NOT NULL,
+  -- What it was about, in words, for the log — and the ids behind the words,
+  -- because the log is read by administrators who may not be in that project.
+  subject      TEXT,
+  about        TEXT,
+  -- The run of rules it is part of, sent as `x-kolibri-chain`, so a receiver
+  -- that calls back can say what it is answering.
+  chain_id     TEXT,
   status       INTEGER,
   attempts     INTEGER NOT NULL DEFAULT 0,
   last_error   TEXT,
@@ -2193,6 +2403,32 @@ CREATE TABLE IF NOT EXISTS webhook_deliveries (
 );
 CREATE INDEX IF NOT EXISTS webhook_deliveries_pending ON webhook_deliveries (sent_at, failed_at, send_after);
 CREATE INDEX IF NOT EXISTS webhook_deliveries_hook ON webhook_deliveries (webhook_id, created_at);
+
+-- What an incoming hook has already acted on, so the same delivery sent again
+-- — a retry, a click on "Redeliver" — has one effect. Only the ones that had
+-- an effect: one that did nothing the first time may be tried again freely.
+CREATE TABLE IF NOT EXISTS webhook_arrivals (
+  webhook_id   TEXT NOT NULL,
+  delivery     TEXT NOT NULL,
+  arrived_at   INTEGER NOT NULL,
+  PRIMARY KEY (webhook_id, delivery)
+);
+
+-- What arrived at an incoming hook and what came of it, for a fortnight:
+-- also when nothing did, because "it arrived and no rule was waiting" and "it
+-- never arrived" are two different afternoons. `body` is on the newest one
+-- only, for picking fields out of.
+CREATE TABLE IF NOT EXISTS webhook_calls (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  webhook_id   TEXT NOT NULL,
+  received_at  INTEGER NOT NULL,
+  -- What the sender calls it: 'push', 'pull_request closed', 'firing'.
+  event        TEXT,
+  result       TEXT NOT NULL,
+  body         TEXT
+);
+CREATE INDEX IF NOT EXISTS webhook_calls_hook ON webhook_calls (webhook_id, received_at);
 
 -- One-time codes that connect a Kolibri account to a Telegram chat.
 --
@@ -2291,6 +2527,10 @@ CREATE TABLE IF NOT EXISTS mailboxes (
   last_error   TEXT,
   last_status  TEXT NOT NULL DEFAULT 'never',
   message_count INTEGER NOT NULL DEFAULT 0,
+  -- For each folder, from when on a mail in it is news to a rule: a folder that
+  -- is added later is full of old ones. Server-only; see `newsSince` in
+  -- `modules/mail/poll.ts`.
+  folders_since TEXT,
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL,
   deleted_at   INTEGER,
@@ -2523,6 +2763,8 @@ CREATE TABLE IF NOT EXISTS conversations (
   clocks          TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS conversations_seq ON conversations (workspace_id, seq);
+-- Every task that is finished asks whether a chat is waiting to hear of it.
+CREATE INDEX IF NOT EXISTS conversations_task ON conversations (task_id);
 -- Not unique: a visitor may start a new chat. Their newest is the one a session opens.
 CREATE INDEX IF NOT EXISTS conversations_visitor_newest ON conversations (widget_id, visitor_id, created_at);
 

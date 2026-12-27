@@ -1,15 +1,19 @@
 /**
- * What the work area shows on a dashboard: the person's own open tasks, and
- * the ones of those whose date has passed. Loaded only when a dashboard
+ * What the work area shows on a dashboard: the person's own open tasks, the
+ * ones of those whose date has passed, and everybody's in the five lists *All
+ * work* has a tab for. Loaded only when a dashboard
  * draws one — see `install-tiles.ts` beside this for how they are offered.
  */
 import { Link } from 'react-router-dom';
-import { DEFAULT_DASHBOARD_ROWS, byDueDate, isDoneGroup, type Task } from '@kolibri/shared';
+import type { ComponentType } from 'react';
+import { DEFAULT_DASHBOARD_ROWS, WORK_LISTS, byDueDate, isDoneGroup, type Task, type WorkList } from '@kolibri/shared';
 import type { TileProps } from '../../kernel/dashboard/tiles';
 import { useT } from '../../kernel/i18n/i18n';
 import { list, useQuery } from '../../kernel/sync/store';
 import { useMe, useSession } from '../../kernel/identity/session';
 import { shortDate, today } from '../../kernel/design-system/format';
+import { useMinute } from '../../kernel/design-system/minute';
+import { workListTasks } from './visible';
 
 /** This person's open tasks — in one project, if the tile is set to one — in the order `my_work` gives them (`byDueDate`). */
 function useMyOpenTasks(project?: string | null): Task[] {
@@ -61,3 +65,26 @@ export function OverdueTile({ options }: TileProps) {
     />
   );
 }
+
+/**
+ * One of the ready lists: how many, and the first of them.
+ *
+ * The number leads, because it is what the tile is there for — somebody looks
+ * at it on a Monday to see whether it has gone down — and it is the number on
+ * the tab this opens: both count what `workListTasks` answers.
+ */
+function WorkListTile({ one, options }: TileProps & { one: WorkList }) {
+  const { workspaceId } = useSession();
+  const minute = useMinute(); // fourteen days are over at any time of day — `design-system/minute.ts`
+  const tasks = useQuery(() => workListTasks(one, workspaceId, options.project), [one, workspaceId, options.project, today(), minute]);
+  return (
+    <>
+      {tasks.length > 0 && <p className="m-0 mb-1 text-headline font-semibold tabular-nums">{tasks.length}</p>}
+      <TaskList tasks={tasks} shown={options.rows ?? DEFAULT_DASHBOARD_ROWS} />
+    </>
+  );
+}
+
+export const WORK_LIST_TILES = Object.fromEntries(
+  WORK_LISTS.map((one) => [one, (props: TileProps) => <WorkListTile one={one} {...props} />]),
+) as Record<WorkList, ComponentType<TileProps>>;

@@ -1,5 +1,8 @@
 /** A button that opens a menu of commands, with drawers for the lists that grow with a workspace. */
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
+import {
+  Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
+  type FocusEvent as ReactFocusEvent, type PointerEvent, type ReactNode, type RefObject,
+} from 'react';
 import type { VariantProps } from 'class-variance-authority';
 import { matchesTerms, parseTerms } from '@kolibri/shared';
 import { useT } from '../../i18n/i18n';
@@ -7,7 +10,7 @@ import { buttonVariants, hasText } from './button';
 import {
   Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger,
 } from './menu';
-import { isGroup, menuMatches } from '../menu-search';
+import { exactFirst, isGroup, menuMatches, standingOn, stepFrom } from '../menu-search';
 import { useNarrow } from '../narrow';
 import { Input } from './field';
 import { cn } from '../cn';
@@ -17,6 +20,8 @@ export interface MenuItem {
   id: string;
   label: ReactNode;
   hint?: string;
+  /** What it does, under the word: for a choice between things whose names do not say. */
+  about?: string;
   icon?: ReactNode;
   danger?: boolean;
   onSelect?: () => void;
@@ -42,6 +47,8 @@ export interface MenuItem {
    * that would have taken the second was gone.
    */
   keepOpen?: boolean;
+  /** There whatever is typed: the way on for somebody who does not find the name they are looking for. */
+  always?: boolean;
 }
 
 /**
@@ -76,6 +83,189 @@ export type MenuEntry = MenuItem | MenuGroup;
 /** Whether an entry is a drawer. The one place anything asks. */
 export const isMenuGroup = (entry: MenuEntry): entry is MenuGroup => isGroup(entry);
 
+/** What a row carries so that the box above it can stand on it. */
+interface Standing {
+  id: string;
+  onFocus: () => void;
+  onBlur: () => void;
+  onClick: () => void;
+  /** Radix's own mark for the row the keyboard is on, so there is one look for it. */
+  'data-highlighted'?: '';
+}
+
+/** A letter somebody means to type, rather than a command. */
+const isLetter = (event: { key: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean }): boolean =>
+  event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey;
+
+/**
+ * Whether this is a screen touched rather than pointed at — where giving a box
+ * the focus slides a keyboard over half the list somebody opened to look at.
+ */
+const touched = (): boolean => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+
+/**
+ * The focus, back in the box when it lands on the menu itself.
+ *
+ * Radix parks it there each time the pointer leaves a row — and a row is left
+ * by a pointer that did not move at all, when typing changes how many rows
+ * there are and the drawer shifts under it. The caret went mid-word, and with
+ * it the rest of the word. `preventDefault` keeps Radix from going on to focus
+ * the first row instead.
+ */
+function keepInBox(event: ReactFocusEvent<HTMLElement>, field: HTMLInputElement | null): void {
+  if (event.target !== event.currentTarget || !field || touched()) return;
+  event.preventDefault();
+  field.focus({ preventScroll: true });
+}
+
+/**
+ * A filter box and the rows it leaves, worked from the keyboard.
+ *
+ * The box used to let Enter and the arrows through to the menu, and the menu
+ * did nothing with them: Radix moves between rows that hold the focus, and here
+ * the box holds it. So "type a name, press Enter" — assigning, labelling,
+ * linking, filing — did nothing at all, and somebody without a mouse could
+ * narrow a list to the one right person and never choose her.
+ *
+ * The focus stays in the box and the highlight moves, the way the command
+ * palette has always done it: `aria-activedescendant` names the row to a screen
+ * reader, and the next letter goes where the last one went. Handing the focus
+ * to the rows instead would have needed both — a highlight while typing, a
+ * focus after an arrow — and a way back for every letter.
+ *
+ * A pointer still focuses the row it is over, because that is Radix's business
+ * and the drawers depend on it. So the keys are read on the whole menu and not
+ * on the box: whatever has the focus, a letter goes into the box, and an arrow
+ * goes on from the row that is highlighted. Read on the way down
+ * (`capture`), so what is dealt with here never reaches the menu's typeahead.
+ */
+function FilteredRows<E extends MenuEntry>({
+  rows, query, onQuery, typed, empty, box, autoFocus, onBack, children,
+}: {
+  rows: readonly E[];
+  query: string;
+  onQuery: (next: string) => void;
+  /** Whether the query says anything — a lone `-` does not. */
+  typed: boolean;
+  empty?: string;
+  box: RefObject<HTMLInputElement | null>;
+  autoFocus?: boolean;
+  /** The step out of a drawer that replaced the menu; one beside it is closed by Radix. */
+  onBack?: () => void;
+  children: (row: E, standing: Standing) => ReactNode;
+}) {
+  const t = useT();
+  const base = useId();
+  const [at, setAt] = useState<string | null>(null);
+  /** The text has done its work: the next letter starts another name. */
+  const used = useRef(false);
+  const index = standingOn(rows.map((row) => row.id), at, typed);
+  const rowId = (position: number) => `${base}-${position}`;
+
+  const onKey = (event: KeyboardEvent) => {
+    const field = box.current;
+    if (!field) return;
+    const inBox = event.target === field;
+    // An input method is still composing: Enter accepts its suggestion, and the
+    // arrows walk its list rather than ours.
+    if (event.isComposing) { if (inBox) event.stopPropagation(); return; }
+    const take = () => { event.preventDefault(); event.stopPropagation(); };
+    const back = (event.currentTarget as HTMLElement).querySelector<HTMLElement>('[data-menu-back]');
+    const onBackRow = !!back && event.target === back;
+
+    if (event.key === 'Escape' || event.key === 'Tab') return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      take();
+      const by = event.key === 'ArrowDown' ? 1 : -1;
+      if (onBackRow) { if (by === 1) field.focus(); return; }
+      const next = stepFrom(index, by, rows.length);
+      if (next < 0 && back && !typed) { setAt(null); back.focus(); return; }
+      field.focus();
+      setAt(rows[next]?.id ?? null);
+      const target = next > 0 ? document.getElementById(rowId(next)) : field;
+      target?.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    if (event.key === 'Enter') {
+      if (onBackRow) return;
+      take();
+      // Pressed rather than called, so a row does here exactly what it does
+      // under a pointer: a command closes the menu, a drawer opens.
+      if (index >= 0) document.getElementById(rowId(index))?.click();
+      if (used.current) field.select();
+      return;
+    }
+    if (!inBox) {
+      if (event.key === 'Backspace' || (isLetter(event) && !(event.key === ' ' && !query))) {
+        event.stopPropagation();
+        field.focus();
+        if (used.current) field.select();
+      }
+      return;
+    }
+    // From here on the box is being typed in, and its keys are its own — except
+    // the two that mean "in" and "out" of a drawer, while there is no text for
+    // a caret to move through.
+    if (!query && event.key === 'ArrowLeft') { if (onBack) { take(); onBack(); } return; }
+    if (!query && event.key === 'ArrowRight' && rows[index] && isGroup(rows[index])) {
+      take();
+      document.getElementById(rowId(index))?.click();
+      return;
+    }
+    event.stopPropagation();
+  };
+
+  // Attached to the menu this box stands in. A drawer beside the menu is its
+  // child in React and its neighbour in the document, so listening there is what
+  // keeps a key pressed in the drawer out of the menu's box.
+  useLayoutEffect(() => {
+    const menu = box.current?.closest<HTMLElement>('[role=menu]');
+    menu?.addEventListener('keydown', onKey, true);
+    return () => menu?.removeEventListener('keydown', onKey, true);
+  });
+
+  return (
+    <>
+      <Input
+        ref={box}
+        className="mb-1 h-8 text-body"
+        autoFocus={autoFocus}
+        role="combobox"
+        aria-expanded
+        aria-autocomplete="list"
+        aria-controls={base}
+        aria-activedescendant={index >= 0 ? rowId(index) : undefined}
+        placeholder={t('common.filterPlaceholder')}
+        value={query}
+        onChange={(event) => {
+          used.current = false;
+          setAt(null);
+          onQuery(event.target.value);
+          event.target.closest('[role=menu]')?.scrollTo({ top: 0 });
+        }}
+      />
+      {rows.length === 0 && (
+        <div className="px-2 py-2 text-label text-muted">{empty ?? t('common.nothingHere')}</div>
+      )}
+      <div role="group" id={base}>
+        {rows.map((row, position) => children(row, {
+          id: rowId(position),
+          onFocus: () => setAt(row.id),
+          // The highlight a focus brought goes with it. One the arrows brought
+          // is not the row's to take: a list scrolling under a pointer that lies
+          // still makes Radix move the focus too.
+          onBlur: () => setAt((now) => (now === row.id ? null : now)),
+          onClick: () => {
+            setAt(row.id);
+            used.current = !isGroup(row) && !!(row as MenuItem).keepOpen;
+          },
+          ...(position === index ? { 'data-highlighted': '' as const } : {}),
+        }))}
+      </div>
+    </>
+  );
+}
+
 /**
  * The rows inside a drawer, with the drawer's own search box.
  *
@@ -88,37 +278,70 @@ export const isMenuGroup = (entry: MenuEntry): entry is MenuGroup => isGroup(ent
  *
  * Its query lives here rather than above, so closing a drawer clears it:
  * unmounting is the reset, and neither shape has to remember to do it.
+ *
+ * The box takes the focus as the drawer opens, or a name typed into a drawer
+ * just clicked open went to the row behind it. Not on a screen that is touched
+ * (`touched`); a real keyboard there still reaches the box, because every
+ * letter does.
  */
-function DrawerRows({ group }: { group: MenuGroup }) {
+function DrawerRows({ group, box, opened, onBack }: {
+  group: MenuGroup;
+  box: RefObject<HTMLInputElement | null>;
+  /** Where the menu beside it keeps the box of the drawer that is open. */
+  opened?: RefObject<HTMLInputElement | null>;
+  onBack?: () => void;
+}) {
   const t = useT();
   const [query, setQuery] = useState('');
+  const [finger] = useState(touched);
+  useEffect(() => {
+    const field = box.current;
+    if (!opened || !field) return;
+    opened.current = field;
+    /*
+     * A frame later, and not `autoFocus`: the menu in front keeps the focus
+     * inside itself, and it counts a drawer as inside only once the drawer has
+     * been drawn. Taken with the first paint, the focus was handed straight
+     * back. The tries are for a machine that needs more than one frame.
+     */
+    let tries = 10;
+    let frame = 0;
+    const take = () => {
+      field.focus({ preventScroll: true });
+      if (document.activeElement !== field && --tries) frame = requestAnimationFrame(take);
+    };
+    if (!finger) frame = requestAnimationFrame(take);
+    return () => {
+      cancelAnimationFrame(frame);
+      // One drawer fades out while the next is already there, so the one leaving
+      // clears the note only if it is still about itself.
+      if (opened.current === field) opened.current = null;
+    };
+  }, [box, opened, finger]);
   const terms = useMemo(() => parseTerms(query), [query]);
   const rows = useMemo(
     () => (terms.length
-      ? group.items.filter((item) => matchesTerms(`${typeof item.label === 'string' ? item.label : ''} ${item.hint ?? ''}`, terms))
+      ? exactFirst(group.items.filter((item) => item.always || matchesTerms(`${typeof item.label === 'string' ? item.label : ''} ${item.hint ?? ''}`, terms)), query)
       : group.items),
-    [group.items, terms],
+    [group.items, terms, query],
   );
+  if (!group.search) {
+    return (
+      <>
+        {rows.length === 0 && (
+          <div className="px-2 py-2 text-label text-muted">{group.empty ?? t('common.nothingHere')}</div>
+        )}
+        {rows.map((item) => <MenuItemRow key={item.id} item={item} />)}
+      </>
+    );
+  }
   return (
-    <>
-      {group.search && (
-        <Input
-          className="mb-1 h-8 text-body"
-          placeholder={t('common.filterPlaceholder')}
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          onKeyDown={(event) => {
-            if (!['Escape', 'Enter', 'ArrowDown', 'ArrowUp', 'Tab'].includes(event.key)) event.stopPropagation();
-          }}
-        />
-      )}
-      {rows.length === 0 && (
-        <div className="px-2 py-2 text-label text-muted">{group.empty ?? t('common.nothingHere')}</div>
-      )}
-      {rows.map((item) => (
-        <MenuItemRow key={item.id} item={item} />
-      ))}
-    </>
+    <FilteredRows
+      rows={rows} query={query} onQuery={setQuery} typed={terms.length > 0}
+      empty={group.empty} box={box} autoFocus={!finger && !opened} onBack={onBack}
+    >
+      {(item, standing) => <MenuItemRow key={item.id} item={item} standing={standing} />}
+    </FilteredRows>
   );
 }
 
@@ -132,13 +355,43 @@ const drawerFace = (group: MenuGroup) => (
   </>
 );
 
-/** A drawer that opens beside the menu. The shape for a window with room. */
-function MenuDrawer({ group }: { group: MenuGroup }) {
+/**
+ * A drawer that opens beside the menu. The shape for a window with room.
+ *
+ * While it stands open with a box in it, the row that opened it stops taking
+ * the focus. Radix hands that row the focus for every pixel the pointer moves on
+ * it and again when it is clicked, and the pointer is always still on it: the
+ * box would have lost the focus to the hand that had just asked for it.
+ */
+function MenuDrawer({ group, standing, opened }: {
+  group: MenuGroup;
+  standing?: Standing;
+  /** Where the menu keeps the box of the drawer that is open, for letters typed while the menu has the focus. */
+  opened: RefObject<HTMLInputElement | null>;
+}) {
+  const box = useRef<HTMLInputElement>(null);
+  const standingBox = (row: HTMLElement) => (row.dataset.state === 'open' ? box.current : null);
   return (
     <MenuSub>
-      <MenuSubTrigger data-drawer={group.id}>{drawerFace(group)}</MenuSubTrigger>
-      <MenuSubContent>
-        <DrawerRows group={group} />
+      <MenuSubTrigger
+        {...standing}
+        data-drawer={group.id}
+        onPointerMove={(event) => { if (standingBox(event.currentTarget)) event.preventDefault(); }}
+        onClick={(event) => {
+          standing?.onClick();
+          const field = standingBox(event.currentTarget);
+          if (field) { event.preventDefault(); field.focus(); }
+        }}
+      >
+        {drawerFace(group)}
+      </MenuSubTrigger>
+      {/* Named by its row. Radix does that with an id of its own, which the one
+          this row carries for the box has replaced. */}
+      <MenuSubContent
+        {...(standing ? { 'aria-labelledby': standing.id } : {})}
+        onFocus={(event) => keepInBox(event, box.current)}
+      >
+        <DrawerRows group={group} box={box} opened={opened} />
       </MenuSubContent>
     </MenuSub>
   );
@@ -154,8 +407,9 @@ function MenuDrawer({ group }: { group: MenuGroup }) {
  * `check:menus` opens both shapes with one selector — a check that could only
  * find the desktop shape is a check that would have gone on missing this.
  */
-const MenuDrillRow = ({ group, open }: { group: MenuGroup; open: () => void }) => (
+const MenuDrillRow = ({ group, standing, open }: { group: MenuGroup; standing?: Standing; open: () => void }) => (
   <MenuItem
+    {...standing}
     data-drawer={group.id}
     onSelect={(event) => { event.preventDefault(); open(); }}
   >
@@ -178,10 +432,11 @@ const MenuDrillRow = ({ group, open }: { group: MenuGroup; open: () => void }) =
  * its `textContent` — the walkthrough matches rows by their text, anchored,
  * and a word added there would have quietly stopped it finding a chosen row.
  */
-const MenuItemRow = ({ item }: { item: MenuItem }) => {
+const MenuItemRow = ({ item, standing }: { item: MenuItem; standing?: Standing }) => {
   const t = useT();
   return (
     <MenuItem
+      {...standing}
       danger={item.danger}
       data-selected={item.selected || undefined}
       // Under the pointer or the keyboard a chosen row keeps its tint and gains
@@ -198,7 +453,14 @@ const MenuItemRow = ({ item }: { item: MenuItem }) => {
       }}
     >
       {item.icon}
-      <span className="flex-1 min-w-0 truncate">{item.label}</span>
+      {item.about
+        ? (
+          <span className="min-w-0 flex-1 py-1">
+            <span className="block truncate">{item.label}</span>
+            <span className="block max-w-96 whitespace-normal text-caption font-normal text-muted">{item.about}</span>
+          </span>
+        )
+        : <span className="flex-1 min-w-0 truncate">{item.label}</span>}
       {item.hint && <span className="text-caption font-normal text-muted">{item.hint}</span>}
       {item.selected && (
         <span role="img" aria-label={t('common.selected')} className="inline-flex text-accent">
@@ -219,9 +481,9 @@ const MenuItemRow = ({ item }: { item: MenuItem }) => {
  * button when there is no room below instead of hanging off the window.
  *
  * The optional search box stays, because typeahead is not the same thing as
- * filtering when a list is forty people long. Keys typed in it are kept from
- * the menu's own typeahead, which would otherwise move the highlight while
- * somebody is trying to type a name.
+ * filtering when a list is forty people long. A menu with one is worked from it:
+ * the first match is highlighted while somebody types, Enter chooses it, the
+ * arrows walk the rows and back — see `FilteredRows`.
  *
  * `items` may now hold drawers as well as rows — see `MenuGroup`. A search
  * flattens them, so typing never requires knowing which drawer something was
@@ -268,7 +530,7 @@ export function MenuButton({
    * words also stand on their own now, so "muller jorg" finds him too.
    */
   const terms = useMemo(() => parseTerms(query), [query]);
-  const filtered = useMemo(() => menuMatches(items, terms), [items, terms]);
+  const filtered = useMemo(() => exactFirst(menuMatches(items, terms), query), [items, terms, query]);
 
   /*
    * On a phone a drawer opens into the menu rather than beside it, so the menu
@@ -277,13 +539,16 @@ export function MenuButton({
    * every render by most callers and holding the object would pin a stale one.
    */
   const narrow = useNarrow();
+  const [open, setOpen] = useState(false);
   const [drilled, setDrilled] = useState<string | null>(null);
   const level = drilled ? items.find((entry) => isGroup(entry) && entry.id === drilled) as MenuGroup | undefined : undefined;
 
   /*
    * Stepping in unmounts the row that was focused, and focus falls to
    * `<body>` — where arrow keys do nothing and Escape closes the page's
-   * dialog instead of the menu. So the new level takes the focus itself.
+   * dialog instead of the menu. So the new level takes the focus itself:
+   * the drawer's own box where it asked for it, else the way back; and on the
+   * way out, the row that led in, which is where somebody left off.
    *
    * Found by the class rather than by an id of ours: Radix puts its own id on
    * the content and points the trigger's `aria-controls` at it, so an id
@@ -291,16 +556,42 @@ export function MenuButton({
    * element that does not exist — a menu a screen reader is told about and
    * cannot find. Only one sheet is ever open, so the class is enough.
    */
+  const came = useRef<string | null>(null);
   useEffect(() => {
+    const from = came.current;
+    came.current = drilled;
     // A window dragged wide while a drawer is open: the drawer has somewhere
     // to go now, so the menu goes back to showing what it was asked to show.
     if (!narrow) { setDrilled(null); return; }
-    document.querySelector<HTMLElement>('.menu-sheet [role=menuitem]')?.focus();
+    const sheet = document.querySelector<HTMLElement>('.menu-sheet[data-state=open]');
+    if (!sheet || (drilled && document.activeElement?.matches('.menu-sheet input'))) return;
+    const rows = [...sheet.querySelectorAll<HTMLElement>('[role=menuitem]')];
+    (rows.find((row) => !drilled && from && row.dataset.drawer === from) ?? rows[0])?.focus();
   }, [drilled, narrow]);
 
+  const box = useRef<HTMLInputElement>(null);
+  /** The box of whichever drawer stands open beside this menu. */
+  const drawerBox = useRef<HTMLInputElement>(null);
+
   let lastSection: string | undefined;
+  const draw = (entry: MenuEntry, standing?: Standing): ReactNode => {
+    if (isGroup(entry)) {
+      lastSection = undefined;
+      return narrow
+        ? <MenuDrillRow key={entry.id} group={entry} standing={standing} open={() => setDrilled(entry.id)} />
+        : <MenuDrawer key={entry.id} group={entry} standing={standing} opened={drawerBox} />;
+    }
+    const header = entry.section && entry.section !== lastSection ? entry.section : null;
+    lastSection = entry.section;
+    return (
+      <Fragment key={entry.id}>
+        {header && <MenuLabel>{header}</MenuLabel>}
+        <MenuItemRow item={entry} standing={standing} />
+      </Fragment>
+    );
+  };
   return (
-    <Menu onOpenChange={(open) => { if (!open) { setQuery(''); setDrilled(null); } }}>
+    <Menu open={open} onOpenChange={(next) => { setOpen(next); if (!next) { setQuery(''); setDrilled(null); } }}>
       <MenuTrigger asChild>
         <button
           className={cn(buttonVariants({ variant, size }), className)}
@@ -311,56 +602,70 @@ export function MenuButton({
           aria-label={label ?? (hasText(children) ? undefined : title)}
           disabled={disabled}
           type="button"
+          /*
+           * A sheet opens when the finger is lifted, not when it lands.
+           *
+           * Radix opens on the press, which is right for a menu that hangs off
+           * its button: the same press can go on to a row and be let go there.
+           * A sheet comes up from the bottom edge, and a button that stands at
+           * the bottom edge itself — every one on the selection bar — is under
+           * it by the time the finger leaves. The tap that opened the menu then
+           * landed on whichever row had come up beneath it, so touching
+           * "Priority" set one and touching "Move to project" moved the lot,
+           * with the menu never seen.
+           */
+          {...(narrow ? {
+            onPointerDown: (event: PointerEvent) => event.preventDefault(),
+            onClick: () => setOpen(true),
+          } : {})}
         >
           {children}
         </button>
       </MenuTrigger>
-      <MenuContent align={align} sheet={narrow}>
+      <MenuContent
+        align={align} sheet={narrow}
+        // A drawer without a box is left alone: the focus in this menu's box is
+        // the focus outside that drawer, which closes it.
+        onFocus={(event) => keepInBox(
+          event,
+          event.currentTarget.querySelector('[data-drawer][data-state=open]') ? drawerBox.current : box.current,
+        )}
+        onKeyDownCapture={(event) => {
+          // A pointer on its way into an open drawer leaves the focus on this
+          // menu, and what is typed then is meant for the box it is on its way
+          // to. A key pressed in the drawer passes here as well — it is this
+          // menu's child in React — and is none of this menu's business.
+          const field = drawerBox.current;
+          const target = event.target as HTMLElement;
+          if (!field || !isLetter(event) || event.key === ' ' || target.matches('input')
+            || target.closest('[role=menu]') !== event.currentTarget) return;
+          event.stopPropagation();
+          field.focus();
+        }}
+      >
         {level ? (
           <>
             {/* The way out, and the only thing on the level that says where you are. */}
-            <MenuItem onSelect={(event) => { event.preventDefault(); setDrilled(null); }}>
+            <MenuItem data-menu-back="" onSelect={(event) => { event.preventDefault(); setDrilled(null); }}>
               <Icon name="chevronLeft" size={13} />
               <span className="flex-1 min-w-0 truncate font-medium">{level.label}</span>
             </MenuItem>
             <MenuSeparator />
-            <DrawerRows group={level} />
+            <DrawerRows key={level.id} group={level} box={box} onBack={() => setDrilled(null)} />
           </>
+        ) : search ? (
+          <FilteredRows
+            rows={filtered} query={query} onQuery={setQuery} typed={terms.length > 0}
+            empty={empty} box={box} autoFocus
+          >
+            {draw}
+          </FilteredRows>
         ) : (
           <>
-            {search && (
-              <Input
-                className="mb-1 h-8 text-body"
-                autoFocus
-                placeholder={t('common.filterPlaceholder')}
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                onKeyDown={(event) => {
-                  // Everything except the keys that mean "leave the box": otherwise
-                  // the menu's typeahead moves the highlight as somebody types.
-                  if (!['Escape', 'Enter', 'ArrowDown', 'ArrowUp', 'Tab'].includes(event.key)) event.stopPropagation();
-                }}
-              />
-            )}
             {filtered.length === 0 && (
               <div className="px-2 py-2 text-label text-muted">{empty ?? t('common.nothingHere')}</div>
             )}
-            {filtered.map((entry) => {
-              if (isGroup(entry)) {
-                lastSection = undefined;
-                return narrow
-                  ? <MenuDrillRow key={entry.id} group={entry} open={() => setDrilled(entry.id)} />
-                  : <MenuDrawer key={entry.id} group={entry} />;
-              }
-              const header = entry.section && entry.section !== lastSection ? entry.section : null;
-              lastSection = entry.section;
-              return (
-                <Fragment key={entry.id}>
-                  {header && <MenuLabel>{header}</MenuLabel>}
-                  <MenuItemRow item={entry} />
-                </Fragment>
-              );
-            })}
+            {filtered.map((entry) => draw(entry))}
           </>
         )}
       </MenuContent>

@@ -1,12 +1,12 @@
-import { Fragment, Suspense, lazy, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Task } from '@kolibri/shared';
-import { api } from '../../kernel/sync/api';
 import { useTabStrip } from '../../kernel/design-system/tab-strip';
 import { TabButton, TabList } from '../../kernel/design-system/ui/tabs';
 import { relativeTime, shortDate } from '../../kernel/design-system/format';
 import { useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { list, useQuery, useRow } from '../../kernel/sync/store';
 import { createTask, update } from '../../kernel/sync/mutations';
+import { addressOf } from '../../kernel/sync/server';
 import { useCanWrite, useFeature, useMe, useMemberMap } from '../../kernel/identity/session';
 import { TaskReviewPanel } from '../ai-review/task-review';
 import { TaskDecisions } from '../decisions/decision-parts';
@@ -14,17 +14,25 @@ import { TaskAgendaOrigin } from '../meetings/meeting-parts';
 import { Markdown, MarkdownEditor } from '../pages/Markdown';
 import { CommentBar, Comments } from './comments';
 import { Relations } from './Relations';
+import { nextListed } from './refile';
+import { TaskExtras } from './task-extras';
+import { extrasAbout, onLeaving } from '../../kernel/design-system/extras';
+import { halfWritten, type HalfWritten } from './half-written';
+import { inReview } from './review';
+import { ReviewerPicker, ReviewQuestion, useReviewMenu } from './review-parts';
 import { TaskTime } from '../time/time';
 import { TaskFields } from './fields';
+import { Reporter } from './reporter';
+import { TaskTrail } from './task-trail';
 import { Attachments } from '../../kernel/files/Attachments';
 import {
   AssigneePicker, CyclePicker, LabelPicker, ModulePicker, ParentPicker, ParentTrail,
   PriorityPicker, ProjectPicker, StatePicker, stateOf, useDeleteTask,
 } from './task-parts';
-import { Avatar } from '../../kernel/design-system/ui/avatar';
 import { Empty } from '../../kernel/design-system/ui/empty';
 import { Icon } from '../../kernel/design-system/ui/icon';
 import { MenuButton } from '../../kernel/design-system/ui/menu-button';
+import { drawnOrLeftOut } from '../../kernel/design-system/ui/long-rows';
 import { Pane } from '../../kernel/design-system/ui/pane';
 import { DateField } from '../../kernel/design-system/ui/date-field';
 import { StateDot } from '../../kernel/design-system/ui/marks';
@@ -65,6 +73,8 @@ function Properties({ task }: { task: Task }) {
   const t = useT();
   const [all, setAll] = useState(false);
   const extra: { key: string; set: boolean; row: ReactNode }[] = [
+    // In the column for it with nobody named is a question too: whom to ask.
+    { key: 'reviewer', set: !!task.reviewer_id || inReview(task), row: <Property name={t('task.reviewer')}><ReviewerPicker task={task} /></Property> },
     { key: 'labels', set: !!task.labels?.length, row: <Property name={t('task.labels')}><LabelPicker task={task} /></Property> },
     { key: 'module', set: !!task.module_id, row: <Property name={t('task.module')}><ModulePicker task={task} /></Property> },
     { key: 'parent', set: !!task.parent_id, row: <Property name={t('task.parent')}><ParentPicker task={task} /></Property> },
@@ -110,15 +120,24 @@ function Properties({ task }: { task: Task }) {
 }
 
 /**
- * The task before and after this one on the screen behind.
+ * The tasks on the screen behind, in the order it draws them.
  *
  * Read off that screen rather than worked out from the store: which tasks are
  * listed, in which groups and in what order is what the view, its filter and
  * its folded groups decided, and the one place all of that has come together
- * is the list somebody is looking at.
+ * is the list somebody is looking at. A long one says which rows it has left
+ * out, see `ui/long-rows.tsx`.
  */
+const listed = (): string[] => [...new Set(drawnOrLeftOut('#content', 'task'))];
+
+/** What each half-written thing is called, where its task has gone from under it. */
+const WRITTEN: Record<HalfWritten[0], TranslationKey> = {
+  title: 'task.titleLabel', description: 'task.description', subtask: 'task.subtasks', comment: 'trash.kindComment',
+};
+
+/** The task before and after this one on that screen. */
 function neighbour(taskId: string, step: 1 | -1): string | undefined {
-  const ids = [...new Set([...document.querySelectorAll<HTMLElement>('#content [data-task]')].map((row) => row.dataset.task!))];
+  const ids = listed();
   const at = ids.indexOf(taskId);
   return at < 0 ? undefined : ids[at + step];
 }
@@ -138,10 +157,15 @@ export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
   const canWrite = useCanWrite();
   const t = useT();
   const task = useRow('task', taskId);
+  // As it last was. It can go from under a sentence somebody is writing, and come back.
+  const last = useRef(task);
+  if (task) last.current = task;
+  const known = last.current?.id === taskId ? last.current : undefined;
   const me = useMe();
   const members = useMemberMap();
   const toast = useToast();
   const removal = useDeleteTask();
+  const review = useReviewMenu(task);
 
   const [title, setTitle] = useState(task?.title ?? '');
   const [editingDescription, setEditingDescription] = useState(false);
@@ -149,11 +173,16 @@ export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
   const [tab, setTab] = useState<'comments' | 'activity'>('comments');
   const [expanded, setExpanded] = useState(false);
   const strip = useTabStrip(tab);
-  // Kept with the task it belongs to, so switching tasks never shows the last one's trail.
-  const [trail, setTrail] = useState<{ of: string; rows: any[] }>({ of: '', rows: [] });
-  const activity = trail.of === taskId ? trail.rows : [];
   const [newSubtask, setNewSubtask] = useState('');
   const [around, setAround] = useState<{ before?: string; after?: string }>({});
+  /** The comment nobody has sent, and which task it is about: half a sentence must not follow somebody to the next one. */
+  const draft = useRef({ of: taskId, text: '' });
+  const onDraft = useCallback((text: string) => { draft.current = { of: taskId, text }; }, [taskId]);
+  const unsent = () => (draft.current.of === taskId ? draft.current.text : '');
+  const writing = () => halfWritten({ title, description, editing: editingDescription, subtask: newSubtask, comment: unsent() }, known);
+  /** A button finished with this one: on to the next, as after a move. See `kernel/design-system/extras.ts`. */
+  const leaving = useRef<(ids: string[]) => void>(() => undefined);
+  useEffect(() => onLeaving((ids) => leaving.current(ids)), []);
 
   const comments = useQuery(
     () => list('comment', (c) => c.task_id === taskId).sort((a, b) => a.created_at - b.created_at),
@@ -163,9 +192,9 @@ export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
   const hasDescription = !!task?.description?.trim();
 
   useEffect(() => {
-    setTitle(task?.title ?? '');
-    setDescription(task?.description ?? '');
-  }, [taskId, task?.title, task?.description]);
+    setTitle(known?.title ?? '');
+    setDescription(known?.description ?? '');
+  }, [taskId, known?.title, known?.description]);
 
   // What was half typed belongs to the task it was typed in, and the pane shows
   // the next one without being closed in between.
@@ -178,19 +207,24 @@ export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
     return () => cancelAnimationFrame(frame);
   }, [taskId, task?.state_id]);
 
-  useEffect(() => {
-    if (tab !== 'activity') return;
-    let live = true;
-    api.activity(taskId)
-      .then((rows) => { if (live) setTrail({ of: taskId, rows }); })
-      .catch(() => { if (live) setTrail({ of: taskId, rows: [] }); });
-    return () => { live = false; };
-  }, [tab, taskId]);
-
   if (!task) {
+    const kept = writing();
     return (
       <Pane of={taskId} label={t('task.title')} title={t('task.title')} onClose={onClose} expanded={expanded} onExpand={setExpanded}>
         <Empty icon="search" title={t('task.gone')} hint={t('task.goneHint')} />
+        {/* There is nothing left to save it to, so it stays here to be read and copied. */}
+        {kept.length > 0 && <p role="status" className="mb-3 text-soft">{t('task.goneKept')}</p>}
+        {kept.map(([field, text]) => (
+          <section key={field} className="mb-4">
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <strong>{t(WRITTEN[field])}</strong>
+              <Button size="sm" onClick={() => { void navigator.clipboard?.writeText(text); toast(t('members.copied')); }}>
+                <Icon name="copy" size={13} /> {t('action.copy')}
+              </Button>
+            </div>
+            <Textarea readOnly aria-label={t(WRITTEN[field])} value={text} />
+          </section>
+        ))}
       </Pane>
     );
   }
@@ -208,6 +242,31 @@ export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
     if (next) onStep(next);
   };
 
+  /**
+   * File this one elsewhere, and go on to the next in the list.
+   *
+   * Moving is how an item in a triage list is finished with, and it used to be
+   * where the pane went dead: the task had left the list behind, so it had no
+   * neighbours, and every item ended with a close and a new open. The list is
+   * read before the move for that reason. Nothing after it, and the task
+   * stays; so it does while something here is half written, because stepping on
+   * would throw it away over a choice that never mentioned it.
+   */
+  const refiled = (move: () => string[]) => {
+    const behind = listed();
+    const waits = writing().length > 0;
+    const next = nextListed(behind, taskId, move());
+    if (next && !waits) onStep(next);
+  };
+  leaving.current = (ids) => {
+    if (!ids.includes(taskId)) return;
+    // What stood after it when it was opened, before the list as it is now:
+    // the task may already be drawn in its new column, and what follows it
+    // there is not what somebody working down the list comes to next.
+    const next = around.after && !ids.includes(around.after) ? around.after : nextListed(listed(), taskId, ids);
+    if (next && !writing().length) onStep(next);
+  };
+
   return (
     <>
       <Pane
@@ -216,7 +275,7 @@ export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
         title={
           <span className="flex min-w-0 items-center gap-1">
             <span className="mono font-mono text-label font-normal text-muted">{task.identifier}</span>
-            <ProjectPicker task={task} />
+            <ProjectPicker task={task} onMove={refiled} />
           </span>
         }
         tools={
@@ -231,8 +290,9 @@ export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
               variant="ghost" size="iconSm"
               label={t('common.moreActions')}
               items={[
+                ...review.items,
                 { id: 'copy', label: t('action.copyLink'), icon: <Icon name="link" size={14} />, onSelect: () => {
-                  void navigator.clipboard?.writeText(`${location.origin}/t/${task.id}`);
+                  void navigator.clipboard?.writeText(addressOf(`/t/${task.id}`));
                   toast(t('common.copied'));
                 } },
                 { id: 'subscribe',
@@ -245,10 +305,11 @@ export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
                     subscribers: current.includes(me) ? current.filter((id) => id !== me) : [...current, me],
                   });
                 } },
+              ...extrasAbout(task, canWrite).map((extra) => ({ id: extra.id, label: extra.label, icon: <Icon name="bolt" size={14} />, onSelect: extra.run })),
               { id: 'archive', label: task.archived ? t('action.unarchive') : t('action.archive'), icon: <Icon name="archive" size={14} />,
                   onSelect: () => update('task', task.id, { archived: task.archived ? 0 : 1 }) },
                 { id: 'delete', label: t('task.delete'), icon: <Icon name="trash" size={14} />, danger: true, onSelect: async () => {
-                  if (await removal.ask(task)) onClose();
+                  if (await removal.ask([task])) onClose();
                 } },
               ]}
             >
@@ -256,7 +317,7 @@ export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
             </MenuButton>
           </>
         }
-        footer={canWrite ? <CommentBar target={{ task_id: task.id }} reply={reply} /> : undefined}
+        footer={canWrite ? <CommentBar key={task.id} target={{ task_id: task.id }} reply={reply} start={unsent()} onDraft={onDraft} /> : undefined}
       >
         {/* Above the title, because "what is this a part of" is read before the
             title rather than after it. */}
@@ -277,6 +338,9 @@ export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
             event.currentTarget.blur();
           }}
         />
+
+        <ReviewQuestion task={task} />
+        <TaskExtras tasks={[task]} show={4} className="mb-3 mt-1" />
 
         <Properties task={task} />
 
@@ -328,6 +392,9 @@ export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
             </button>
           )}
         </section>
+
+        {/* Somebody outside asked for it. Where they are answered from. */}
+        <Reporter task={task} />
 
         <TaskFields task={task} />
 
@@ -412,25 +479,7 @@ export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
           {tab === 'comments' ? (
             <Comments target={{ task_id: task.id }} composer={false} empty={t('task.noComments')} />
           ) : (
-            <div className="flex flex-col gap-2">
-              {activity.length === 0 && <span className="text-muted text-label">{t('task.noActivity')}</span>}
-              {activity.map((entry) => (
-                <div key={entry.id} className="flex items-center gap-2 text-label" style={{ gap: 7 }}>
-                  <Avatar user={members.get(entry.actor_id)} size={18} />
-                  <span className="text-soft flex-1 min-w-0">
-                    <strong>{members.get(entry.actor_id)?.name ?? t('common.someone')}</strong>{' '}
-                    {entry.verb === 'created' ? t('task.activityCreated')
-                      // Both used to fall through to "changed something": the
-                      // delete because nothing here asked for it, the restore
-                      // because nothing wrote one.
-                      : entry.verb === 'deleted' ? t('task.activityDeleted')
-                        : entry.verb === 'restored' ? t('task.activityRestored')
-                          : t('task.activityChanged', { field: entry.field?.replace('_id', '') ?? t('task.activitySomething') })}
-                  </span>
-                  <span className="text-muted">{relativeTime(entry.created_at)}</span>
-                </div>
-              ))}
-            </div>
+            <TaskTrail task={task} />
           )}
         </section>
 
@@ -448,6 +497,7 @@ export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
         </div>
       </Pane>
       {removal.dialog}
+      {review.dialog}
     </>
   );
 }

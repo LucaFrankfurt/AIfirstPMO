@@ -23,7 +23,8 @@ import { all, get, nextSeq, run, tx, type Row } from '../../kernel/platform/db/i
 import { env } from '../../kernel/platform/env.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 import { keyFor, remove as removeBlob } from '../../kernel/files/storage.ts';
-import { unindexForSearch } from '../../kernel/write-path/repo.ts';
+import { goesForGood, hangingOn } from '../../kernel/sync/by-place.ts';
+import { SCOPED_BY_LIST, unindexForSearch } from '../../kernel/write-path/repo.ts';
 
 /**
  * What can be emptied.
@@ -96,6 +97,22 @@ function forgetTrail(entity: EntityName, id: string, named: Set<string>): void {
   if (!column) return;
   run(`DELETE FROM activities WHERE ${column} = ?`, id);
   if (column !== 'project_id') run(`DELETE FROM notifications WHERE ${column} = ?`, id);
+}
+
+/**
+ * The name of a private project's rule or connection, before its row goes.
+ *
+ * A trail names what was behind a change to whoever may open its project
+ * (`knowsCause`), and once the row is gone nobody can tell whose it was. The
+ * name of one that was everybody's to read stays in the trail.
+ */
+function forgetName(entity: EntityName, id: string): void {
+  if (entity !== 'automation' && entity !== 'webhook') return;
+  run(
+    `UPDATE activities SET cause_name = NULL WHERE cause_id = ?1 AND EXISTS (
+       SELECT 1 FROM ${ENTITIES[entity].table} r LEFT JOIN projects p ON p.id = r.project_id
+        WHERE r.id = ?1 AND r.project_id IS NOT NULL AND coalesce(p.visibility, 'private') <> 'public')`, id,
+  );
 }
 
 export interface Emptied {
@@ -220,6 +237,31 @@ export function reclaimFiles(workspaceId: string, hashes: Iterable<string>): { b
   return { blobs, bytes };
 }
 
+/** What is in a project and in no other, the list of its people among it. A budget may name several. */
+const IN_PROJECT = PURGEABLE.filter((name) => name !== 'activity' && !SCOPED_BY_LIST.has(name) && (ENTITIES[name].fields as readonly string[]).includes('project_id'));
+
+/**
+ * What nobody deleted and nobody can reach once this is done: the people of a
+ * project, a page somebody edited while its project was in the trash, what was
+ * said in a conversation and under a page. It hangs on a row that goes for good,
+ * so it goes with it, from every device that has it.
+ */
+function takeAlong(workspaceId: string, before: number): void {
+  for (const root of PURGEABLE) {
+    const doomed = all<Row>(
+      `SELECT id FROM ${ENTITIES[root].table} WHERE workspace_id = ? AND deleted_at IS NOT NULL AND deleted_at <= ?`, workspaceId, before,
+    ).map((row) => row.id);
+    if (!doomed.length) continue;
+    const hanging = root === 'project'
+      ? IN_PROJECT.map((entity) => [entity, `${ENTITIES[entity].table}.project_id IN (SELECT value FROM json_each(?3))`] as const)
+      : hangingOn(root).filter(([entity]) => entity !== root);
+    for (const [entity, clause] of hanging) {
+      const { table } = ENTITIES[entity];
+      run(`UPDATE ${table} SET deleted_at = ?4 WHERE ${table}.deleted_at IS NULL AND ${table}.workspace_id = ?1 AND (${clause})`, workspaceId, null, JSON.stringify(doomed), before);
+    }
+  }
+}
+
 /**
  * Remove every tombstone older than `before`, and leave a marker for each.
  *
@@ -235,6 +277,7 @@ export function emptyTrash(
   const named = new Set<string>();
   const purged = tx(() => {
     let count = 0;
+    takeAlong(workspaceId, before);
     for (const entity of PURGEABLE) {
       const table = ENTITIES[entity].table;
       const doomed = all<Row>(
@@ -242,7 +285,10 @@ export function emptyTrash(
         workspaceId, before,
       );
       for (const row of doomed) {
-        hashesIn(get<Row>(`SELECT * FROM ${table} WHERE id = ?`, row.id), named);
+        const gone = get<Row>(`SELECT * FROM ${table} WHERE id = ?`, row.id);
+        hashesIn(gone, named);
+        forgetName(entity, String(row.id));
+        if (entity === 'project') goesForGood(gone!);
         run(`DELETE FROM ${table} WHERE id = ?`, row.id);
         unindexForSearch(entity, String(row.id));
         forgetTrail(entity, String(row.id), named);

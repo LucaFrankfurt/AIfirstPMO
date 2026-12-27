@@ -30,8 +30,10 @@
  * search that has quietly been answering from a stale copy since.
  */
 import { all, get, run, type Row } from '../../kernel/platform/db/index.ts';
+import { env } from '../../kernel/platform/env.ts';
+import { onRecall, raise, type Moment } from '../../kernel/write-path/moments.ts';
 import type { MailboxConfig } from '../../kernel/mail/mailbox.ts';
-import { credentialsFor, foldersOf } from './mailboxes.ts';
+import { credentialsFor, foldersOf, scopeOf } from './mailboxes.ts';
 import { countMessages, highestUid, storeMessage, type FetchedMessage } from './store.ts';
 
 /** What a transport has to be able to do. Read-only, and deliberately small. */
@@ -100,8 +102,12 @@ const INTERVAL_MS = 5 * 60_000;
  */
 const BACKOFF_MS = [60_000, 5 * 60_000, 15 * 60_000, 60 * 60_000];
 
-/** Somebody who wants to know a message has just arrived in one of a workspace's mailboxes. */
-export type MailArrival = (workspaceId: string, message: FetchedMessage) => void;
+/**
+ * Somebody who wants to know a message has just arrived in one of a workspace's
+ * mailboxes. Answers true when it was theirs — a visitor's reply that is a line
+ * in their chat by now — and it is nobody else's news then.
+ */
+export type MailArrival = (workspaceId: string, message: FetchedMessage) => boolean | void;
 
 const arrivals: MailArrival[] = [];
 
@@ -148,8 +154,11 @@ export async function pollMailbox(row: Row): Promise<PollResult> {
   }
 
   let fetched = 0;
+  const arrived: Fresh[] = [];
+  const folders = foldersOf(row);
+  const since = newsSince(row, folders);
   try {
-    for (const folder of foldersOf(row)) {
+    for (const folder of folders) {
       const messages = await mailFetcher().fetch(config, folder, {
         sinceUid: highestUid(String(row.id), folder),
         sinceDays: Number(row.sync_days ?? 365),
@@ -158,21 +167,27 @@ export async function pollMailbox(row: Row): Promise<PollResult> {
       for (const message of messages) {
         if (!storeMessage(String(row.workspace_id), String(row.id), folder, message)) continue;
         fetched += 1;
+        let taken = false;
         for (const listener of arrivals) {
           // A listener's failure is its own: the message is stored, and the
           // next one in the batch still is.
           try {
-            listener(String(row.workspace_id), message);
+            if (listener(String(row.workspace_id), message) === true) taken = true;
           } catch (error) {
             console.error('[mail] a listener failed on an arriving message', error);
           }
         }
+        if (!taken && message.sentAt >= since[folder]) arrived.push({ folder, message });
       }
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     fail(row, message);
     return { mailbox: address, fetched, error: message };
+  } finally {
+    // Also after a folder that could not be read: what the ones before it
+    // brought is stored, and no later poll brings it again.
+    announce(row, arrived);
   }
 
   run(
@@ -181,6 +196,112 @@ export async function pollMailbox(row: Row): Promise<PollResult> {
   );
   return { mailbox: address, fetched };
 }
+
+/**
+ * From when on a message in each folder is news, and not the past being read in.
+ *
+ * The day the mailbox was connected, for the folders it was connected with. A
+ * folder somebody adds later has been filling all the while, so for that one it
+ * is the last time the mailbox was read without it. Settled once, before the
+ * folder's first pass, and kept: a long folder arrives in batches, and a mail
+ * may be under way for a while, so "since the last poll" would answer both
+ * wrongly.
+ *
+ * Only for the folders that are read now: one that is taken off and put back is
+ * a folder that was added. And a mailbox from before this was kept has nothing
+ * written down; a folder of its that holds something has been read all along.
+ */
+function newsSince(mailbox: Row, folders: string[]): Record<string, number> {
+  const row = get<Row>(`SELECT created_at, last_sync_at, folders_since FROM mailboxes WHERE id = ?`, mailbox.id)!;
+  const kept = row.folders_since ? JSON.parse(String(row.folders_since)) as Record<string, number> : null;
+  const connected = Number(row.created_at);
+  const since = Object.fromEntries(folders.map((folder) => [folder, kept?.[folder]
+    ?? (!kept && highestUid(String(mailbox.id), folder) > 0 ? connected : Number(row.last_sync_at ?? connected))]));
+  const settled = JSON.stringify(since);
+  if (settled !== row.folders_since) run(`UPDATE mailboxes SET folders_since = ? WHERE id = ?`, settled, mailbox.id);
+  return since;
+}
+
+/** A message one pass has just stored, and where. */
+interface Fresh { folder: string; message: FetchedMessage }
+
+/**
+ * Tell the rules, once every folder has been read.
+ *
+ * Not one by one as they are stored: INBOX comes before Sent, and a customer's
+ * answer was looked at while the mail it answers was still on the server.
+ */
+function announce(mailbox: Row, arrived: Fresh[]): void {
+  if (scopeOf(mailbox).access !== 'workspace') return;
+  const news = arrived.sort((a, b) => a.message.sentAt - b.message.sentAt).flatMap(({ folder, message }) => {
+    // Gone again where somebody disconnected the mailbox while it was being read.
+    const stored = get<Row>(`SELECT * FROM mail_messages WHERE mailbox_id = ? AND folder = ? AND uid = ?`, mailbox.id, folder, message.uid);
+    return stored ? [{ message, stored }] : [];
+  });
+  const later = new Set(news.map(({ stored }) => String(stored.id)));
+  for (const { message, stored } of news) {
+    later.delete(String(stored.id));
+    announceMail(mailbox, message, stored, later);
+  }
+}
+
+/**
+ * A new conversation has begun in a shared mailbox — for the rules that wait
+ * for one.
+ *
+ * What is stored is mostly not that. A first poll brings in a year of mail that
+ * arrived long before anybody connected the mailbox, a folder of sent mail is
+ * the team's own, and an answer to a thread that is already here is the thread
+ * going on. This server's own notices are left out by name: a rule that tells
+ * somebody by mail, at an address that is one of these mailboxes, would hear
+ * itself and go on for ever. And so would one whose message is answered by a
+ * machine: an out-of-office reply is nobody writing, and neither is a bounce.
+ *
+ * Only from a mailbox every member may read. A rule says what it found in front
+ * of whoever it was told to tell, and files it where anybody can see it.
+ *
+ * `later` are the ones of the same pass that come after this one: that they
+ * answer it does not make it old.
+ */
+function announceMail(mailbox: Row, message: FetchedMessage, stored: Row, later: ReadonlySet<string>): void {
+  if (message.automatic || !message.fromAddress || /^mailer-daemon@/i.test(message.fromAddress)) return;
+  const workspaceId = String(mailbox.workspace_id);
+  const from = message.fromAddress.toLowerCase();
+  if (from === env.mail.from.toLowerCase()) return;
+  if (get(`SELECT 1 FROM mailboxes WHERE workspace_id = ? AND lower(address) = ? AND deleted_at IS NULL`, workspaceId, from)) return;
+
+  // The thread, and the message itself in a second mailbox: `info@` in Cc is
+  // one mail that arrived, not two. Only as far as the mailboxes everybody may
+  // read go: a copy in somebody's own was announced to nobody.
+  const known = [...message.references, message.messageId].filter(Boolean);
+  if (known.length && all<Row>(
+    `SELECT m.id, m.message_id FROM mail_messages m JOIN mailboxes b ON b.id = m.mailbox_id AND b.access = 'workspace' AND b.deleted_at IS NULL
+      WHERE m.workspace_id = ? AND m.id <> ? AND (m.thread_key IN (${known.map(() => '?').join(', ')}) OR m.message_id IN (${known.map(() => '?').join(', ')}))`,
+    workspaceId, stored.id, ...known, ...known,
+  ).some((one) => !later.has(String(one.id)) || message.references.includes(String(one.message_id)))) return;
+
+  raise('mail_arrived', arrivalOf(stored));
+}
+
+/** A mail that began a conversation, as the rules hear of it. */
+function arrivalOf(mail: Row): Moment {
+  const workspaceId = String(mail.workspace_id);
+  return {
+    workspaceId, projectId: null, cause: { door: 'visitor' }, actorId: '', actorName: String(mail.from_name || mail.from_address || ''),
+    title: String(mail.subject || '–'), url: `/mail?open=${mail.id}`, details: mail.body as string | null, subject: mail,
+    seenBy: (userId) => !!get(
+      `SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ? AND role <> 'guest' AND deleted_at IS NULL`, workspaceId, userId,
+    ),
+  };
+}
+
+/** For a rule that could not take them all at once. Not from a mailbox that has been taken away, or is one person's by now. */
+export const installMailRecall = (): void => onRecall('mail_arrived', (id) => {
+  const mail = get<Row>(
+    `SELECT m.* FROM mail_messages m JOIN mailboxes b ON b.id = m.mailbox_id AND b.access = 'workspace' AND b.deleted_at IS NULL WHERE m.id = ?`, id,
+  );
+  return mail ? arrivalOf(mail) : null;
+});
 
 /**
  * Record a failure on the row, where the screen can see it.

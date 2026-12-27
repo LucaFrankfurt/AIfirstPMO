@@ -23,11 +23,12 @@
  * is testable without a clock, a browser or a database — which is also why the
  * MCP `create_task` tool can use it for nothing.
  */
+import { peopleCalled } from '../../kernel/identity/handles.ts';
 import { PRIORITIES, type Priority } from '../../kernel/registry/types.ts';
 
 /** What the caller knows exists, so a token can be recognised or left alone. */
 export interface Vocabulary {
-  people?: { id: string; name: string }[];
+  people?: { id: string; name: string; email?: string | null }[];
   projects?: { id: string; key?: string | null; name: string }[];
   labels?: { id: string; name: string }[];
   /** `YYYY-MM-DD`. Passed in rather than read, so a test can pick a Wednesday. */
@@ -174,24 +175,6 @@ const TOKEN = /(^|\s)([!@#*])(?:"([^"]{1,80})"|([^\s"]{1,80}))|(^|\s)(due|every|
 const fold = (value: string): string =>
   value.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
-/**
- * Somebody by the handle typed after `@`.
- *
- * Full name first, then the first word of it, then a run-together form — so
- * `@ada`, `@Ada`, `@"Ada Lovelace"` and `@adalovelace` all find the same
- * person. An ambiguous first name matches nobody rather than the first of them:
- * quietly assigning work to the wrong Alex is worse than not assigning it.
- */
-function findPerson(handle: string, people: { id: string; name: string }[]): string | null {
-  const want = fold(handle);
-  const exact = people.filter((person) => fold(person.name) === want
-    || fold(person.name).replace(/\s+/g, '') === want);
-  if (exact.length === 1) return exact[0].id;
-  if (exact.length > 1) return null;
-  const first = people.filter((person) => fold(person.name).split(/\s+/)[0] === want);
-  return first.length === 1 ? first[0].id : null;
-}
-
 function findProject(handle: string, projects: NonNullable<Vocabulary['projects']>): string | null {
   const want = fold(handle);
   const byKey = projects.filter((project) => project.key && fold(project.key) === want);
@@ -238,9 +221,11 @@ export function parseQuickAdd(input: string, vocabulary: Vocabulary): QuickAdd {
         result.priority = priority;
         take('priority', priority);
       } else if (sigil === '@') {
+        // More than one is nobody: quietly assigning work to the wrong Alex is worse than not assigning it.
+        const called = peopleCalled(people, value);
         const id = value.toLowerCase() === 'me' && vocabulary.meId
           ? vocabulary.meId
-          : findPerson(value, people);
+          : called.length === 1 ? called[0].id : null;
         if (!id || result.assignees.includes(id)) continue;
         result.assignees.push(id);
         take('assignee', people.find((person) => person.id === id)?.name ?? value);

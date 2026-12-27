@@ -15,8 +15,11 @@
  * regenerating it is one button that makes every copy of the old URL a 404.
  *
  * What it never does is widen what somebody can see. Every query runs as the
- * person the token belongs to, through the same `tasksMatching` a shared link
- * uses, scoped to a workspace they are a member of.
+ * person the token belongs to — their workspaces, and in each the projects they
+ * may open today — through the same `tasksMatching` a shared link uses. Today
+ * is theirs as well: a view of what is overdue turns over at midnight where
+ * they are, by the time zone in their profile, because the program fetching the
+ * feed does not say where it is.
  */
 import { all, get, run, type Row } from '../../../kernel/platform/db/index.ts';
 import { requireAuth } from '../../../kernel/identity/auth.ts';
@@ -28,6 +31,7 @@ import { contentDisposition } from '../../../kernel/files/mime.ts';
 import { byAddress, enforce, LIMITS } from '../../../kernel/identity/ratelimit.ts';
 import { readFilters, tasksMatching } from '../../../modules/work/viewquery.ts';
 import { hasFeature } from '../../../kernel/platform/features.ts';
+import { canSeeProject } from '../../../kernel/write-path/repo.ts';
 import { isMeetingOf } from '@kolibri/shared';
 
 /** What a state group means to a calendar client. */
@@ -210,6 +214,9 @@ export function registerCalendarRoutes(router: Router): void {
     const includeDone = ctx.query.get('done') === '1';
     const tasks = memberships(String(user.id)).flatMap((workspaceId) => tasksMatching({
       workspaceId,
+      // Being on a task is not the same as being in its project: somebody taken
+      // off a private one keeps their name on its tasks and may not read them.
+      reader: String(user.id),
       assignedTo: String(user.id),
       withDueDate: true,
       includeDone,
@@ -239,13 +246,16 @@ export function registerCalendarRoutes(router: Router): void {
     const viewId = String(ctx.params.view ?? '').replace(/\.ics$/, '');
     const view = get<Row>(`SELECT * FROM views WHERE id = ? AND deleted_at IS NULL`, viewId);
     // Membership, not just existence: the token says who is asking, and a view
-    // in a workspace they left is not theirs to read.
-    if (!view || !memberships(String(user.id)).includes(String(view.workspace_id))) {
+    // in a workspace they left is not theirs to read — nor is one that belongs
+    // to a project they may not open, whose name alone says something.
+    if (!view || !memberships(String(user.id)).includes(String(view.workspace_id))
+      || !canSeeProject(String(user.id), view.project_id as string | null)) {
       throw notFound('No such calendar');
     }
 
     const tasks = tasksMatching({
       workspaceId: String(view.workspace_id),
+      reader: String(user.id),
       projectId: view.project_id ? String(view.project_id) : null,
       filters: readFilters(view.filters),
       includeDone: !!view.show_done,

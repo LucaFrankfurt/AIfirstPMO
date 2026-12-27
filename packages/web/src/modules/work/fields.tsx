@@ -17,7 +17,8 @@ import { useScopeTargets } from '../planning/parts';
 import { useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { byId, list, useQuery } from '../../kernel/sync/store';
 import { create, remove, update } from '../../kernel/sync/mutations';
-import { useCanWrite, useMemberMap } from '../../kernel/identity/session';
+import { PersonSelect } from '../../kernel/identity/project-people';
+import { useCanWrite } from '../../kernel/identity/session';
 import { Icon } from '../../kernel/design-system/ui/icon';
 import { useConfirm } from '../../kernel/design-system/ui/sheet';
 import { Button } from '../../kernel/design-system/ui/button';
@@ -71,9 +72,8 @@ export function setFieldValue(task: Task, field: Field, value: unknown): void {
   }
 }
 
-function FieldInput({ field, value, onChange }: { field: Field; value: unknown; onChange: (next: unknown) => void }) {
+function FieldInput({ field, projectId, value, onChange }: { field: Field; projectId: string; value: unknown; onChange: (next: unknown) => void }) {
   const t = useT();
-  const members = useMemberMap();
   const id = `cf-${field.id}`;
 
   switch (field.kind) {
@@ -133,10 +133,7 @@ function FieldInput({ field, value, onChange }: { field: Field; value: unknown; 
     }
     case 'person':
       return (
-        <Select id={id} value={String(value ?? '')} onChange={(event) => onChange(event.target.value)}>
-          <option value="">{t('common.nobody')}</option>
-          {[...members.values()].map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
-        </Select>
+        <PersonSelect id={id} projectId={projectId} value={String(value ?? '')} nobody={t('common.nobody')} onChange={(next) => onChange(next ?? '')} />
       );
     default:
       return (
@@ -195,7 +192,7 @@ export function TaskFields({ task }: { task: Task }) {
                 {field.help && <InfoTip label={t('field.helpFor', { name: field.name })}><HelpText help={field.help} /></InfoTip>}
               </div>
               {canWrite
-                ? <FieldInput field={field} value={value} onChange={(next) => setFieldValue(task, field, next)} />
+                ? <FieldInput field={field} projectId={task.project_id} value={value} onChange={(next) => setFieldValue(task, field, next)} />
                 : <span>{field.kind === 'checkbox' ? (value ? '✓' : '—') : String(value || '—')}</span>}
             </div>
           );

@@ -4,7 +4,7 @@
 import { coversProject, orderKey, parseDuration, PROJECT_STATUS } from '@kolibri/shared';
 import { all, get, limitOf, type Row } from '../../../kernel/platform/db/index.ts';
 import { env } from '../../../kernel/platform/env.ts';
-import { instantiateTemplate } from '../../../modules/automation/automation.ts';
+import { instantiateTemplate } from '../../../modules/automation/templates.ts';
 import { canSeeProject, deleteEntity, visibleProjectIds, writeEntity } from '../../../kernel/write-path/repo.ts';
 import { uid } from '../../../kernel/platform/ids.ts';
 import { todayFor } from '../../../kernel/i18n/i18n.ts';
@@ -556,7 +556,7 @@ export const planningTools: ToolDef[] = [
             ${project ? 'AND (project_id IS NULL OR project_id = ?)' : ''}
           ORDER BY name`,
         ...(project ? [workspaceId, project.id] : [workspaceId]),
-      ).map((template) => ({
+      ).filter((template) => canSeeProject(ctx.auth.userId, template.project_id as string | null)).map((template) => ({
         id: template.id,
         name: template.name,
         kind: template.kind,
@@ -570,7 +570,7 @@ export const planningTools: ToolDef[] = [
   {
     name: 'apply_template',
     title: 'File a task from a template',
-    description: 'Creates a real task from a template, with its checklist as sub-tasks. Same path the automations use.',
+    description: 'Creates a real task from a template, with its checklist to tick off or as sub-tasks, whichever the template says. Same path the rules use.',
     schema: {
       type: 'object',
       required: ['template'],
@@ -588,7 +588,7 @@ export const planningTools: ToolDef[] = [
         `SELECT * FROM templates WHERE workspace_id = ? AND deleted_at IS NULL AND (id = ? OR name = ?) LIMIT 1`,
         workspaceId, needle, needle,
       );
-      if (!template) throw new McpError(`No template called ${needle}`);
+      if (!template || !canSeeProject(ctx.auth.userId, template.project_id as string | null)) throw new McpError(`No template called ${needle}`);
       const project = args.project ? findProject(String(args.project), workspaceId, ctx) : null;
       const projectId = project?.id ?? template.target_project_id ?? template.project_id;
       if (!projectId) throw new McpError('This template has no project — pass one');
@@ -602,6 +602,7 @@ export const planningTools: ToolDef[] = [
         projectId: String(projectId),
         assignees: Array.isArray(args.assignees) ? (args.assignees as string[]) : undefined,
         vars: { project: String(row?.name ?? ''), actor: String(actor?.name ?? '') },
+        cause: writeOpts(workspaceId, ctx).cause,
       });
       return { id: task.id, identifier: task.identifier, title: task.title, url: `${env.publicUrl}/t/${task.id}` };
     },

@@ -1,18 +1,24 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { asIdentifier, matchesTerms, pageExcerpt, parseTerms, pathOf } from '@kolibri/shared';
+import { asIdentifier, matchesTerms, pageExcerpt, parseTerms, pathOf, RULE_VERSION, type Task } from '@kolibri/shared';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { useNavigate } from 'react-router-dom';
 import { byId, list, useQuery } from './kernel/sync/store';
 import { createPage } from './kernel/sync/mutations';
-import { useOpenTask } from './kernel/design-system/navigation';
+import { useActiveProject } from './kernel/design-system/active-project';
+import { useOpenedTask, useOpenTask } from './kernel/design-system/navigation';
 import { DESTINATIONS, enabled } from './kernel/design-system/nav';
+import { goBackTo, openedFrom, openerNow } from './kernel/design-system/way-back';
 import { useCanWrite, useFeatures, useMe, useSession } from './kernel/identity/session';
 import { useT, type TranslationKey } from './kernel/i18n/i18n';
 import { useRecents } from './kernel/search/recents';
 import { Icon } from './kernel/design-system/ui/icon';
 import { StateDot } from './kernel/design-system/ui/marks';
 import { ProjectMark } from './kernel/design-system/ui/project-mark';
+import { builtIn, pressable } from './modules/automation/built';
+import { openRule } from './modules/automation/host-events';
+import { useMayEdit } from './modules/automation/use-may-edit';
 import { stateOf } from './modules/work/task-parts';
+import { tickedTasks } from './modules/work/ticked';
 
 interface Command {
   id: string;
@@ -20,6 +26,8 @@ interface Command {
   mark: ReactNode;
   title: string;
   hint?: string;
+  /** Other words somebody may look for it by. Never shown. */
+  words?: string;
   /** The heading it stands under. Commands of one section are always neighbours. */
   section: TranslationKey;
   run: () => void;
@@ -55,12 +63,26 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   const canWrite = useCanWrite();
   const listRef = useRef<HTMLDivElement>(null);
   // Radix returns focus only to a Dialog.Trigger, and the palette has none: ⌘K opens it from anywhere.
-  const [opener] = useState(() => document.activeElement as HTMLElement | null);
+  const [opener] = useState(openerNow);
   const ran = useRef(false);
 
   const tasks = useQuery(() => list('task', (t) => t.workspace_id === workspaceId && !t.archived), [workspaceId]);
   const projects = useQuery(() => list('project', (p) => p.workspace_id === workspaceId), [workspaceId]);
   const pages = useQuery(() => list('page', (p) => p.workspace_id === workspaceId && !p.archived), [workspaceId]);
+
+  const mayEdit = useMayEdit();
+  const built = useQuery(() => builtIn(workspaceId, mayEdit), [workspaceId, mayEdit]);
+  const activeProject = useActiveProject();
+  const opened = useOpenedTask();
+  const onTask = useQuery(() => {
+    const task = opened ? byId('task', opened) : undefined;
+    return { task, buttons: canWrite && task ? pressable([task]) : [] };
+  }, [opened, canWrite]);
+  const [ticked] = useState(tickedTasks);
+  const onTicked = useQuery(() => {
+    const picked = ticked.map((id) => byId('task', id)).filter((task): task is Task => !!task);
+    return { count: picked.length, buttons: pressable(picked) };
+  }, [ticked]);
 
   const recents = useRecents(workspaceId, RECENT);
 
@@ -87,6 +109,14 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
             onClose();
           },
         },
+        {
+          id: 'new-rule', section: 'palette.actions' as const, mark: icon('bolt'), title: t('rule.new'),
+          // For the project somebody is in, as a new task is.
+          run: () => {
+            onClose();
+            openRule({ seed: { project_id: activeProject ?? null, definition: { v: RULE_VERSION, when: { on: 'entered' }, if: [], then: [], options: {} } } });
+          },
+        },
       ] : []),
       { id: 'nav-new-project', section: 'palette.actions', mark: icon('folder'), title: t('nav.newProject'), run: go('/projects/new') },
     ];
@@ -97,6 +127,13 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       { id: 'nav-search', section: 'palette.places', mark: icon('search'), title: t('nav.search'), run: go('/search') },
       { id: 'nav-settings', section: 'palette.places', mark: icon('settings'), title: t('nav.settings'), run: go('/settings') },
     ];
+
+    // Where rules, templates and webhooks are looked after. Settings pages are
+    // not places somebody goes to, but this one is looked for by what is on it.
+    const rulesScreen: Command = {
+      id: 'nav-rules', section: 'palette.places', mark: icon('bolt'), title: t('settings.tabAutomation'), hint: t('nav.settings'),
+      words: t('palette.rulesWords'), run: go('/settings?tab=automation'),
+    };
 
     const terms = parseTerms(query);
     const match = (text: string) => matchesTerms(text, terms);
@@ -153,6 +190,37 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
         run: go(`/pages/${page.id}`),
       }));
 
+    // For the ones that are ticked before the one that is open beside them.
+    const pressCommands: Command[] = [
+      ...onTicked.buttons.filter((button) => match(button.name)).map((button): Command => ({
+        id: `press-ticked-${button.id}`,
+        section: 'palette.ticked',
+        mark: button.icon || icon('bolt'),
+        title: t('palette.pressTicked', { name: button.name, count: onTicked.count }),
+        run: () => { onClose(); button.press(); },
+      })),
+      ...onTask.buttons.filter((button) => match(button.name)).map((button): Command => ({
+        id: `press-${button.id}`,
+        section: 'palette.buttons',
+        mark: button.icon || icon('bolt'),
+        title: button.name,
+        hint: onTask.task?.identifier,
+        run: () => { onClose(); button.press(); },
+      })),
+    ];
+
+    const builtCommands = built.filter((entry) => match(entry.name)).slice(0, 8).map((entry) => ({
+      id: entry.id,
+      section: 'palette.rules' as const,
+      mark: entry.icon || icon(entry.what === 'template' ? 'agenda' : 'bolt'),
+      // A button's name reads as pressing it. This entry does not, and neither
+      // does one that only leads to where it is written down.
+      title: !entry.open ? t('palette.inSettings', { name: entry.name })
+        : entry.what === 'button' ? t('palette.editButton', { name: entry.name }) : entry.name,
+      hint: entry.project ? projects.find((project) => project.id === entry.project)?.key : undefined,
+      run: entry.open ? () => { onClose(); entry.open!(); } : go('/settings?tab=automation'),
+    }));
+
     // The palette answers from the local cache, which is fast and does not
     // know what is inside a description or a comment. Rather than end at "no
     // match", it hands the same words to the search screen, which does.
@@ -183,20 +251,23 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
             onClose();
           },
         })),
+        ...pressCommands,
         ...actions,
         ...navigation,
       ];
     }
 
     return [
+      ...pressCommands,
       ...taskCommands,
       ...projectCommands,
       ...pageCommands,
+      ...builtCommands,
       ...actions.filter((command) => match(command.title)),
-      ...navigation.filter((command) => match(command.title)),
+      ...[...navigation, rulesScreen].filter((command) => match(`${command.title} ${command.words ?? ''}`)),
       ...fullText,
     ];
-  }, [query, tasks, projects, pages, recents, navigate, openTask, onClose, t, has, canWrite, me]);
+  }, [query, tasks, projects, pages, built, onTask, onTicked, recents, navigate, openTask, onClose, t, has, canWrite, activeProject, me]);
 
   useEffect(() => setActive(0), [query]);
 
@@ -226,15 +297,16 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   return (
     <DialogPrimitive.Root open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="palette">
+        <DialogPrimitive.Overlay className="palette" data-passing="" ref={openedFrom(opener)}>
           <DialogPrimitive.Content
             className="box"
             aria-describedby={undefined}
             onKeyDown={onKeyDown}
             onCloseAutoFocus={(event) => {
               event.preventDefault();
-              // A command that ran has moved on (a new screen, a sheet); only a dismissal goes back.
-              if (!ran.current && opener?.isConnected) opener.focus();
+              // A command that ran has moved on (a new screen, a sheet) and has the focus there,
+              // unless what it opens is still on its way: that goes back to where the focus is by then.
+              if (!ran.current || document.activeElement === document.body) goBackTo(opener);
             }}
           >
             <DialogPrimitive.Title className="sr-only">{t('guide.key.palette')}</DialogPrimitive.Title>

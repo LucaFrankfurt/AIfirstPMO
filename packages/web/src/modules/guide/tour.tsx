@@ -19,6 +19,7 @@ import { api } from '../../kernel/sync/api';
 import { LOCALE_NAMES, localeLabel, useI18n, type Locale, type TranslationKey } from '../../kernel/i18n/i18n';
 import { list, useQuery } from '../../kernel/sync/store';
 import { pull } from '../../kernel/sync/sync';
+import { addressOf } from '../../kernel/sync/server';
 import { useMembers, useSession } from '../../kernel/identity/session';
 import { THEME_KEY, useTheme } from '../../kernel/design-system/chrome';
 import { OverviewDiagram } from './diagrams';
@@ -116,7 +117,7 @@ export function WelcomeTour() {
     setBusy(true);
     try {
       const invite = await api.createInvite(workspaceId, 'member');
-      await navigator.clipboard?.writeText(`${location.origin}/invite/${invite.code}`);
+      await navigator.clipboard?.writeText(addressOf(`/invite/${invite.code}`));
       setInvited(true);
     } catch (error) {
       toast(error instanceof Error ? error.message : t('common.somethingWentWrong'));

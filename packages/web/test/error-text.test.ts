@@ -83,6 +83,21 @@ describe('a change from this device the server refused', () => {
     assert.equal(errorText('de', 403, 'roadmap_hide_forbidden', refusal.reason), translate('de', 'error.roadmapHideForbidden'));
   });
 
+  it('has words for who may say what a column asks for, and who leads', () => {
+    for (const [code, key] of [
+      ['column_roles_forbidden', 'error.columnRolesForbidden'], ['project_lead_forbidden', 'error.projectLeadForbidden'],
+    ] as const) {
+      assert.equal(refusalText('de', { reason: 'Only the project’s lead or a workspace admin …', code }), translate('de', key));
+      assert.match(translate('de', key), /Projektleitung/);
+    }
+  });
+
+  it('says that it was the project a new task could not go to', () => {
+    // The task itself was never anywhere else, so "it was deleted" would be about nothing.
+    for (const locale of ['de', 'en'] as const) assert.equal(refusalText(locale, { reason: 'That project is private', code: 'project_closed' }), translate(locale, 'error.projectClosed'));
+    assert.match(translate('de', 'error.projectClosed'), /Projekt/);
+  });
+
   it('keeps the server’s own sentence for a refusal it has no words for', () => {
     // More specific than "you are not allowed to do that", even in English.
     assert.equal(refusalText('de', { reason: 'That project is not yours', code: 'forbidden' }), 'That project is not yours');

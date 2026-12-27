@@ -6,7 +6,7 @@
  * that card when they open a project a minute later. Everything positional is
  * a function of the step, and CSS transitions do the moving.
  */
-import { useT } from '../../kernel/i18n/i18n';
+import { useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { Conn, Frame, Key, MiniBox, MiniChip, MiniTask, Row, Stage } from './explain';
 import { Icon } from '../../kernel/design-system/ui/icon';
 
@@ -510,14 +510,25 @@ export function ChatDiagram() {
 
 /* ----------------------------------------------------------- automation */
 
-/** A template, a rule, and the task that comes out the other end. */
+/**
+ * A rule read from top to bottom, and what it does to a task beside it; then
+ * the same thing set off by a press. Both are suggestions the app really makes
+ * ("Review waiting", "Accept"), so the names on the picture are the names in
+ * the list.
+ */
 export function AutomationDiagram() {
   const t = useT();
+  const part = (at: number, step: number, label: TranslationKey, says: TranslationKey) => (
+    <div className="gx-part" data-on={step >= at ? 'true' : 'false'}>
+      <span className="gx-muted">{t(label)}</span>
+      <MiniChip tone={step === at ? 'accent' : undefined}>{t(says)}</MiniChip>
+    </div>
+  );
   return (
     <Stage
       label="guide.automation.label"
-      minHeight={276}
-      interval={3400}
+      minHeight={218}
+      interval={3800}
       captions={[
         'guide.automation.s0', 'guide.automation.s1', 'guide.automation.s2',
         'guide.automation.s3', 'guide.automation.s4',
@@ -525,44 +536,36 @@ export function AutomationDiagram() {
     >
       {(step) => (
         <div className="gx-scene gx-auto">
-          <Frame className="gx-tpl">
+          <Frame className="gx-rule-card">
             <Row className="gx-device-head">
-              <span>🔍</span>
-              <strong>{t('guide.autoScene.template')}</strong>
+              <Icon name="bolt" size={13} />
+              <strong>{t('rule.starter.review')}</strong>
             </Row>
-            <div className="gx-field small">{t('guide.autoScene.templateTitle')}</div>
-            <div className="gx-checks">
-              {[0, 1, 2].map((index) => (
-                <span className="gx-check" key={index}><i /> <span className="gx-line" style={{ width: `${68 - index * 12}%` }} /></span>
-              ))}
-            </div>
+            {part(0, step, 'rule.when', 'guide.autoScene.when')}
+            {part(1, step, 'rule.onlyIf', 'guide.autoScene.onlyIf')}
+            {part(2, step, 'rule.then', 'guide.autoScene.then')}
           </Frame>
 
           <div className="gx-auto-middle">
-            <Frame className="gx-rule" data-on={step >= 1 ? 'true' : 'false'}>
-              <Row className="gx-wrap">
-                <MiniChip tone="accent">{t('guide.autoScene.when')}</MiniChip>
-                <MiniChip>{t('guide.autoScene.review')}</MiniChip>
-              </Row>
-              <Row className="gx-wrap">
-                <MiniChip tone={step >= 3 ? 'ok' : undefined}>{t('auto.recipientLead')}</MiniChip>
-                <MiniChip tone={step >= 3 ? 'ok' : undefined}>{t('auto.recipientAssignees')}</MiniChip>
-              </Row>
-            </Frame>
             <Conn on={step >= 2} dir="right" tone={step >= 4 ? 'ok' : 'accent'} />
           </div>
 
           <div className="gx-auto-out">
-            <MiniTask id="WEB-1" title={t('guide.sample.task1')} dim>
-              <MiniChip tone={step >= 1 ? 'accent' : undefined}>{t('guide.autoScene.review')}</MiniChip>
+            <MiniTask id="WEB-1" title={t('guide.sample.task1')} accent={step < 3} dim={step >= 3}>
+              <MiniChip tone={step >= 1 ? 'warn' : undefined}>{t('priority.high')}</MiniChip>
             </MiniTask>
-            <Frame className="gx-made" data-on={step >= 2 ? 'true' : 'false'}>
-              <MiniTask id="WEB-7" title={t('guide.autoScene.made')} accent />
+            <Row className="gx-told" data-on={step >= 2 ? 'true' : 'false'}>
+              <Icon name="bell" size={12} />
+              <span className="min-w-0 flex-1 truncate">{t('guide.autoScene.message')}</span>
+              <MiniChip tone="ok">@lin</MiniChip>
+            </Row>
+            <Frame className="gx-made" data-on={step >= 3 ? 'true' : 'false'}>
+              <MiniTask id="WEB-2" title={t('guide.sample.task2')} accent={step === 3} />
               <Row className="gx-wrap">
-                <MiniChip tone="ok">@lin</MiniChip>
-                {step >= 4 && <MiniChip tone="ok">@ada</MiniChip>}
-                <span className="flex-1 min-w-0" />
-                <MiniChip>{t('relation.relates_to')}</MiniChip>
+                <span className={`gx-btn${step === 3 ? ' primary' : ''}`}>✅ {t('rule.starter.accept')}</span>
+                <span className="min-w-0 flex-1" />
+                <MiniChip>{t('group.unstarted')}</MiniChip>
+                <MiniChip tone="ok">@ada</MiniChip>
               </Row>
             </Frame>
             <Row className="gx-runlog" data-on={step >= 4 ? 'true' : 'false'}>

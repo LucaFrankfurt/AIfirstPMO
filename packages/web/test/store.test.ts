@@ -19,7 +19,7 @@ import { installBrowser } from './browser.ts';
 
 installBrowser();
 
-const { applyChanges, byId, forgetLocal, hydrate, list, listAll, listBy, patchLocal, query, reset, tables } = await import('../src/kernel/sync/store');
+const { afterwards, applyChanges, byId, forgetLocal, hydrate, list, listAll, listBy, patchLocal, query, reset, tables, together } = await import('../src/kernel/sync/store');
 
 /** A selector with a call counter on it, so "did it run again" is a number. */
 function counted<T>(select: () => T): (() => T) & { runs: number } {
@@ -223,5 +223,36 @@ describe('a lookup by an indexed field (WEB-12)', () => {
     patchLocal('label', 'l1', { name: 'bug' });
     query(select);
     assert.equal(select.runs, 2);
+  });
+});
+
+describe('several writes that are one act', () => {
+  it('can each be read at once, and what follows from them happens once', () => {
+    let said = 0;
+    const say = () => { said += 1; };
+    const answer = together(() => {
+      for (const id of ['t1', 't2']) {
+        patchLocal('task', id, { state_id: 's2' });
+        afterwards(say);
+        assert.equal(byId('task', id)?.state_id, 's2', 'written, not held back');
+      }
+      together(() => afterwards(say));
+      assert.equal(said, 0, 'an act inside another ends with the one around it');
+      return 'done';
+    });
+    assert.deepEqual([answer, said], ['done', 1]);
+    afterwards(say);
+    assert.equal(said, 2, 'outside of one it happens right away');
+  });
+
+  it('are over when one of them fails', () => {
+    let said = 0;
+    assert.throws(() => together(() => {
+      afterwards(() => { said += 1; });
+      throw new Error('no');
+    }));
+    assert.equal(said, 1);
+    afterwards(() => { said += 1; });
+    assert.equal(said, 2);
   });
 });

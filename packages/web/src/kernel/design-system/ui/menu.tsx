@@ -1,7 +1,7 @@
 import * as Primitive from '@radix-ui/react-dropdown-menu';
 import type { ComponentProps } from 'react';
 import { cn } from '../cn';
-import { floatingSurface } from './surface';
+import { floatingSurface, overMessages } from './surface';
 
 /**
  * A dropdown menu that behaves like one.
@@ -53,8 +53,8 @@ export function MenuContent({ className, sideOffset = 6, sheet, ...props }: Comp
           // drawers and `check:menus` holds every top level to fitting — so the
           // cap's job is to stop a menu running off a short window, not to
           // absorb a menu that is too long.
-          'menu z-50 min-w-[13rem] max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto',
-          floatingSurface, 'p-1 text-body',
+          'menu min-w-[13rem] max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto',
+          floatingSurface, overMessages, 'p-1 text-body',
           'data-[state=open]:animate-in data-[state=closed]:animate-out motion-reduce:animate-none',
           className,
         )}
@@ -152,9 +152,9 @@ export function MenuSubContent({ className, sideOffset = 4, onFocusOutside, ...p
          * started off the screen: an empty box with a search field across it.
          */
         className={cn(
-          'menu z-50 min-w-[13rem] max-h-[min(24rem,var(--radix-dropdown-menu-content-available-height))] overflow-y-auto',
+          'menu min-w-[13rem] max-h-[min(24rem,var(--radix-dropdown-menu-content-available-height))] overflow-y-auto',
           'max-w-[min(28rem,var(--radix-dropdown-menu-content-available-width))]',
-          floatingSurface, 'p-1 text-body',
+          floatingSurface, overMessages, 'p-1 text-body',
           'data-[state=open]:animate-in data-[state=closed]:animate-out motion-reduce:animate-none',
           className,
         )}

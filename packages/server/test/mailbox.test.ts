@@ -576,6 +576,30 @@ describe('over MCP', () => {
     assert.equal(get<any>(`SELECT project_id FROM tasks WHERE id = ?`, task.id).project_id, project.id);
   });
 
+  it('does the same from the button on a message: a link back, the files by name, and who is on it', async () => {
+    const path = (id: string) => `/api/workspaces/${workspaceId}/mail/${id}/task`;
+    const project = get<any>(`SELECT id FROM projects WHERE key = 'OPS'`);
+    const message = get<any>(`SELECT id FROM mail_messages WHERE body LIKE '%Rechnungsnummer%'`);
+    const { task } = await as(people.max, path(message.id), { project_id: project.id, title: 'Pay it', assignees: [people.lin.id, 'nobody'] });
+    assert.equal(task.title, 'Pay it');
+    assert.deepEqual(task.assignees, [people.lin.id], 'whoever cannot open the project is not put on it');
+    assert.equal(task.created_by, people.max.id);
+    assert.ok(task.description.includes(`](/mail?open=${message.id})`), task.description);
+    assert.match(task.description, /Rechnungsnummer 4711/);
+    for (const { filename } of all<any>(`SELECT filename FROM mail_attachments WHERE message_id = ?`, message.id)) {
+      assert.ok(task.description.includes(filename), `${filename} is not named`);
+    }
+
+    const untitled = await as(people.max, path(message.id), { project_id: project.id, title: ' ' });
+    assert.equal(untitled.task.title, 'Rechnung März 2024', 'nothing typed is the subject');
+
+    const wages = get<any>(`SELECT id FROM mail_messages WHERE mailbox_id = ? LIMIT 1`, boxes.admin);
+    assert.equal((await raw(people.max, path(wages.id), { project_id: project.id })).status, 404, 'a mail he may not read');
+    const secret = await as(people.ada, `/api/workspaces/${workspaceId}/projects`, { name: 'Secret', key: 'SEC', visibility: 'private' });
+    assert.equal((await raw(people.max, path(message.id), { project_id: secret.id })).status, 404, 'a project he may not see');
+    assert.equal(all(`SELECT 1 FROM tasks WHERE project_id = ?`, secret.id).length, 0);
+  });
+
   it('refuses everything when the workspace has mail switched off', async () => {
     await as(people.ada, `/api/workspaces/${workspaceId}`, { features: { mail: false } }, 'PATCH');
     // Not the rows with a screen hidden in front of them: the switch has to

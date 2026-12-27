@@ -14,10 +14,13 @@ import { useOpenTask } from '../../kernel/design-system/navigation';
 import { Avatar } from '../../kernel/design-system/ui/avatar';
 import { Button } from '../../kernel/design-system/ui/button';
 import { Icon, type IconName } from '../../kernel/design-system/ui/icon';
-import { useMe, usePeople } from '../../kernel/identity/session';
-import { useT } from '../../kernel/i18n/i18n';
+import { useToast } from '../../kernel/design-system/ui/toast';
+import { useMe, usePeople, useSession } from '../../kernel/identity/session';
+import { useI18n, useT } from '../../kernel/i18n/i18n';
 import { markNotificationRead } from '../../kernel/sync/mutations';
 import { byId, list, useQuery } from '../../kernel/sync/store';
+import { finishFrom, finishedColumnFor } from './finish';
+import { gate, gateSentence } from '../planning/needs';
 
 /** Everything addressed to this person and not put away, newest first. */
 export function useInbox(): Notification[] {
@@ -29,10 +32,13 @@ export function useInbox(): Notification[] {
   );
 }
 
-/** What stands where a face would, on a notification no person sent. */
+/** What stands where a face would, on a notification no person sent — a reminder, a rule, the reader's own assistant. */
 const KIND_ICON: Record<string, IconName> = {
   assigned: 'mywork', due_soon: 'clock', overdue: 'clock', page_changed: 'page', decision: 'vote', agenda: 'calendar',
   incident: 'incident', incident_major: 'alert', support: 'headset', intake: 'inbox', product: 'product',
+  rule: 'bolt', rule_problem: 'alert', finished: 'check', dropped: 'close', sent_back: 'undo', put_back: 'undo', unblocked: 'play', date_moved: 'gantt',
+  review_requested: 'eye', invite: 'users',
+  incident_over: 'check', support_task: 'headset', kpi_missed: 'target', budget_over: 'wallet',
 };
 
 /** The kinds that are somebody saying something, and so can be answered. */
@@ -62,6 +68,9 @@ function useFollow(): (notification: Notification, how?: { reply?: boolean }) =>
     // conversation is at the top.
     else if (notification.conversation_id) navigate(`/support/${notification.conversation_id}`);
     else if (notification.kind === 'support') navigate('/support');
+    // A rule stopped working: the rules, which say why. Or the project it
+    // waits to be let into, which the notice names itself.
+    else if (notification.kind === 'rule_problem') navigate(notification.link ?? '/settings?tab=automation');
     // Put on an incident, or a P1 opened: the incident itself. Read
     // defensively — older rows have no such field.
     else if (notification.incident_id) navigate(`/incidents/${notification.incident_id}`);
@@ -72,6 +81,9 @@ function useFollow(): (notification: Notification, how?: { reply?: boolean }) =>
         ? `/roadmap/${notification.product_id}`
         : `/products/${notification.product_id}?tab=roadmap`);
     }
+    // Something with no field of its own here — a KPI, a budget, a mail — says
+    // where it is itself.
+    else if (notification.link) navigate(notification.link);
     // A report from outside is about a project's queue rather than a row, so it
     // opens the tab that holds it.
     else if (notification.project_id) navigate(`/projects/${notification.project_id}?tab=intake`);
@@ -84,6 +96,40 @@ function useFollow(): (notification: Notification, how?: { reply?: boolean }) =>
  * well, and it carries the day as `2026-12-23`.
  */
 const withDays = (title: string): string => title.replace(/\b\d{4}-\d{2}-\d{2}\b/g, (day) => shortDate(day));
+
+/**
+ * "Finish task", on a notification about one that is still open.
+ *
+ * Quiet beside "Mark as read", because most of what lands here is read and put
+ * away. It names the column in the toast: a project can have more than one that
+ * counts as finished, and this picked one of them.
+ */
+function FinishTask({ notification }: { notification: Notification }) {
+  const { t, locale } = useI18n();
+  const toast = useToast();
+  const { session } = useSession();
+  // The role in the workspace the task is in — the inbox holds all of them.
+  const role = session?.workspaces.find((workspace) => workspace.id === notification.workspace_id)?.role;
+  const column = useQuery(() => finishedColumnFor(notification, role), [notification.id, notification.task_id, role]);
+  if (!column) return null;
+  return (
+    <Button
+      size="sm" variant="ghost"
+      onClick={() => {
+        const task = byId('task', notification.task_id);
+        if (!task) return;
+        // A column that insists on something is asked here as on the board, and
+        // the notice stays: the task is as open as it was.
+        const asked = gate([task], () => ({ state_id: column.id }));
+        if (asked.kept.length) { toast(gateSentence(asked, t, locale)); return; }
+        const undo = finishFrom(notification, task, column);
+        toast(t('inbox.finished', { task: task.identifier, state: column.name }), { label: t('action.undo'), run: undo });
+      }}
+    >
+      {t('inbox.finish')}
+    </Button>
+  );
+}
 
 export function InboxList({ items }: { items: Notification[] }) {
   useMinute(); // re-reads the ages below once a minute — `design-system/minute.ts`
@@ -108,18 +154,23 @@ export function InboxList({ items }: { items: Notification[] }) {
               <button type="button" className="inbox-open" onClick={() => follow(notification)}>
                 <span className="inbox-title">{withDays(notification.title)}</span>
                 <span className="inbox-when">{relativeTime(notification.created_at)}</span>
-                {notification.body && <span className="inbox-text">{excerpt(notification.body, 160)}</span>}
+                {notification.body && <span className="inbox-text">{excerpt(withDays(notification.body), 160)}</span>}
               </button>
               {!notification.read_at && (
-                <div className="mt-1.5 flex gap-1.5">
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
                   {ANSWERABLE.has(notification.kind) && (
                     <Button size="sm" onClick={() => follow(notification, { reply: true })}>
                       <Icon name="reply" size={13} /> {t('inbox.reply')}
                     </Button>
                   )}
-                  <Button size="sm" variant={ANSWERABLE.has(notification.kind) ? 'ghost' : 'secondary'} onClick={() => markNotificationRead(notification.id)}>
-                    <Icon name="check" size={13} /> {t('inbox.done')}
+                  <Button
+                    size="sm" variant={ANSWERABLE.has(notification.kind) ? 'ghost' : 'secondary'}
+                    title={t('inbox.markRead')} aria-label={t('inbox.markRead')}
+                    onClick={() => markNotificationRead(notification.id)}
+                  >
+                    <Icon name="check" size={13} /> {t('inbox.markReadShort')}
                   </Button>
+                  <FinishTask notification={notification} />
                 </div>
               )}
             </div>

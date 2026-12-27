@@ -22,17 +22,15 @@ import { Input, Label, Select, Textarea, checkRow } from '../../kernel/design-sy
 import { SectionHeading } from '../../kernel/design-system/ui/section';
 import { WidgetUsage } from './widget-usage';
 import { currentLocale, useT } from '../../kernel/i18n/i18n';
+import { useProjectPeople } from '../../kernel/identity/project-people';
 import { useFeature, useMembers, useRunsWorkspace } from '../../kernel/identity/session';
 import { api } from '../../kernel/sync/api';
 import { create, remove, update } from '../../kernel/sync/mutations';
-import { serverOrigin } from '../../kernel/sync/server';
+import { publicOrigin } from '../../kernel/sync/server';
 import { byId, list, useQuery } from '../../kernel/sync/store';
 
 const ASSISTANT_LABEL = { off: 'widgets.assistantOff', suggest: 'widgets.assistantSuggest', answer: 'widgets.assistantAnswer' } as const;
 const ASSISTANT_HINT = { off: 'widgets.assistantOffHint', suggest: 'widgets.assistantSuggestHint', answer: 'widgets.assistantAnswerHint' } as const;
-
-/** Where this instance answers, for the snippet: the packaged app knows it; a browser is on it. */
-const publicUrl = (): string => serverOrigin() || window.location.origin;
 
 const listOf = <T,>(value: unknown): T[] => (Array.isArray(value) ? value : []);
 
@@ -65,7 +63,7 @@ function WidgetCard({ widget, onEdit }: { widget: Widget; onEdit: () => void }) 
   const action = useAction();
   const { confirm, dialog } = useConfirm();
   const [secret, setSecret] = useState('');
-  const snippet = widgetSnippet(publicUrl(), widget.id, widget.identity, widget.color);
+  const snippet = widgetSnippet(publicOrigin(), widget.id, widget.identity, widget.color);
   const origins = listOf<string>(widget.origins);
 
   const copy = (text: string) => void navigator.clipboard.writeText(text).then(() => toast(t('widgets.copied')));
@@ -89,7 +87,7 @@ function WidgetCard({ widget, onEdit }: { widget: Widget; onEdit: () => void }) 
       <pre className="m-0 mb-2 whitespace-pre-wrap break-all rounded-sm bg-sunken p-3 mono font-mono text-label leading-[1.5]">{snippet}</pre>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" onClick={() => copy(snippet)}>{t('widgets.copySnippet')}</Button>
-        <Button size="sm" variant="ghost" onClick={() => window.open(`${publicUrl()}/w/${widget.id}`, '_blank', 'noopener')}>
+        <Button size="sm" variant="ghost" onClick={() => window.open(`${publicOrigin()}/w/${widget.id}`, '_blank', 'noopener')}>
           {t('widgets.preview')}
         </Button>
       </div>
@@ -138,6 +136,9 @@ function WidgetSheet({ widget, onClose }: { widget: Widget | null; onClose: () =
   const [hours, setHours] = useState(widget?.hours ?? '');
   const [showTeam, setShowTeam] = useState(!!Number(widget?.show_team ?? 0));
   const [agents, setAgents] = useState<string[]>(listOf<string>(widget?.agents));
+  // Whoever can open the project the chats land in, and whoever is chosen already.
+  const { people } = useProjectPeople(projectId);
+  const offeredAgents = members.filter((member) => people.includes(member) || agents.includes(member.id));
   const [enabled, setEnabled] = useState(widget ? !!widget.enabled : true);
   // Read defensively: a widget synced before these columns existed has none of them.
   const [replyTo, setReplyTo] = useState(widget?.reply_to ?? '');
@@ -256,7 +257,7 @@ function WidgetSheet({ widget, onClose }: { widget: Widget | null; onClose: () =
         <fieldset className="m-0 flex flex-col gap-1.5 border-0 p-0">
           <legend className="mb-1 text-body font-medium">{t('widgets.agents')}</legend>
           <span className="text-label text-muted">{t('widgets.agentsHint')}</span>
-          {members.map((member) => (
+          {offeredAgents.map((member) => (
             <label key={member.id} className={checkRow}>
               <input
                 type="checkbox"

@@ -67,6 +67,8 @@ export interface Destination {
 
 export const DESTINATIONS: readonly Destination[] = [
   { to: '/', icon: 'mywork', label: 'nav.myWork', area: 'today' },
+  // Beside one's own, because it is the same list with everybody in it.
+  { to: '/work', icon: 'list', label: 'nav.allWork', area: 'today' },
   { to: '/inbox', icon: 'inbox', label: 'nav.inbox', area: 'today' },
   // What each person put on it, in their order: the one screen that answers
   // "what needs me" across every area at once.

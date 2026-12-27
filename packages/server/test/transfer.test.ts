@@ -63,7 +63,7 @@ before(async () => {
   });
 
   const parent = await ok(`/api/workspaces/${workspaceId}/tasks`, {
-    project_id: projectId, title: 'Move house', state_id: states[0].id, labels: [labels[0].id], assignees: [graceId],
+    project_id: projectId, title: 'Move house', state_id: states[0].id, labels: [labels[0].id], assignees: [graceId], reviewer_id: graceId,
   });
   const child = await ok(`/api/workspaces/${workspaceId}/tasks`, {
     project_id: projectId, title: 'Book the van', parent_id: parent.id,
@@ -140,6 +140,9 @@ describe('conversations in a project document', () => {
 
 describe('importing it back', () => {
   it('makes a second, independent project with every reference rewritten', async () => {
+    const columns = await ok(`/api/workspaces/${workspaceId}/states?project_id=${projectId}`);
+    const arrivals = columns.find((state: any) => state.name === 'Todo').id;
+    await ok(`/api/projects/${projectId}`, { arrival_state_id: arrivals }, 'PATCH');
     const doc = await exportDoc();
     const result = await ok(`/api/workspaces/${workspaceId}/import/json`, { document: doc, name: 'Portable (copy)' });
     const id = result.project.id;
@@ -155,11 +158,15 @@ describe('importing it back', () => {
 
     const states = await ok(`/api/workspaces/${workspaceId}/states?project_id=${id}`);
     assert.ok(states.some((state: any) => state.id === parent.state_id), 'its state is one of this project’s');
+    const copied = await ok(`/api/projects/${id}`);
+    assert.equal(states.find((state: any) => state.id === copied.arrival_state_id)?.name, 'Todo', 'and the column for arrivals is, too');
+    assert.notEqual(copied.arrival_state_id, arrivals);
 
     const labels = await ok(`/api/workspaces/${workspaceId}/labels?project_id=${id}`);
     assert.ok(labels.some((label: any) => label.id === parent.labels[0]), 'and so is its label');
 
     assert.deepEqual(parent.assignees, [graceId], 'Grace is the same person here, matched by email');
+    assert.equal(parent.reviewer_id, graceId);
 
     const fields = await ok(`/api/workspaces/${workspaceId}/fields?project_id=${id}`);
     const values = await ok(`/api/workspaces/${workspaceId}/field-values?task_id=${parent.id}`);
@@ -195,6 +202,7 @@ describe('importing it back', () => {
     const tasks = await ok(`/api/workspaces/${workspaceId}/tasks?project_id=${result.project.id}`);
     const parent = tasks.find((task: any) => task.title === 'Move house');
     assert.deepEqual(parent.assignees, [], 'rather than assigning work to somebody who is not here');
+    assert.equal(parent.reviewer_id, null, 'nor asking them to look at it');
   });
 
   it('refuses a file that is not one of ours', async () => {

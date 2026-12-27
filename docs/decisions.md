@@ -34,6 +34,11 @@ a vote past its deadline reports as **expired** rather than as closed — which
 is a different sentence and worth keeping: nobody decided it was over, the
 clock did.
 
+One thing does look, and it decides nothing. The hourly sweep notices which
+votes have ended since it last ran (`decisions.standing`), so that a rule or a
+webhook waiting for *a vote is closed* hears of the ones nobody pressed Close
+on (`modules/decisions/standing.ts`). Whether a vote is taken never waits for it.
+
 Reopening a vote the clock closed clears the deadline. Otherwise it reopens for
 exactly as long as it takes to read the answer back.
 
@@ -91,7 +96,9 @@ person has them and is on "everything". A ballot is deliberately **not** in the 
 reaches somebody on "only what needs me": it goes to the whole workspace, which is the shape that
 makes people silence a phone. See [`notifications.md`](notifications.md).
 
-Nothing else notifies. Closing a ballot is silent, and so is a deadline passing — see below.
+Nothing else notifies. Closing a ballot is silent, and so is a deadline passing — see below. Whoever wants
+to be told makes a rule that waits for it, *A vote on a decision is closed*, or subscribes an outgoing
+webhook to `decision.closed`.
 
 ## The share is of the people, not of the ticks
 
@@ -165,8 +172,7 @@ facts, and an empty array says the first one.
   stand, because nothing here knows who was asked — a workspace is not an
   electorate. The turnout is reported and the reader decides.
 - **Not a reminder.** Opening a ballot notifies the workspace once. A deadline
-  approaching or passing sends nothing, for the reason nothing runs when it
-  passes at all.
+  approaching or passing tells nobody by itself; a rule can.
 - **Not a governance record.** Closing a vote records what people picked, not
   what was decided. Those differ often enough that conflating them would make
   the honest half untrustworthy; write the decision down on a page and link the

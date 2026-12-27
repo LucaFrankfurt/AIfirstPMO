@@ -12,13 +12,19 @@
  * imported twice into the same workspace and produce two independent projects
  * rather than one corrupted one.
  */
-import { COLLECTIONS, isPin, type EntityName } from '@kolibri/shared';
+import { createHash } from 'node:crypto';
+import {
+  COLLECTIONS, definitionOf, ENTITIES, isPin, labelApplies, maySetColumnRoles, nameKey, refsOf, remapFilters,
+  type EntityName, type Filters, type Label, type RefKind, type Remap, type RuleStep,
+} from '@kolibri/shared';
 import { all, get, run, tx, type Row } from '../../kernel/platform/db/index.ts';
 import { badRequest, forbidden, notFound } from '../../kernel/platform/http.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 import { createProject, serverClock } from '../../kernel/write-path/bootstrap.ts';
-import { canSeeProject, coversProjectSql, writeEntity } from '../../kernel/write-path/repo.ts';
+import { canSeeProject, coversProjectSql, isWorkspaceAdmin, pageIsVisible, writeEntity } from '../../kernel/write-path/repo.ts';
 import { activeKind as activeStorageKind } from '../../kernel/files/storage.ts';
+import { carryRules, type LeftOff } from '../../modules/automation/carry.ts';
+import { settleWork } from '../../modules/automation/clock.ts';
 
 export const FORMAT = 'kolibri.project/1';
 
@@ -49,8 +55,14 @@ export interface ProjectDoc {
    * exported before there were canvases has none and still imports.
    */
   artboards?: Record<string, unknown>[];
+  /** Its own, and — in a project on its own — the workspace's that its rules file. */
   templates: Record<string, unknown>[];
+  /** Rules and buttons. */
   automations: Record<string, unknown>[];
+  /** The saved views everybody here shares. Optional: a file from before they travelled has none. */
+  views?: Record<string, unknown>[];
+  /** What its rules call things that are not in the file, so an import can say what it misses. */
+  names?: Record<string, string>;
   time_entries: Record<string, unknown>[];
   /**
    * The plan as it was promised, which is the half of a Gantt chart that is
@@ -123,8 +135,37 @@ export function repin(raw: unknown, to: (id: unknown) => string | null | undefin
   return board ? { ...anchor, board } : null;
 }
 
+/** A rule without who wrote it and how it fared: those are this instance's. `saved_at` stays, as the version a private project let in. */
+export const cleanRule = (row: Row): Record<string, unknown> => {
+  const { created_by: _by, saved_by: _saved, saved_role: _role, failures: _failures, last_run_day: _day, ...rest } = clean(row);
+  return rest;
+};
+
+/**
+ * A template and a rule as one reader may take them along: not into which
+ * project one files that they cannot open. Nothing is lost by it: that project
+ * is not in the file, and a template that is read in files where it is then.
+ */
+const templateFor = (row: Row, readerId?: string): Record<string, unknown> =>
+  clean(readerId && !canSeeProject(readerId, row.target_project_id as string | null) ? { ...row, target_project_id: null } : row);
+function ruleFor(row: Row, readerId?: string): Record<string, unknown> {
+  const definition = definitionOf(row);
+  const closed = (step: RuleStep): boolean => step.do === 'file' && !!readerId && !canSeeProject(readerId, step.target);
+  if (!row.definition || !definition?.then.some(closed)) return cleanRule(row);
+  return cleanRule({ ...row, definition: JSON.stringify({ ...definition, then: definition.then.map((step) => (closed(step) ? { ...step, target: undefined } : step)) }) });
+}
+
 const live = (table: string, where: string, ...params: unknown[]): Row[] =>
-  all<Row>(`SELECT * FROM ${table} WHERE ${where} AND deleted_at IS NULL`, ...params);
+  all<Row>(`SELECT * FROM ${table} WHERE (${where}) AND deleted_at IS NULL`, ...params);
+
+/** Those of these that belong to the whole workspace. */
+const byIds = (table: string, ids: readonly string[]): Row[] =>
+  live(table, `project_id IS NULL AND id IN (SELECT value FROM json_each(?))`, JSON.stringify([...new Set(ids)]));
+
+export function filtersOf(raw: unknown): Filters {
+  if (raw && typeof raw === 'object') return raw as Filters;
+  try { return (JSON.parse(String(raw ?? '{}')) ?? {}) as Filters; } catch { return {}; }
+}
 
 /* ---------------------------------------------------------------- the blobs */
 
@@ -195,6 +236,28 @@ export function describeFiles(hashes: Iterable<string>): FileRef[] {
   return out;
 }
 
+/**
+ * What to call the things a rule names that are not in the file with it.
+ *
+ * Only what every member may read: a rule can move work into a private
+ * project, and the file is one somebody emails.
+ */
+export function namesBeside(rules: readonly Record<string, unknown>[], has: (kind: RefKind, id: string) => boolean): Record<string, string> {
+  const names: Record<string, string> = {};
+  for (const row of rules) {
+    const definition = definitionOf(row);
+    if (!definition) continue;
+    for (const { kind, id } of refsOf(definition)) {
+      if (kind === 'user' || names[id] || has(kind, id)) continue;
+      const found = get<Row>(`SELECT * FROM ${ENTITIES[kind].table} WHERE id = ?`, id);
+      const projectId = kind === 'project' ? id : (found?.project_id as string | null) ?? null;
+      const open = !projectId || !!get(`SELECT 1 FROM projects WHERE id = ? AND visibility = 'public'`, projectId);
+      if (found?.name && open) names[id] = String(found.name);
+    }
+  }
+  return names;
+}
+
 export interface ExportOptions {
   /**
    * Include the cycles and modules this project *shares* with others.
@@ -205,6 +268,12 @@ export interface ExportOptions {
    * at the top rather than copied into every project that runs them.
    */
   shared?: boolean;
+  /**
+   * Whoever asked for the file. A page somebody else keeps to themselves stays
+   * out of it, with its boards, its discussion and its files. Left out for the
+   * export of a whole workspace, which is its administrator's and holds it all.
+   */
+  readerId?: string;
 }
 
 export function exportProject(workspaceId: string, projectId: string, options: ExportOptions = {}): ProjectDoc {
@@ -219,6 +288,29 @@ export function exportProject(workspaceId: string, projectId: string, options: E
   // exporting it hands its contents to whoever opens the file.
   const channels = live('channels', 'project_id = ? AND is_private = 0', projectId);
   const workspace = get<Row>(`SELECT name FROM workspaces WHERE id = ?`, workspaceId);
+
+  const { readerId } = options;
+  const everyPage = live('pages', 'project_id = ?', projectId);
+  const pages = readerId ? everyPage.filter((page) => pageIsVisible(readerId, page)) : everyPage;
+  const kept = new Set(pages.map((page) => String(page.id)));
+  const closed = new Set(everyPage.map((page) => String(page.id)).filter((id) => !kept.has(id)));
+  const rules = live('automations', 'project_id = ?', projectId);
+  const refs = rules.flatMap((row) => { const definition = definitionOf(row); return definition ? refsOf(definition) : []; });
+  // Not somebody's own: the file goes to other people.
+  const views = shared ? live('views', 'project_id = ? AND shared = 1', projectId) : [];
+  const templates = [
+    ...live('templates', 'project_id = ?', projectId),
+    ...(shared ? byIds('templates', refs.filter((ref) => ref.kind === 'template').map((ref) => ref.id)) : []),
+  ];
+  /* The labels of the whole workspace that anything in here wears or names.
+     Without them a project whose labels were merged into the workspace's would
+     leave with none on its tasks. */
+  const worn = new Set([
+    ...[...tasks, ...pages, ...templates].flatMap((row) => list(row.labels)),
+    ...refs.filter((ref) => ref.kind === 'label').map((ref) => ref.id),
+    ...views.flatMap((view) => { const { label, not } = filtersOf(view.filters); return [...label ?? [], ...not?.label ?? []]; }),
+  ]);
+  const labels = [...live('labels', 'project_id = ?', projectId), ...(shared ? byIds('labels', [...worn]) : [])];
 
   const people = all<Row>(
     `SELECT u.id, u.name, u.email FROM users u
@@ -237,6 +329,9 @@ export function exportProject(workspaceId: string, projectId: string, options: E
      import as a paperclip onto a row that is not in the file — which is the
      thing the `attachments` docblock above says is worse than an honest
      omission. When those rows learn to travel, this clause follows them. */
+  const allComments = live('comments', 'task_id IN (SELECT id FROM tasks WHERE project_id = ?) OR page_id IN (SELECT id FROM pages WHERE project_id = ?)', projectId, projectId);
+  const comments = allComments.filter((comment) => !closed.has(String(comment.page_id)));
+  const closedTalk = new Set(allComments.filter((comment) => closed.has(String(comment.page_id))).map((comment) => String(comment.id)));
   const attachments = live(
     'attachments',
     `(task_id IN (SELECT id FROM tasks WHERE project_id = ?1)
@@ -248,7 +343,7 @@ export function exportProject(workspaceId: string, projectId: string, options: E
       OR (subject_kind = 'cycle' AND subject_id IN (SELECT id FROM cycles WHERE project_id = ?1))
       OR (subject_kind = 'module' AND subject_id IN (SELECT id FROM modules WHERE project_id = ?1)))`,
     projectId,
-  );
+  ).filter((file) => !closed.has(String(file.page_id)) && !closedTalk.has(String(file.comment_id)));
 
   const doc: ProjectDoc = {
     format: FORMAT,
@@ -256,7 +351,7 @@ export function exportProject(workspaceId: string, projectId: string, options: E
     source: { workspace: String(workspace?.name ?? '') },
     project: clean(project),
     states: live('states', 'project_id = ?', projectId).map(clean),
-    labels: live('labels', 'project_id = ?', projectId).map(clean),
+    labels: labels.map(clean),
     /* Its own fields, plus every shared one it asks (KOL-15) — or its tasks'
        answers to those would import pointing at nothing. Like a shared cycle,
        a shared field lands as the imported project's own: the other projects
@@ -307,11 +402,12 @@ export function exportProject(workspaceId: string, projectId: string, options: E
     relations: live('task_relations', 'task_id IN (SELECT id FROM tasks WHERE project_id = ?)', projectId)
       .filter((relation) => taskIds.has(String(relation.related_task_id)))
       .map(clean),
-    comments: live('comments', 'task_id IN (SELECT id FROM tasks WHERE project_id = ?) OR page_id IN (SELECT id FROM pages WHERE project_id = ?)', projectId, projectId).map(clean),
-    pages: live('pages', 'project_id = ?', projectId).map(clean),
-    artboards: live('artboards', 'page_id IN (SELECT id FROM pages WHERE project_id = ?)', projectId).map(clean),
-    templates: live('templates', 'project_id = ?', projectId).map(clean),
-    automations: live('automations', 'project_id = ?', projectId).map(clean),
+    comments: comments.map(clean),
+    pages: pages.map(clean),
+    artboards: live('artboards', 'page_id IN (SELECT id FROM pages WHERE project_id = ?)', projectId).filter((board) => kept.has(String(board.page_id))).map(clean),
+    templates: templates.map((row) => templateFor(row, readerId)),
+    automations: rules.map((row) => ruleFor(row, readerId)),
+    views: views.map(clean),
     time_entries: live('time_entries', 'project_id = ?', projectId).map(clean),
     baselines: live('baselines', 'project_id = ?', projectId).map(clean),
     channels: channels.map(clean),
@@ -322,6 +418,9 @@ export function exportProject(workspaceId: string, projectId: string, options: E
     members: live('project_members', 'project_id = ?', projectId).map(clean),
     people,
   };
+
+  const inside = new Set([projectId, ...[doc.states, doc.labels, doc.fields, doc.cycles, doc.modules, doc.templates].flat().map((row) => String(row.id))]);
+  doc.names = namesBeside(rules, (_, id) => inside.has(id));
 
   /* The blobs last, because the answer is "every file any of the above links
      to" and that is only knowable once the above exists. */
@@ -356,6 +455,11 @@ export interface ImportOptions {
    * everything in it is added — importing it twice adds it twice, and that is
    * the honest behaviour rather than a guess at which two titles are the same
    * task.
+   *
+   * What hangs off them is added where it is not there already, word for word
+   * and in the same place: reading a file a second time leaves one of each
+   * comment and one of each hour, and no page anybody has written here is
+   * taken for the one in the file.
    */
   intoProjectId?: string;
   /**
@@ -373,6 +477,12 @@ export interface ImportOptions {
    * file would create its own copy of the fortnight they all run.
    */
   seed?: Map<string, string>;
+  /**
+   * Leave the rules and saved views to the caller. The workspace importer
+   * reads them once every project is there: a rule may file into one that
+   * comes later in the file.
+   */
+  rulesLater?: boolean;
 }
 
 export interface ImportReport {
@@ -382,8 +492,12 @@ export interface ImportReport {
   unmatched: string[];
   /** Tasks that landed on one already in the project rather than adding one. */
   updated: number;
+  /** Tasks and pages that were left out, because the one the file means has gone to another project since. */
+  elsewhere: number;
   /** Files the document refers to whose bytes are nowhere on this instance. */
   missingFiles: string[];
+  /** Rules that arrived switched off, and what each one misses here. */
+  off: LeftOff[];
   /**
    * Document id → the id it was written under. The workspace importer needs
    * it to reconnect what spans two projects and so belongs in neither
@@ -420,7 +534,7 @@ export function importProject(workspaceId: string, actorId: string, doc: Project
   if (!doc.project || typeof doc.project !== 'object') throw badRequest('The file has no project in it');
   requireRows(doc, [
     'people', 'states', 'labels', 'fields', 'cycles', 'modules', 'tasks', 'pages', 'artboards', 'relations',
-    'field_values', 'comments', 'templates', 'automations', 'time_entries', 'channels', 'messages', 'baselines',
+    'field_values', 'comments', 'templates', 'automations', 'views', 'time_entries', 'channels', 'messages', 'baselines',
     'members', 'attachments', 'files',
   ]);
 
@@ -478,10 +592,16 @@ export function importProject(workspaceId: string, actorId: string, doc: Project
     // the map what the document's project id became.
     if (doc.project.id) map.set(String(doc.project.id), projectId);
     const to = (id: unknown): string | null => (id ? map.get(String(id)) ?? null : null);
+    /**
+     * The same for a task that is here already. What the file names and does
+     * not bring has nothing to say about it, and is not "none": a column that
+     * has gone since would leave the task on no board.
+     */
+    const kept = (id: unknown): string | null | undefined => (id === null ? null : to(id) ?? undefined);
+    const keptList = (raw: unknown, read: string[]): string[] | undefined => (read.length || !list(raw).length ? read : undefined);
 
     /** Write one row from the document under a fresh id. */
-    const write = (entity: EntityName, row: Record<string, unknown>, extra: Record<string, unknown>): string => {
-      const id = uid();
+    const write = (entity: EntityName, row: Record<string, unknown>, extra: Record<string, unknown>, id = uid()): string => {
       if (row.id) map.set(String(row.id), id);
       const { id: _drop, created_at_iso: _iso, ...rest } = row;
       const patch: Record<string, unknown> = { ...rest, ...extra, workspace_id: workspaceId, project_id: projectId };
@@ -493,65 +613,150 @@ export function importProject(workspaceId: string, actorId: string, doc: Project
       return id;
     };
 
+    /** The file's own id for a row, where this very project wrote the file. One another project of the workspace wrote is read to have its work here as well. */
+    const ownIds = (row: Record<string, unknown>): string[] => (merging && row.id && doc.project.id === projectId ? [String(row.id)] : []);
+    /** Whether a row the file means has been carried into another project of this workspace. It is that project's now, and this file is not about it. */
+    const wentAway = (table: 'tasks' | 'pages', ids: string[]): boolean =>
+      ids.some((id) => !!get(`SELECT 1 FROM ${table} WHERE id = ? AND workspace_id = ? AND project_id IS NOT ?`, id, workspaceId, projectId));
+
+    /** What a merge has found in one place, by its id and by what it says. Each is one row of the file's at most. */
+    const places = new Map<string, Map<string, string[]>>();
+    const taken = new Set<string>();
     /**
-     * The same, except that on a merge a row whose name is already in the
-     * project is *adopted* rather than duplicated.
+     * Write one unless the project has it already.
+     *
+     * `place` is the column that says where it hangs, `words` the ones that
+     * say what it is. A row that is still here under the file's own id is that
+     * row, whatever somebody has made of it since, and otherwise the one that
+     * says the same. One for one: two hours booked alike are two. The rest is
+     * added, so nothing in a file is passed over because something here only
+     * looks like it. A page this project wrote into the file, and that has gone
+     * to another one since, is that one's.
+     */
+    const elsewhere = new Set<string>();
+    const add = (entity: EntityName, row: Record<string, unknown>, extra: Record<string, unknown>, place: string, words: string[]): void => {
+      if (!merging) return void write(entity, row, extra);
+      const said = (from: Record<string, unknown>): string => JSON.stringify(words.map((column) => String(from[column] ?? '')));
+      const patch: Record<string, unknown> = { ...row, ...extra, project_id: projectId };
+      const { table } = ENTITIES[entity];
+      const key = `${table}.${place}.${String(patch[place])}`;
+      if (!places.has(key)) {
+        const found = new Map<string, string[]>();
+        for (const one of live(table, `${place} = ?`, patch[place])) {
+          // A page somebody keeps to themselves is not one the reader has.
+          if (entity === 'page' && !pageIsVisible(actorId, one)) continue;
+          for (const by of [String(one.id), said(one)]) found.set(by, [...found.get(by) ?? [], String(one.id)]);
+        }
+        places.set(key, found);
+      }
+      const there = places.get(key)!;
+      const match = [...there.get(String(row.id)) ?? [], ...there.get(said(patch)) ?? []].find((id) => !taken.has(id));
+      if (match) {
+        taken.add(match);
+        if (row.id) map.set(String(row.id), match);
+      } else if (entity === 'page' && wentAway('pages', ownIds(row))) {
+        elsewhere.add(String(row.id));
+      } else write(entity, row, extra);
+    };
+
+    /**
+     * And on a merge a row whose name is already in the project is *adopted*
+     * rather than duplicated.
      *
      * Adopted, not overwritten: somebody merging a file into a live project
      * wants its tasks, not its opinion about what colour "In Progress" is.
+     *
+     * What several projects share is in this one too, after its own: a second
+     * "Sprint 12" for this project alone would take its tasks out of the one
+     * everybody runs.
      */
-    const byName = (table: string): Map<string, string> =>
+    const byName = (table: string, shared: Row[] = []): Map<string, string> =>
       merging
-        ? new Map(live(table, 'project_id = ?', projectId).map((row) => [String(row.name ?? '').trim().toLowerCase(), String(row.id)]))
+        ? new Map([...shared, ...live(table, 'project_id = ?', projectId)].map((row) => [nameKey(row.name as string), String(row.id)]))
         : new Map();
+    const covering = (table: string, or = '0'): Row[] =>
+      live(table, `workspace_id = ? AND project_id IS NULL AND (${coversProjectSql(table)} OR ${or})`, workspaceId, projectId, projectId);
+    const holding = (column: string): string => `id IN (SELECT ${column} FROM tasks WHERE project_id = '${projectId}')`;
 
     const writeNamed = (entity: EntityName, existing: Map<string, string>, row: Record<string, unknown>, extra: Record<string, unknown>): string => {
-      const match = existing.get(String(row.name ?? '').trim().toLowerCase());
+      const match = existing.get(nameKey(String(row.name ?? '')));
       if (match) {
         if (row.id) map.set(String(row.id), match);
         return match;
       }
       const id = write(entity, row, extra);
-      existing.set(String(row.name ?? '').trim().toLowerCase(), id);
+      existing.set(nameKey(String(row.name ?? '')), id);
       return id;
     };
 
     /* ------------------------------------------------------------- rows */
 
+    // A column the file brings into somebody else's project comes without the
+    // roles it named and the things it asks for: who and what a column lets in
+    // is the lead's and the admins' to say, and these writes are the server's own, so nothing below asks. A
+    // project made here is the importer's.
+    const setsRoles = maySetColumnRoles((project.lead_id as string) ?? null, actorId, isWorkspaceAdmin(workspaceId, actorId));
     const states = byName('states');
-    for (const row of doc.states ?? []) writeNamed('state', states, row, {});
-    const labels = byName('labels');
+    for (const row of doc.states ?? []) writeNamed('state', states, row, setsRoles ? {} : { allowed_roles: [], needs: [] });
+    // The project's own before the workspace's, where both have the word — and
+    // the workspace's before a new one, merging or not: a "Bug" for this one
+    // project beside everybody's is what merging them was for.
+    const labels = new Map([
+      ...live('labels', 'workspace_id = ? AND project_id IS NULL', workspaceId).filter((label) => labelApplies(label as unknown as Label, 'task'))
+        .map((label) => [nameKey(String(label.name)), String(label.id)] as const),
+      ...byName('labels'),
+    ]);
     for (const row of doc.labels ?? []) writeNamed('label', labels, row, {});
     // `projects` cleared for the same reason the cycles' is, below.
-    const fields = byName('custom_fields');
+    const fields = byName('custom_fields', covering('custom_fields'));
     for (const row of doc.fields ?? []) writeNamed('field', fields, row, { projects: [] });
     // `projects` is cleared: a cycle arriving into one project is that
     // project's, and carrying a list of ids from another instance would name
     // projects that do not exist here. The workspace importer puts the shared
     // ones back afterwards, once every project in the file exists.
-    const cycles = byName('cycles');
+    const cycles = byName('cycles', covering('cycles', holding('cycle_id')));
     for (const row of doc.cycles ?? []) writeNamed('cycle', cycles, row, { projects: [] });
     // `projects` cleared for the same reason the cycles' is.
-    const modules = byName('modules');
+    const modules = byName('modules', covering('modules', holding('module_id')));
     for (const row of doc.modules ?? []) writeNamed('module', modules, row, { lead_id: who(row.lead_id), projects: [] });
 
     // Only on a fresh project. A merge that repointed the target's default
-    // state would change where every *future* task lands, which is not
-    // something importing a file should quietly decide.
-    if (!merging && doc.project.default_state_id) {
-      writeEntity('project', projectId, { default_state_id: to(doc.project.default_state_id) }, opts());
+    // state, or the column its arrivals go to, would change where every
+    // *future* task lands, which is not something importing a file should
+    // quietly decide.
+    if (!merging && (doc.project.default_state_id || doc.project.arrival_state_id || doc.project.rule_channels)) {
+      writeEntity('project', projectId, {
+        default_state_id: to(doc.project.default_state_id), arrival_state_id: to(doc.project.arrival_state_id),
+        rule_channels: doc.project.rule_channels ?? null,
+      }, opts());
     }
 
     /* -------------------------------------------------------------- tasks */
 
     /** On a merge: what the project already has, by the identifier it carries. */
-    const knownTasks = merging
-      ? new Map(
-        live('tasks', 'project_id = ?', projectId)
-          .filter((row) => row.identifier)
-          .map((row) => [String(row.identifier).toLowerCase(), String(row.id)]),
-      )
-      : new Map<string, string>();
+    const knownTasks = new Map((merging ? live('tasks', 'project_id = ?', projectId) : [])
+      .filter((row) => row.identifier)
+      .map((row) => [String(row.identifier).toLowerCase(), row]));
+    /**
+     * The id a task of the file has in this project.
+     *
+     * Made out of the two, so that reading the file again finds the task the
+     * first reading made. The identifier cannot say so: a project gives its
+     * own numbers, in its own order, and where one was missing in the file
+     * every task after it is called what the one before it was.
+     */
+    const idHere = (row: Record<string, unknown>): string => {
+      const hex = createHash('sha256').update(`${projectId}\n${String(row.id)}`).digest('hex');
+      return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20, 32)].join('-');
+    };
+    const there = (id: unknown): Row | undefined => (merging && id ? live('tasks', 'id = ? AND project_id = ?', String(id), projectId)[0] : undefined);
+    const known = (row: Record<string, unknown>): Row | undefined => {
+      const same = there(row.id) ?? there(row.id && idHere(row));
+      if (same || !row.identifier) return same;
+      const called = knownTasks.get(String(row.identifier).toLowerCase());
+      // A key and a number are said by any two projects. With another title it is another task, and is not written over.
+      return called && !taken.has(String(called.id)) && nameKey(String(called.title ?? '')) === nameKey(String(row.title ?? '')) ? called : undefined;
+    };
     let updated = 0;
 
     // Parents before children, so a sub-task's new parent id already exists.
@@ -563,6 +768,8 @@ export function importProject(workspaceId: string, actorId: string, doc: Project
         module_id: to(row.module_id),
         labels: list(row.labels).map(to).filter(Boolean),
         assignees: whoList(row.assignees),
+        // A document from before tasks had one says nothing about it, rather than "nobody".
+        reviewer_id: row.reviewer_id === undefined ? undefined : who(row.reviewer_id),
         subscribers: whoList(row.subscribers),
         created_by: who(row.created_by) ?? actorId,
         // The meeting a task came out of is not in a project document, so the
@@ -570,29 +777,61 @@ export function importProject(workspaceId: string, actorId: string, doc: Project
         // another workspace, and every meeting there would then list a task
         // from here. Left as it was on a merge, absent on a new row.
         agenda_item_id: undefined,
+        // Named after the round before it once every task has its new id, below.
+        recurred_from: undefined,
         // The identifier is this project's to allocate; the number comes with it.
         number: undefined,
         identifier: undefined,
       };
-      const match = row.identifier ? knownTasks.get(String(row.identifier).toLowerCase()) : undefined;
+      const match = known(row);
       if (match) {
+        taken.add(String(match.id));
         // An update, so the row keeps its identifier, its number and its place
         // in whatever cycle the team has since put it in unless the file says
-        // otherwise. Only what the document actually carries is written.
-        const { id: _drop, created_at_iso: _iso, number: _n, identifier: _i, ...rest } = row;
-        const merged: Record<string, unknown> = { ...rest, ...patch };
+        // otherwise. Only what the document actually carries is written — and
+        // where the task is, is not in there: the project and the workspace
+        // the file names are the ones it was written in.
+        const { id: _drop, created_at_iso: _iso, workspace_id: _ws, project_id: _p, ...rest } = row;
+        const merged: Record<string, unknown> = {
+          ...rest, ...patch,
+          state_id: to(row.state_id) ?? undefined,
+          parent_id: kept(row.parent_id), cycle_id: kept(row.cycle_id), module_id: kept(row.module_id),
+          assignees: keptList(row.assignees, patch.assignees as string[]),
+          reviewer_id: row.reviewer_id === null ? null : who(row.reviewer_id) ?? undefined,
+          subscribers: keptList(row.subscribers, patch.subscribers as string[]),
+          // Who wrote it down here, and since when it lies where it lies, is
+          // not the file's to say.
+          created_by: undefined, rule_id: undefined, state_since: undefined, touched_at: undefined,
+        };
+        // When it was finished goes with the column it is finished in.
+        if (!merged.state_id || merged.state_id === match.state_id) delete merged.completed_at;
         for (const [key, value] of Object.entries(merged)) if (value === undefined) delete merged[key];
-        writeEntity('task', match, merged, opts());
-        map.set(String(row.id), match);
+        writeEntity('task', String(match.id), merged, opts());
+        map.set(String(row.id), String(match.id));
         updated++;
         continue;
       }
-      const id = write('task', row, patch);
-      if (row.identifier) knownTasks.set(String(row.identifier).toLowerCase(), id);
+      // What was said about it and booked on it is left out with it, below.
+      if (merging && wentAway('tasks', [...(row.id ? [idHere(row)] : []), ...ownIds(row)])) {
+        elsewhere.add(String(row.id));
+        continue;
+      }
+      // One that was deleted here comes back as itself.
+      const id = write('task', row, patch, row.id ? idHere(row) : undefined);
+      if (row.identifier) knownTasks.set(String(row.identifier).toLowerCase(), { id, title: row.title });
+    }
+    // A finished task that repeats and has no next one is given one within the
+    // hour, so the next one that came along has to say that it is the next one.
+    for (const row of doc.tasks ?? []) {
+      const task = to(row.id);
+      const round = to(row.recurred_from);
+      if (task && round) writeEntity('task', task, { recurred_from: round }, opts());
     }
 
+    /** Pages that were here already. They stay as somebody has left them. */
+    const pagesHere = new Set(merging ? live('pages', 'project_id = ?', projectId).map((row) => String(row.id)) : []);
     for (const row of inTreeOrder(doc.pages ?? [])) {
-      write('page', row, {
+      add('page', row, {
         parent_id: to(row.parent_id),
         created_by: who(row.created_by) ?? actorId,
         watchers: whoList(row.watchers),
@@ -607,14 +846,14 @@ export function importProject(workspaceId: string, actorId: string, doc: Project
         // carried, so the id would name another page's history.
         settled_version_id: null,
         settled_drift: 0,
-      });
+      }, 'project_id', ['title', 'content']);
     }
     // A successor may come later in the tree than the page it replaced, so the
     // pointer is written once every page has its new id.
     for (const row of doc.pages ?? []) {
       const page = to(row.id);
       const successor = to(row.superseded_by);
-      if (page && successor) writeEntity('page', page, { superseded_by: successor }, opts());
+      if (page && successor && !pagesHere.has(page)) writeEntity('page', page, { superseded_by: successor }, opts());
     }
 
     // After the pages they stand on, and before the comments that may be
@@ -622,22 +861,25 @@ export function importProject(workspaceId: string, actorId: string, doc: Project
     for (const row of doc.artboards ?? []) {
       const page = to(row.page_id);
       if (!page) continue;
-      write('artboard', row, { page_id: page, created_by: who(row.created_by) ?? actorId });
+      add('artboard', row, { page_id: page, created_by: who(row.created_by) ?? actorId }, 'page_id', ['title', 'content']);
     }
 
     for (const row of doc.relations ?? []) {
       const from = to(row.task_id);
       const target_ = to(row.related_task_id);
       if (!from || !target_) continue;
-      write('relation', row, { task_id: from, related_task_id: target_ });
+      add('relation', row, { task_id: from, related_task_id: target_ }, 'task_id', ['related_task_id', 'kind']);
     }
 
+    const asksForPeople = new Set((doc.fields ?? []).filter((field) => field.kind === 'person').map((field) => String(field.id)));
     for (const row of doc.field_values ?? []) {
       const task = to(row.task_id);
       const field = to(row.field_id);
-      if (!task || !field) continue;
+      // An answer that is a person is matched as an assignee is.
+      const value = row.value && asksForPeople.has(String(row.field_id)) ? who(row.value) : row.value;
+      if (!task || !field || (row.value && !value)) continue;
       writeEntity('fieldValue', `${task}.${field}`, {
-        workspace_id: workspaceId, project_id: projectId, task_id: task, field_id: field, value: row.value,
+        workspace_id: workspaceId, project_id: projectId, task_id: task, field_id: field, value,
       }, opts());
       bump('field-values');
     }
@@ -646,7 +888,7 @@ export function importProject(workspaceId: string, actorId: string, doc: Project
       const task = to(row.task_id);
       const page = to(row.page_id);
       if (!task && !page) continue;
-      write('comment', row, {
+      add('comment', row, {
         task_id: task,
         page_id: page,
         parent_id: to(row.parent_id),
@@ -656,27 +898,25 @@ export function importProject(workspaceId: string, actorId: string, doc: Project
         // Who reacted is a set of ids from another instance; the emoji survive,
         // the attribution does not.
         reactions: {},
-      });
+      }, task ? 'task_id' : 'page_id', ['body', 'parent_id']);
     }
 
+    // On a merge the template that is there by that name is the one meant, as
+    // for a state: reading a project's own export again is not a second copy.
+    const templates = byName('templates', live('templates', 'workspace_id = ? AND project_id IS NULL', workspaceId));
     for (const row of doc.templates ?? []) {
-      write('template', row, {
+      writeNamed('template', templates, row, {
         assignees: whoList(row.assignees),
         labels: list(row.labels).map(to).filter(Boolean),
         target_project_id: to(row.target_project_id),
-      });
-    }
-    for (const row of doc.automations ?? []) {
-      write('automation', row, {
-        trigger_state_id: to(row.trigger_state_id),
-        template_id: to(row.template_id),
-        recipients: remapRecipients(row.recipients, who),
+        created_by: actorId,
       });
     }
     for (const row of doc.time_entries ?? []) {
       const user = who(row.user_id);
+      if (elsewhere.has(String(row.task_id))) continue;
       if (!user) continue; // time belonging to nobody here is not time this instance can report on
-      write('timeEntry', row, { task_id: to(row.task_id), user_id: user });
+      add('timeEntry', row, { task_id: to(row.task_id), user_id: user }, 'project_id', ['task_id', 'user_id', 'spent_on', 'minutes', 'note']);
     }
 
     // Conversations, and what was said in them. Only open channels are ever in
@@ -684,6 +924,16 @@ export function importProject(workspaceId: string, actorId: string, doc: Project
     // well: a member list from another instance names people who may not exist
     // here, and guessing would be inventing a room's guest list.
     for (const row of doc.channels ?? []) {
+      // The one by that name that holds some of what was said in it. By the
+      // name alone, another team's old conversation would be read out in the
+      // room this one is talking in.
+      const lines = (doc.messages ?? []).filter((message) => message.channel_id === row.id).map((message) => String(message.body ?? ''));
+      const same = !merging ? undefined : live('channels', `project_id = ? AND kind = 'channel' AND is_private = 0 AND name = ?`, projectId, String(row.name ?? ''))
+        .find((one) => one.id === row.id || !lines.length || live('messages', 'channel_id = ? AND body IN (SELECT value FROM json_each(?))', one.id, JSON.stringify(lines)).length > 0);
+      if (same) {
+        map.set(String(row.id), String(same.id));
+        continue;
+      }
       write('channel', row, {
         kind: 'channel',
         is_private: 0,
@@ -695,20 +945,20 @@ export function importProject(workspaceId: string, actorId: string, doc: Project
     for (const row of doc.messages ?? []) {
       const channel = to(row.channel_id);
       if (!channel) continue;
-      write('message', row, {
+      add('message', row, {
         channel_id: channel,
         reply_to: to(row.reply_to),
         // The importer, as for comments; who reacted does not survive either.
         author_id: actorId,
         reactions: {},
-      });
+      }, 'channel_id', ['body', 'reply_to']);
     }
 
     /* The plan as promised. Its `entries` are keyed by task id, so the keys
        are rewritten the way every other reference is; an entry for a task not
        in the file is dropped rather than left pointing at nothing. */
     for (const row of doc.baselines ?? []) {
-      write('baseline', row, { entries: remapKeys(row.entries, to) });
+      add('baseline', row, { entries: remapKeys(row.entries, to) }, 'project_id', ['name', 'taken_at']);
     }
 
     /* -------------------------------------------------------- who is on it */
@@ -722,6 +972,32 @@ export function importProject(workspaceId: string, actorId: string, doc: Project
       if (get(`SELECT id FROM project_members WHERE project_id = ? AND user_id = ?`, projectId, user)) continue;
       write('projectMember', row, { user_id: user });
     }
+
+    /* ----------------------------------------------- the rules and views */
+
+    // Once everything one can name is here, and whoever is on a private
+    // project is on it.
+    let off: LeftOff[] = [];
+    if (!options.rulesLater) {
+      const remap = remapOf(to, who);
+      const views = byName('views');
+      for (const row of doc.views ?? []) {
+        writeNamed('view', views, row, {
+          team_id: to(row.team_id), owner_id: who(row.owner_id) ?? actorId, filters: remapFilters(filtersOf(row.filters), remap).value,
+        });
+      }
+      if (!merging && to(doc.project.default_view_id)) {
+        writeEntity('project', projectId, { default_view_id: to(doc.project.default_view_id) }, opts());
+      }
+      const carried = carryRules(doc.automations ?? [], {
+        workspaceId, userId: actorId, projectId, remap, nameOf: calledIn(doc), skipSame: merging,
+      });
+      if (carried.count) bump('automations', carried.count);
+      ({ off } = carried);
+    }
+    // Old work arriving. The rules that were here before it are asked now, so
+    // that none of them announces it an hour later as work that is late.
+    settleWork(projectId, { tasks: (doc.tasks ?? []).flatMap((row) => to(row.id) ?? []) });
 
     /* ---------------------------------------------------------- the files */
 
@@ -743,14 +1019,14 @@ export function importProject(workspaceId: string, actorId: string, doc: Project
       // survive is left out rather than written as a paperclip onto a 404.
       const [hash] = hashesIn(row.url);
       if (!hash || missingFiles.includes(hash)) continue;
-      write('attachment', row, {
+      add('attachment', row, {
         task_id: task, page_id: page, comment_id: comment,
         subject_kind: subject ? row.subject_kind : null, subject_id: subject ?? null,
         uploaded_by: who(row.uploaded_by) ?? actorId,
         // A thumbnail whose bytes did not come is dropped on its own; the
         // attachment is still there and still opens.
         thumb_url: hashesIn(row.thumb_url).every((one) => !missingFiles.includes(one)) ? row.thumb_url : null,
-      });
+      }, task ? 'task_id' : page ? 'page_id' : comment ? 'comment_id' : 'subject_id', ['url', 'name']);
     }
 
     return {
@@ -758,7 +1034,9 @@ export function importProject(workspaceId: string, actorId: string, doc: Project
       counts,
       unmatched,
       updated,
+      elsewhere: elsewhere.size,
       missingFiles: describeMissing(doc, missingFiles),
+      off,
       map,
     };
   });
@@ -841,22 +1119,20 @@ const list = (raw: unknown): string[] => {
   }
 };
 
-/** A rule's recipients keep their *kind*; only the ids in them are rewritten. */
-function remapRecipients(raw: unknown, who: (id: unknown) => string | null): unknown[] {
-  let parsed: unknown = raw;
-  if (typeof raw === 'string') {
-    try { parsed = JSON.parse(raw); } catch { return []; }
-  }
-  if (!Array.isArray(parsed)) return [];
-  return parsed
-    .map((entry) => {
-      const recipient = entry as { kind?: string; ref?: string };
-      if (recipient?.kind !== 'user') return recipient;
-      const match = who(recipient.ref);
-      return match ? { ...recipient, ref: match } : null;
-    })
-    .filter(Boolean) as unknown[];
-}
+/**
+ * What an id in the file means here: the row it was written as, or the person
+ * it was matched to. Anything else has no counterpart, even an id that happens
+ * to name something here — a file is never trusted with one.
+ */
+export const remapOf = (to: (id: unknown) => string | null, who: (id: unknown) => string | null): Remap =>
+  (kind, id) => (kind === 'user' ? who(id) : to(id));
+
+/** What the file says something outside it is called. */
+export const calledIn = (doc: { people?: { id: string; name: string; email: string }[]; names?: Record<string, string> }) =>
+  (kind: RefKind, id: string): string | undefined => {
+    const name = kind === 'user' ? doc.people?.find((person) => person.id === id)?.name : doc.names?.[id];
+    return typeof name === 'string' ? name.slice(0, 120) : undefined;
+  };
 
 /** A `{ id: value }` map whose *keys* are ids, rewritten to the new ones. */
 function remapKeys(raw: unknown, to: (id: unknown) => string | null): Record<string, unknown> {

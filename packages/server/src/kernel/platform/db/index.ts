@@ -52,11 +52,39 @@ for (const [table, column, definition] of [
   ['automations', 'action_kind', `TEXT NOT NULL DEFAULT 'file_template'`],
   ['automations', 'action_patch', `TEXT NOT NULL DEFAULT '{}'`],
   ['automations', 'last_run_day', 'TEXT'],
+  ['automations', 'definition', 'TEXT'],
+  ['automations', 'created_by', 'TEXT'],
+  ['automations', 'saved_by', 'TEXT'],
+  ['automations', 'saved_at', 'INTEGER'],
+  ['automations', 'saved_role', 'TEXT'],
+  ['automations', 'failures', 'INTEGER NOT NULL DEFAULT 0'],
+  ['automations', 'paused_reason', 'TEXT'],
+  ['automation_runs', 'project_id', 'TEXT'],
+  ['automation_runs', 'page_id', 'TEXT'],
+  ['automation_runs', 'chain_id', 'TEXT'],
+  ['automation_runs', 'detail', 'TEXT'],
+  ['templates', 'as_subtasks', 'INTEGER NOT NULL DEFAULT 1'],
+  ['templates', 'created_by', 'TEXT'],
+  ['tasks', 'reviewer_id', 'TEXT'],
+  ['tasks', 'state_since', 'INTEGER'],
+  ['tasks', 'touched_at', 'INTEGER'],
+  ['tasks', 'rule_id', 'TEXT'],
+  ['projects', 'arrival_state_id', 'TEXT'],
+  ['projects', 'rule_channels', 'TEXT'],
+  ['projects', 'rules_let_in', `TEXT NOT NULL DEFAULT '[]'`],
+  ['comments', 'rule_name', 'TEXT'],
+  ['notifications', 'channels', 'TEXT'],
+  ['users', 'rule_prefs', `TEXT NOT NULL DEFAULT 'project'`],
   ['pages', 'labels', `TEXT NOT NULL DEFAULT '[]'`],
   ['pages', 'watchers', `TEXT NOT NULL DEFAULT '[]'`],
   ['pages', 'is_template', 'INTEGER NOT NULL DEFAULT 0'],
   ['pages', 'format', `TEXT NOT NULL DEFAULT 'markdown'`],
   ['activities', 'secret_id', 'TEXT'],
+  ['activities', 'via', 'TEXT'],
+  ['activities', 'cause_id', 'TEXT'],
+  ['activities', 'cause_name', 'TEXT'],
+  ['activities', 'was_since', 'INTEGER'],
+  ['activities', 'was_touched', 'INTEGER'],
   ['secrets', 'environment_id', 'TEXT'],
   ['projects', 'parent_id', 'TEXT'],
   ['states', 'wip_limit', 'INTEGER NOT NULL DEFAULT 0'],
@@ -65,6 +93,14 @@ for (const [table, column, definition] of [
   ['webhooks', 'direction', `TEXT NOT NULL DEFAULT 'out'`],
   ['webhooks', 'format', `TEXT NOT NULL DEFAULT 'kolibri'`],
   ['webhooks', 'created_by', 'TEXT'],
+  ['webhooks', 'last_received_at', 'INTEGER'],
+  ['webhooks', 'last_result', 'TEXT'],
+  ['webhook_deliveries', 'subject', 'TEXT'],
+  ['webhook_deliveries', 'about', 'TEXT'],
+  ['webhook_deliveries', 'chain_id', 'TEXT'],
+  // No key on any hook before it, and a device whose row lacks the header reads that as none.
+  ['webhooks', 'auth_header', 'TEXT'],
+  ['webhooks', 'auth_value', 'TEXT'],
   ['projects', 'default_view_id', 'TEXT'],
   ['notifications', 'project_id', 'TEXT'],
   ['task_relations', 'lag', 'INTEGER NOT NULL DEFAULT 0'],
@@ -199,6 +235,8 @@ for (const [table, column, definition] of [
   ['conversation_messages', 'sources', `TEXT NOT NULL DEFAULT '[]'`],
   // How often a meeting comes round; null, as every meeting before it was, is once.
   ['meetings', 'repeats', 'TEXT'],
+  // The membership that took the place of another one for the same person.
+  ['purges', 'replaced_by', 'TEXT'],
   // A page written for people outside the workspace. Nothing is marked on the
   // way in: a page a widget already reads stops being read until somebody says
   // it is fit for a visitor, which is the question the mark exists to ask.
@@ -320,6 +358,29 @@ for (const [table, column, definition] of [
   ['widgets', 'questions', `TEXT NOT NULL DEFAULT '[]'`],
   ['widgets', 'show_team', 'INTEGER NOT NULL DEFAULT 0'],
   ['widgets', 'hours', 'TEXT'],
+  // Where a notification leads when no column above names the thing it is about.
+  ['notifications', 'link', 'TEXT'],
+  // Whether a KPI was behind and a budget over when last looked at. Null on
+  // every one before it, which the first sweep fills in without a word: an
+  // upgrade is not the day every miss of the last two years happened.
+  ['kpis', 'standing', 'TEXT'],
+  ['budgets', 'standing', 'TEXT'],
+  // The language of the form, and what the reporter was written back.
+  ['intakes', 'locale', 'TEXT'],
+  ['intakes', 'answers', `TEXT NOT NULL DEFAULT '[]'`],
+  // What a column asks of a task before it comes in. Nothing, on every column
+  // before it, and read defensively on the device: columns have synced.
+  ['states', 'needs', `TEXT NOT NULL DEFAULT '[]'`],
+  ['states', 'needs_mode', `TEXT NOT NULL DEFAULT 'warn'`],
+  // From when on a mail in each folder is news. Null on every mailbox before
+  // it, which the next poll fills in.
+  ['mailboxes', 'folders_since', 'TEXT'],
+  // When the owner last heard that it is behind, or over. Null is "not lately".
+  ['kpis', 'standing_told_at', 'INTEGER'],
+  ['budgets', 'standing_told_at', 'INTEGER'],
+  // Whether a ballot was open when last looked at. Null on every one before it,
+  // which the first sweep fills in without a word, as with `kpis.standing`.
+  ['decisions', 'standing', 'TEXT'],
 ] as const) {
   const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
   if (!columns.some((c) => c.name === column)) {
@@ -357,38 +418,14 @@ db.exec(`CREATE INDEX IF NOT EXISTS activities_product ON activities (product_id
 db.exec(`CREATE INDEX IF NOT EXISTS tasks_agenda_item ON tasks (agenda_item_id)`);
 // And again: the hourly sweep asks every finished repeating task for its next occurrence by this column.
 db.exec(`CREATE INDEX IF NOT EXISTS tasks_recurred_from ON tasks (recurred_from)`);
+// Which rules have already acted in a chain, asked for each call that continues one.
+db.exec(`CREATE INDEX IF NOT EXISTS automation_runs_chain ON automation_runs (chain_id)`);
 // An index written before `search_refs` existed: map its rows once.
 db.exec(`
   INSERT OR IGNORE INTO search_refs (kind, ref_id, doc)
   SELECT kind, ref_id, rowid FROM search_index
    WHERE NOT EXISTS (SELECT 1 FROM search_refs) AND EXISTS (SELECT 1 FROM search_index)`);
 
-/*
- * `attachments.checksum`, filled in for the rows that pre-date it being used.
- *
- * The column has existed since the table was written and nothing ever wrote
- * it. `canSeeFile` now joins on it to decide who may fetch a blob, so an
- * instance whose attachments all carry `NULL` would answer that question with
- * "nobody has attached this" for every file it already holds — which is the
- * old, open behaviour, silently.
- *
- * `url` is the source because on every row this can apply to it was written by
- * `storeFile` as `/files/<hash>/<name>`, and the sixty-four hex characters
- * between the two slashes *are* the checksum. The pattern is deliberately
- * exact: a row whose URL is anything else — a hand-written one, an import —
- * keeps `NULL` and grants nothing, which is the safe direction to be wrong in.
- *
- * `substr` rather than a regex because SQLite has no regex; the `GLOB` fixes
- * the shape and the length fixes the rest.
- */
-db.exec(`
-  UPDATE attachments
-     SET checksum = substr(url, 8, 64)
-   WHERE checksum IS NULL
-     AND url GLOB '/files/[0-9a-f]*'
-     AND substr(url, 72, 1) = '/'
-     AND substr(url, 8, 64) GLOB '[0-9a-f][0-9a-f]*'
-     AND length(replace(substr(url, 8, 64), '/', '')) = 64`);
 db.exec(`CREATE INDEX IF NOT EXISTS attachments_checksum ON attachments (checksum)`);
 
 /**
@@ -493,10 +530,49 @@ if (rebuilt) {
   // Dropping a table takes its indexes with it. The schema is `IF NOT EXISTS`
   // throughout, so running it again puts those back and changes nothing else.
   db.exec(readFileSync(join(here, 'schema.sql'), 'utf8'));
-  // And a conversation written before any of this belongs outside a workspace
-  // now, along with what was said in it — otherwise the same instance would
-  // hold two kinds of direct message and only the new ones would work.
+}
+
+/**
+ * What rows written by an older version are missing, beyond a column.
+ *
+ * A function rather than statements that run once here, because a restore puts
+ * rows from an older version into a process that has long since started: it asks
+ * for this again. Idempotent, and nothing on a database that has had it.
+ *
+ * `attachments.checksum`, for the rows that pre-date it being used. The column
+ * has existed since the table was written and nothing ever wrote it.
+ * `canSeeFile` now joins on it to decide who may fetch a blob, so an
+ * instance whose attachments all carry `NULL` would answer that question with
+ * "nobody has attached this" for every file it already holds — which is the
+ * old, open behaviour, silently.
+ *
+ * `url` is the source because on every row this can apply to it was written by
+ * `storeFile` as `/files/<hash>/<name>`, and the sixty-four hex characters
+ * between the two slashes *are* the checksum. The pattern is deliberately
+ * exact: a row whose URL is anything else — a hand-written one, an import —
+ * keeps `NULL` and grants nothing, which is the safe direction to be wrong in.
+ *
+ * `substr` rather than a regex because SQLite has no regex; the `GLOB` fixes
+ * the shape and the length fixes the rest.
+ *
+ * And a conversation written before a direct one belonged to nobody's workspace
+ * belongs outside one now, along with what was said in it — otherwise the same
+ * instance would hold two kinds of direct message and only the new ones would
+ * work.
+ *
+ * And a project used to take the list of its people to the trash with it, which
+ * left a private one to nobody who could put it back. They are on it again.
+ * Whoever was taken out by hand since has a line in `closed_to` that says so.
+ */
+export function settleOldRows(): void {
   db.exec(`
+    UPDATE attachments
+       SET checksum = substr(url, 8, 64)
+     WHERE checksum IS NULL
+       AND url GLOB '/files/[0-9a-f]*'
+       AND substr(url, 72, 1) = '/'
+       AND substr(url, 8, 64) GLOB '[0-9a-f][0-9a-f]*'
+       AND length(replace(substr(url, 8, 64), '/', '')) = 64;
     UPDATE channels SET workspace_id = NULL WHERE kind = 'direct' AND workspace_id IS NOT NULL;
     UPDATE messages SET workspace_id = NULL
      WHERE workspace_id IS NOT NULL
@@ -504,8 +580,13 @@ if (rebuilt) {
     UPDATE channel_reads SET workspace_id = NULL
      WHERE workspace_id IS NOT NULL
        AND channel_id IN (SELECT id FROM channels WHERE kind = 'direct');
+    UPDATE project_members SET deleted_at = NULL
+     WHERE deleted_at >= (SELECT p.deleted_at FROM projects p WHERE p.id = project_members.project_id)
+       AND NOT EXISTS (SELECT 1 FROM closed_to c
+                        WHERE c.entity = 'project' AND c.row_id = project_members.project_id AND c.user_id = project_members.user_id);
   `);
 }
+settleOldRows();
 
 /**
  * Work item types, removed.
@@ -610,6 +691,14 @@ const args = (params: unknown[]): SqlValue[] => params.map(coerce);
 export const all = <T = Row>(sql: string, ...params: unknown[]): T[] =>
   prepare(sql).all(...args(params)) as T[];
 
+/**
+ * The rows one at a time, for a caller that decides in JavaScript when it has
+ * enough: `all` would build every row first. Statements are shared by their
+ * SQL, so the same query may not be started again before this one is finished.
+ */
+export const each = <T = Row>(sql: string, ...params: unknown[]): Iterable<T> =>
+  prepare(sql).iterate(...args(params)) as Iterable<T>;
+
 export const get = <T = Row>(sql: string, ...params: unknown[]): T | undefined =>
   prepare(sql).get(...args(params)) as T | undefined;
 
@@ -625,21 +714,112 @@ export const pluck = <T = unknown>(sql: string, ...params: unknown[]): T | undef
   return row ? (Object.values(row)[0] as T) : undefined;
 };
 
-/** Runs `fn` in a transaction; nested calls join the outer transaction. */
 let depth = 0;
+let points = 0;
+/** What the open transaction will do once it can no longer be taken back. */
+let due: (() => void)[] = [];
+/** What it will look at once, when everything is written, by what it is about. */
+let closing = new Map<string, () => void>();
+
+/**
+ * Do this once the transaction has committed — or now, when none is open.
+ *
+ * For whatever leaves the process: a push, a webhook, a live nudge. The list
+ * belongs to the transaction rather than to whoever wrote the row, because the
+ * two disagreed: an effect fired at the end of one write while an outer
+ * transaction was still open, and a later failure rolled back a row somebody's
+ * phone had already rung for. The live stream was the quieter half of it — a
+ * write that rolled back had published its sequence number, and a stream that
+ * has seen 318 drops every nudge until the counter gets there again.
+ */
+export function afterCommit(fn: () => void): void {
+  if (depth === 0) fn();
+  else due.push(fn);
+}
+
+/**
+ * Do this at the end of the transaction, still inside it, and once for each `key`
+ * — or now, when none is open.
+ *
+ * For a question about many rows that every one of them raises: whether a budget
+ * is over its limit is read off all its invoices, and a thousand invoices in one
+ * transaction are one question and not a thousand. The last to ask is the one
+ * who is answered; `yields` leaves the place to whoever asked before. One that
+ * fails is taken back alone and logged, and what was written stands.
+ */
+export function beforeCommit(key: string, fn: () => void, yields = false): void {
+  if (depth === 0) fn();
+  else if (!yields || !closing.has(key)) closing.set(key, fn);
+}
+
+function lookOnce(): void {
+  // Until there is none: what one of them writes may raise the next question.
+  while (closing.size) {
+    const looks = [...closing.values()];
+    closing = new Map();
+    for (const look of looks) {
+      try { savepoint(look); } catch (error) { console.error('[before commit]', error); }
+    }
+  }
+}
+
+/** Runs `fn` in a transaction; nested calls join the outer transaction. */
 export function tx<T>(fn: () => T): T {
   if (depth > 0) return fn();
   depth++;
+  due = [];
+  closing = new Map();
+  let result: T;
   db.exec('BEGIN IMMEDIATE');
   try {
-    const result = fn();
+    result = fn();
+    lookOnce();
     db.exec('COMMIT');
-    return result;
   } catch (err) {
+    due = [];
     try { db.exec('ROLLBACK'); } catch { /* already rolled back */ }
     throw err;
   } finally {
     depth--;
+  }
+  // Outside the transaction, in the order they were asked for. One that fails
+  // is logged and stepped over: the write is done and says so, and there is
+  // nothing left to refuse.
+  const effects = due;
+  due = [];
+  for (const effect of effects) {
+    try { effect(); } catch (error) { console.error('[after commit]', error); }
+  }
+  return result;
+}
+
+/**
+ * A part of a transaction that may fail alone.
+ *
+ * Nested `tx` joins the outer transaction, so a throw anywhere inside takes
+ * the whole of it back — right for "every task or none", and wrong for a rule
+ * somebody else wrote, whose failure used to refuse the card a person was
+ * moving. What this rolls back is its own rows and its own queued effects; the
+ * rest of the transaction never knows.
+ */
+export function savepoint<T>(fn: () => T): T {
+  if (depth === 0) return tx(fn);
+  const name = `part_${++points}`;
+  const held = due.length;
+  const asked = new Map(closing);
+  db.exec(`SAVEPOINT ${name}`);
+  try {
+    const result = fn();
+    db.exec(`RELEASE ${name}`);
+    return result;
+  } catch (err) {
+    db.exec(`ROLLBACK TO ${name}`);
+    db.exec(`RELEASE ${name}`);
+    due.length = held;
+    closing = asked;
+    throw err;
+  } finally {
+    points--;
   }
 }
 
@@ -651,6 +831,13 @@ export function nextSeq(): number {
   run(`INSERT INTO counters (name, value) VALUES ('seq', 1)
        ON CONFLICT (name) DO UPDATE SET value = value + 1`);
   return Number(pluck<number>(`SELECT value FROM counters WHERE name = 'seq'`) ?? 1);
+}
+
+/** That many of them in a row, for rows that are moved together. Answers with the first. */
+export function nextSeqs(count: number): number {
+  const first = nextSeq();
+  run(`UPDATE counters SET value = value + ? WHERE name = 'seq'`, count - 1);
+  return first;
 }
 
 export const currentSeq = (): number => Number(pluck<number>(`SELECT value FROM counters WHERE name = 'seq'`) ?? 0);

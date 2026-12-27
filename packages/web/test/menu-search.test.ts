@@ -12,7 +12,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { parseTerms } from '@kolibri/shared';
-import { isGroup, menuMatches, menuSize, type Entry, type SearchableItem } from '../src/kernel/design-system/menu-search.ts';
+import { exactFirst, isGroup, menuMatches, menuSize, standingOn, stepFrom, type Entry, type SearchableItem } from '../src/kernel/design-system/menu-search.ts';
 
 const row = (id: string, label: string, hint?: string): SearchableItem => ({ id, label, hint });
 
@@ -59,6 +59,14 @@ describe('what a query leaves', () => {
     assert.deepEqual(ids(find('arch')), ['archive']);
   });
 
+  it('leaves the row that is always there, last, also out of a drawer', () => {
+    const more: SearchableItem = { id: 'invite', label: 'Invite somebody…', always: true };
+    const people: Entry<SearchableItem>[] = [row('ada', 'Ada'), { id: 'team', label: 'Team', items: [row('lin', 'Lin'), more] }];
+    assert.deepEqual(ids(menuMatches(people, parseTerms('lin'))), ['lin', 'invite']);
+    assert.deepEqual(ids(menuMatches(people, parseTerms('grace'))), ['invite'], 'which is when it is needed');
+    assert.deepEqual(exactFirst(menuMatches(people, parseTerms('invite')), 'invite').map((one) => one.id), ['invite']);
+  });
+
   /**
    * Eight projects each seeded a label called "Bug". The name alone names
    * nothing, so the drawer's own word is searched too — which is what makes
@@ -95,5 +103,64 @@ describe('what a query leaves', () => {
     }];
     assert.deepEqual(menuMatches(people, parseTerms('jorg')).map((one) => one.id), ['u1']);
     assert.deepEqual(menuMatches(people, parseTerms('muller jorg')).map((one) => one.id), ['u1']);
+  });
+});
+
+/**
+ * The row the keyboard is on, above which the filter box keeps the focus.
+ *
+ * Typing a name and pressing Enter did nothing in every picker with a box, and
+ * the arrows never left it. The keys themselves are walked in a browser
+ * (`scripts/menus.mjs`, `scripts/smoke.mjs`); these are the two sums behind them.
+ */
+describe('the row Enter would choose', () => {
+  const PEOPLE = ['ada', 'grace', 'margaret'];
+
+  it('is none in a menu nobody has touched', () => {
+    assert.equal(standingOn(PEOPLE, null, false), -1);
+  });
+
+  it('is the first match as soon as something is typed', () => {
+    assert.equal(standingOn(PEOPLE, null, true), 0);
+    assert.equal(standingOn([], null, true), -1, 'and none when nothing matches');
+  });
+
+  it('is the one somebody moved to, and stays with its name when the list changes', () => {
+    assert.equal(standingOn(PEOPLE, 'grace', true), 1);
+    assert.equal(standingOn(['ada', 'alan', 'grace'], 'grace', false), 2);
+  });
+
+  it('falls back when that row is gone', () => {
+    assert.equal(standingOn(PEOPLE, 'alan', true), 0);
+    assert.equal(standingOn(PEOPLE, 'alan', false), -1);
+  });
+});
+
+describe('the order of what a query leaves', () => {
+  const ordered = (query: string, ...labels: string[]) => ids(exactFirst(labels.map((label) => row(label, label)), query));
+
+  /** Typing a task's whole name and pressing Enter must not link another one. */
+  it('puts the row that is exactly what was typed first', () => {
+    assert.deepEqual(ordered('WEB-2', 'WEB-21 Stale label', 'WEB-20 Labels', 'WEB-2 Pricing page'),
+      ['WEB-2 Pricing page', 'WEB-21 Stale label', 'WEB-20 Labels']);
+    assert.deepEqual(ordered('jorg', 'Jörgensen', 'Jörg Müller'), ['Jörg Müller', 'Jörgensen']);
+  });
+
+  it('leaves the rest, and an untouched list, in the order they had', () => {
+    assert.deepEqual(ordered('web', 'Website', 'Webhooks', 'The web'), ['Website', 'Webhooks', 'The web']);
+    assert.deepEqual(ordered(' ', 'b', 'a'), ['b', 'a']);
+  });
+});
+
+describe('an arrow key', () => {
+  it('goes from the box into the rows and back', () => {
+    assert.equal(stepFrom(-1, 1, 3), 0);
+    assert.equal(stepFrom(0, -1, 3), -1);
+    assert.equal(stepFrom(-1, -1, 3), -1, 'there is nothing above the box');
+  });
+
+  it('stops at the last row, and has nowhere to go in an empty list', () => {
+    assert.equal(stepFrom(2, 1, 3), 2);
+    assert.equal(stepFrom(-1, 1, 0), -1);
   });
 });

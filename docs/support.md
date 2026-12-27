@@ -201,6 +201,12 @@ for further lines within five minutes. A conversation is only given to somebody 
 project. It counts as urgent for Telegram and Web Push, and not for the email digest. Pressing the
 notification — in the app, on Telegram, in a push or a digest — opens the conversation it is about.
 
+**The end of the task comes back to the chat.** When the task made from a conversation is finished or
+cancelled, whoever looks after the chat is asked whether to tell them — the assignee, otherwise
+whoever answered in it, otherwise the widget's agents. The conversation says so above the box until
+somebody has written, with a sentence to start from. Nothing goes to the visitor by itself: done on
+the board is often not done for them yet.
+
 **When nobody answers live, email does — both ways.** An answer the visitor has not read within five
 minutes is emailed to the address they have, through the ordinary mail queue — a member's, or the
 model's (`onAnswered`, since the model's line is a system write and reaches no write listener). The

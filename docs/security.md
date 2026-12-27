@@ -29,9 +29,15 @@ Three questions, asked in this order, in `lib/auth.ts` and `lib/repo.ts`:
 2. **Is this person a member of this workspace, at this role?** `requireWorkspace(ctx, id, role)`.
    Membership is checked before visibility, which sounds obvious and was the first review's finding:
    a "public" project is public *to that workspace*, and `canSeeProject` used to answer the
-   visibility question without asking the membership one.
+   visibility question without asking the membership one. A *private* project is its own people's and
+   nobody else's: an administrator of the workspace who is not in it cannot open it, and nobody can
+   let themselves in. Whoever is in it may invite and take out others, except a guest, who changes
+   nothing anywhere. `modules/planning/rules/people.ts` keeps it from ending up with nobody: the last
+   one who can invite stays, the lead stays until somebody else leads, and closing an open project
+   puts in whoever closed it, and its lead. Taking that last person out of the *workspace* is not
+   stopped: nobody can open the project then, and only an export of the whole workspace still has it.
 3. **Does the token carry the scope?** API and MCP tokens are `read` or `read,write`. A read-only
-   token is refused by every write path, including all 99 writing MCP tools.
+   token is refused by every write path, including all 102 writing MCP tools.
 4. **Does the row answer for itself?** Most do not — they follow their project, and that is the
    whole of it. Two do: a **secret**, and a **page**, which can be `access: 'private'` inside a
    project everybody can see. `pageIsVisible` in `lib/repo.ts` asks both halves, and it is one
@@ -76,6 +82,60 @@ in itself, but because a shared page renders its children, and without the check
 account and a page id could publish their own text on a stranger's public share link, under the
 stranger's workspace name.
 
+And only rows its writer may read. What a row points at is changed by it: a sub-task keeps its parent out
+of a column, a link moves the dates at its other end, a field is asked on every task of its project, an
+hour or an invoice is added up where it is filed. So `guardReferences` asks who may see the row for every
+column that names one, and for each entry of a list of them (`projects`, `allocations`, an incident's
+`tasks` and `pages`), and answers 404 as for one that does not exist. Five things are let through. What
+the row named before the write stays editable by somebody who cannot see it. A task somebody has made in
+the last ten minutes may still be given its parts and links after a rule has taken it elsewhere. A point
+carried into the next meeting names the projects the one it goes on from names, which every member reads
+there already. What is left of a button pressed without a connection still names the task it was pressed on,
+which a rule may have taken elsewhere by then, for the ten minutes such a press may take. And a row out
+of a device's queue is written without what it names in passing, a parent or a sprint, where that has gone
+out of its writer's reach meanwhile; it is refused where that is what it is about. The other row hears of it as little as it would of a refusal. See [`sync.md`](sync.md#failure-handling).
+`labels` are not asked: a label changes nothing but the row that wears it. A link
+between two tasks can have its kind or its lag changed only by somebody who can open both.
+
+**The address of an outgoing webhook is the administrators'.** For Slack, Discord and n8n it is the
+whole credential, so owners and admins are sent it and everybody else is sent where it leads:
+`https://hooks.slack.com/…`. The registry says so (`addressForAdmins`) and `serializeFor` applies it,
+which is the function the pull, the REST list and the REST row all answer through; a delivery error
+that quotes the address is shortened with it. No project export contains hooks. When somebody becomes
+an admin, or stops being one, the workspace's hooks are sent out again (`webhooks/resend.ts`), so the
+device ends up holding what its owner may read. What the server cannot do is take back an address a
+person already knows: when an admin leaves, renew it at the service it belongs to. The address of an
+*incoming* hook, and the secret an outgoing one signs with, are renewed here, on the hook's card; the
+old one stops with that request.
+
+**A key for the receiver is written and never read back.** A hook can carry one header of its own for
+an API that asks for it. The value is sealed (`webhooks/key.ts`), it is not on the sync stream or in any
+answer, and a receiver's reply that repeats it is shown without it. It is removed when the hook's address
+changes to another host, so nobody who may edit the address can send the key to themselves.
+
+**What another system sends is somebody else's data.** An incoming hook lists the calls of the last fourteen
+days and keeps the body of the newest alone, at most 64 KB and no longer than that. Both are for administrators who
+can also see the project the hook belongs to, and a task or a rule of a private project they are not in
+is left out of the list by name. A rule reads a call by dotted paths and nothing in it is ever evaluated.
+
+**A rule has the rights of whoever saved it last.** An automation rule goes on acting when nobody is
+looking, so what it may do is settled when it is saved and asked of that person: every project, column and
+template it names (`guardDefinition`), with a project they cannot open answered like one that does not
+exist. Who happens to set it off later adds nothing and takes nothing away. A colleague who changes a rule
+takes it over with their own rights, and cannot save it with a step in it they could not have written. A
+rule for every project runs in the projects open to the whole workspace; a private one lets a rule in by
+name, for the version somebody in it has read. What sets a rule off is ranked as well: something a stranger
+can cause, a public form, a mail, a pull request somebody only opened, can have a task filed and a member
+told, and never changes a task that is there. An assistant can write a rule and not switch it on. See
+[`automation.md`](automation.md).
+
+**A permission is only worth who may change it.** A column can name the roles that may move work into
+it, and that list is the project lead's and the admins' to change — set, clear, or bring along on a new
+column — in the write path, so at every door. Leading a project therefore carries a right, and
+`lead_id` follows: the current lead or an admin hands it over, and a project with no lead, or whose
+lead has left the workspace or is a guest, is anybody's to take. `maySetColumnRoles` and `mayNameLead` in
+`shared/modules/planning/schedule.ts` are the rule for the server and for the settings screen.
+
 ## What reaches the outside
 
 Two features hand this server a URL that somebody else chose: an **outgoing webhook**, whose address
@@ -86,8 +146,9 @@ beside it, the database on the private network, the metadata service on `169.254
 `adapters/webhooks/outbound.ts` is the only way out:
 
 - scheme restricted to `http`/`https`; a URL with credentials in it is refused;
-- the name is resolved **before** the connection and *every* address it answers with is checked;
-- the socket is then **pinned** to the address that passed. Without pinning a name can answer
+- the name is resolved **before** the connection and *every* address it answers with is checked. A
+  name that does not resolve is a bad moment and tried again; a forbidden address is refused for good;
+- the socket is then **pinned** to the addresses that passed. Without pinning a name can answer
   publicly for the check and privately a moment later for the connection, and the check was theatre;
 - redirects are followed by hand, three at most, re-checked at each hop and **without the original
   headers**, so a public URL that `302`s to the metadata service does not carry the signature or
@@ -103,8 +164,17 @@ connects to the address that passed, and every refusal reads the same — a name
 resolve and one that resolves somewhere private get one sentence — so the screen maps nothing.
 `mail-parsing.test.ts` asks loopback, `localhost`, `::1` and the metadata service.
 
-`KOLIBRI_ALLOW_PRIVATE_WEBHOOKS=1` turns the check off, for the instance that genuinely posts to
-`http://n8n:5678` on its own docker network or reads mail from a server on it. Off by default.
+`KOLIBRI_ALLOW_PRIVATE_WEBHOOKS=1` turns off the check for private addresses, for the instance that
+genuinely posts to `http://n8n:5678` on its own docker network or reads mail from a server on it. The
+scheme, the credentials, the redirects and the pinning stay as they are. Off by default.
+
+**A chat message quotes people.** A hook that posts to Slack or Discord carries a comment's words and
+the title of a report a stranger typed into a public form, so nothing in it may address the channel:
+Slack's control characters are escaped, `@channel` and its relatives are broken up, and Discord is told
+to ring nobody.
+
+**The delivery log names tasks**, and running a workspace is not being in every project of it. An admin
+sees that a call went out and how it ended; what it was about only when they could open it.
 
 **A model.** Three features send a workspace's own words to whichever provider the operator
 configured, and all three are gated twice — a model on the server *and* *AI assistance* switched on
@@ -140,6 +210,14 @@ is on the shared page or a page the share brings. Its pictures are inlined by th
 pictures attached to the board's own page: naming another page's file in a board leaves it a broken
 image rather than publishing it. `test/board-shares.test.ts` asks each of these, and fails on each
 with its check taken out.
+
+**A saved view, outside the app.** A public link to a view and a view's calendar feed are read as
+somebody: the link's maker, the feed token's holder. `tasksMatching` takes that reader as a required
+argument and looks only into the projects they may open *now*, so a link made by somebody who has
+since left a project no longer shows it. What the view holds is decided by the function the task
+list filters with (`viewFilter`), one task at a time; the SQL in front of it only narrows. A link
+whose view has been deleted answers *gone* rather than falling back to the project.
+`test/viewquery.test.ts` compares the two over several hundred generated filters.
 
 ## What comes back in
 
@@ -204,8 +282,8 @@ uploaded SVG downloads from the bucket exactly as it downloads from disk.
 ## Rate limits
 
 On the routes where guessing is the attack: signing in, registering, looking up an invite code,
-opening a share link, posting to an intake form, opening or writing in a support widget, dynamic client registration, the calendar feed, the
-inbound webhook, the bounce endpoint, and the two places a session is asked to re-confirm its
+opening a share link, posting to an intake form, opening or writing in a support widget, dynamic client registration, the calendar feed, an
+incoming webhook's address that nobody issued, the bounce endpoint, and the two places a session is asked to re-confirm its
 password. Token buckets in memory; a refusal costs a token too, so hammering after a `429` does not
 reset the clock.
 
@@ -217,6 +295,12 @@ Because `KOLIBRI_TRUST_PROXY` is on by default, the socket address is charged as
 wider bucket, so an instance published without a proxy cannot have a client invent a fresh allowance
 per request. That wider bucket carries every setting of the one it stands behind, including whether
 refusals deepen.
+
+**A service with the right webhook address is paced, not kept out.** It has a bucket per hook — 120 posts
+at once, then two a second — and a refusal does not deepen it: an alert storm that waits as told gets
+through. The strict limit is for tokens nobody issued, per address, and the two do not share: a guesser
+cannot use up what a real hook may have. What makes guessing hopeless is the token, 24 random bytes; the
+limit keeps the attempt from being noise.
 
 **Changing a password and turning two-factor off** are limited per account. Both re-ask for the
 current password, which is the point of them — and that check is a guessing surface the sign-in

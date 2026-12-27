@@ -72,6 +72,10 @@ export function DialogContent({
           className,
         )}
         onOpenAutoFocus={holdFocus}
+        // The line that says what just happened stands over the dialog, not
+        // behind it. Pressing its Undo is not a press on the page: it used to
+        // close the task somebody was putting back the way it was.
+        onInteractOutside={(event) => { if ((event.target as Element | null)?.closest?.('.toast')) event.preventDefault(); }}
         {...props}
       >
         {children}

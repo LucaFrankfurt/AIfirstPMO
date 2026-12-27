@@ -1,7 +1,7 @@
 /** What the lists of work and the calendar do with a day. */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { monthSpan, shiftDay, weeksOf } from '../src/kernel/design-system/format.ts';
+import { monthSpan, opensOn, shiftDay, today, weeksOf } from '../src/kernel/design-system/format.ts';
 
 describe('a day, shifted', () => {
   it('walks forward without leaving the calendar', () => {
@@ -34,6 +34,13 @@ describe('a month, drawn as weeks', () => {
         assert.ok(week.some((day) => day.startsWith(name)), `${name}: the week of ${week[0]} is another month's`);
       }
     }
+  });
+
+  it('opens on today where nothing is picked, however a form says so', () => {
+    for (const none of ['', null, undefined]) {
+      assert.ok(weeksOf(opensOn(none)).flat().includes(today()), `a field whose value is ${JSON.stringify(none)}`);
+    }
+    assert.equal(opensOn('2026-12-24'), '2026-12-24');
   });
 
   it('holds every day once, across a change of clocks too', () => {

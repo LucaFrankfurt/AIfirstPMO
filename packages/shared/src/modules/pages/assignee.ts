@@ -49,12 +49,16 @@ export function handlesIn(text: string): string[] {
 }
 
 /**
- * The text with its markers taken out.
+ * The text with a space for each of its markers.
  *
  * What a mention is looked for in, on the server: `{@richard}` contains
  * `@richard`, and without this every assignment would also arrive as a
  * mention — and to whoever `findMentions` thinks `richard` is, which on a
  * workspace with two of them is not necessarily the person the line was given
  * to.
+ *
+ * A space, so that what stood on either side does not grow together: a mail
+ * that says `@{@x}lin` has no handle in it when it is quoted (`quoting`), and
+ * must not have one when it is read.
  */
-export const withoutAssignees = (text: string): string => String(text ?? '').replace(ASSIGNEE, '');
+export const withoutAssignees = (text: string): string => String(text ?? '').replace(ASSIGNEE, ' ');

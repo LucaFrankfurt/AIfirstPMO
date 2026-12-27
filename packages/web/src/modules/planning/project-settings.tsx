@@ -1,16 +1,20 @@
 /** A project's settings tab: everything the create form sets, and the rest. */
 import { useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { DEFAULT_WORKING_DAYS, orderKey, STATE_GROUPS } from '@kolibri/shared';
+import { DEFAULT_WORKING_DAYS, labelApplies, mayNameLead, maySetColumnRoles, orderKey, sameName, STATE_GROUPS } from '@kolibri/shared';
 import type { MarkdownEditor } from '../pages/Markdown';
 import { Icon } from '../../kernel/design-system/ui/icon';
 import { useConfirm } from '../../kernel/design-system/ui/sheet';
-import { byOrder, create, remove, update } from '../../kernel/sync/mutations';
+import { useToast } from '../../kernel/design-system/ui/toast';
+import { byOrder, create, defaultStateId, remove, update } from '../../kernel/sync/mutations';
+import { ColumnNeeds } from './column-needs';
 import { byId, list, useQuery, useRow } from '../../kernel/sync/store';
-import { useCanWrite, useMembers } from '../../kernel/identity/session';
+import { useCanWrite, useMe, useMembers, useRunsWorkspace } from '../../kernel/identity/session';
 import { groupKey, roleKey, useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { CopyProjectSheet } from './copy-project';
 import { useDeleteState } from './delete-state';
+import { useConfirmUsed } from '../../kernel/design-system/ui/used-by';
+import { NewColumn } from './new-column';
 import { Button, buttonVariants } from '../../kernel/design-system/ui/button';
 import { cn } from '../../kernel/design-system/cn';
 import { Input, Select, checkRow, formField, formRow } from '../../kernel/design-system/ui/field';
@@ -20,6 +24,8 @@ import { chipDot, chipVariants } from '../../kernel/design-system/ui/chip';
 import { Attachments } from '../../kernel/files/Attachments';
 import { pageBody } from '../../kernel/design-system/ui/page';
 import { DateField } from '../../kernel/design-system/ui/date-field';
+import { PersonSelect } from '../../kernel/identity/project-people';
+import { ProjectPeople, useClose } from './people';
 
 /** Monday first, because a working week starts on one. `day` is getUTCDay. */
 const WEEKDAYS: { day: number; key: TranslationKey }[] = [
@@ -52,6 +58,8 @@ export interface SettingsSlots {
   time: ReactNode;
   /** Importing into and exporting the project, from the transfer adapter. */
   transfer: ReactNode;
+  /** Its rules and buttons, and where their messages go, from `automation`. */
+  rules: ReactNode;
 }
 
 export function ProjectSettings({ projectId, slots }: { projectId: string; slots: SettingsSlots }) {
@@ -60,15 +68,27 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
   const navigate = useNavigate();
   const members = useMembers();
   const { confirm, dialog } = useConfirm();
+  const toast = useToast();
   const deleteState = useDeleteState();
   const canWrite = useCanWrite();
+  const me = useMe();
+  const runsWorkspace = useRunsWorkspace();
+  const deleteLabel = useConfirmUsed({ me, admin: runsWorkspace });
+  const closing = useClose(projectId);
   const states = useQuery(
     () => list('state', (s) => s.project_id === projectId).sort(byOrder),
     [projectId],
   );
   const labels = useQuery(() => list('label', (l) => l.project_id === projectId), [projectId]);
+  // Every project wears these too, and after a merge they are most of them: a
+  // list without them would look as if the project had lost its labels.
+  const sharedLabels = useQuery(
+    () => list('label', (l) => l.workspace_id === project?.workspace_id && !l.project_id && labelApplies(l, 'task')).sort((a, b) => a.name.localeCompare(b.name)),
+    [project?.workspace_id],
+  );
   const [newLabel, setNewLabel] = useState('');
   const [copying, setCopying] = useState(false);
+  const [addingState, setAddingState] = useState(false);
 
   // A project cannot be its own parent, and the server refuses a longer loop —
   // this list only keeps the obvious case out of the menu.
@@ -86,7 +106,15 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
     return list('project', (other) => other.id !== projectId && !other.archived
       && (other.key ?? '').trim().toUpperCase() === key)[0]?.name ?? '';
   }, [projectId, project?.key]);
+  const leadIsGuest = useQuery(() => list('member', (row) => row.user_id === project?.lead_id && row.workspace_id === project.workspace_id)[0]?.role === 'guest', [project]);
   if (!project) return null;
+
+  // The two settings here that are not everybody's, by the rules the server
+  // refuses with. Offered greyed out with the reason beside them: a control
+  // that is simply missing sends somebody looking for it.
+  const lead = members.find((member) => member.id === project.lead_id);
+  const namesLead = mayNameLead(project.lead_id, me, runsWorkspace, !!lead && !leadIsGuest);
+  const setsRoles = maySetColumnRoles(project.lead_id, me, runsWorkspace);
 
   return (
     <div className={pageBody} style={{ maxWidth: 620 }}>
@@ -125,13 +153,11 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
       <Attachments on={{ kind: 'project', id: projectId }} className="mb-4" />
 
       {/*
-        Both of these could only ever be chosen once, at the moment the project
-        was created, and never again — so a project made private by accident
-        stayed private, and one whose name changed kept a key that no longer
-        matched it.
+        The key could only ever be chosen once, at the moment the project was
+        created, and never again, so one whose name changed kept a key that no
+        longer matched it.
 
-        The key is the sharper of the two, because changing it does not go back
-        and rewrite the identifiers already minted from it: BUS-39 stays BUS-39
+        Changing it does not go back and rewrite the identifiers already minted from it: BUS-39 stays BUS-39
         while the next task becomes NEW-40. That is the honest behaviour — a
         pasted identifier has to keep pointing at what it pointed at — but it is
         only honest if it is said, so it is said under the field.
@@ -149,13 +175,16 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
               ? <span className="text-label" style={{ color: 'var(--danger)' }}>{t('project.keyTaken', { name: keyTaken })}</span>
               : <span className="text-label text-muted">{t('project.keyChangeHint')}</span>}
           </div>
-          <div className={formField}>
-            <label htmlFor="s-vis">{t('project.visibility')}</label>
-            <Select id="s-vis" value={project.visibility ?? 'public'}
-              onChange={(event) => update('project', projectId, { visibility: event.target.value })}>
-              <option value="public">{t('project.visibilityPublic')}</option>
-              <option value="private">{t('project.visibilityPrivate')}</option>
+          <div className={cn(formField, 'flex-1 min-w-0')}>
+            <label htmlFor="s-parent">{t('project.parent')}</label>
+            <Select
+              id="s-parent" value={project.parent_id ?? ''}
+              onChange={(event) => update('project', projectId, { parent_id: event.target.value || null })}
+            >
+              <option value="">{t('project.parentNone')}</option>
+              {siblings.map((other) => <option key={other.id} value={other.id}>{other.icon} {other.name}</option>)}
             </Select>
+            <span className="text-label text-muted">{t('project.parentHint')}</span>
           </div>
         </div>
         {/*
@@ -179,30 +208,9 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
 
         <div className={formRow}>
           <div className={cn(formField, 'flex-1 min-w-0')}>
-            <label htmlFor="s-parent">{t('project.parent')}</label>
-            <Select
-              id="s-parent" value={project.parent_id ?? ''}
-              onChange={(event) => update('project', projectId, { parent_id: event.target.value || null })}
-            >
-              <option value="">{t('project.parentNone')}</option>
-              {siblings.map((other) => <option key={other.id} value={other.id}>{other.icon} {other.name}</option>)}
-            </Select>
-            <span className="text-label text-muted">{t('project.parentHint')}</span>
-          </div>
-          <div className={cn(formField, 'flex-1 min-w-0')}>
             <label htmlFor="s-start">{t('project.startDate')}</label>
             <DateField id="s-start" value={project.start_date ?? ''}
               onChange={(value) => update('project', projectId, { start_date: value })} />
-          </div>
-        </div>
-
-        <div className={formRow}>
-          <div className={cn(formField, 'flex-1 min-w-0')}>
-            <label htmlFor="s-lead">{t('project.lead')}</label>
-            <Select id="s-lead" value={project.lead_id ?? ''} onChange={(event) => update('project', projectId, { lead_id: event.target.value || null })}>
-              <option value="">{t('common.nobody')}</option>
-              {members.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
-            </Select>
           </div>
           <div className={cn(formField, 'flex-1 min-w-0')}>
             <label htmlFor="s-target">{t('project.targetDate')}</label>
@@ -238,11 +246,47 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
           <span className="text-label text-muted">{t('project.workingDaysHint')}</span>
         </div>
 
+        {/* Three answers to one question, so they stand together: who may see
+            the project, who leads it, and who is in it. */}
+        <SectionHeading>{t('people.title')}</SectionHeading>
+        <div className={formRow}>
+          <div className={formField}>
+            <label htmlFor="s-vis">{t('project.visibility')}</label>
+            {/* Opening it takes nothing from anybody. Closing it does, so that is asked. */}
+            <Select id="s-vis" value={project.visibility ?? 'public'}
+              onChange={(event) => {
+                if (event.target.value === 'private') void closing.ask();
+                else update('project', projectId, { visibility: event.target.value });
+              }}>
+              <option value="public">{t('project.visibilityPublic')}</option>
+              <option value="private">{t('project.visibilityPrivate')}</option>
+            </Select>
+          </div>
+          <div className={cn(formField, 'flex-1 min-w-0')}>
+            <label htmlFor="s-lead">{t('project.lead')}</label>
+            <PersonSelect id="s-lead" projectId={projectId} value={project.lead_id} nobody={t('common.nobody')} disabled={!namesLead}
+              aria-describedby={namesLead ? undefined : 's-lead-why'}
+              onChange={(id) => update('project', projectId, { lead_id: id })} />
+            {canWrite && !namesLead && lead && (
+              <span id="s-lead-why" className="text-label text-muted">{t('project.leadLocked', { name: lead.name })}</span>
+            )}
+          </div>
+        </div>
+        <ProjectPeople projectId={projectId} />
+
         <div className="flex items-center gap-2" style={{ margin: '18px 0 8px' }}>
           <SectionHeading tight>{t('project.workflowStates')}</SectionHeading>
           <span className="flex-1 min-w-0" />
           {slots.hierarchyHint}
         </div>
+        <p className="text-label text-muted mb-2">{t('state.countsAsHint')}</p>
+        {/* Above the list, not in each of its rows: once is enough to read, and
+            the first greyed-out box is met before the end of the list is. */}
+        {canWrite && !setsRoles && (
+          <p id="s-roles-why" className="text-label text-muted mb-2">
+            {lead ? t('state.allowedLocked', { name: lead.name }) : t('state.allowedLockedNoLead')}
+          </p>
+        )}
         {states.map((state, at) => (
           <div className="stack-card" key={state.id}>
             {/* The name and the two ways to be rid of the state: everything that
@@ -284,7 +328,7 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
             */}
             <div className={cn(formRow, 'mt-2')}>
               <div className={formField}>
-                <label htmlFor={`st-group-${state.id}`}>{t('view.groupState')}</label>
+                <label htmlFor={`st-group-${state.id}`}>{t('state.countsAs')}</label>
                 <Select id={`st-group-${state.id}`} value={state.group_key}
                   onChange={(event) => update('state', state.id, { group_key: event.target.value })}>
                   {STATE_GROUPS.map((group) => (
@@ -304,7 +348,8 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
               </div>
               <div className={formField}>
                 <label htmlFor={`st-roles-${state.id}`}>{t('state.allowedRoles')}</label>
-                <Select id={`st-roles-${state.id}`}
+                <Select id={`st-roles-${state.id}`} disabled={!setsRoles}
+                  aria-describedby={setsRoles ? undefined : 's-roles-why'}
                   value={state.allowed_roles?.[0] ?? ''}
                   onChange={(event) => update('state', state.id, { allowed_roles: event.target.value ? [event.target.value] : [] })}
                 >
@@ -315,18 +360,30 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
                 </Select>
               </div>
             </div>
+            <ColumnNeeds state={state} disabled={!setsRoles} start={state.id === defaultStateId(projectId)} />
           </div>
         ))}
         <p className="text-label text-muted mt-1">{t('state.wipLimitHint')}</p>
         <p className="text-label text-muted mb-2">{t('state.allowedHint')}</p>
-        <Button size="sm" className="mt-1.5"
-          onClick={() => create('state', {
-            project_id: projectId, name: t('project.newStateName'), group_key: 'unstarted', color: '#64748b',
-            sort_order: orderKey(states[states.length - 1]?.sort_order ?? null, null),
-          })}
-        >
-          <Icon name="plus" size={14} /> {t('project.addState')}
-        </Button>
+        <div className={cn(formField, 'mt-3 max-w-sm')}>
+          <label htmlFor="s-arrivals">{t('project.arrivals')}</label>
+          {/* A column that has since been deleted is not in the list, and nothing goes there. */}
+          <Select id="s-arrivals" value={states.some((state) => state.id === project.arrival_state_id) ? project.arrival_state_id! : ''}
+            onChange={(event) => update('project', projectId, { arrival_state_id: event.target.value || null })}>
+            <option value="">{t('project.arrivalsSame')}</option>
+            {states.map((state) => <option key={state.id} value={state.id}>{state.name}</option>)}
+          </Select>
+          <span className="text-label text-muted">{t('project.arrivalsHint')}</span>
+        </div>
+        {addingState ? (
+          <div className="stack-card max-w-sm">
+            <NewColumn projectId={projectId} states={states} onClose={() => setAddingState(false)} />
+          </div>
+        ) : (
+          <Button size="sm" className="mt-1.5" onClick={() => setAddingState(true)}>
+            <Icon name="plus" size={14} /> {t('project.addState')}
+          </Button>
+        )}
 
         <SectionHeading>{t('field.settingsTitle')}</SectionHeading>
         {slots.fields}
@@ -336,7 +393,10 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
           {labels.map((label) => (
             <button
               type="button" className={chipVariants({ interactive: true })} key={label.id} title={t('project.labelRemoveHint')}
-              onClick={async () => { if (await confirm(t('project.deleteLabelConfirm', { name: label.name }))) remove('label', label.id); }}
+              onClick={async () => {
+                const others = [...labels, ...sharedLabels].filter((other) => other.id !== label.id);
+                if (await deleteLabel.ask('label', label.id, t('project.deleteLabelConfirm', { name: label.name }), others)) remove('label', label.id);
+              }}
             >
               <span className={chipDot} style={{ background: label.color }} /> {label.name} ✕
             </button>
@@ -347,14 +407,27 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
           onSubmit={(event) => {
             event.preventDefault();
             if (!newLabel.trim()) return;
-            create('label', { project_id: projectId, name: newLabel.trim(), color: '#6366f1' });
+            // A second one by that name, here or beside everybody's, is what merging labels is for.
+            const known = [...labels, ...sharedLabels].find((label) => sameName(label.name, newLabel));
+            if (known) toast(t('labels.exists', { name: known.name }));
+            else create('label', { project_id: projectId, name: newLabel.trim(), color: '#6366f1' });
             setNewLabel('');
           }}
         >
           <Input placeholder={t('project.newLabel')} aria-label={t('project.newLabel')} value={newLabel} onChange={(event) => setNewLabel(event.target.value)} />
           <Button type="submit" title={t('action.add')}><Icon name="plus" size={14} /></Button>
         </form>
+        {sharedLabels.length > 0 && (
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+            <span className="text-label text-muted">{t('project.labelsShared')}</span>
+            {sharedLabels.map((label) => (
+              <span className={chipVariants()} key={label.id}><span className={chipDot} style={{ background: label.color }} /> {label.name}</span>
+            ))}
+          </div>
+        )}
       </fieldset>
+
+      {slots.rules}
 
       <SectionHeading>{t('time.title')}</SectionHeading>
       {slots.time}
@@ -398,7 +471,9 @@ export function ProjectSettings({ projectId, slots }: { projectId: string; slots
         </>
       )}
       {dialog}
+      {closing.dialog}
       {deleteState.dialog}
+      {deleteLabel.dialog}
     </div>
   );
 }

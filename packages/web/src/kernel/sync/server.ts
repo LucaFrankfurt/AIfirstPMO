@@ -74,6 +74,15 @@ export const serverOrigin = (): string => origin;
 /** A path on that server. Pass the `/api/…` path exactly as it is written. */
 export const serverUrl = (path: string): string => (origin && path.startsWith('/') ? origin + path : path);
 
+/** The origin somebody else reaches this workspace at. Not `location.origin`, which in the packaged app is the phone itself. */
+export const publicOrigin = (): string => origin || globalThis.location?.origin || '';
+
+/**
+ * A path as a whole address, for whatever leaves the app: a link that is copied,
+ * an address that is typed into another service. Whole already, it stays as it is.
+ */
+export const addressOf = (path: string): string => new URL(path, publicOrigin()).href;
+
 /**
  * Point this client at a server. The packaged app calls it once, from the
  * screen that asks; a browser never does.

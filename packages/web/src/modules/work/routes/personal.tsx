@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { printQuery } from '@kolibri/shared';
 import { Header } from '../../../kernel/design-system/chrome';
 import { TaskRow, DEFAULT_VIEW, type ViewConfig } from '../task-parts';
-import { TaskViews, useVisibleTasks, ViewControls } from '../views';
+import { untouched, TaskViews, useVisibleTasks, ViewControls } from '../views';
+import { visibleTasks, waitingOnOthers, workOf } from '../visible';
 import { useSelection } from '../../../kernel/design-system/selection';
 import { SelectionBar } from '../selection-bar';
 import { Avatar } from '../../../kernel/design-system/ui/avatar';
@@ -17,7 +19,7 @@ import { useOpenTask } from '../../../kernel/design-system/navigation';
 import { pageBody } from '../../../kernel/design-system/ui/page';
 import { useTabStrip } from '../../../kernel/design-system/tab-strip';
 import { TabButton, TabList } from '../../../kernel/design-system/ui/tabs';
-import { useMe, useSession } from '../../../kernel/identity/session';
+import { useMe, useMemberMap, useSession } from '../../../kernel/identity/session';
 import { useT } from '../../../kernel/i18n/i18n';
 import { markAllRead } from '../../../kernel/sync/mutations';
 import { list, useQuery } from '../../../kernel/sync/store';
@@ -26,8 +28,14 @@ import { TodayMeetings } from '../../meetings/today';
 import { MyPageLines, useMyPageLines } from '../../pages/my-lines';
 import { InboxList, useInbox } from '../inbox';
 import { NewTaskButton, PhoneTools } from '../new-task';
+import { WaitingReviews } from '../review-parts';
 
 /* ----------------------------------------------------------------- today */
+
+const START: ViewConfig = { ...DEFAULT_VIEW, groupBy: 'due', orderBy: 'due_date', showDone: false };
+
+/** How many of the tasks waiting on others the day shows. The rest are one press away, with the tools to do something about them. */
+const WAITING_SHOWN = 6;
 
 /**
  * The day: what is burning, what is on, what is due, and what came in.
@@ -47,7 +55,7 @@ export function MyWork() {
   const me = useMe();
   const openTask = useOpenTask();
   const { workspaceId, user } = useSession();
-  const [view, setView] = useState<ViewConfig>({ ...DEFAULT_VIEW, groupBy: 'due', orderBy: 'due_date', showDone: false });
+  const [view, setView] = useState<ViewConfig>(START);
   const selection = useSelection();
   const narrow = useNarrow();
   const inbox = useInbox();
@@ -58,9 +66,18 @@ export function MyWork() {
     [workspaceId, me],
   );
   const visible = useVisibleTasks(mine, view);
-  const created = useQuery(
-    () => list('task', (t) => t.created_by === me && !(t.assignees ?? []).includes(me)).slice(0, 8),
-    [me],
+  const people = useMemberMap();
+  /*
+   * What this person asked for and somebody else has, longest untouched first.
+   *
+   * It was "Created by you": eight of everything they had ever written down, in
+   * no order, finished ones included — which answers nothing. What somebody
+   * wants to know about work they handed over is what has become of it, and the
+   * one nobody has touched for three weeks is the one to ask about.
+   */
+  const waiting = useQuery(
+    () => visibleTasks(workOf(workspaceId), { filters: waitingOnOthers(me), showDone: false, orderBy: 'quiet' }),
+    [workspaceId, me],
   );
   // Lines of pages given to this person — `{@you}` on a finding. Work too,
   // and drawn here for that reason, though no task stands behind them.
@@ -91,9 +108,11 @@ export function MyWork() {
             <Icon name="chevronRight" size={15} className="text-muted" />
           </Link>
 
+          <WaitingReviews />
+
           <TodayMeetings />
 
-          <ViewControls view={view} onChange={setView} saveable className="list-bar" />
+          <ViewControls view={view} onChange={setView} saveable home={START} className="list-bar" />
           {visible.length === 0 ? (
             // "Nothing assigned to you" is not true of somebody holding three
             // findings in an audit, so it is not said to them.
@@ -110,10 +129,23 @@ export function MyWork() {
 
           <MyPageLines lines={pageLines} />
 
-          {created.length > 0 && (
-            <section className="mt-6">
-              <h2 className="day-heading">{t('myWork.createdByYou')}</h2>
-              {created.map((task) => <TaskRow key={task.id} task={task} onOpen={openTask} showProject />)}
+          {waiting.length > 0 && (
+            <section className="mt-6" aria-labelledby="waiting-on-others">
+              <div className="day-heading">
+                <h2 id="waiting-on-others" className="flex-1 text-label">
+                  {t('myWork.waitingOnOthers')}<span className="count">{waiting.length}</span>
+                </h2>
+                <Link className="me-1.5 max-sm:me-0 inline-flex min-h-6 items-center font-normal text-accent" to={`/work?q=${encodeURIComponent(printQuery(waitingOnOthers(me), { meId: me }))}`}>
+                  {t('myWork.showAll')}
+                </Link>
+              </div>
+              {waiting.slice(0, WAITING_SHOWN).map((task) => (
+                <TaskRow
+                  key={task.id} task={task} onOpen={openTask} showPeople={false}
+                  // By name: "who has it" is the question, and a face is an answer only to whoever knows it.
+                  note={`${(task.assignees ?? []).map((id) => people.get(id)?.name ?? t('common.someone')).join(', ')} · ${untouched(t, task)}`}
+                />
+              ))}
             </section>
           )}
         </div>

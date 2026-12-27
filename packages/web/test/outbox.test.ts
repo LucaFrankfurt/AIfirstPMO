@@ -6,7 +6,7 @@ import { databaseNames, installBrowser, net, settle } from './browser.ts';
 
 installBrowser();
 
-interface Pull { changes?: Record<string, unknown[]>; cursor: number; hasMore?: boolean }
+interface Pull { changes?: Record<string, unknown[]>; cursor: number; hasMore?: boolean; upto?: number }
 
 const server = {
   pulls: new Map<string, (since: number) => Pull | Promise<Pull>>(),
@@ -41,7 +41,7 @@ Object.defineProperty(globalThis, 'fetch', {
     if (url.pathname === '/api/sync/pull') {
       const since = Number(url.searchParams.get('since'));
       const answer = await (server.pulls.get(url.searchParams.get('workspace')!)?.(since) ?? { cursor: since });
-      return json(200, { changes: answer.changes ?? {}, cursor: answer.cursor, hasMore: !!answer.hasMore, reset: since === 0 });
+      return json(200, { changes: answer.changes ?? {}, cursor: answer.cursor, hasMore: !!answer.hasMore, reset: since === 0, upto: answer.upto });
     }
     if (url.pathname === '/api/sync/push') {
       const text = String(init.body);
@@ -155,10 +155,22 @@ describe('a pull still on the network when the workspace changes (WEB-03)', () =
     await settle(10);
 
     const pulls = server.requests.filter((path) => path.startsWith('/api/sync/pull?workspace=ws-D'));
-    assert.equal(pulls[0], '/api/sync/pull?workspace=ws-D&since=0', `D is pulled from its own beginning (${pulls})`);
+    assert.equal(pulls[0], '/api/sync/pull?workspace=ws-D&since=0&knows=rules', `D is pulled from its own beginning (${pulls})`);
     assert.equal((await idb.getMeta('sync', idb.mirrorName('ada', 'ws-D'))).cursor, 200, 'and keeps its own cursor, not 5000');
     assert.deepEqual(ids(store.listAll('project')), ['proj-D'], 'C’s late answer is not on screen');
     assert.deepEqual(ids(await idb.readAll('project', idb.mirrorName('ada', 'ws-D'))), ['proj-D'], 'nor on disk');
+  });
+});
+
+describe('a device that begins with nothing', () => {
+  it('says so with every page of its first pull, and not after it', async () => {
+    const pages: Record<number, Pull> = { 0: { cursor: 10, upto: 25, hasMore: true }, 10: { cursor: 20, upto: 26, hasMore: true }, 20: { cursor: 26, upto: 26 } };
+    server.pulls.set('ws-N', (since) => pages[since] ?? { cursor: since, upto: since });
+    server.requests.length = 0;
+    await sync.start('ws-N', 'ada');
+    await sync.pull();
+    const asked = server.requests.filter((path) => path.includes('ws-N')).map((path) => new URL(path, 'http://device').searchParams);
+    assert.deepEqual(asked.map((query) => [query.get('since'), query.get('fresh')]).slice(0, 4), [['0', null], ['10', '25'], ['20', '25'], ['26', null]]);
   });
 });
 
@@ -267,7 +279,7 @@ describe('a session that ends while changes are queued (WEB-01)', () => {
     await settle(10);
     assert.ok(server.pushes.some((push) => push.status === 200 && push.workspaceId === 'ws-G'), 'sent once signed in again');
     assert.equal((await idb.readAll(idb.OUTBOX, mirror)).length, 0);
-    assert.ok(server.requests.includes('/api/sync/pull?workspace=ws-G&since=0'),
+    assert.ok(server.requests.includes('/api/sync/pull?workspace=ws-G&since=0&knows=rules'),
       'and the workspace downloaded again, since the 401 may have been a restored server');
   });
 
@@ -428,6 +440,58 @@ describe('a pull while an edit is still queued (WEB-11)', () => {
     await sending;
     await until(() => sync.getStatus().pending === 0 && server.requests.includes('/api/tasks/k1'));
     assert.ok(server.requests.includes('/api/tasks/k1'), 'a row shown under a queued change is read back once it is sent');
+    sync.stop();
+  });
+});
+
+describe('news that comes in while a pull is on its way', () => {
+  it('is fetched by another one, once, and not left for the next minute', async () => {
+    const rows = [{ id: 'n1', workspace_id: 'ws-N', title: 'there already', seq: 1 }];
+    let release: (() => void) | null = null;
+    server.pulls.set('ws-N', async (since) => {
+      const answer = { changes: { task: rows.filter((row) => row.seq > since) }, cursor: rows.length };
+      // The server has looked; the answer takes its time.
+      if (release === null && since === 1) await new Promise<void>((done) => { release = done; });
+      return answer;
+    });
+    await sync.start('ws-N', 'ada');
+    server.requests.length = 0;
+    const slow = sync.pull();
+    await until(() => release !== null);
+    // Somebody files a task now, and the stream says so twice.
+    rows.push({ id: 'n2', workspace_id: 'ws-N', title: 'just filed', seq: 2 });
+    const news = Promise.all([sync.pull(), sync.pull()]);
+    release!();
+    await slow;
+    await news;
+    assert.equal(store.byId('task', 'n2')?.title, 'just filed');
+    assert.equal(server.requests.length, 2, 'two calls during one pull are one more pull');
+    sync.stop();
+  });
+});
+
+describe('one act over many tasks', () => {
+  it('is said once, saved in one go, and taken back the same way', async () => {
+    const tasks = Array.from({ length: 40 }, (_, at) => ({ id: `m${at}`, workspace_id: 'ws-M', title: `${at}`, priority: 'none', seq: at + 1 }));
+    server.pulls.set('ws-M', (since) => ({ changes: { task: since ? [] : tasks }, cursor: 40 }));
+    await sync.start('ws-M', 'ada');
+    net.online = false;
+    let said = 0;
+    const quiet = sync.subscribeSync(() => { said += 1; });
+    said = 0;
+    const { undo } = mutations.updateTasks(tasks.map((row) => store.byId('task', row.id)!), { priority: 'high' });
+    assert.equal(said, 1);
+    assert.equal(sync.getStatus().pending, 40);
+    await settle(10);
+    const saved = async () => (await idb.readAll('task')).filter((row: { priority: string }) => row.priority === 'high').length;
+    assert.deepEqual([await saved(), (await idb.readAll(idb.OUTBOX)).length], [40, 40]);
+    undo();
+    assert.equal(said, 2);
+    await settle(10);
+    // Never sent, so the way back takes the place of the change.
+    assert.deepEqual([await saved(), (await idb.readAll(idb.OUTBOX)).length, sync.getStatus().pending], [0, 40, 40]);
+    quiet();
+    net.online = true;
     sync.stop();
   });
 });

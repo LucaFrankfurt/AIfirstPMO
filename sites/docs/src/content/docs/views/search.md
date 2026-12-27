@@ -35,7 +35,8 @@ page — you would notice the gap, and the gap would be information.
 
 The palette is also a navigator. Typing a project key, a person's name or a task identifier
 takes you there; `WEB-42` opens that task directly, from anywhere, including from a different
-project.
+project. [Rules, buttons and templates](/automation/rules/) open by their name, and *New rule* starts
+one for the project you are in.
 
 ## When you want a list rather than a hit
 

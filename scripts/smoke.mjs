@@ -46,6 +46,9 @@ const shots = process.env.KOLIBRI_SHOT_DIR ?? (locale === 'en' ? '/tmp/shots' : 
  */
 const LABELS = {
   en: {
+    invite: 'Invite somebody', takeOut: /^Take out/, peopleTitle: 'People',
+    deleteWord: 'Delete', newRule: 'New rule', ruleStarter: /Whoever starts/, ruleTry: /Try it/, ruleDeleted: /Deleted lately/, newButton: 'New button', buttonStarter: /^Accept/,
+    allWork: 'All work', tableLayout: 'Table', nextTask: 'Next task', sendBack: 'Send back', filterTypo: /priority/, callsList: 'Calls',
     board: 'Board', newTask: 'New task', createTask: 'Create task', pages: 'Pages',
     guide: 'Guide', welcome: 'Welcome', log: 'Log',
     newChannel: 'New channel', createChannel: 'Create channel', send: 'Send',
@@ -60,17 +63,17 @@ const LABELS = {
     chooseTiles: 'Choose tiles', tileMine: 'My open tasks', tileOverdue: 'My overdue tasks', tilesReset: 'Back to the standard tiles', tileSetUp: 'Set up: ', tileWide: 'Across the full width on a wide screen', editStandard: 'Edit the standard for everybody', removeForAll: 'Remove the standard for everybody', publishStandard: 'Publish for everybody',
     taskLabels: 'Labels',
     taskParent: 'Parent',
-    reviewSection: 'Review', reviewFeature: 'AI assistance',
+    reviewSection: 'AI review', reviewFeature: 'AI assistance',
     filter: 'Filter', module: 'Module', cycle: 'Cycle', planTab: 'Plan', projectsArea: 'Projects', libraryArea: 'Library', moreFields: 'More fields',
     cancel: 'Cancel', confirmTitle: 'Are you sure?', moreActions: 'More actions', viewMenu: 'View', onCards: 'Show on cards', tasksTab: 'Tasks',
     modulesTab: 'Modules', newModule: 'New module',
     plannerWeeks: 'Weeks', plannerLimit: 'Comfortable at once',
-    assignees: 'Assignees', filterBox: 'Filter…',
+    assignees: 'Assignees', filterBox: 'Filter…', finishTask: 'Finish task', addColumn: 'Add column', rejected: 'Rejected',
     columnMenu: 'Column', moveLeft: 'Move left', moveRight: 'Move right',
     renameColumn: 'Rename', columnName: 'Column name', deleteColumn: 'Delete column',
     deleteAndMove: 'Move and delete', undo: 'Undo',
     addSubtask: 'Add a sub-task',
-    moveToProject: 'Move to project', selectRow: 'Select this task', list: 'List',
+    moveToProject: 'Move to project', priority: 'Priority', selectRow: 'Select this task', list: 'List',
     mailFeature: 'Connected mailboxes', mailboxesTab: 'Mailboxes',
     comment: 'Comment', editComment: 'Edit this comment', edited: 'edited',
     tidy: 'Tidy up', findPage: 'Find a page by title', selectPages: 'Select pages',
@@ -78,9 +81,13 @@ const LABELS = {
     bulkOrganise: 'Organise', unarchive: 'Unarchive', filterPages: 'Filter by label', statusDrawer: 'Status', bulkStatusDrawer: 'Set the status',
     edit: 'Edit', deleteTask: 'Delete task', confirmDelete: 'Delete',
     assigneeDrawer: 'Assignee', unassigned: 'Unassigned', clearFilters: 'Clear all filters',
+    useTemplate: 'Use', fromTemplate: 'From template', withSubtask: /and its sub-task/, copyProject: 'Copy this project', copyName: / \(copy\)$/,
     supportResolve: 'Resolve', supportMakeTask: 'Make a task', visitorDone: 'Mark as resolved',
   },
   de: {
+    invite: 'Jemanden einladen', takeOut: /^Herausnehmen/, peopleTitle: 'Personen',
+    deleteWord: 'Löschen', newRule: 'Neue Regel', ruleStarter: /Wer anfängt/, ruleTry: /ausprobieren/, ruleDeleted: /Zuletzt gelöscht/, newButton: 'Neuer Knopf', buttonStarter: /^Annehmen/,
+    allWork: 'Alle Aufgaben', tableLayout: 'Tabelle', nextTask: 'Nächste Aufgabe', sendBack: 'Zurückschicken', filterTypo: /priority|Priorität/, callsList: 'Aufrufe',
     board: 'Board', newTask: 'Neue Aufgabe', createTask: 'Aufgabe anlegen', pages: 'Seiten',
     guide: 'Anleitung', welcome: 'Willkommen', log: 'Protokoll',
     newChannel: 'Neuer Kanal', createChannel: 'Kanal anlegen', send: 'Senden',
@@ -95,17 +102,17 @@ const LABELS = {
     chooseTiles: 'Kacheln wählen', tileMine: 'Meine offenen Aufgaben', tileOverdue: 'Meine überfälligen Aufgaben', tilesReset: 'Zurück zu den Standardkacheln', tileSetUp: 'Einstellen: ', tileWide: 'Auf breiten Bildschirmen über die ganze Breite', editStandard: 'Standard für alle bearbeiten', removeForAll: 'Standard für alle entfernen', publishStandard: 'Für alle veröffentlichen',
     taskLabels: 'Labels',
     taskParent: 'Übergeordnet',
-    reviewSection: 'Review', reviewFeature: 'KI-Unterstützung',
+    reviewSection: 'KI-Review', reviewFeature: 'KI-Unterstützung',
     filter: 'Filter', module: 'Modul', cycle: 'Zyklus', planTab: 'Planung', projectsArea: 'Projekte', libraryArea: 'Wissen', moreFields: 'Weitere Felder',
     cancel: 'Abbrechen', confirmTitle: 'Sicher?', moreActions: 'Weitere Aktionen', viewMenu: 'Ansicht', onCards: 'Auf Karten zeigen', tasksTab: 'Aufgaben',
     modulesTab: 'Module', newModule: 'Neues Modul',
     plannerWeeks: 'Wochen', plannerLimit: 'Gleichzeitig machbar',
-    assignees: 'Zuständig', filterBox: 'Filtern…',
+    assignees: 'Zuständig', filterBox: 'Filtern…', finishTask: 'Aufgabe abschließen', addColumn: 'Spalte hinzufügen', rejected: 'Abgelehnt',
     columnMenu: 'Spalte', moveLeft: 'Nach links', moveRight: 'Nach rechts',
     renameColumn: 'Umbenennen', columnName: 'Name der Spalte', deleteColumn: 'Spalte löschen',
     deleteAndMove: 'Verschieben und löschen', undo: 'Rückgängig',
     addSubtask: 'Teilaufgabe hinzufügen',
-    moveToProject: 'In Projekt verschieben', selectRow: 'Diese Aufgabe auswählen', list: 'Liste',
+    moveToProject: 'In Projekt verschieben', priority: 'Priorität', selectRow: 'Diese Aufgabe auswählen', list: 'Liste',
     mailFeature: 'Verbundene Postfächer', mailboxesTab: 'Postfächer',
     comment: 'Kommentieren', editComment: 'Diesen Kommentar bearbeiten', edited: 'bearbeitet',
     tidy: 'Aufräumen', findPage: 'Seite nach Titel finden', selectPages: 'Seiten auswählen',
@@ -113,9 +120,13 @@ const LABELS = {
     bulkOrganise: 'Einordnen', unarchive: 'Aus dem Archiv holen', filterPages: 'Nach Label filtern', statusDrawer: 'Status', bulkStatusDrawer: 'Status setzen',
     edit: 'Bearbeiten', deleteTask: 'Aufgabe löschen', confirmDelete: 'Löschen',
     assigneeDrawer: 'Zuständigkeit', unassigned: 'Niemand zuständig', clearFilters: 'Alle Filter zurücksetzen',
+    useTemplate: 'Nutzen', fromTemplate: 'Aus Vorlage', withSubtask: /mit der Teilaufgabe|mit Teilaufgabe/, copyProject: 'Dieses Projekt kopieren', copyName: / \(Kopie\)$/,
     supportResolve: 'Erledigen', supportMakeTask: 'Aufgabe erstellen', visitorDone: 'Als erledigt markieren',
   },
   fr: {
+    invite: 'Inviter quelqu’un', takeOut: /^Retirer/, peopleTitle: 'Personnes',
+    deleteWord: 'Supprimer', newRule: 'Nouvelle règle', ruleStarter: /Qui commence/, ruleTry: /Essayer/, ruleDeleted: /Supprimées récemment/, newButton: 'Nouveau bouton', buttonStarter: /^Accepter/,
+    allWork: 'Toutes les tâches', tableLayout: 'Tableur', nextTask: 'Tâche suivante', sendBack: 'Renvoyer', filterTypo: /priority|priorité/, callsList: 'Appels',
     board: 'Tableau', newTask: 'Nouvelle tâche', createTask: 'Créer la tâche', pages: 'Pages',
     guide: 'Guide', welcome: 'Bienvenue', log: 'Journal',
     newChannel: 'Nouveau salon', createChannel: 'Créer le salon', send: 'Envoyer',
@@ -130,17 +141,17 @@ const LABELS = {
     chooseTiles: 'Choisir les tuiles', tileMine: 'Mes tâches ouvertes', tileOverdue: 'Mes tâches en retard', tilesReset: 'Revenir aux tuiles standard', tileSetUp: 'Régler : ', tileWide: 'Sur toute la largeur d’un grand écran', editStandard: 'Modifier le standard pour tous', removeForAll: 'Retirer le standard pour tous', publishStandard: 'Publier pour tous',
     taskLabels: 'Étiquettes',
     taskParent: 'Tâche parente',
-    reviewSection: 'Relecture', reviewFeature: 'Assistance IA',
+    reviewSection: 'Relecture par l’IA', reviewFeature: 'Assistance IA',
     filter: 'Filtrer', module: 'Module', cycle: 'Cycle', planTab: 'Planning', projectsArea: 'Projets', libraryArea: 'Savoir', moreFields: 'Plus de champs',
     cancel: 'Annuler', confirmTitle: 'Confirmer ?', moreActions: 'Autres actions', viewMenu: 'Affichage', onCards: 'Afficher sur les cartes', tasksTab: 'Tâches',
     modulesTab: 'Modules', newModule: 'Nouveau module',
     plannerWeeks: 'Semaines', plannerLimit: 'Confortable à la fois',
-    assignees: 'Assignés', filterBox: 'Filtrer…',
+    assignees: 'Assignés', filterBox: 'Filtrer…', finishTask: 'Terminer la tâche', addColumn: 'Ajouter une colonne', rejected: 'Refusé',
     columnMenu: 'Colonne', moveLeft: 'Vers la gauche', moveRight: 'Vers la droite',
     renameColumn: 'Renommer', columnName: 'Nom de la colonne', deleteColumn: 'Supprimer la colonne',
     deleteAndMove: 'Déplacer et supprimer', undo: 'Annuler',
     addSubtask: 'Ajouter une sous-tâche',
-    moveToProject: 'Déplacer vers un projet', selectRow: 'Sélectionner cette tâche', list: 'Liste',
+    moveToProject: 'Déplacer vers un projet', priority: 'Priorité', selectRow: 'Sélectionner cette tâche', list: 'Liste',
     mailFeature: 'Boîtes mail connectées', mailboxesTab: 'Boîtes mail',
     comment: 'Commenter', editComment: 'Modifier ce commentaire', edited: 'modifié',
     tidy: 'Ranger', findPage: 'Trouver une page par son titre', selectPages: 'Sélectionner des pages',
@@ -148,6 +159,7 @@ const LABELS = {
     bulkOrganise: 'Ranger', unarchive: 'Désarchiver', filterPages: 'Filtrer par étiquette', statusDrawer: 'Statut', bulkStatusDrawer: 'Définir le statut',
     edit: 'Modifier', deleteTask: 'Supprimer la tâche', confirmDelete: 'Supprimer',
     assigneeDrawer: 'Assigné', unassigned: 'Non assignée', clearFilters: 'Effacer tous les filtres',
+    useTemplate: 'Utiliser', fromTemplate: 'Depuis un modèle', withSubtask: /et sa sous-tâche/, copyProject: 'Copier ce projet', copyName: / \(copie\)$/,
     supportResolve: 'Résoudre', supportMakeTask: 'Créer une tâche', visitorDone: 'Marquer comme résolu',
   },
 }[locale];
@@ -244,6 +256,25 @@ const newTask = async (target) => {
   else await target.keyboard.press('c');
   await target.waitForSelector('.sheet');
 };
+/**
+ * What a message lies on, of the buttons of the bar over a selection or of the
+ * choices in a menu that has been opened from it.
+ *
+ * Going through a list is one selection after another, and what the last one
+ * did is still being said when the next one is ticked: the message received the
+ * clicks meant for the buttons under it, for as long as it stood there. Asked by
+ * what a click would reach, because a menu lies over the message.
+ */
+const CHOICES = '[role=menu] [role=menuitem]';
+const underMessages = (target, what = '.selection-bar button') => target.evaluate((what) => {
+  if (!document.querySelector('.toast')) throw new Error('nothing was said, so nothing can be in the way');
+  const all = [...document.querySelectorAll(what)];
+  if (!all.length) throw new Error(`nothing here is a ${what}`);
+  return all.filter((one) => {
+    const box = one.getBoundingClientRect();
+    return [0.1, 0.3, 0.5, 0.7, 0.9].some((at) => document.elementFromPoint(box.left + box.width * at, box.top + box.height / 2)?.closest('.toast'));
+  }).map((one) => one.textContent.trim() || one.getAttribute('aria-label'));
+}, what);
 const errors = [];
 const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale });
@@ -343,6 +374,52 @@ await step('today opens on the work, and each day counts its own rows', async ()
   if (says !== holds) throw new Error(`the line says ${says} new and the inbox holds ${holds}`);
   await page.goBack();
   await list.waitFor();
+});
+
+/**
+ * A reminder can finish the task it is about, and that can be taken back.
+ *
+ * The one button on it read "Done", and marked the notification read. Pressed
+ * under "is due tomorrow" it left the task open and took the only reminder
+ * away. The seeded reminders are what this presses on, so everything it does it
+ * undoes: the task goes back to its column and the reminder to unread.
+ */
+await step('a reminder finishes its task, and undo brings both back', async () => {
+  const server = (identifier) => page.evaluate(async (name) => {
+    const ws = localStorage.getItem('kolibri.workspace');
+    const get = async (path) => (await fetch(`/api/workspaces/${ws}/${path}`, { credentials: 'include' })).json();
+    const tasks = await get('tasks?limit=400');
+    const task = (tasks.tasks ?? tasks).find((one) => one.identifier === name);
+    const states = await get(`states?project_id=${task.project_id}`);
+    return { state: task.state_id, group: (states.states ?? states).find((one) => one.id === task.state_id)?.group_key };
+  }, identifier);
+  const settles = async (identifier, want) => {
+    for (let tries = 0; tries < 25; tries += 1) {
+      if (want(await server(identifier))) return true;
+      await page.waitForTimeout(300);
+    }
+    return false;
+  };
+
+  await page.goto(`${base}/inbox`, { waitUntil: 'networkidle' });
+  const rows = page.locator('.inbox-item').filter({ has: page.getByRole('button', { name: LABELS.finishTask }) });
+  await rows.first().waitFor({ timeout: 5000 });
+  const offered = await rows.count();
+  const said = await rows.first().locator('.inbox-title').innerText();
+  const identifier = said.match(/[A-Z]+-\d+/)[0];
+  const before = await server(identifier);
+
+  await rows.first().getByRole('button', { name: LABELS.finishTask }).click();
+  await page.waitForTimeout(400);
+  if (await rows.count() !== offered - 1) throw new Error(`${identifier} is still offered after being finished`);
+  if (!(await settles(identifier, (now) => now.group === 'completed'))) throw new Error(`${identifier} is not finished on the server`);
+
+  await page.locator(`.toast:has-text("${identifier}") button:has-text("${LABELS.undo}")`).click();
+  await page.waitForTimeout(400);
+  if (await rows.count() !== offered) throw new Error('undo did not bring the reminder back');
+  if (!(await settles(identifier, (now) => now.state === before.state))) throw new Error(`undo left ${identifier} finished`);
+  console.log(`     ${identifier}: finished from its reminder, and back`);
+  await page.goto(base, { waitUntil: 'networkidle' });
 });
 
 /**
@@ -1029,6 +1106,43 @@ await step('rename a column from its menu, delete one with cards, undo from the 
 });
 
 /**
+ * A new column asks what the work in it is, with the answer filled in.
+ *
+ * It asked for a name and filed every column under "not started", so whatever
+ * somebody put under "Rejected" went on being due and open. The name is the
+ * locale's own, because the guess is made from words in each of them; what it
+ * comes to is asked of the server. The column is deleted again at the end.
+ */
+await step('a column called "rejected" is not one of open work', async () => {
+  await page.locator('.board-add').getByRole('button', { name: LABELS.addColumn }).click();
+  const form = page.locator('.board-add form');
+  await form.locator('input').fill(LABELS.rejected);
+  const guess = await form.locator('select').inputValue();
+  if (guess !== 'cancelled') throw new Error(`"${LABELS.rejected}" is taken for "${guess}"`);
+  await form.locator('input').press('Enter');
+  await page.locator('.board-column header', { hasText: LABELS.rejected }).waitFor({ timeout: 5000 });
+  if (await form.locator('input').inputValue()) throw new Error('the form kept the name of the column it added');
+  await form.locator('input').press('Escape');
+
+  const stored = await page.evaluate(async (name) => {
+    const ws = localStorage.getItem('kolibri.workspace');
+    for (let tries = 0; tries < 25; tries += 1) {
+      const rows = await (await fetch(`/api/workspaces/${ws}/states`, { credentials: 'include' })).json();
+      const row = (rows.states ?? rows).find((one) => one.name === name);
+      if (row) {
+        await fetch(`/api/states/${row.id}`, { method: 'DELETE', credentials: 'include' });
+        return row.group_key;
+      }
+      await new Promise((resolve) => { setTimeout(resolve, 300); });
+    }
+    return null;
+  }, LABELS.rejected);
+  if (stored !== 'cancelled') throw new Error(`the server has it as "${stored}"`);
+  await page.locator('.board-column header', { hasText: LABELS.rejected }).waitFor({ state: 'detached', timeout: 8000 });
+  console.log(`     "${LABELS.rejected}" is a column of dropped work`);
+});
+
+/**
  * A card can be deleted from its own menu.
  *
  * The board had no way to delete at all, so a duplicate could only be
@@ -1131,6 +1245,62 @@ await step('a picker finds a name by its second word', async () => {
 
   await page.keyboard.press('Escape');
   await page.waitForTimeout(300);
+});
+
+/**
+ * Somebody is put on a task without the mouse being touched.
+ *
+ * The box took what was typed and handed Enter and the arrows to a menu that
+ * did nothing with them: a list narrowed to the one right person, and no key
+ * that chose her. Two people in one visit, because the menu used to shut after
+ * each; the second name is typed straight over the first, which is what the
+ * selected text is for. Everybody is put back the same way.
+ */
+await step('two people are assigned with the keyboard only', async () => {
+  const menu = page.locator(`.sheet button[title="${LABELS.assignees}"], .sheet button[aria-label="${LABELS.assignees}"]`).first();
+  const names = page.locator('[role=menuitem] span.flex-1');
+  // What a screen reader is told is what Enter is about to choose, so the row is
+  // read from there and not from what is painted.
+  const standingOn = () => page.evaluate(() => {
+    const row = document.getElementById(document.activeElement?.getAttribute('aria-activedescendant') ?? '');
+    return row && { name: row.querySelector('span.flex-1').textContent, ticked: row.hasAttribute('data-selected') };
+  });
+
+  await menu.focus();
+  await page.keyboard.press('Enter');
+  await names.first().waitFor({ timeout: 5000 });
+  const people = (await names.allInnerTexts()).slice(-2);
+  if (await standingOn()) throw new Error('a menu nobody has touched already stands on a row');
+
+  const toggle = async (name) => {
+    await page.keyboard.type(name);
+    await page.waitForTimeout(150);
+    const row = await standingOn();
+    if (row?.name !== name) throw new Error(`typing "${name}" stands on ${row?.name ?? 'nothing'}`);
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(250);
+    const after = await standingOn();
+    if (!after) throw new Error('the menu closed after one person');
+    if (after.ticked === row.ticked) throw new Error(`Enter on ${name} changed nothing`);
+  };
+  for (const name of people) await toggle(name);
+  for (const name of people) await toggle(name);
+
+  // Into the list with the arrows, and back out of it to the box.
+  await page.keyboard.press('Delete');
+  await page.keyboard.press('ArrowDown');
+  const first = await standingOn();
+  await page.keyboard.press('ArrowDown');
+  const second = await standingOn();
+  if (!first || !second || first.name === second.name) throw new Error('the arrows do not walk the list');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  if (await standingOn()) throw new Error('there is no way back from the list to the box');
+
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  if (!(await menu.evaluate((button) => button === document.activeElement))) throw new Error('Escape did not give the button its focus back');
+  console.log(`     ${people.join(' and ')}, on and off again`);
 });
 await page.screenshot({ path: `${shots}/3-task.png` });
 
@@ -1276,9 +1446,13 @@ await step('a task filed from the sheet takes its sub-tasks with it', async () =
   await target.click();
   await page.waitForTimeout(1500);
 
-  if (!(await page.locator(`.sheet button[title="${LABELS.moveToProject}"]`).innerText()).includes('Public API')) {
-    throw new Error('the sheet still shows the project it left');
-  }
+  // Said out loud, with the column it is in now and the way back, because the
+  // sheet has gone on to the next task of the list and shows neither.
+  const said = (await page.locator(`.toast:has-text("${parent}")`).innerText()).replace(/\s+/g, ' ');
+  if (!said.includes('Public API')) throw new Error(`the move was not said: "${said}"`);
+  if (!said.includes(LABELS.undo)) throw new Error(`the move cannot be taken back: "${said}"`);
+  const next = (await page.locator('.sheet .mono').first().innerText()).trim();
+  if (next === parent) throw new Error('the sheet stayed on the task that left the list');
 
   /*
    * And the server agrees about both rows — the half a local move cannot
@@ -1314,7 +1488,7 @@ await step('a task filed from the sheet takes its sub-tasks with it', async () =
   if (landed.child.project !== 'Public API') throw new Error(`the sub-task stayed in ${landed.child.project}`);
   if (!landed.child.stateBelongsHere) throw new Error('the sub-task kept a column of the project it left');
   if (!/^WEB-/.test(landed.top.identifier)) throw new Error(`the identifier became ${landed.top.identifier}`);
-  console.log('     ', landed.top.identifier, 'and', landed.child.identifier, 'are both in Public API');
+  console.log('     ', landed.top.identifier, 'and', landed.child.identifier, 'are both in Public API; the sheet went on to', next);
 });
 
 /**
@@ -1448,8 +1622,11 @@ await step('an existing milestone can be re-scoped, and says what that costs', a
  * Its two tasks are made here and ticked by name, for the reason the drag step
  * gives: a step that consumes what a later one reads is a step that passes
  * once. It leaves the project on the layout it found it on for the same reason.
+ *
+ * Moved, taken back, and moved again: the undo is one press for the lot, and it
+ * has to reach the server and not only the screen.
  */
-await step('a selection is filed elsewhere in one go', async () => {
+await step('a selection is filed elsewhere in one go, and taken back in one', async () => {
   await page.keyboard.press('Escape');
   await openProject(page);
   await page.waitForTimeout(600);
@@ -1467,36 +1644,63 @@ await step('a selection is filed elsewhere in one go', async () => {
   await page.waitForSelector('.task-row', { timeout: 6000 });
 
   const picked = [];
-  for (const title of titles) {
-    const row = page.locator('.task-row').filter({ hasText: title }).first();
-    await row.waitFor({ timeout: 6000 });
-    // A list row spells its identifier in `.id`; only a board card uses `.mono`.
-    picked.push((await row.locator('.id').first().innerText()).trim());
-    await row.locator(`input[aria-label="${LABELS.selectRow}"]`).check();
-  }
-
   const bar = page.locator('.selection-bar');
-  await bar.waitFor({ timeout: 5000 });
-  const button = bar.locator(`button[title="${LABELS.moveToProject}"]`);
-  if (!(await button.count())) throw new Error('the selection bar offers no project');
-  await button.click();
-  await page.waitForTimeout(400);
-  await page.locator('[role=menuitem], [role=menuitemradio]').filter({ hasText: 'Mobile app' }).first().click();
-  await page.waitForTimeout(1600);
-
-  if (await page.locator('.selection-bar').count()) throw new Error('the selection outlived the move');
-
-  const stranded = await page.evaluate(async (identifiers) => {
+  const refile = async () => {
+    picked.length = 0;
+    for (const title of titles) {
+      const row = page.locator('.task-row').filter({ hasText: title }).first();
+      await row.waitFor({ timeout: 6000 });
+      // A list row spells its identifier in `.id`; only a board card uses `.mono`.
+      picked.push((await row.locator('.id').first().innerText()).trim());
+      await row.locator(`input[aria-label="${LABELS.selectRow}"]`).check();
+    }
+    await bar.waitFor({ timeout: 5000 });
+    const button = bar.locator(`button[title="${LABELS.moveToProject}"]`);
+    if (!(await button.count())) throw new Error('the selection bar offers no project');
+    await button.click();
+    await page.waitForTimeout(400);
+    await page.locator('[role=menuitem], [role=menuitemradio]').filter({ hasText: 'Mobile app' }).first().click();
+    await page.waitForTimeout(1600);
+    if (await bar.count()) throw new Error('the selection outlived the move');
+  };
+  /** Which of the picked tasks the server has somewhere other than in this project. */
+  const notIn = (name) => page.evaluate(async ([identifiers, wanted]) => {
     const ws = localStorage.getItem('kolibri.workspace');
     const json = async (url) => (await fetch(url, { credentials: 'include' })).json();
     const rows = await json(`/api/workspaces/${ws}/tasks?limit=400`);
     const projects = await json(`/api/workspaces/${ws}/projects`);
-    const mobile = (projects.projects ?? projects).find((one) => one.name === 'Mobile app')?.id;
+    const id = (projects.projects ?? projects).find((one) => one.name === wanted)?.id;
     return (rows.tasks ?? rows)
-      .filter((task) => identifiers.includes(task.identifier) && task.project_id !== mobile)
+      .filter((task) => identifiers.includes(task.identifier) && task.project_id !== id)
       .map((task) => task.identifier);
-  }, picked);
+  }, [picked, name]);
+
+  await refile();
+  let stranded = await notIn('Mobile app');
   if (stranded.length) throw new Error(`still where they were: ${stranded.join(', ')}`);
+
+  // The next one ticked while the last is still being said.
+  const next = page.locator(`.task-row input[aria-label="${LABELS.selectRow}"]`).first();
+  await next.check();
+  await bar.waitFor({ timeout: 5000 });
+  const covered = await underMessages(page);
+  if (covered.length) throw new Error(`the message lies on ${covered.join(', ')}`);
+  // Its menus open upwards, into the place where the message stands.
+  await bar.getByRole('button', { name: LABELS.priority }).click();
+  await page.waitForTimeout(400);
+  const hidden = await underMessages(page, CHOICES);
+  if (hidden.length) throw new Error(`the message lies on ${hidden.join(', ')} in the menu`);
+  await page.keyboard.press('Escape');
+  await next.uncheck();
+
+  await page.locator(`.toast:has-text("Mobile app") button:has-text("${LABELS.undo}")`).last().click();
+  await page.waitForTimeout(1200);
+  stranded = await notIn('Website');
+  if (stranded.length) throw new Error(`the undo left these behind: ${stranded.join(', ')}`);
+
+  await refile();
+  stranded = await notIn('Mobile app');
+  if (stranded.length) throw new Error(`still where they were the second time: ${stranded.join(', ')}`);
   console.log('     ', picked.join(' and '), 'are in Mobile app');
 
   // Left on the layout the step before it was using.
@@ -3283,6 +3487,17 @@ await step('command palette', async () => {
   if (!hits) throw new Error('no palette hits');
   console.log('     palette hits:', hits);
   await page.keyboard.press('Escape');
+
+  // What it opens goes back to where the palette was called up, which by then is long gone itself.
+  const from = page.locator('.rail nav a').nth(1);
+  await from.focus();
+  await page.keyboard.press('Control+k');
+  await page.locator('.palette .results button').filter({ hasText: LABELS.newTask }).last().click();
+  await page.waitForSelector('.sheet');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.sheet', { state: 'detached' });
+  await page.waitForTimeout(200);
+  if (!(await from.evaluate((link) => link === document.activeElement))) throw new Error('a sheet opened from the palette dropped the keyboard on the page');
 });
 
 await step('search: prose finds work, and @ offers the people', async () => {
@@ -3808,6 +4023,73 @@ await step('a drawer on a phone opens into the menu, and a tap in it acts', asyn
   const back = (await m.locator('main').innerText()).replace(/\s+/g, ' ');
   if (!back.includes(RUNGS.final)) throw new Error(`left the handbook off ${RUNGS.final}: ${back.slice(0, 120)}`);
   await m.screenshot({ path: `${shots}/8-mobile-menu.png` });
+
+  /*
+   * And the same sheet from a button that stands where it comes up.
+   *
+   * The selection bar is fixed to the bottom edge, so its menus open over it.
+   * They opened on the press, the finger was lifted over a row, and the row was
+   * chosen: touching "Move to project" moved the task to whichever project had
+   * come up underneath. A real tap, because a synthetic click has no lift.
+   */
+  const website = await m.evaluate(async () => {
+    const ws = localStorage.getItem('kolibri.workspace');
+    const body = await (await fetch(`/api/workspaces/${ws}/projects`, { credentials: 'include' })).json();
+    return (body.projects ?? body).find((one) => one.name === 'Website').id;
+  });
+  await m.goto(`${base}/projects/${website}`, { waitUntil: 'networkidle' });
+  await m.locator(`button[aria-pressed][title="${LABELS.list}"]`).click();
+  const row = m.locator('.task-row').first();
+  await row.waitFor({ timeout: 6000 });
+  // A finger held on a row, for real: the lift ends in a click, and another row
+  // is there by then. The boxes take room from the titles, which wrap, and the
+  // rows slide down; which ones wrap is up to their titles, so here it is the
+  // one above the finger.
+  const held = m.locator('.task-row + .task-row').first();
+  const above = await held.evaluate((node) => node.previousElementSibling.dataset.task);
+  const wraps = await m.addStyleTag({ content: `[data-task="${above}"]:has(.select-box:not(.idle)) { padding-bottom: 72px }` });
+  const box = await held.boundingBox();
+  const finger = await phone.newCDPSession(m);
+  await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] });
+  await m.waitForTimeout(700);
+  await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  const bar = m.locator('.selection-bar');
+  await bar.waitFor({ timeout: 5000 });
+  await m.waitForTimeout(400);
+  if (await m.locator('.sheet').count()) throw new Error('the long press that starts a selection opened a task as well');
+  await wraps.evaluate((node) => node.remove());
+  const nameless = await bar.locator('button').evaluateAll((buttons) => buttons
+    .filter((button) => !(button.getAttribute('aria-label') || button.title || button.innerText.trim())).length);
+  if (nameless) throw new Error(`${nameless} buttons on the selection bar have no name where their words are hidden`);
+  // Two rows of buttons here, and the message stands above both.
+  const say = (words) => m.evaluate((detail) => window.dispatchEvent(new CustomEvent('kolibri:toast', { detail })), words);
+  await say('Smoke: said');
+  await m.waitForTimeout(300);
+  const covered = await underMessages(m);
+  if (covered.length) throw new Error(`the message lies on ${covered.join(', ')}`);
+  // Its menus come up from the foot of the screen, over where the message stands.
+  await bar.getByRole('button', { name: LABELS.priority }).tap();
+  await m.waitForTimeout(400);
+  await say('Smoke: said under a menu, and wide enough to lie on its choices');
+  await m.waitForTimeout(300);
+  const hidden = await underMessages(m, CHOICES);
+  if (hidden.length) throw new Error(`the message lies on ${hidden.join(', ')} in the menu`);
+  await m.keyboard.press('Escape');
+  await m.waitForTimeout(400);
+  await bar.locator(`button[title="${LABELS.moveToProject}"]`).tap();
+  await m.waitForTimeout(600);
+  if (!(await bar.count())) throw new Error('a tap on "move to project" moved the task instead of asking where to');
+  if (!(await m.locator(CHOICES).count())) throw new Error('a tap on "move to project" opened nothing');
+  await m.keyboard.press('Escape');
+
+  // Over an open sheet a message is still there for somebody who cannot see it.
+  await m.waitForTimeout(400);
+  await bar.locator('button').last().tap();
+  await row.locator('.title').first().tap();
+  await m.waitForSelector('.sheet', { timeout: 5000 });
+  await say('Smoke: said over a sheet');
+  await m.waitForTimeout(300);
+  if (await m.locator('.toast').last().evaluate((node) => !!node.closest('[aria-hidden=true]'))) throw new Error('what is said over an open sheet is hidden from a screen reader');
   await phone.close();
 });
 
@@ -4083,32 +4365,455 @@ await step('setup checklist reflects the workspace, empty screens offer help', a
   console.log('     settings deep link opened:', tab);
 });
 
-await step('templates and rules are set up and readable', async () => {
+await step('a rule is built from a suggestion, tried, saved, switched, deleted and brought back', async () => {
   await page.goto(`${base}/settings?tab=automation`, { waitUntil: 'networkidle' });
-  await page.waitForSelector('.auto-row', { timeout: 5000 });
-  const templates = await page.locator('.auto-row .auto-glyph').count();
-  const rules = await page.locator('.auto-switch').count();
-  console.log('     templates:', templates, ' rules:', rules);
-  if (!templates || !rules) throw new Error('the seeded template or rule is missing');
-  if (!await page.locator('.auto-switch.on').count()) throw new Error('the seeded rule is off');
+  await page.waitForSelector('.rule-row', { timeout: 5000 });
+  if (!await page.locator('.auto-row .auto-glyph').count()) throw new Error('the seeded template is missing');
+  // Every rule is said in words, whichever trigger it has: the old list knew two of the six.
+  const said = await page.locator('.rule-row .rule-open').allInnerTexts();
+  if (said.some((text) => /rule\.[a-z]|undefined|\{/i.test(text))) throw new Error(`a rule the list cannot say: ${said.join(' | ')}`);
 
-  // The log opens and says something, even before the rule has ever fired.
-  await page.locator(`.auto-row button:has-text("${LABELS.log}")`).first().click();
-  await page.waitForSelector('.sheet');
-  const log = await page.locator('.sheet .body').innerText();
-  if (/auto\.[a-z]|tpl\.[a-z]/i.test(log)) throw new Error(`untranslated key in the log: ${log.slice(0, 60)}`);
-  await page.keyboard.press('Escape');
-  await page.waitForTimeout(250);
+  // "Whoever starts it is on it": when, one condition, one step, all filled in.
+  await page.getByRole('button', { name: LABELS.newRule }).click();
+  // The suggestions are a drawer: a line under each says what it is for.
+  await page.getByRole('menuitem').last().click();
+  await page.getByRole('menuitem', { name: LABELS.ruleStarter }).click();
+  await page.waitForSelector('#rule-title');
+  const sentence = await page.locator('.rule-said').innerText();
+  if (!/\S{3,}.*:.*\S{3,}/s.test(sentence)) throw new Error(`the sentence under the rule says nothing: ${sentence}`);
 
-  // The rule editor opens with its recipient rows.
-  await page.locator('.auto-row').last().locator('button').last().click();
-  await page.waitForSelector('#rule-name', { timeout: 5000 });
-  const recipients = await page.locator('.auto-recipient').count();
-  if (!recipients) throw new Error('the rule editor shows no recipients');
-  console.log('     recipient rows in the editor:', recipients);
+  // Tried on a real task, and nothing changes by it.
+  await page.getByRole('button', { name: LABELS.ruleTry }).click();
+  await page.locator('[role=menuitem]').first().click();
+  await page.waitForSelector('.rule-try [role=status] .rule-check', { timeout: 8000 });
+  const answer = await page.locator('.rule-try [role=status]').innerText();
+  if (/rule\.[a-z]/i.test(answer)) throw new Error(`untranslated key in the answer: ${answer}`);
+  console.log('     tried it:', answer.replace(/\s+/g, ' ').slice(0, 90));
+
+  const before = await page.evaluate(() => document.querySelectorAll('.rule-row').length);
+  await page.locator('#rule-title').fill('Smoke rule');
+  await page.getByRole('button', { name: LABELS.save, exact: true }).click();
+  await page.waitForSelector('#rule-title', { state: 'detached' });
+  const row = page.locator('.rule-row', { hasText: 'Smoke rule' });
+  await row.waitFor({ timeout: 8000 });
+
+  // Off and on is one press; the sentence stays readable either way.
+  await row.locator('.auto-switch').click();
+  if (await row.locator('.auto-switch.on').count()) throw new Error('the switch did not switch');
+
+  // Deleted, and back from the list of deleted ones as it was.
+  await row.locator('button').last().click();
+  await page.locator('[role=menuitem]').last().click();
+  await page.locator('.sheet').getByRole('button', { name: LABELS.deleteWord, exact: true }).click();
+  await row.waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: LABELS.ruleDeleted }).click();
+  await page.locator('.rule-run', { hasText: 'Smoke rule' }).getByRole('button').click();
+  await page.locator('.rule-row', { hasText: 'Smoke rule' }).waitFor({ timeout: 8000 });
+  const after = await page.evaluate(() => document.querySelectorAll('.rule-row').length);
+  if (after !== before + 1) throw new Error(`${before} rules before, ${after} after`);
+  console.log('     rules:', after);
+});
+
+await step('a button of one’s own is pressed with the keyboard, and taken back', async () => {
+  await page.getByRole('button', { name: LABELS.newButton }).click();
+  await page.getByRole('menuitem', { name: LABELS.buttonStarter }).click();
+  await page.waitForSelector('#rule-title');
+  // It is for no project until somebody says which, and not the one the first task on Today is in.
+  await page.locator('[data-part="step-0"] select').first().selectOption({ label: 'Mobile app' });
+  await page.locator('#rule-title').fill('Smoke button');
+  await page.getByRole('button', { name: LABELS.save, exact: true }).click();
+  await page.waitForSelector('#rule-title', { state: 'detached' });
+
+  await page.goto(`${base}/`, { waitUntil: 'networkidle' });
+  const [id] = await page.evaluate(() => [...document.querySelectorAll('#content [data-task]')].map((entry) => entry.dataset.task));
+  await page.goto(`${base}/t/${id}`, { waitUntil: 'networkidle' });
+  const where = () => page.evaluate(async (task) => (await (await fetch(`/api/tasks/${task}`)).json()).project_id, id);
+  const home = await where();
+  await page.getByRole('button', { name: 'Smoke button' }).click();
+  await page.waitForSelector('[role=combobox]');
+  // One name, one Enter: that is the whole form.
+  await page.keyboard.type('a');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.toast');
+  await page.waitForTimeout(700);
+  if (await where() === home) throw new Error('the button left the task where it was');
+  await page.locator('.toast button').first().click();
+  await page.waitForTimeout(900);
+  if (await where() !== home) throw new Error('Undo did not bring the task back');
+
+  // The palette opened over a selection offers it for what is selected, and the selection is still there afterwards.
+  await page.goto(`${base}/`, { waitUntil: 'networkidle' });
+  await page.locator(`.task-row input[aria-label="${LABELS.selectRow}"]`).first().check();
+  await page.keyboard.press('Control+k');
+  await page.keyboard.type('Smoke button');
+  await page.waitForTimeout(300);
+  const offered = await page.locator('#palette-option-0').innerText();
+  if (!/Smoke button.*1 /s.test(offered)) throw new Error(`with one task selected the palette offers "${offered}"`);
   await page.keyboard.press('Escape');
+  if (!(await page.locator('.selection-bar').count())) throw new Error('looking into the palette lost the selection');
+
+  // And away with both, so a second run of this script finds the same workspace.
+  await page.goto(`${base}/settings?tab=automation`, { waitUntil: 'networkidle' });
+  for (const name of ['Smoke button', 'Smoke rule']) {
+    const row = page.locator('.rule-row', { hasText: name });
+    await row.locator('button').last().click();
+    await page.locator('[role=menuitem]').last().click();
+    await page.locator('.sheet').getByRole('button', { name: LABELS.deleteWord, exact: true }).click();
+    await row.waitFor({ state: 'detached' });
+  }
 });
 await page.screenshot({ path: `${shots}/8-automation.png` });
+
+/**
+ * A template by hand, from both of its places.
+ *
+ * The one every workspace starts with belongs to no project, and a task always
+ * does: *Use* sent none and was refused, every time. And picked on a sheet with
+ * a line written on it, a template filed a task called after itself.
+ */
+await step('a template for the whole workspace asks for its project, and leaves what was typed', async () => {
+  const task = async (identifier) => page.evaluate(async (wanted) => {
+    const ws = localStorage.getItem('kolibri.workspace');
+    const rows = await (await fetch(`/api/workspaces/${ws}/tasks?limit=400`)).json();
+    return (rows.tasks ?? rows).find((one) => one.identifier === wanted);
+  }, identifier);
+  const filed = async () => {
+    const said = page.locator('.toast', { hasText: /WEB-\d+/ }).last();
+    await said.waitFor({ timeout: 6000 });
+    const row = await task((await said.innerText()).match(/WEB-\d+/)[0]);
+    await page.evaluate((id) => fetch(`/api/tasks/${id}`, { method: 'DELETE' }), row.id);
+    await said.waitFor({ state: 'detached', timeout: 8000 });
+    return row;
+  };
+  await page.goto(`${base}/settings?tab=automation`, { waitUntil: 'networkidle' });
+  await page.locator('.auto-row', { hasText: 'Feedback request' }).getByRole('button', { name: LABELS.useTemplate, exact: true }).click();
+  await page.getByRole('menuitem', { name: /Website/ }).click();
+  const used = await filed();
+  if (!/^Feedback/.test(used.title)) throw new Error(`it filed "${used.title}"`);
+
+  await openProject(page);
+  await newTask(page);
+  await page.fill('.sheet input >> nth=0', 'Smoke: the sign-in page is empty !high');
+  await page.getByRole('button', { name: LABELS.fromTemplate }).click();
+  await page.getByRole('menuitem', { name: /Feedback request/ }).click();
+  const typed = await filed();
+  if (typed.title !== 'Smoke: the sign-in page is empty' || typed.priority !== 'high') throw new Error(`what was typed became "${typed.title}", ${typed.priority}`);
+  if (!typed.description) throw new Error('the template filled in nothing');
+});
+
+/** The question used to promise that a sub-task stays, and the server took it along. */
+await step('a task is deleted with its sub-task, says so, and comes back with it', async () => {
+  const [parent, child] = await page.evaluate(async () => {
+    const ws = localStorage.getItem('kolibri.workspace');
+    const json = async (path, body) => (await fetch(path, body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
+    const projects = await json(`/api/workspaces/${ws}/projects`);
+    const project_id = (projects.projects ?? projects).find((one) => one.name === 'Website').id;
+    const top = await json(`/api/workspaces/${ws}/tasks`, { project_id, title: 'Smoke: whole' });
+    return [top, await json(`/api/workspaces/${ws}/tasks`, { project_id, title: 'Smoke: its part', parent_id: top.id })];
+  });
+  /** How many of the two are there, asked until it is as many as expected. */
+  const live = async (want) => {
+    let there = -1;
+    for (let tries = 0; tries < 25 && there !== want; tries += 1) {
+      there = await page.evaluate(async (ids) => {
+        const ws = localStorage.getItem('kolibri.workspace');
+        const rows = await (await fetch(`/api/workspaces/${ws}/tasks?limit=400`)).json();
+        return (rows.tasks ?? rows).filter((one) => ids.includes(one.id)).length;
+      }, [parent.id, child.id]);
+      if (there !== want) await page.waitForTimeout(300);
+    }
+    if (there !== want) throw new Error(`${there} of the two are there, and not ${want}`);
+  };
+  await page.goto(`${base}/t/${parent.id}`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('.sheet .task-title');
+  await page.locator('.sheet').getByRole('button', { name: LABELS.moreActions }).first().click();
+  await page.getByRole('menuitem', { name: LABELS.deleteTask }).click();
+  await page.waitForSelector(`.sheet:has-text("${LABELS.confirmTitle}")`, { timeout: 5000 });
+  const question = await page.locator('.sheet').last().innerText();
+  if (!LABELS.withSubtask.test(question)) throw new Error(`the sub-task is not mentioned: "${question}"`);
+  await page.locator('.sheet').last().getByRole('button', { name: LABELS.confirmDelete, exact: true }).click();
+  const said = page.locator('.toast', { hasText: parent.identifier });
+  if (!LABELS.withSubtask.test(await said.innerText())) throw new Error(`nor afterwards: "${await said.innerText()}"`);
+  await live(0);
+  await said.getByRole('button').click();
+  await live(2);
+  await page.evaluate((id) => fetch(`/api/tasks/${id}`, { method: 'DELETE' }), parent.id);
+});
+
+await step('a copy of a project is named in the reader’s language', async () => {
+  await openProject(page);
+  await page.goto(`${page.url().split('?')[0]}?tab=settings`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: LABELS.copyProject }).click();
+  const name = await page.inputValue('#copy-name');
+  if (!LABELS.copyName.test(name)) throw new Error(`it suggests "${name}"`);
+  await page.keyboard.press('Escape');
+});
+
+// --- new steps from here
+await step('all work: every tab says how many it holds, and a filter word nobody knows is said', async () => {
+  await page.goto(`${base}/work`, { waitUntil: 'networkidle' });
+  await page.locator('.header h1', { hasText: LABELS.allWork }).waitFor({ timeout: 5000 });
+  const tabs = page.locator('.header .tabs button');
+  const seen = [];
+  for (let at = 0; at < await tabs.count(); at += 1) {
+    await tabs.nth(at).click();
+    await page.waitForTimeout(250);
+    const told = Number((await tabs.nth(at).innerText()).match(/\d+/)?.[0]);
+    const rows = await page.evaluate(() => new Set([...document.querySelectorAll('#content [data-task]')].map((row) => row.dataset.task)).size);
+    if (told !== rows) throw new Error(`"${await tabs.nth(at).innerText()}" shows ${rows}`);
+    seen.push(told);
+  }
+  if (seen.length !== 6 || !seen[0]) throw new Error(`tabs: ${seen}`);
+
+  // A misspelt word used to become a search for that word, and found nothing without a sound.
+  await tabs.first().click();
+  const box = page.locator('.text-input').first();
+  await box.fill('priorty = high');
+  await box.press('Enter');
+  const said = page.locator('.text-danger', { hasText: LABELS.filterTypo });
+  await said.first().waitFor({ timeout: 4000 });
+  await box.fill('');
+  await box.press('Enter');
+  console.log('     all, and the five lists:', seen.join(' '));
+});
+
+await step('a review is asked of one person, who sends it back with a sentence, and takes that back', async () => {
+  const task = await page.evaluate(async () => {
+    const json = async (path, options) => (await fetch(path, options)).json();
+    const { user: me, workspaces: [{ id: ws }] } = await json('/api/session');
+    const states = await json(`/api/workspaces/${ws}/states`);
+    const review = states.find((state) => state.name === 'In Review');
+    const [task] = (await json(`/api/workspaces/${ws}/tasks?project_id=${review.project_id}`)).filter((row) => row.state_id !== review.id && !row.parent_id);
+    return json(`/api/tasks/${task.id}`, {
+      method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ state_id: review.id, reviewer_id: me.id }),
+    });
+  });
+  const now = () => page.evaluate(async (id) => (await (await fetch(`/api/tasks/${id}`)).json()).state_id, task.id);
+  await page.goto(`${base}/`, { waitUntil: 'networkidle' });
+  await page.locator('#content', { hasText: task.title }).waitFor({ timeout: 5000 });
+  await page.goto(`${base}/t/${task.id}`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: LABELS.sendBack }).first().click();
+  const send = page.locator('.sheet').getByRole('button', { name: LABELS.sendBack }).last();
+  if (!(await send.isDisabled())) throw new Error('it can be sent back without saying what is missing');
+  await page.locator('#review-missing').fill('The prices are missing');
+  await send.click();
+  await page.waitForSelector('.toast');
+  await page.waitForTimeout(700);
+  if (await now() === task.state_id) throw new Error('it stands where it stood');
+  // The sentence stands on the task as a comment, not only in somebody's inbox.
+  await page.getByText('The prices are missing').last().waitFor({ timeout: 4000 });
+  await page.locator('.toast button').first().click();
+  await page.waitForTimeout(900);
+  if (await now() !== task.state_id) throw new Error('Undo did not bring it back to the review');
+});
+
+await step('somebody is invited into a private project, is offered in it from then on, and is taken out again', async () => {
+  const made = await page.evaluate(async () => {
+    const json = async (path, body) => (await fetch(path, body
+      ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {})).json();
+    const { workspaces: [{ id: ws }] } = await json('/api/session');
+    const project = await json(`/api/workspaces/${ws}/projects`, { name: 'Smoke private', visibility: 'private' });
+    const task = await json(`/api/workspaces/${ws}/tasks`, { project_id: project.id, title: 'Only for us' });
+    return { ws, project: project.id, task: task.id };
+  });
+  const inside = () => page.evaluate(async ({ ws, project }) =>
+    (await (await fetch(`/api/workspaces/${ws}/project-members?project_id=${project}`)).json()).length, made);
+  /** Whom the task can be given to: what stands in the menu before the row that invites. */
+  const offered = async () => {
+    await page.goto(`${base}/t/${made.task}`, { waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: LABELS.unassigned }).first().click();
+    const rows = page.locator('[role=menu]').last().locator('[role=menuitem]');
+    await rows.last().filter({ hasText: LABELS.invite }).waitFor({ timeout: 4000 });
+    return (await rows.count()) - 1;
+  };
+  if (await offered() !== 1) throw new Error('somebody who cannot open the project is offered for a task in it');
+  // Nobody by that name is there, so the row that invites is what Enter chooses.
+  await page.keyboard.type('Grace');
+  await page.keyboard.press('Enter');
+  const sheet = page.locator('.sheet', { hasText: LABELS.peopleTitle });
+  await sheet.getByRole('button', { name: LABELS.invite }).click();
+  await page.keyboard.type('Grace');
+  await page.keyboard.press('Enter');
+  await sheet.getByRole('listitem').filter({ hasText: 'Grace' }).waitFor({ timeout: 4000 });
+  await page.waitForTimeout(700);
+  if (await inside() !== 2) throw new Error('the invitation did not reach the server');
+  if (await offered() !== 2) throw new Error('whoever was invited is not offered');
+
+  await page.goto(`${base}/projects/${made.project}?tab=settings`, { waitUntil: 'networkidle' });
+  const list = page.getByRole('list', { name: LABELS.peopleTitle });
+  await list.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${shots}/8b-people.png` });
+  await list.getByRole('button', { name: LABELS.takeOut }).click();
+  await page.locator('.sheet').getByRole('button', { name: LABELS.takeOut }).click();
+  await list.getByRole('listitem').filter({ hasText: 'Grace' }).waitFor({ state: 'detached', timeout: 4000 });
+  // The last one has a reason beside their name in place of a button.
+  if (await list.getByRole('button').count()) throw new Error('the last person in the project can leave it');
+  await page.waitForTimeout(700);
+  if (await inside() !== 1) throw new Error('taking somebody out did not reach the server');
+  await page.evaluate(({ project }) => fetch(`/api/projects/${project}`, { method: 'DELETE' }), made);
+});
+
+await step('what somebody is writing stays on the screen when the project goes from under it', async () => {
+  const made = await page.evaluate(async () => {
+    const json = async (path, body) => (await fetch(path, body
+      ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {})).json();
+    const { workspaces: [{ id: ws }] } = await json('/api/session');
+    const project = await json(`/api/workspaces/${ws}/projects`, { name: 'Smoke fair' });
+    const task = await json(`/api/workspaces/${ws}/tasks`, { project_id: project.id, title: 'Book the stand' });
+    return { project: project.id, task: task.id };
+  });
+  const away = (path) => page.evaluate((path) => fetch(path, { method: 'DELETE' }), path);
+
+  await page.goto(`${base}/t/${made.task}`, { waitUntil: 'networkidle' });
+  await page.locator('.comment-bar textarea').fill('Half a comment');
+  await away(`/api/tasks/${made.task}`);
+  const kept = page.locator('textarea[readonly]');
+  await kept.waitFor({ timeout: 6000 });
+  if (await kept.inputValue() !== 'Half a comment') throw new Error(`the task went, and what is left of the comment is "${await kept.inputValue()}"`);
+
+  await page.goto(`${base}/projects/${made.project}`, { waitUntil: 'networkidle' });
+  await page.locator('.header').getByRole('button', { name: LABELS.newTask }).click();
+  const title = page.locator('.sheet input').first();
+  await title.fill('Half a task');
+  await away(`/api/projects/${made.project}`);
+  const create = page.locator('.sheet').getByRole('button', { name: LABELS.createTask });
+  await page.waitForFunction((words) => [...document.querySelectorAll('.sheet button')].some((one) => one.textContent.includes(words) && one.disabled), LABELS.createTask, { timeout: 6000 });
+  if (await title.inputValue() !== 'Half a task') throw new Error('the new task went with its project');
+  // And it goes where the sheet says from then on.
+  await title.fill('Half a task #WEB');
+  await create.click();
+  await page.waitForTimeout(900);
+  const landed = await page.evaluate(async () => {
+    const { workspaces: [{ id: ws }] } = await (await fetch('/api/session')).json();
+    return (await (await fetch(`/api/workspaces/${ws}/tasks?limit=400`)).json()).filter((task) => task.title === 'Half a task').map((task) => [task.id, task.identifier]);
+  });
+  if (landed.length !== 1 || !landed[0][1].startsWith('WEB-')) throw new Error(`the task that named another project is ${JSON.stringify(landed)}`);
+  await away(`/api/tasks/${landed[0][0]}`);
+});
+
+await step('an alert from another system files one task, says so on its card, and is not filed twice', async () => {
+  const made = await page.evaluate(async () => {
+    const json = async (path, body, method) => {
+      const answer = await fetch(path, body ? { method: method ?? 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : undefined);
+      if (!answer.ok) throw new Error(`${answer.status} ${path} ${await answer.text()}`);
+      return answer.json();
+    };
+    const { workspaces: [{ id: ws }] } = await json('/api/session');
+    const [project] = await json(`/api/workspaces/${ws}/projects`);
+    const hook = await json(`/api/workspaces/${ws}/webhooks`, { name: 'Smoke alerts', direction: 'in', enabled: 1, url: '', events: '' });
+    const { url } = await json(`/api/webhooks/${hook.id}/secret`);
+    const rule = await json(`/api/workspaces/${ws}/rules`, {
+      name: 'Smoke alerts', project_id: project.id,
+      definition: { v: 1, when: { on: 'call', hook: hook.id, key: 'which' }, if: [], then: [{ do: 'task', title: 'Alert: {body.what}', body: '' }] },
+    });
+    const path = new URL(url, location.origin).pathname;
+    const first = await json(path, { which: 'disk-1', what: 'the disk is full' });
+    const again = await json(path, { which: 'disk-1', what: 'the disk is still full' });
+    const tasks = (await json(`/api/workspaces/${ws}/tasks?project_id=${project.id}`)).filter((task) => task.title.startsWith('Alert:'));
+    return { hook: hook.id, rule: rule.id, first, again, tasks };
+  });
+  if (made.tasks.length !== 1) throw new Error(`${made.tasks.length} tasks for one alert that came twice`);
+  if (made.tasks[0].title !== 'Alert: the disk is still full') throw new Error(`the repeat left "${made.tasks[0].title}"`);
+  await page.goto(`${base}/settings?tab=automation`, { waitUntil: 'networkidle' });
+  const list = page.getByRole('button', { name: new RegExp(`^${LABELS.callsList}`) }).last();
+  await list.click();
+  await page.locator('#content', { hasText: made.tasks[0].identifier }).waitFor({ timeout: 5000 });
+  // Away with all three, so a second run finds the same workspace.
+  await page.evaluate(async ({ hook, rule, tasks }) => {
+    for (const path of [`automations/${rule}`, `webhooks/${hook}`, ...tasks.map((task) => `tasks/${task.id}`)]) await fetch(`/api/${path}`, { method: 'DELETE' });
+  }, made);
+  console.log('     one alert, twice:', made.tasks[0].identifier);
+});
+/**
+ * A list too long to be drawn in one go, and what must not show of that.
+ *
+ * Only what is near is in the document, so everything that reads the document
+ * can go wrong in a list of its own length and in no other: the way from task
+ * to task, the focus on the way back, and the columns of a table, which a
+ * browser makes as wide as what it can see.
+ */
+await step('a long list gives the keyboard back after fifty steps, goes on past the cards it has drawn, and holds its columns', async () => {
+  const wide = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale, storageState: await ctx.storageState() });
+  const view = await wide.newPage();
+  const { project, ids } = await page.evaluate(async () => {
+    const json = async (path, body) => {
+      const answer = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : undefined);
+      if (!answer.ok) throw new Error(`${answer.status} ${path} ${await answer.text()}`);
+      return answer.json();
+    };
+    const { workspaces: [{ id: ws }] } = await json('/api/session');
+    const project = await json(`/api/workspaces/${ws}/projects`, { name: 'Long list', key: 'LONG' });
+    const [state] = await json(`/api/workspaces/${ws}/states?project_id=${project.id}`);
+    const stamp = `${Date.now().toString(36).padStart(11, '0')}-0000-smoke`;
+    const rows = Array.from({ length: 260 }, (_, at) => ({
+      id: crypto.randomUUID(), entity: 'task', entityId: crypto.randomUUID(), op: 'upsert', hlc: stamp,
+      // Each stretch has a widest title of its own.
+      patch: { project_id: project.id, state_id: state.id, title: `Step ${at + 1} ${'and on '.repeat(at % 40 ? 1 : at / 20)}`, sort_order: `V${String(at).padStart(3, '0')}`, due_date: at > 200 ? '2031-12-28' : null },
+    }));
+    for (const at of [0, 130]) {
+      const { rejected } = await json('/api/sync/push', { workspaceId: ws, clientId: 'smoke', mutations: rows.slice(at, at + 130) });
+      if (rejected.length) throw new Error(rejected[0].reason);
+    }
+    return { project: project.id, ids: rows.map((row) => row.entityId) };
+  });
+  const lay = async (name) => {
+    await view.locator('.list-tools').getByRole('button', { name: LABELS.viewMenu, exact: true }).click();
+    await view.locator('[role=menu]').getByText(name, { exact: true }).last().click();
+    await view.keyboard.press('Escape');
+    await view.waitForTimeout(500);
+  };
+  const next = view.locator('aside.pane').getByTitle(LABELS.nextTask);
+  const shown = () => view.url().match(/\/t\/([^/?]+)/)?.[1];
+  const focused = () => view.evaluate(() => document.activeElement?.closest('[data-task]')?.dataset.task);
+  /** Open one by the keyboard, step on, close: what was open last, and where the focus is. */
+  const walk = async (from, steps) => {
+    await view.locator(`#content [data-task="${ids[from]}"]`).first().locator('button.title, .title button, [role="button"].title').first().focus();
+    await view.keyboard.press('Enter');
+    await view.locator('aside.pane').waitFor({ timeout: 5000 });
+    for (let at = 0; at < steps; at += 1) {
+      await next.press('Enter');
+      await view.waitForFunction((title) => document.querySelector('.task-title')?.value.startsWith(title), `Step ${from + at + 2} `, { timeout: 3000 });
+      await view.evaluate(() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); }));
+    }
+    const last = shown();
+    await view.locator('aside.pane').focus();
+    await view.keyboard.press('Escape');
+    await view.locator('aside.pane').waitFor({ state: 'detached' });
+    await view.waitForTimeout(600);
+    return { last, back: await focused() };
+  };
+  try {
+    await view.goto(`${base}/projects/${project}`, { waitUntil: 'networkidle' });
+    await closeTour(view);
+    await lay(LABELS.list);
+    const listed = await walk(5, 50);
+    if (listed.last !== ids[55]) throw new Error('fifty steps down the list did not end on the fiftieth');
+    if (listed.back !== listed.last) throw new Error('closing it dropped the keyboard on the page');
+
+    await lay(LABELS.board);
+    const carded = await walk(58, 3);
+    if (carded.last !== ids[61]) throw new Error('stepping on left out the cards that were not drawn');
+    if (carded.back !== carded.last) throw new Error('closing it on the board dropped the keyboard on the page');
+
+    await lay(LABELS.tableLayout);
+    const tabled = await walk(5, 3);
+    if (tabled.last !== ids[8]) throw new Error('three steps down the table did not end on the third');
+    if (tabled.back !== tabled.last) throw new Error('closing it on the table dropped the keyboard on the page');
+    const columns = () => view.evaluate(() => [...document.querySelectorAll('#content thead th')].map((head) => Math.round(head.getBoundingClientRect().left)).join());
+    const first = await columns();
+    await view.mouse.move(700, 500);
+    for (let at = 0; at < 12; at += 1) {
+      await view.mouse.wheel(0, 900);
+      await view.waitForTimeout(100);
+      if (await columns() !== first) throw new Error(`the columns moved from ${first} to ${await columns()}`);
+    }
+  } finally {
+    await wide.close();
+    // Away with it, so a second run finds the same workspace.
+    await page.evaluate((id) => fetch(`/api/projects/${id}`, { method: 'DELETE' }), project);
+  }
+});
+// --- new steps to here
 
 await step('guide opens, explains itself, and leaks no keys', async () => {
   await page.goto(`${base}/`, { waitUntil: 'networkidle' });

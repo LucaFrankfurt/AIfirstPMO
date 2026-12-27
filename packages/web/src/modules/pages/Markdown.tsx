@@ -13,6 +13,7 @@ import { useMermaid } from './mermaid';
 import { DiagramViewer } from './diagram';
 import { HEADING_PREFIX, usePageBody, usePageHref } from './page-links';
 import { backgroundOf } from '../../kernel/design-system/navigation';
+import { useProjectPeople } from '../../kernel/identity/project-people';
 import { useMe, useMembers, useSession } from '../../kernel/identity/session';
 import { useI18n, useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { buttonVariants } from '../../kernel/design-system/ui/button';
@@ -251,6 +252,8 @@ interface EditorProps {
   autoFocus?: boolean;
   /** Hang uploaded images on this task, page, decision — whatever is being edited. */
   attachTo?: AttachTo | null;
+  /** The project it will be in, where nothing is there yet to hang anything on: says who an `@` offers. */
+  projectId?: string;
   onSubmit?: () => void;
   /**
    * Enter submits, the way a conversation expects — Shift+Enter breaks a line
@@ -355,7 +358,7 @@ const COMMANDS: Command[] = [
  * they are downscaled in the browser first so a phone photo does not push a
  * 12 MB original through a mobile connection.
  */
-export function MarkdownEditor({ value, onChange, placeholder, minHeight = 150, autoFocus, attachTo, onSubmit, submitOnEnter, compact, actions, fieldRef, id, label }: EditorProps) {
+export function MarkdownEditor({ value, onChange, placeholder, minHeight = 150, autoFocus, attachTo, projectId, onSubmit, submitOnEnter, compact, actions, fieldRef, id, label }: EditorProps) {
   const t = useT();
   const own = useRef<HTMLTextAreaElement>(null);
   const ref = fieldRef ?? own;
@@ -367,7 +370,12 @@ export function MarkdownEditor({ value, onChange, placeholder, minHeight = 150, 
   const [dropping, setDropping] = useState(false);
   const { busy, take } = useUploads(attachTo);
   const { workspaceId } = useSession();
-  const members = useMembers();
+  // Only somebody who can open what is written here is told of it, so only they are offered.
+  const place = useQuery(() => {
+    if (attachTo?.kind === 'project') return attachTo.id;
+    return attachTo?.kind === 'task' || attachTo?.kind === 'page' || attachTo?.kind === 'module' ? byId(attachTo.kind, attachTo.id)?.project_id ?? null : projectId;
+  }, [attachTo?.kind, attachTo?.id, projectId]);
+  const { people } = useProjectPeople(place);
   // The `@` menu: which handles match, and which of them is highlighted.
   const [mention, setMention] = useState<{ query: string; at: number; index: number } | null>(null);
   // ...and the `#` menu, which offers work rather than people.
@@ -389,8 +397,8 @@ export function MarkdownEditor({ value, onChange, placeholder, minHeight = 150, 
   const matches = useMemo(() => {
     if (!mention) return [];
     const terms = parseTerms(mention.query);
-    return members.filter((member) => matchesTerms(`${member.name} ${member.email}`, terms)).slice(0, 6);
-  }, [mention?.query, members]);
+    return people.filter((member) => matchesTerms(`${member.name} ${member.email}`, terms)).slice(0, 6);
+  }, [mention?.query, people]);
 
   /**
    * What `#` offers: the projects and the tasks of this workspace.

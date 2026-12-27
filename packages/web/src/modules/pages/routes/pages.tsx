@@ -45,6 +45,7 @@ import { relativeTime } from '../../../kernel/design-system/format';
 
 import { byOrder, createPage, remove, update } from '../../../kernel/sync/mutations';
 import { byId, list, useQuery, useRow } from '../../../kernel/sync/store';
+import { addressOf } from '../../../kernel/sync/server';
 import { useCollaborativeText } from '../collab';
 import { useCanWrite, useMe, useMemberMap, useSession } from '../../../kernel/identity/session';
 import { Button } from '../../../kernel/design-system/ui/button';
@@ -1207,7 +1208,7 @@ export function PageDetail() {
               ],
             },
             { id: 'copy', label: t('action.copyLink'), icon: <Icon name="link" size={14} />, onSelect: () => {
-              void navigator.clipboard?.writeText(`${location.origin}/pages/${id}`);
+              void navigator.clipboard?.writeText(addressOf(`/pages/${id}`));
               toast(t('common.copied'));
             } },
             { id: 'archive', section: t('module.danger'), label: page.archived ? t('action.unarchive') : t('action.archive'),
@@ -1386,7 +1387,7 @@ export function PageDetail() {
                   {bubble}
                   {owner && (
                     <LineOwnerPicker
-                      request={owner} source={page.content ?? ''}
+                      request={owner} source={page.content ?? ''} projectId={page.project_id}
                       onWrite={rewrite} onClose={() => setOwner(null)}
                     />
                   )}

@@ -15,13 +15,18 @@ import { serverClock } from '../../kernel/write-path/bootstrap.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 import { todayFor, translatorFor } from '../../kernel/i18n/i18n.ts';
 import { createNotification } from '../notifications/notify.ts';
-import { canSeeProject, writeEntity } from '../../kernel/write-path/repo.ts';
-import { dayOfTask, runAutomationsForDue } from './automation.ts';
+import { canSeeProject, writeEntity, type WriteOpts } from '../../kernel/write-path/repo.ts';
+import { clockTurns, runClock, runWaits } from './clock.ts';
+import { lookAfterRules } from './engine.ts';
+import { dayOfTask } from './facts.ts';
+import { pruneRuns } from './log.ts';
 import { applyRetention } from '../trash/trash.ts';
 import { sweepBackups } from '../operations/backups.ts';
 
 const HOUR = 3_600_000;
+const MINUTE = 60_000;
 let timer: ReturnType<typeof setInterval> | null = null;
+let waits: ReturnType<typeof setInterval> | null = null;
 
 /** Today in UTC. Dates on tasks are plain days, not instants; no zone's day is more than one after this. */
 export const todayISO = (at = Date.now()): string => new Date(at).toISOString().slice(0, 10);
@@ -123,6 +128,9 @@ function seriesDay(task: Row): number {
  * Driven by *completion*, not by the calendar. A weekly task nobody did four
  * times is one task that is late, not four tasks nobody will do.
  */
+const stillHere = (task: Row, userId: unknown): string | null =>
+  (userId && canSeeProject(String(userId), String(task.project_id)) ? String(userId) : null);
+
 export function rollRecurringTasks(): number {
   const finished = all<Row>(
     `SELECT t.* FROM tasks t
@@ -143,7 +151,11 @@ export function rollRecurringTasks(): number {
         AND group_key NOT IN ('completed','cancelled') ORDER BY sort_order LIMIT 1`,
       task.project_id,
     );
-    writeEntity('task', uid(), {
+    const opts = (): WriteOpts => ({
+      workspaceId: String(task.workspace_id), actorId: String(task.created_by), hlc: serverClock.now(),
+      system: true, announce: true, cause: { door: 'recurrence' },
+    });
+    const { row: copy } = writeEntity('task', uid(), {
       workspace_id: task.workspace_id,
       project_id: task.project_id,
       title: task.title,
@@ -157,7 +169,21 @@ export function rollRecurringTasks(): number {
       recurrence: task.recurrence,
       recurred_from: task.id,
       created_by: task.created_by,
-    }, { workspaceId: String(task.workspace_id), actorId: String(task.created_by), hlc: serverClock.now(), system: true });
+      // Where it is filed goes round with it. The cycle does not: the next one
+      // is due in another.
+      module_id: task.module_id,
+      // Whoever looked at it last month looks at it again, unless they have left since.
+      reviewer_id: stillHere(task, task.reviewer_id),
+    }, opts());
+    // And so do its parts, open again. A month's end is a checklist, and only
+    // its headline used to come back.
+    for (const child of all<Row>(`SELECT * FROM tasks WHERE parent_id = ? AND deleted_at IS NULL ORDER BY sort_order`, task.id)) {
+      writeEntity('task', uid(), {
+        workspace_id: task.workspace_id, project_id: child.project_id, title: child.title, description: child.description,
+        priority: child.priority, assignees: parse(child.assignees), labels: parse(child.labels), estimate: child.estimate,
+        parent_id: copy.id, created_by: child.created_by, reviewer_id: stillHere(child, child.reviewer_id),
+      }, opts());
+    }
     // Deleting the next occurrence ends the series, also once the trash has purged it.
     run(`INSERT OR IGNORE INTO reminders (marker, user_id, created_at) VALUES (?, '', ?)`, `recur:${task.id}`, Date.now());
     made++;
@@ -196,29 +222,80 @@ export function clearChores(): void {
   chores.length = 0;
 }
 
-export function sweep(now = Date.now()): Record<string, number> {
+/**
+ * One part of the sweep, on its own.
+ *
+ * Every part used to stand in one `try`, so the first that threw took the rest
+ * with it: one task a rule could not file stopped the trash being emptied, for
+ * every workspace, every hour.
+ */
+function part(name: string, work: () => number | void): number {
+  try {
+    const done = work();
+    return typeof done === 'number' ? done : 0;
+  } catch (error) {
+    console.error(`[scheduler] ${name} failed`, error);
+    return 0;
+  }
+}
+
+/** `rules` runs the clock's rules in one go. The server's own round leaves them out and takes them in turns; see `rulesInTurns`. */
+export function sweep(now = Date.now(), rules: (now: number) => number = runClock): Record<string, number> {
   const counted: Record<string, number> = {};
   for (const chore of chores) {
-    const done = chore.run(now);
-    if (chore.name && typeof done === 'number') counted[chore.name] = done;
+    const done = part(chore.name ?? 'a chore', () => chore.run(now));
+    if (chore.name) counted[chore.name] = done;
   }
+  part('rules that have stopped', lookAfterRules);
   return {
-    reminders: remindAboutDueTasks(now),
-    recurred: rollRecurringTasks(),
-    rules: runAutomationsForDue(now),
+    reminders: part('reminders', () => remindAboutDueTasks(now)),
+    recurred: part('repeating tasks', () => rollRecurringTasks()),
+    rules: part('rules', () => rules(now)),
     // Off unless somebody set a window. It runs on the hourly tick rather than
     // on a daily one because the cutoff is an age, not a date: running it
     // twice in one day purges nothing the first pass did not already take.
-    purged: applyRetention(now),
+    purged: part('the trash', () => applyRetention(now)),
+    logged: part('the rule log', () => pruneRuns(now)),
     ...counted,
   };
 }
 
+/**
+ * The clock's rules with an answer to whoever is waiting after each of them.
+ *
+ * Everything here runs in the one thread that also answers the app. A rule
+ * takes a moment to look through a large workspace, and fifty moments in a row
+ * were a server that seemed to have gone down once an hour.
+ */
+async function rulesInTurns(now: number): Promise<number> {
+  try {
+    const turns = clockTurns(now);
+    let turn = turns.next();
+    while (!turn.done) {
+      await new Promise((next) => { setImmediate(next); });
+      if (!timer) return 0;
+      turn = turns.next();
+    }
+    return turn.value;
+  } catch (error) {
+    console.error('[scheduler] rules failed', error);
+    return 0;
+  }
+}
+
 export function startScheduler(): void {
   if (timer || process.env.NODE_ENV === 'test') return;
-  const tick = () => {
+  // Pages somebody has stopped editing, and what a rule at its limit has left
+  // for later. A minute's own timer, because an hour is too long to wait for
+  // "the page was changed" and the query is one index.
+  waits = setInterval(() => { part('what has been waiting', () => runWaits()); }, MINUTE);
+  waits.unref?.();
+  const tick = async () => {
     try {
-      const done = sweep();
+      const now = Date.now();
+      const done = sweep(now, () => 0);
+      done.rules = await rulesInTurns(now);
+      if (!timer) return;
       if (done.reminders || done.recurred || done.rules || done.purged) {
         console.log(`[scheduler] ${done.reminders} reminders, ${done.recurred} repeats, ${done.rules} rules, ${done.purged} purged`);
       }
@@ -246,15 +323,17 @@ export function startScheduler(): void {
       for (const told of result.told) if (!told.ok) console.error(`[backup] ${told.kind} could not be told: ${told.detail}`);
     }).catch((error) => console.error('[backup] failed', error));
   };
-  timer = setInterval(tick, HOUR);
+  timer = setInterval(() => void tick(), HOUR);
   timer.unref?.();
   // Once at boot, so an instance that is restarted daily still reminds anybody.
-  setTimeout(tick, 5_000).unref?.();
+  setTimeout(() => void tick(), 5_000).unref?.();
 }
 
 export function stopScheduler(): void {
   if (timer) clearInterval(timer);
+  if (waits) clearInterval(waits);
   timer = null;
+  waits = null;
 }
 
 const parse = (value: unknown): string[] => {

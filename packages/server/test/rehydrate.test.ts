@@ -227,6 +227,50 @@ describe('a snapshot older than the schema', () => {
     await signIn();
     assert.ok(all<any>(`SELECT id FROM tasks`).length >= 1);
   });
+
+  /**
+   * What a server gives an older database at its start, the rows of a restore
+   * have to be given while it runs. Without it the first sweep after moving
+   * house filed a task for every deadline since spring.
+   */
+  it('brings the rows to where a start would have brought them, and files nothing by itself', async () => {
+    const { sweep } = await import('../src/modules/automation/scheduler.ts');
+    const { todayIn } = await import('@kolibri/shared');
+    const states = await ok(`/api/workspaces/${workspaceId}/states?project_id=${projectId}`);
+    const template = await ok(`/api/workspaces/${workspaceId}/templates`, { project_id: projectId, kind: 'task', name: 'Late', title: 'Late {identifier}' });
+    const owner = get<any>(`SELECT id FROM users LIMIT 1`).id;
+    const rule = (body: Record<string, unknown>) => ok(`/api/workspaces/${workspaceId}/automations`, {
+      project_id: projectId, name: 'Old rule', enabled: 1, exclude_actor: 0, fan_out: 'single', link_kind: '', action_kind: 'file_template',
+      template_id: template.id, recipients: [{ kind: 'user', ref: owner }], ...body,
+    });
+    const due = await rule({ trigger_kind: 'due_in', trigger_days: 0 });
+    const once = await rule({ trigger_kind: 'state_entered', trigger_state_id: states.find((state: any) => state.name === 'In Review').id, once: 1 });
+    for (let day = 1; day <= 5; day++) await ok(`/api/workspaces/${workspaceId}/tasks`, { project_id: projectId, title: `Since March ${day}`, due_date: `2026-03-0${day}` });
+    const reviewed = await ok(`/api/workspaces/${workspaceId}/tasks`, { project_id: projectId, title: 'Reviewed' });
+    const picture = await ok(`/api/workspaces/${workspaceId}/attachments`, { project_id: projectId, name: 'pixel.png', url: `/files/${pictureHash}/pixel.png` });
+
+    const path = backups.take(undefined, { force: true })!.snapshot.path;
+    const file = new (await import('node:sqlite')).DatabaseSync(`${path}/kolibri.sqlite`);
+    // The same instance as an older version kept it: none of what this one writes beside the rows.
+    file.exec(`DELETE FROM rule_marks`);
+    file.exec(`UPDATE automations SET created_by = NULL, saved_by = NULL, saved_at = NULL, saved_role = NULL, last_run_day = '${todayIn(null)}'`);
+    file.exec(`UPDATE tasks SET state_since = NULL, touched_at = NULL`);
+    file.exec(`UPDATE attachments SET checksum = NULL`);
+    file.prepare(`INSERT INTO automation_runs (id, workspace_id, automation_id, task_id, actor_id, skipped, created_at) VALUES ('then', ?, ?, ?, '', '', 1)`)
+      .run(workspaceId, once.id, reviewed.id);
+    file.close();
+
+    rehydrate.rehydrate(path, { safetyBackup: false });
+    await signIn();
+    const tasks = () => Number(pluck<number>(`SELECT count(*) FROM tasks`));
+    const before = tasks();
+    sweep();
+    assert.equal(tasks(), before, 'no task for a deadline of last spring');
+    assert.equal(all(`SELECT * FROM automation_runs WHERE automation_id = ?`, due.id).length, 0);
+    assert.ok(get(`SELECT 1 FROM rule_marks WHERE rule_id = ? AND mark = ?`, once.id, `once:${reviewed.id}`), 'what was done once for a task is remembered');
+    assert.equal(Number(pluck<number>(`SELECT count(*) FROM tasks WHERE state_since IS NULL`)), 0, 'and how long each has been in its column');
+    assert.equal(get<any>(`SELECT checksum FROM attachments WHERE id = ?`, picture.id).checksum, pictureHash, 'and which file an attachment is');
+  });
 });
 
 /**

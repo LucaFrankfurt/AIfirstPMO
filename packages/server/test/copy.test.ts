@@ -59,6 +59,12 @@ before(async () => {
   const page = await ok(`/api/workspaces/${workspaceId}/pages`, { project_id: sourceId, title: 'Runbook', content: 'Step one.' });
   await ok(`/api/workspaces/${workspaceId}/pages`, { project_id: sourceId, title: 'Checklist', parent_id: page.id });
 
+  const template = await ok(`/api/workspaces/${workspaceId}/templates`, { project_id: sourceId, name: 'Look', title: 'Look: {title}', kind: 'feedback' });
+  await ok(`/api/workspaces/${workspaceId}/automations`, {
+    project_id: sourceId, name: 'Ask', trigger_kind: 'state_entered', trigger_state_id: states.find((s: any) => s.name === 'In Review').id,
+    template_id: template.id, recipients: [{ kind: 'lead' }],
+  });
+
   await ok(`/api/workspaces/${workspaceId}/fields`, {
     project_id: sourceId, name: 'Account manager', kind: 'person', options: [],
   });
@@ -73,6 +79,8 @@ const copy = (body: unknown) => ok(`/api/workspaces/${workspaceId}/projects/${so
 
 describe('copying a project', () => {
   it('brings the structure across and nothing else by default', async () => {
+    const [theirs] = (await ok(`/api/workspaces/${workspaceId}/states?project_id=${sourceId}`)).filter((state: any) => state.name === 'Todo');
+    await ok(`/api/projects/${sourceId}`, { arrival_state_id: theirs.id }, 'PATCH');
     const result = await copy({ name: 'Acme onboarding' });
     const id = result.project.id;
 
@@ -91,6 +99,7 @@ describe('copying a project', () => {
     // task created in it lands in another project's column.
     const project = await ok(`/api/projects/${id}`);
     assert.ok(states.some((state: any) => state.id === project.default_state_id), 'the default state follows the copy');
+    assert.equal(states.find((state: any) => state.id === project.arrival_state_id)?.name, 'Todo', 'and so does the column for arrivals');
   });
 
   it('copies the rules so they fire on the copy’s own states', async () => {
@@ -98,13 +107,13 @@ describe('copying a project', () => {
     const id = result.project.id;
 
     const rules = await ok(`/api/workspaces/${workspaceId}/automations?project_id=${id}`);
-    assert.equal(rules.length, 1, 'the feedback rule every project starts with');
-    const rule = rules[0];
+    assert.equal(rules.length, 1);
+    const { when, then } = rules[0].definition;
 
     const states = await ok(`/api/workspaces/${workspaceId}/states?project_id=${id}`);
     const templates = await ok(`/api/workspaces/${workspaceId}/templates?project_id=${id}`);
-    assert.ok(states.some((state: any) => state.id === rule.trigger_state_id), 'it watches this project’s review column');
-    assert.ok(templates.some((template: any) => template.id === rule.template_id), 'and files this project’s template');
+    assert.ok(states.some((state: any) => state.id === when.states[0]), 'it watches this project’s review column');
+    assert.ok(templates.some((template: any) => template.id === then[0].template), 'and files this project’s template');
   });
 
   it('copies tasks with their tree, labels and relations, but not their history', async () => {

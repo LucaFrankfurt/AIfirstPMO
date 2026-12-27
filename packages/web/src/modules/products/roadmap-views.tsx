@@ -27,6 +27,7 @@ import { useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { byOrder, create, remove, update } from '../../kernel/sync/mutations';
 import { api } from '../../kernel/sync/api';
 import { list, useQuery } from '../../kernel/sync/store';
+import { addressOf } from '../../kernel/sync/server';
 import { useCanWrite, useMe, useMemberMap, useRunsWorkspace, useSession } from '../../kernel/identity/session';
 import { Button } from '../../kernel/design-system/ui/button';
 import { Icon } from '../../kernel/design-system/ui/icon';
@@ -502,7 +503,7 @@ function SavedRoadmapViews({ state }: { state: RoadmapViewState }) {
       section: t('view.savedActions'),
       label: t('roadmap.viewCopyLink'),
       onSelect: () => {
-        void navigator.clipboard?.writeText(`${window.location.origin}/roadmap?view=${active.id}`);
+        void navigator.clipboard?.writeText(addressOf(`/roadmap?view=${active.id}`));
         toast(t('roadmap.viewLinkCopied'));
       },
     }] : []),

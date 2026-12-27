@@ -22,8 +22,8 @@ a request that the assistant behave.
 
 **What it can reach.** A token carries the permissions of the person who created it. An
 assistant given your token can see what you can see — including private projects you are in. If
-that is more than you meant, make a guest account for the assistant and add it to the projects it
-should have.
+that is more than you meant, make an account for the assistant and invite it to the private projects it
+should have. It sees every open one anyway, also as a guest.
 
 Copy the token when it is shown. It is not shown again.
 
@@ -52,6 +52,7 @@ Over a hundred tools, covering the same ground as the interface — the core of 
 | **Read** | `list_workspaces` `list_projects` `list_tasks` `get_task` `search` `list_pages` `get_page` `list_members` `list_states` `list_labels` `list_cycles` `list_templates` `list_attachments` `get_attachment` `list_time` `project_status` `my_work` |
 | **Reports** | `changes_since` `deadlines_at_risk` `workload` `blocked_tasks` `stale_tasks` `cycle_review` |
 | **Write** | `create_task` `create_tasks_batch` `update_task` `delete_task` `comment_task` `create_task_relation` `create_project` `update_project` `create_page` `update_page` `create_cycle` `update_cycle` `delete_cycle` `create_state` `update_state` `create_label` `update_label` `apply_template` `upload_attachment` `delete_attachment` `log_time` |
+| **Rules** | `list_rules` `get_rule` `rule_vocabulary` `draft_rule` `test_rule` `update_rule` `press_button` — see below |
 | **Meetings** | `list_meetings` `get_meeting` `create_meeting` `update_meeting` `add_agenda_item` `update_agenda_item` `create_task_from_agenda_item` `carry_over_agenda` `file_meeting_minutes` `prepare_meeting` — see [Meetings](/people/meetings/) |
 | **Support** | `list_conversations` `get_conversation` `reply_to_conversation` `update_conversation` `create_task_from_conversation` `list_widgets` `update_widget` `try_assistant` — see [Support chat](/people/support/) |
 
@@ -98,6 +99,16 @@ task.
 The difference between these and asking a model to work it out from `list_tasks` is not speed. It
 is that *overdue* is a fact anybody can compute from a due date, and *"due Thursday, still in
 Backlog, nobody on it"* is the sentence somebody acts on.
+
+## Rules, up to the switch
+
+Describe what you want, *"when something has been in review for three days, tell whoever reviews it"*,
+and it writes the [rule](/automation/rules/), says it back as a sentence and tries it on one of your tasks.
+
+It cannot switch it on. Whatever an assistant writes is saved off, and the list under *Settings →
+Automation* says *Drafted by an assistant, not on yet*. Read the sentence and switch it on
+yourself. The same goes for a rule that was already running: once an assistant has changed what it says,
+it waits for you again.
 
 ## What it is good at
 

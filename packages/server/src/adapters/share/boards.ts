@@ -24,7 +24,7 @@
 import { escapeHtml, intoHead, withFit } from '@kolibri/shared';
 import { all, get, type Row } from '../../kernel/platform/db/index.ts';
 import * as storage from '../../kernel/files/storage.ts';
-import { canSeePage } from '../../kernel/write-path/repo.ts';
+import { canSeePage, pageIsVisible } from '../../kernel/write-path/repo.ts';
 
 const escape = (text: unknown): string => escapeHtml(String(text ?? ''));
 
@@ -64,8 +64,18 @@ export function sharedBoards(token: string, page: Row): string {
   return parts.join('\n') || '<p class="meta">Nothing has been put here yet.</p>';
 }
 
-/** A board on the shared page, or on a page the share brings with it; otherwise undefined. */
+/**
+ * A board on the shared page, or on a page the share brings with it; otherwise undefined.
+ *
+ * Two pages have to answer: the one the board is on, and the shared one that
+ * brought it. A child is on the link only because its parent is, so when the
+ * shared page is deleted or closed to the link's maker and the document around
+ * the frames says it is gone, the frames are gone with it.
+ */
 export function sharedBoard(share: Row, boardId: string): Row | undefined {
+  const maker = String(share.created_by ?? '');
+  const shared = get<Row>(`SELECT * FROM pages WHERE id = ? AND deleted_at IS NULL`, share.page_id);
+  if (!shared || !pageIsVisible(maker, shared)) return undefined;
   const board = get<Row>(
     `SELECT a.* FROM artboards a JOIN pages p ON p.id = a.page_id
       WHERE a.id = ? AND a.deleted_at IS NULL AND a.kind = 'html'
@@ -73,7 +83,7 @@ export function sharedBoard(share: Row, boardId: string): Row | undefined {
         AND (p.id = ? OR (p.parent_id = ? AND p.archived = 0))`,
     boardId, share.workspace_id, share.page_id, share.page_id,
   );
-  return board && canSeePage(String(share.created_by ?? ''), String(board.page_id)) ? board : undefined;
+  return board && canSeePage(maker, String(board.page_id)) ? board : undefined;
 }
 
 /** The board's pictures as bytes — those hung on its own page, and no others. */

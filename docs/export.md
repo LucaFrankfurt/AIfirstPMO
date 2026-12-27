@@ -20,9 +20,9 @@ about the uploaded files:
 
 - **JSON** — the whole workspace as one document you can open in a text editor.
   Every project, its tasks, sub-tasks, relations, comments, pages, custom fields
-  and their answers, templates, rules and logged time; plus what sits above the
-  projects — the teams, who is in them, the saved views, the pages that belong to
-  no project — and what runs *between* them: the project tree, a cycle three
+  and their answers, templates, rules, buttons and logged time; plus what sits above the
+  projects — the teams, who is in them, the saved views, the rules and templates of the
+  whole workspace, the pages that belong to no project — and what runs *between* them: the project tree, a cycle three
   projects share, a task in one blocking a task in another. Meetings travel too, with
   their agenda, the notes as text, and the link from each task to the topic it came from.
 - **`.zip`** — the same document, plus the files it refers to. Attachments, the

@@ -173,6 +173,64 @@ describe('what hangs off it', () => {
     assert.deepEqual([live('comments', comment.id), live('task_relations', relation.id), live('tasks', child.id)], [true, true, true]);
   });
 
+  describe('several at once, and one of them part of another', () => {
+    const real = Date.now;
+    /** No two writes in the same millisecond: what one deletion takes is told by its date, and a fast machine hides a wrong one. */
+    before(() => { let ticks = 0; Date.now = () => real() + (ticks += 1); });
+    after(() => { Date.now = real; });
+    const clock = new Clock('trash-several');
+    const push = (ids: string[], change: Record<string, unknown>) => ok('/api/sync/push', {
+      workspaceId, clientId: 'trash-several',
+      mutations: ids.map((entityId) => ({ id: crypto.randomUUID(), entity: 'task', entityId, hlc: clock.now(), ...change })),
+    });
+    const remove = (ids: string[]) => push(ids, { op: 'delete', patch: {} });
+    const restore = (ids: string[]) => push(ids, { op: 'upsert', patch: { deleted_at: null } });
+    const remark = async (task_id: string) => (await ok(`/api/workspaces/${workspaceId}/comments`, { task_id, body: 'A remark' })).id;
+    const link = async (task_id: string, related_task_id: string) => (await ok(`/api/workspaces/${workspaceId}/relations`, { task_id, related_task_id, kind: 'blocks' })).id;
+
+    it('brings back what was said on a sub-task that was deleted beside its own task', async () => {
+      const { task, child } = await parts('Both ticked');
+      const said = await remark(child.id);
+      await remove([task.id, child.id]);
+      const went = (table: string, id: string) => get<any>(`SELECT deleted_at FROM ${table} WHERE id = ?`, id)!.deleted_at;
+      assert.deepEqual([went('tasks', child.id), went('comments', said)], [went('tasks', task.id), went('tasks', task.id)], 'one deletion, one date');
+      await restore([child.id, task.id]);
+      assert.deepEqual([live('tasks', task.id), live('tasks', child.id), live('comments', said)], [true, true, true]);
+    });
+
+    it('brings back what connects two sub-tasks, and two tasks of a project', async () => {
+      const task = await makeTask('Two parts');
+      const [one, two] = await Promise.all(['one', 'two'].map((title) => ok(`/api/workspaces/${workspaceId}/tasks`, { project_id: projectId, title, parent_id: task.id })));
+      const between = await link(one.id, two.id);
+      await remove([task.id]);
+      assert.equal(live('task_relations', between), false);
+      await restore([task.id]);
+      assert.deepEqual([live('tasks', one.id), live('tasks', two.id), live('task_relations', between)], [true, true, true]);
+      // Each by itself as well, whichever is first: a device puts back row by row.
+      for (const order of [[one.id, two.id, task.id], [two.id, one.id, task.id]]) {
+        await remove([task.id, one.id, two.id]);
+        await restore(order);
+        assert.ok(live('task_relations', between));
+      }
+      // Two that were ticked and have nothing above them go one after the other, and come back the other way round.
+      const [left, right] = [await makeTask('left'), await makeTask('right')];
+      const beside = await link(left.id, right.id);
+      await remove([left.id, right.id]);
+      await restore([right.id, left.id]);
+      assert.ok(live('task_relations', beside));
+
+      const project = await ok(`/api/workspaces/${workspaceId}/projects`, { name: 'Whole', key: 'WHL' });
+      const [first, second] = await Promise.all(['first', 'second'].map((title) => ok(`/api/workspaces/${workspaceId}/tasks`, { project_id: project.id, title })));
+      const across = await link(first.id, second.id);
+      await ok(`/api/projects/${project.id}`, undefined, 'DELETE');
+      await ok('/api/sync/push', {
+        workspaceId, clientId: 'trash-several',
+        mutations: [{ id: crypto.randomUUID(), entity: 'project', entityId: project.id, op: 'upsert', patch: { deleted_at: null }, hlc: clock.now() }],
+      });
+      assert.deepEqual([live('tasks', first.id), live('tasks', second.id), live('task_relations', across)], [true, true, true]);
+    });
+  });
+
   it('leaves nothing of a purged task live', async () => {
     const { task, comment, relation, child } = await parts('Purged with parts');
     await ok(`/api/tasks/${task.id}`, undefined, 'DELETE');

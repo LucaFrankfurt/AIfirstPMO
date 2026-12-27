@@ -307,6 +307,11 @@ Nine tools. Seven read, one fetches, and one writes — to Kolibri.
 | `sync_mailbox` | poll one mailbox now, rather than waiting for the next round |
 | `file_mail_as_task` | the message becomes work, in a project |
 
+The last one is also the button under an open message, *Make a task*: the project, a title (the
+subject, until somebody types another) and who is on it. Both call `fileMailAsTask`, so they leave the
+same task behind — the message in the description, a link back to it, and the attachments by name.
+Their bytes stay on the mail server. The mailbox itself is not written to by either.
+
 `sync_mailbox` is the answer to "did it arrive yet". Every other tool reads the
 copy, and the copy is as old as `list_mailboxes` says it is; this one fetches
 first. It takes a write scope even though nothing anywhere is written, because
@@ -343,8 +348,9 @@ forgets gets no rows instead of all of them.
 
 - **Not a mail client.** No compose, no reply, no folders, no unread badge.
 - **Not a mail server.** Kolibri does not receive mail; it reads somebody
-  else's mailbox. Incoming mail that should *become* something is a webhook or
-  an intake form — see [webhooks](api.md) and the intake queue.
+  else's mailbox. Incoming mail that should *become* something is that button, a
+  rule that waits for a new conversation in a shared mailbox, a webhook or an
+  intake form — see [webhooks](api.md) and the intake queue.
 - **Not archival.** The copy is a search index with the text alongside it. It
   goes when the mailbox is disconnected, and it does not claim to be a record.
 - **Not encrypted mail.** A PGP or S/MIME message is stored and indexed as

@@ -169,6 +169,7 @@ target everybody is working toward and nobody may read is a target in name only.
 - **Not OKRs.** There are no objectives above these, no key-result grouping and
   no scoring. A KPI here is one number with one direction.
 - **Not a band.** See `direction` above.
-- **Not alerting.** Nothing emails anybody when a KPI goes red. The states are
-  computed on read; wiring them to notifications would need a schedule and a
-  rule language, and neither exists yet.
+- **Not monitoring.** Its owner is told once when a KPI falls behind its target,
+  and again only after it was back on its line, no more than once a day however
+  often it is measured (`modules/kpis/standing.ts`); a rule can wait for the same moment. There are no thresholds to set beside the
+  target and nobody is told twice about the same miss.

@@ -34,7 +34,7 @@ distinguish from the ten.
 
 The trade-off is real and worth stating: **if you never close it, it never recurs.** A repeating
 task is a rhythm, not a reminder. If what you want is *tell me on the first of the month
-regardless*, that is a [rule](/automation/rules/) with a due-date trigger, not a repeat.
+regardless*, that is a [rule](/automation/rules/) about a due date, not a repeat.
 
 ## What carries over
 

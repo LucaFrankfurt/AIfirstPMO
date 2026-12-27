@@ -2,13 +2,14 @@
  * Moving a task from one project to another.
  *
  * Almost everything on a task that is not text belongs to the project it is
- * filed in. The columns are the project's, so are the labels, and a cycle or a
- * module exists inside exactly one project. Changing `project_id` on its own
- * therefore does not move a task — it produces one that sits in a column its
- * board does not have, wearing labels nothing can render.
+ * filed in. The columns are the project's, so are most labels, and a cycle or
+ * a module covers the projects it covers and no others. Changing `project_id`
+ * on its own therefore does not move a task — it produces one that sits in a
+ * column its board does not have, wearing labels nothing can render.
  *
  * So the move is this: re-resolve everything scoped to the old project against
- * the new one, and drop what has no counterpart.
+ * the new one, keep whatever the new one shares, drop what has no counterpart,
+ * and say what was dropped (`leftBehind`).
  *
  * Written here rather than in either caller because there are two. The
  * interface performs the move itself so the board reacts before any round trip,
@@ -29,7 +30,7 @@
  *   The *children* are a different question, and they do move: a sub-task is
  *   part of the work above it rather than a filing of its own, so the sub-tree
  *   follows. That is not this function's job — it answers for one task — but
- *   both callers walk the tree and call it per row. See `moveTaskToProject` in
+ *   both callers walk the tree and call it per row. See `moveTasksToProject` in
  *   the client's mutations and `followParent` in the server's work rules.
  * - **Assignees.** People belong to the workspace, not to a project.
  * - **Time already logged.** An entry carries the project it was booked
@@ -56,15 +57,31 @@ export interface Scoped {
   module_id: ID | null;
 }
 
-/** What one project offers, in the order it offers it. */
+/** Something several projects can share: a cycle, a module. */
+export type Shareable = { id: ID } & ProjectScope;
+
+/** What one project offers. The rows, in any order: every choice between them is made below. */
 export interface ProjectVocabulary {
-  states: { id: ID; group_key: StateGroup; sort_order: string }[];
-  labels: { id: ID; name: string }[];
+  id: ID;
+  states: { id: ID; name: string; group_key: StateGroup; sort_order: string }[];
+  /** Its own, and the whole workspace's, whose `project_id` is null. */
+  labels: { id: ID; name: string; project_id: ID | null }[];
+  /** The workspace's cycles and modules. Which of them cover this project is asked here, not by the caller. */
+  cycles: Shareable[];
+  modules: Shareable[];
   /** The column the project says new work lands in, when it names one. */
   defaultStateId?: ID | null;
+  /** The column the project says work moved in from another one lands in, when it names one. */
+  arrivalStateId?: ID | null;
 }
 
-const byOrder = (a: { sort_order: string }, b: { sort_order: string }) => compareOrder(a.sort_order, b.sort_order);
+/**
+ * Ties go by id. Two callers read the same rows in two different orders — a
+ * `Map` in the browser, whatever SQLite returns on the server — and an equal
+ * key must not be how one move comes to land in two columns.
+ */
+const byOrder = (a: { id: ID; sort_order: string }, b: { id: ID; sort_order: string }) =>
+  compareOrder(a.sort_order, b.sort_order) || (a.id < b.id ? -1 : 1);
 
 /** Names are matched the way a person would match them, not the way bytes do. */
 const fold = (value: string): string => value.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
@@ -72,18 +89,67 @@ const fold = (value: string): string => value.toLowerCase().normalize('NFD').rep
 /**
  * The column the task lands in.
  *
- * By group first: a task that was in progress stays in progress, because that
- * is the fact the two projects agree on even when they disagree about what to
- * call it. "In Arbeit" and "Doing" are the same column as far as anybody
- * reading the board is concerned, and dumping every moved task into the first
- * column instead would quietly undo whatever progress it had.
+ * By meaning, not by name: a task that was in progress stays in progress,
+ * because the group is the fact two projects agree on even when they disagree
+ * about what to call it. "In Arbeit" and "Doing" are the same column as far as
+ * anybody reading the board is concerned, and dumping every moved task into
+ * the first column instead would quietly undo whatever progress it had.
+ *
+ * With one exception, and it is inside the group: a column there *by the same
+ * name* wins over the group's first. A group can hold several — "In Progress"
+ * and "In Review" are both `started` — and taking the first of them turned
+ * every moved review into work somebody had apparently picked up again, on a
+ * board that had an "In Review" of its own. Two teams that wrote the same word
+ * over a column mean the same column, the way two "regression" labels are one
+ * word. The name never reaches across groups: a "Review" that means *done*
+ * over there is not where unfinished work goes.
+ *
+ * A column that is already the destination's is a choice, not a leftover, and
+ * stays: it is what a caller sends that worked the move out for itself.
+ *
+ * **A project may say where arrivals go**, and then that wins over both. Two
+ * teams handing work back and forth want the column that means the same. A
+ * project that takes accepted ideas does not: an idea that was "In review" as
+ * an idea has not been started here, let alone reviewed. It holds whatever the
+ * task was before, finished included, because an accepted idea is often the end
+ * of the road on the board it comes from — and a rule with an exception nobody
+ * is told about is one people stop trusting. The move says which column it was.
+ *
+ * It holds for the task that arrives and **not for the sub-tasks behind it**
+ * (`follows`). They are parts of that work and not arrivals of their own: the
+ * checklist's three finished lines are still finished, and sending them to
+ * "Backlog" with their parent would have somebody do them again.
  */
-function landingState(group: StateGroup | undefined, to: ProjectVocabulary): ID | null {
+function landingState(state: ID | null, from: ProjectVocabulary, to: ProjectVocabulary, follows: boolean): ID | null {
   const ordered = [...to.states].sort(byOrder);
-  const sameGroup = group ? ordered.find((state) => state.group_key === group) : undefined;
-  if (sameGroup) return sameGroup.id;
-  const named = to.defaultStateId && ordered.find((state) => state.id === to.defaultStateId);
+  if (ordered.some((row) => row.id === state)) return state;
+  // One that has been deleted since is not there to be found, and says nothing.
+  if (!follows && ordered.some((row) => row.id === to.arrivalStateId)) return to.arrivalStateId!;
+  const was = from.states.find((row) => row.id === state);
+  const group = was ? ordered.filter((row) => row.group_key === was.group_key) : [];
+  const landing = group.find((row) => fold(row.name) === fold(was!.name)) ?? group[0];
+  if (landing) return landing.id;
+  const named = to.defaultStateId && ordered.find((row) => row.id === to.defaultStateId);
   return named ? named.id : ordered[0]?.id ?? null;
+}
+
+/**
+ * The label that says the same thing over there, or nothing.
+ *
+ * One of the whole workspace's is offered in every project, so it is simply
+ * kept. Otherwise by the word: a label is a word a team uses, and two projects
+ * that both have a "regression" mean the same one — the project's own before
+ * the workspace's, where it has both. One with no counterpart is dropped
+ * rather than created, because inventing labels in a project from a drag is a
+ * bigger decision than the drag was.
+ */
+function landingLabel(id: ID, from: ProjectVocabulary, to: ProjectVocabulary): ID | undefined {
+  if (to.labels.some((label) => label.id === id)) return id;
+  const name = from.labels.find((label) => label.id === id)?.name;
+  if (!name) return undefined;
+  return to.labels
+    .filter((label) => fold(label.name) === fold(name))
+    .sort((a, b) => Number(!a.project_id) - Number(!b.project_id) || (a.id < b.id ? -1 : 1))[0]?.id;
 }
 
 /* ------------------------------------------------------------ custom fields */
@@ -219,31 +285,50 @@ export function successorState<S extends { id: ID; group_key: StateGroup; sort_o
  * What changes about a task when it is filed somewhere else.
  *
  * `project_id` is the caller's to set — this answers everything that has to
- * change *with* it.
+ * change *with* it, and it is the whole answer: neither caller adds a rule of
+ * its own. One did. The interface used to take the cleared cycle this returned
+ * at its word while the server went back and asked whether the cycle covered
+ * the destination, so a task moved on a screen fell out of a sprint the same
+ * task kept when a script moved it.
+ *
+ * A cycle or a module that covers the destination comes along, which is what
+ * being shared is for. One that does not has no counterpart there and is
+ * cleared rather than guessed at: a task quietly appearing in a sprint nobody
+ * put it in is worse than one that arrives unplanned. `leftBehind` is how that
+ * gets said out loud.
+ *
+ * `follows` says that this one goes where the task above it already is, and is
+ * no arrival of its own — see `landingState`. Both callers answer it the same
+ * way, by looking: its parent is in the destination by now.
  */
-export function relocate(task: Scoped, from: ProjectVocabulary, to: ProjectVocabulary): Scoped {
-  const group = from.states.find((state) => state.id === task.state_id)?.group_key;
-
-  // Labels carried across by name. A label is a word a team uses, and two
-  // projects that both have a "regression" mean the same word — keeping it is
-  // the answer somebody expects. One with no counterpart is dropped rather
-  // than created, because inventing labels in a project from a drag is a
-  // bigger decision than the drag was.
-  const had = new Set(
-    (task.labels ?? [])
-      .map((id) => from.labels.find((label) => label.id === id)?.name)
-      .filter((name): name is string => !!name)
-      .map(fold),
-  );
-  const labels = had.size ? to.labels.filter((label) => had.has(fold(label.name))).map((label) => label.id) : [];
-
+export function relocate(task: Scoped, from: ProjectVocabulary, to: ProjectVocabulary, follows = false): Scoped {
+  const labels = (task.labels ?? []).map((id) => landingLabel(id, from, to)).filter((id): id is ID => !!id);
+  const covering = (id: ID | null, rows: Shareable[]): ID | null =>
+    (rows.some((row) => row.id === id && coversProject(row, to.id)) ? id : null);
   return {
-    state_id: landingState(group, to),
-    labels,
-    // A cycle and a module live inside one project and have no counterpart in
-    // another. Cleared rather than guessed at: a task quietly appearing in a
-    // sprint nobody put it in is worse than one that arrives unplanned.
-    cycle_id: null,
-    module_id: null,
+    state_id: landingState(task.state_id, from, to, follows),
+    labels: [...new Set(labels)],
+    cycle_id: covering(task.cycle_id, to.cycles),
+    module_id: covering(task.module_id, to.modules),
+  };
+}
+
+/** What a task had that has no counterpart where it went, by the ids it had. */
+export type LeftBehind = Omit<Scoped, 'state_id'>;
+
+/**
+ * What a move could not bring, so whoever made it can be told.
+ *
+ * A move that drops a label and says only "moved" is a loss found next month,
+ * by somebody filtering for the label. The answers to custom fields are never
+ * in here, because `carryAnswers` always finds them a place.
+ */
+export function leftBehind(task: Scoped, from: ProjectVocabulary, to: ProjectVocabulary): LeftBehind {
+  const landed = relocate(task, from, to);
+  return {
+    // One nobody can name any more was not lost by this move.
+    labels: (task.labels ?? []).filter((id) => !landingLabel(id, from, to) && from.labels.some((label) => label.id === id)),
+    cycle_id: landed.cycle_id ? null : task.cycle_id,
+    module_id: landed.module_id ? null : task.module_id,
   };
 }

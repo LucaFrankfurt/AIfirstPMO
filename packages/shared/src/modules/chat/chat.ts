@@ -244,6 +244,21 @@ export const IMPORTANT_KINDS = [
   // point of watching is not to miss the day it became a pilot, which a
   // setting of "only what needs me" would otherwise do.
   'product',
+  // Your work came back to you, or the thing it was waiting for is out of the
+  // way: both say "you can go on now", and nobody else will say it. That a task
+  // was finished or dropped, and that the schedule moved a date, is news too —
+  // but news that asks for nothing, so those three stay in the inbox.
+  'sent_back', 'unblocked',
+  // A rule somebody wrote that cannot do its job any more: nobody else will
+  // notice, because a rule that has stopped looks like one with nothing to do.
+  // What a rule *says* is not here — where that goes is the project's to decide.
+  'rule_problem',
+  // Somebody asked you, by name, to look at their work. It waits until you do.
+  'review_requested',
+  // Three that go to the one person a thing belongs to, once each time it turns,
+  // and ask for something: a customer to be told, a number to be looked into,
+  // money that is spent.
+  'support_task', 'kpi_missed', 'budget_over',
 ] as const;
 
 /**
@@ -261,9 +276,10 @@ export const IMPORTANT_KINDS = [
  * A critical incident is the third: an outage announced in tomorrow morning's
  * digest is an outage announced after it is over. Being *put on* an incident is
  * in `IMPORTANT_KINDS` instead, everywhere — it is addressed to one person, the
- * way an assignment is.
+ * way an assignment is. The all-clear goes the way the alarm went, for the
+ * same reason: whoever was woken by one is waiting for the other.
  */
-export const INSTANT_ONLY_KINDS = ['message', 'support', 'incident_major'] as const;
+export const INSTANT_ONLY_KINDS = ['message', 'support', 'incident_major', 'incident_over'] as const;
 
 export const isImportantFor = (channel: 'email' | 'instant', kind: string): boolean =>
   (IMPORTANT_KINDS as readonly string[]).includes(kind)

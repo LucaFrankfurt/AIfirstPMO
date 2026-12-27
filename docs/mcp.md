@@ -299,8 +299,8 @@ always called it. `billing` still works and is documented as the older spelling.
 |---|---|
 | `list_workspaces` | workspaces this token can reach, with the caller's role |
 | `list_projects` | projects with open/done task counts |
-| `list_tasks` | filter by `project`, `state` (name or group), `assignee` (`"me"` works), `priority`, `label`, `cycle` (`"current"` works), `module`, `due_before`, `query`. With a `project`, `cycle` is looked up among the cycles that cover it; without one, every cycle of that name — or every one running, for `"current"` — counts |
-| `get_task` | one task with description, sub-tasks, relations in both directions (only to tasks the caller can see), comments, attachments and recent activity |
+| `list_tasks` | filter by `project`, `state` (name or group), `assignee` (`"me"` works), `priority`, `label`, `cycle` (`"current"` works), `module`, `due_before`. `query` is a line in the app's filter language ([query.md](./query.md)): plain words search, `created_by = me AND quiet > 14` asks, and a filter word that does not exist is refused with the one that was probably meant. `list` is one of the ready lists of open work (`unassigned`, `stuck`, `blocked`, `review`, `overdue`), the same rows as the tab on *All work* and its dashboard tile. Without a `project`, here or in the `query`, archived projects are left out. With one, `cycle` is looked up among the cycles that cover it; without one, every cycle of that name — or every one running, for `"current"` — counts |
+| `get_task` | one task with description, reviewer, sub-tasks, relations in both directions (only to tasks the caller can see), comments, attachments and recent activity. `pull_request` says what to write into a pull request so that it finds this task, and whether merging it moves the task |
 | `search` | full text across tasks, pages, projects, comments, cycles, modules — and connected mailboxes, which answer for themselves. Words match as prefixes, `"quoted words"` as a phrase, `-word` excludes, and `WEB-12` puts that task first |
 | `list_cycles` | sprints with `total`/`done` counts |
 | `list_modules` | milestones with `total`/`done` counts, ordered by target date. Given a project: its own plus the shared ones it works on |
@@ -313,15 +313,19 @@ always called it. `billing` still works and is documented as the older spelling.
 | `assigned_lines` | lines of pages that belong to somebody — `{@handle}` at the end of the line. With `page`, every owned line on it and who holds it; without, the lines `person` holds across the workspace (the token owner when left out). Each answers its `line` (from 0, over the body `get_page` returns), its words, its `people`, every `handle` written on it — one nobody answers to included, since that is a typo to fix — and `done`, a checklist line's box. `open_only` leaves ticked ones out |
 | `list_page_comments` | a page's discussion, oldest first — with the quoted passage on a text page, or the board a comment is pinned to on a canvas, whether it is still open, and for a suggestion what it `suggests` |
 | `list_templates` | pre-written tasks, with the checklist each one carries |
+| `list_rules` | the rules and buttons a workspace built: what each says as a sentence, in the language the app says it to the token's owner, whether it is on, why it is paused when nobody switched it off, why one that is on can no longer do everything it says, and the last thing that went wrong. With a `project`, what runs there: its own and the ones for every project |
+| `get_rule` | one rule in full: its definition, what the ids in it are called, its last runs with what each did or why it did nothing, and the `saved_at` that `update_rule` asks for |
+| `rule_vocabulary` | every trigger, condition and step a rule can have here, each with an example and what it means, which steps may follow which trigger, and the `{names}` a text may use |
+| `test_rule` | what a rule or button would do to one task, condition by condition and step by step, with the texts it would write. It is run for real and taken back, so nothing changes; a read-only token may ask |
 | `list_time` | logged time, narrowed by task, project, date range or `mine`, with the total |
 | `list_members` | people with role and open task count |
 | `list_labels` | labels with the count of open tasks carrying each; `project` narrows to that project's own plus the workspace-wide ones |
-| `list_states` | a project's workflow states in board order, each with its `group`, colour, task count, and which one is the default |
+| `list_states` | a project's workflow states in board order, each with its `group`, colour, task count, which one is the default, `takes_arrivals` on the one the project has named for work moved in, and `needs` where a column asks for something before a task comes in |
 | `list_page_statuses` | how finished a page may be, in the workspace's own words and order. The names belong to the workspace; `kind` — `draft`, `review`, `final` or `superseded` — is what the product reads, so an assistant told "mark it final" has a word to resolve against |
 | `list_attachments` | files on a task, a page, a decision or anything else with a Files section, with the URL to fetch each |
 | `get_attachment` | the file itself — **an image comes back as an image**, so a screenshot on a task can actually be looked at |
 | `project_status` | counts by state group and priority, overdue list, unassigned count, active cycle, recent activity |
-| `my_work` | the token owner's open tasks, split into overdue / today / upcoming / unscheduled, soonest due first and then the more urgent (`byDueDate`). `project` narrows to one project, `only` returns one of the four lists, `flat` returns one list in that order. The tie-break used to be `ORDER BY priority`, which sorted the word and put `urgent` after `none` |
+| `my_work` | the token owner's open tasks, split into overdue / today / upcoming / unscheduled, soonest due first and then the more urgent (`byDueDate`). `project` narrows to one project, `only` returns one of the lists, `flat` returns the four as one list in that order. A fifth list, `review`, is what others have asked them to look at and what waits for them now, longest waiting first, each with `waiting_since`. The tie-break used to be `ORDER BY priority`, which sorted the word and put `urgent` after `none` |
 | `list_budgets` | budgets with approved, planned, actual, forecast, variance and whether each is on track. `worst_first` orders them over, tight, healthy, then those with no envelope — the dashboard's order (`byBudgetHealth`) |
 | `budget_status` | one budget in full: plan against actual, forecast, variance, broken down by category, project and month. Optionally under a saved scenario, and optionally as it stood on an earlier date |
 | `list_products` | the catalogue with the four figures it is read for: the price, what one unit costs, the margin, and how much has to be sold to break even. A product nobody has priced comes back with `price: null` rather than zero — a model reading `0` would say the product is free. `terms` appears when the same offer is sold on more than one commitment: `periods` says how often it is billed, which for three subscription prices is "monthly" three times over, and the figures beside it quote the shortest term — the dearest of them |
@@ -571,16 +575,16 @@ is inclusive to the end of the day it names.
 
 | Tool | Notes |
 |---|---|
-| `create_task` | project + title required — unless `quick_add` carries both; **labels that do not exist yet are created**, which is why `list_labels` is worth calling first. A `cycle` (`"current"` works) is looked up among the cycles that cover the task's project, and one that matches none is refused rather than dropped |
-| `update_task` | any field, including `state`, `assignees`, `cycle`, `module`, `due_date`, `archived` — and `project`, which **files the task under another project**: its state and labels are re-resolved there by meaning rather than by name, a cycle or module the destination is outside of is cleared, its sub-tasks follow it, and its identifier does not change. Anything else in the same call is read against the project it is moving *to*, so `{project: "API", state: "Doing"}` means the destination's column. A container is refused out loud, because it holds projects rather than tasks. A `cycle` is looked up among the cycles that cover the task's project, and a cycle or assignee it cannot find, or `assignees`, `labels` or `archived` of the wrong type, is refused rather than cleared |
-| `create_tasks_batch` | up to 100 tasks in one call, as **one transaction** — a rejected entry takes the whole batch with it, so a retry cannot double what already went in |
+| `create_task` | project + title required — unless `quick_add` carries both; **labels that do not exist yet are created**, which is why `list_labels` is worth calling first. A `cycle` (`"current"` works) is looked up among the cycles that cover the task's project, and one that matches none is refused rather than dropped. When nobody is assigned the answer carries a `note` saying so and naming the project's lead, so the assistant can ask who takes it |
+| `update_task` | any field, including `state`, `assignees`, `reviewer`, `cycle`, `module`, `due_date`, `archived` — and `project`, which **files the task under another project**: it lands in the column the project has named for arrivals, or else in the one that means the same there (the one by the same name, where several do), keeps the workspace's labels and any the destination has by the same word, keeps a cycle or module that covers the destination and loses one that does not, its sub-tasks follow it, and its identifier does not change. Anything else in the same call is read against the project it is moving *to*, so `{project: "API", state: "Doing"}` means the destination's column. A container is refused out loud, because it holds projects rather than tasks. A `cycle` is looked up among the cycles that cover the task's project, and a cycle or assignee it cannot find, or `assignees`, `labels` or `archived` of the wrong type, is refused rather than cleared |
+| `create_tasks_batch` | up to 100 tasks in one call, as **one transaction** — a rejected entry takes the whole batch with it, so a retry cannot double what already went in. One `note` for the batch when some of them have nobody on them |
 | `create_task_relation` | `blocks`, `blocked_by`, `relates_to`, `duplicates`, `duplicated_by` — written once, in the direction given |
 | `upload_attachment` | base64 bytes onto a task, a page or anything else with a Files section |
 | `delete_attachment` | detaches a file; soft, and the shared bytes stay put |
 | `create_state` / `update_state` | add a board column, or change its name, colour, group or WIP limit |
 | `update_cycle` / `delete_cycle` | edit a sprint's dates, name and which projects run it; deleting is soft and keeps the tasks |
 | `create_label` / `update_label` | a label made on purpose, with a colour — refused if one by that name is already usable in scope. `applies_to` keeps it to `tasks` or `pages` (`all` when left out); a label kept for pages is never matched when a task is labelled by name, and naming one by id there is refused |
-| `update_project` | name, icon, description, status, lead, dates, archived — **not** the key |
+| `update_project` | name, icon, description, status, lead, dates, archived, and `arrival_state`, the column work moved in from another project starts in (null: the one that matches) — **not** the key. The lead is changed by the current one or by an admin; a project without one is anybody's to take |
 | `delete_task` | soft delete, flagged `destructiveHint` for clients that confirm — as is every tool that loses something, which is a flag on the tool now rather than one tool's name |
 | `comment_task` | markdown; notifies assignees and subscribers |
 | `create_project` | includes the default workflow states and labels |
@@ -598,6 +602,9 @@ is inclusive to the end of the day it names.
 | `save_page_version` | keeps what a page says now as a named version — "V5", "as approved" — instead of a copy with a version number in its title, so links keep landing on the one page. A named version is never folded into the next edit and never drops off the history |
 | `new_series_entry` | the next dated entry under a series page, titled `<series> · YYYY-MM-DD` in one format, in the series' project with its type and labels; from a template, from `content`, or empty. A title already in use gets a counter rather than a duplicate |
 | `apply_template` | files a real task from a template, checklist and all — the same path the automations use |
+| `draft_rule` | a new rule or button, saved switched **off**. Takes `when`, `if`, `then` and `options`, or a whole `definition` as `get_rule` shows it, with names wherever an id goes. Answers with the sentence, the tasks it would fit already, and where a person switches it on |
+| `update_rule` | changes what a rule says; parts that are left out stay. A rule whose content changes is switched off by it, one that only gets a new name is not. Needs `saved_at`, and one that is out of date is told what the rule says now |
+| `press_button` | presses one of the workspace's own buttons on up to a hundred tasks, as the token's owner and with their rights. What the button asks goes into `answers` |
 | `log_time` | records time spent; takes `90`, `1h30`, `1.5h` or `1:30`, defaults to today and to the token owner |
 | `create_budget` | an envelope of money over a period, scoped like a cycle: one project's, several, or the workspace |
 | `add_budget_line` | a planned cost. `amount` is **per occurrence**, so twelve months of hosting is one monthly line; `allocations` splits it between projects in percent |
@@ -855,6 +862,34 @@ Changing a state's **group** is the consequential edit. It moves no task, but it
 count in the app says about the tasks already sitting in that column — dragging a column from
 `started` to `completed` marks that work finished everywhere at once.
 
+### Rules, and the switch that is not there
+
+The order is in the descriptions, because a model reads those and not this page: `list_rules`, since
+the rule may exist already; `rule_vocabulary`; `draft_rule`; `test_rule` on a real task; and then ask
+the person to switch it on.
+
+**There is no tool that switches a rule on, and none is missing.** A rule goes on acting under its
+author's name long after the conversation it came out of. The least somebody can have done is read the
+sentence it makes, and the switch in the app is where they do that. So everything saved over MCP is off,
+a rule that was running included, and the list in the app says who is waiting: *Drafted by an assistant,
+not on yet*. It is decided in `saveRule` by the door the save came through, not in the tools.
+
+**Names go where ids go.** `"states": ["In Review"]`, `"who": ["lead", "Lin", "team:Design"]`. They are
+looked up among what the token's owner may open, and what they may not open is answered like what does
+not exist, word for word. A step that moves a task takes a kind of column as well, `"group": "completed"`,
+which is what a rule for every project should say where the projects name their columns differently.
+
+**What cannot work is refused whole, with all of it said at once**: a field the trigger does not have, a
+step that cannot follow it, a name in a text nothing fills, a column that is not there with the ones that
+are. Nothing is stored half.
+
+`rule_vocabulary` is made from the lists the editor and the engine use. The line about each field is
+typed against the definition itself (`adapters/mcp/rule-words.ts`), so a trigger or a field added there
+does not compile until somebody has said here what it is for.
+
+A button pressed over MCP is pressed as the token's owner, and a message it sends to *whoever set it off*
+does reach them: they have not seen it happen.
+
 ### Cycles, and a status nothing reads yet
 
 `update_cycle` and `delete_cycle` complete the set. Two honest caveats:
@@ -1008,7 +1043,7 @@ are checked.
 would strip it from the tasks in every *other* project that already carry it, and deleting a label is
 a different act that should not happen by implication.
 
-`update_project` takes name, icon, description, status, lead, dates and archived. It does **not** take
+`update_project` takes name, icon, description, status, lead, dates, archived and the column for arrivals. It does **not** take
 the key, deliberately. A key is the prefix of every identifier the project has ever minted, so
 changing it does not rename `WEB-42` — it leaves that task named after a prefix the project no longer
 has. The settings screen allows it because a person doing it is looking at the project; that is not

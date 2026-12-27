@@ -75,6 +75,10 @@ function agedDatabase(): [table: string, column: string][] {
   // A search index from before `search_refs`: an entry and no map of it.
   db.exec(`DROP TABLE search_refs`);
   db.exec(`INSERT INTO search_index (kind, ref_id, workspace_id, title, body) VALUES ('task', 'aged-task', 'aged', 'Aged', '')`);
+  // The notices from before there was an index over the tasks they are about.
+  db.exec(`DROP INDEX notifications_task`);
+  // A webhook as it was sent to every device, address and all.
+  db.exec(`INSERT INTO webhooks (id, workspace_id, url, created_at, updated_at, seq) VALUES ('aged-hook', 'aged', 'https://hooks.example.com/a/b', 1, 1, 7)`);
   db.close();
   return dropped;
 }
@@ -126,6 +130,16 @@ describe('every column the upgrade list names comes back on a restart', () => {
     db.close();
     assert.ok(mapped);
   });
+
+  it('finds the notices of a task by an index, however many have been written by then', () => {
+    const db = new DatabaseSync(DB, { readOnly: true });
+    const plan = (about: string) => (db.prepare(
+      `EXPLAIN QUERY PLAN SELECT * FROM notifications WHERE ${about} AND created_at >= 1 AND kind IN ('finished') AND deleted_at IS NULL`,
+    ).all() as { detail: string }[]).map((step) => step.detail).join();
+    const plans = [`task_id IN (SELECT value FROM json_each('[]'))`, `task_id IS NULL AND conversation_id IN (SELECT value FROM json_each('[]'))`].map(plan);
+    db.close();
+    for (const one of plans) assert.match(one, /SEARCH notifications USING INDEX notifications_task \(task_id=\? AND created_at>\?\)/);
+  });
 });
 
 describe('a ballot on an upgraded database keeps every option', () => {
@@ -155,6 +169,19 @@ describe('a ballot on an upgraded database keeps every option', () => {
   });
 
   after(() => server.close());
+
+  // Here because this is the part of the file that starts the whole server:
+  // the backfills run where the write path is wired, not where the database is
+  // opened. What a device is then sent is `webhooks.test.ts`' business.
+  it('sends a webhook out again, whose address used to reach everybody', () => {
+    const db = new DatabaseSync(DB, { readOnly: true });
+    const hook = db.prepare(`SELECT seq, updated_at, url FROM webhooks WHERE id = 'aged-hook'`).get() as any;
+    db.close();
+    assert.ok(hook, 'the hook is still there');
+    assert.notEqual(hook.seq, 7, 'its number moved, so the next pull carries it');
+    assert.equal(hook.updated_at, 1);
+    assert.equal(hook.url, 'https://hooks.example.com/a/b', 'the server still knows where to post');
+  });
 
   /*
    * Through `sync/push` and not REST, because that is the difference that hid

@@ -29,6 +29,8 @@ import { THEME_KEY, useTheme } from './kernel/design-system/chrome';
 import { CommandPalette } from './CommandPalette';
 import { AreaPlaces, nextTheme, useAreas, usePlaces, useWaiting } from './Areas';
 import { QuickAdd } from './modules/work/QuickAdd';
+import { PeopleSheet } from './modules/planning/people';
+import { PEOPLE_EVENT } from './kernel/identity/project-people';
 import { SetupChecklist } from './modules/guide/tour';
 import { PANEL_QUERY, PanelStands, useMedia } from './kernel/design-system/narrow';
 import { ChatSheets } from './modules/chat/chat-sheets';
@@ -95,7 +97,9 @@ export function AppShell({ children, beside }: { children: React.ReactNode; /** 
   const { session, workspaceId, setWorkspace, signOut, user } = useSession();
   const navigate = useNavigate();
   const [theme, setTheme] = useTheme();
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<{ cycleId?: string } | null>(null);
+  /** The project whose people somebody asked for, from a list they were not in. */
+  const [peopleOf, setPeopleOf] = useState<string | null>(null);
   const activeProject = useActiveProject();
   // The shell outlives every route, so this is the one place that sees all of
   // them — including a project reached by a link inside a task sheet.
@@ -137,19 +141,22 @@ export function AppShell({ children, beside }: { children: React.ReactNode; /** 
         setPalette(true);
       } else if (event.key === 'c' && !typing && !event.metaKey && !event.ctrlKey) {
         event.preventDefault();
-        setAdding(true);
+        setAdding({});
       } else if (event.key === '?' && !typing && !event.metaKey && !event.ctrlKey) {
         event.preventDefault();
         navigate('/guide');
       }
     };
     // The setup checklist asks for the quick-add sheet from outside the shell.
-    const openQuickAdd = () => setAdding(true);
+    const openQuickAdd = (event: Event) => setAdding({ cycleId: (event as CustomEvent<string | null>).detail ?? undefined });
+    const openPeople = (event: Event) => setPeopleOf((event as CustomEvent<string>).detail);
     document.addEventListener('keydown', onKey);
     window.addEventListener('kolibri:new-task', openQuickAdd);
+    window.addEventListener(PEOPLE_EVENT, openPeople);
     return () => {
       document.removeEventListener('keydown', onKey);
       window.removeEventListener('kolibri:new-task', openQuickAdd);
+      window.removeEventListener(PEOPLE_EVENT, openPeople);
     };
   }, [navigate]);
 
@@ -389,7 +396,8 @@ export function AppShell({ children, beside }: { children: React.ReactNode; /** 
           fell back to whichever project was used last. It reads the address bar
           now, and still falls back to the last one from a screen that is not
           about a project. */}
-      {adding && <QuickAdd projectId={activeProject} onClose={() => setAdding(false)} />}
+      {adding && <QuickAdd projectId={activeProject} cycleId={adding.cycleId} onClose={() => setAdding(null)} />}
+      {peopleOf && <PeopleSheet projectId={peopleOf} onClose={() => setPeopleOf(null)} />}
       {palette && <CommandPalette onClose={() => setPalette(false)} />}
     </div>
   );

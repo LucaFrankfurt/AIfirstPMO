@@ -23,7 +23,9 @@
  * that legitimately posts to `http://n8n:5678` on its own docker network is a
  * normal thing to want, and `KOLIBRI_ALLOW_PRIVATE_WEBHOOKS=1` says so. The
  * default is the other way round because the person who has not thought about
- * it is the person this protects.
+ * it is the person this protects. The switch leaves out the question of *which*
+ * addresses are allowed and nothing else: a name is still resolved here and the
+ * connection still pinned to the answers.
  */
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { request as httpRequest, type IncomingMessage } from 'node:http';
@@ -31,7 +33,14 @@ import { request as httpsRequest } from 'node:https';
 import { isIP } from 'node:net';
 import { env } from '../../kernel/platform/env.ts';
 
-/** Refused before a packet was sent. Never a network error, always a policy one. */
+/**
+ * Refused before a packet was sent. Never a network error, always a policy one.
+ *
+ * Callers stop for good on this one, so a name that does not resolve is *not*
+ * thrown as it: a resolver that hiccups for a second, or a container that is
+ * being replaced, is a bad moment like a timeout. It used to be, and one failed
+ * lookup ended a delivery for ever and took a phone off the push list.
+ */
 export class BlockedAddress extends Error {
   constructor(message: string) {
     super(message);
@@ -182,14 +191,23 @@ export interface Options {
 const MAX_REDIRECTS = 3;
 const MAX_BODY = 8 * 1024;
 
+/** An address a name answered with. */
+interface Answer {
+  address: string;
+  family: number;
+}
+
 /**
  * Check a URL without connecting to it, and say what address it resolves to.
  *
  * Every address the name answers with has to pass, not just the first: a name
  * with one public A record and one private one is a name that reaches the
  * private one half the time.
+ *
+ * `address` is the first answer, for a caller that opens one socket itself;
+ * `answers` is all of them, every one checked.
  */
-export async function resolveSafely(raw: string): Promise<{ url: URL; address: string; family: number }> {
+export async function resolveSafely(raw: string): Promise<Answer & { url: URL; answers: Answer[] }> {
   let url: URL;
   try {
     url = new URL(raw);
@@ -204,28 +222,29 @@ export async function resolveSafely(raw: string): Promise<{ url: URL; address: s
   if (url.username || url.password) throw new BlockedAddress('A URL with credentials in it is not allowed');
 
   const host = url.hostname.replace(/^\[|\]$/g, '');
-  if (env.outbound.allowPrivate) {
-    return { url, address: host, family: isIP(host) || 0 };
-  }
+  const refused = (address: string) => !env.outbound.allowPrivate && isReservedAddress(address);
 
   if (isIP(host)) {
-    if (isReservedAddress(host)) throw new BlockedAddress(`${host} is not a public address`);
-    return { url, address: host, family: isIP(host) };
+    if (refused(host)) throw new BlockedAddress(`${host} is not a public address`);
+    const answer = { address: host, family: isIP(host) };
+    return { url, ...answer, answers: [answer] };
   }
 
-  let answers: { address: string; family: number }[];
+  // Resolved with the switch on as well. It used to hand the *name* back as the
+  // address there, and the pin below then gave Node a name where it wants an
+  // IP — so the one setting the n8n guide asks for stopped every hook and every
+  // push whose address was not spelled in digits.
+  let answers: Answer[] = [];
   try {
     answers = await dnsLookup(host, { all: true, verbatim: true });
-  } catch {
-    throw new BlockedAddress(`${host} does not resolve`);
-  }
-  if (!answers.length) throw new BlockedAddress(`${host} does not resolve`);
+  } catch { /* said below, with the name in it */ }
+  if (!answers.length) throw new Error(`${host} does not resolve`);
   for (const answer of answers) {
-    if (isReservedAddress(answer.address)) {
+    if (refused(answer.address)) {
       throw new BlockedAddress(`${host} resolves to ${answer.address}, which is not a public address`);
     }
   }
-  return { url, address: answers[0].address, family: answers[0].family };
+  return { url, address: answers[0].address, family: answers[0].family, answers };
 }
 
 /**
@@ -238,8 +257,8 @@ export async function resolveSafely(raw: string): Promise<{ url: URL; address: s
 export async function send(raw: string, options: Options = {}): Promise<Reply> {
   let target = raw;
   for (let hop = 0; ; hop++) {
-    const { url, address, family } = await resolveSafely(target);
-    const reply = await once(url, address, family, options, hop > 0);
+    const { url, answers } = await resolveSafely(target);
+    const reply = await once(url, answers, options, hop > 0);
     const landed = hop > 0 ? { redirectedTo: url.toString() } : {};
     const location = reply.location;
     if (!location || hop >= MAX_REDIRECTS) {
@@ -259,8 +278,7 @@ interface Hop extends Reply {
 
 function once(
   url: URL,
-  address: string,
-  family: number,
+  answers: Answer[],
   options: Options,
   redirected: boolean,
 ): Promise<Hop> {
@@ -283,14 +301,13 @@ function once(
         ...(body === undefined ? {} : { 'content-length': String(Buffer.byteLength(body)) }),
         ...(redirected ? {} : options.headers ?? {}),
       },
-      // The pin. `family` comes from the same answer the address did, so a
-      // v6-only host is not asked to connect over v4.
+      // The pin: the answers that were checked, and no second question to DNS.
+      // All of them, because `localhost` is `::1` first on many machines while
+      // the receiver listens on 127.0.0.1 — Node tries the next one by itself.
       lookup: (_host: string, opts: unknown, callback: unknown) => {
         const done = callback as (error: Error | null, ...rest: unknown[]) => void;
-        const wantsAll = !!(opts as { all?: boolean })?.all;
-        const resolved = family === 6 || (!family && address.includes(':')) ? 6 : 4;
-        if (wantsAll) done(null, [{ address, family: resolved }]);
-        else done(null, address, resolved);
+        if ((opts as { all?: boolean })?.all) done(null, answers);
+        else done(null, answers[0].address, answers[0].family);
       },
       signal: options.signal,
     }, (res: IncomingMessage) => {
@@ -312,7 +329,13 @@ function once(
     });
 
     req.setTimeout(options.timeoutMs ?? 5_000, () => req.destroy(new Error('timed out')));
-    req.on('error', reject);
+    // Several addresses and none of them answered: Node reports that as one
+    // error with an empty message, and an empty reason is what somebody would
+    // then read under the hook. The first address's own words instead.
+    req.on('error', (error) => {
+      const first = error instanceof AggregateError ? error.errors[0] : undefined;
+      reject(first instanceof Error ? first : error);
+    });
     if (body !== undefined) req.write(body);
     req.end();
   });

@@ -27,6 +27,7 @@
  */
 import { chromium, devices } from 'playwright';
 import { switchOnMail, openMailboxEditor } from './mail-fixture.mjs';
+import { openRuleEditor } from './rule-fixture.mjs';
 import { switchOnSupport } from './support-fixture.mjs';
 import { switchOnDecisions } from './ballot-fixture.mjs';
 import { switchOnMeetings } from './meeting-fixture.mjs';
@@ -227,8 +228,9 @@ for (const [label, options] of MODES) {
   });
   if (!boardPageId) throw new Error('no board page to open — the seed built none');
 
-  const SCREENS = ['/', `/projects/${project}`, '/inbox', '/search?q=design', '/chat', '/pages', '/pages/tidy', '/pages/knowledge', '/pages/files', `/pages/${canvasId}`, `/pages/${boardPageId}`, '/teams', '/planner',
+  const SCREENS = ['/', '/work', `/projects/${project}`, '/inbox', '/search?q=design', '/chat', '/pages', '/pages/tidy', '/pages/knowledge', '/pages/files', `/pages/${canvasId}`, `/pages/${boardPageId}`, '/teams', '/planner',
     '/portfolio', '/settings', '/settings?tab=members', '/settings?tab=data', '/settings?tab=instance',
+    '/settings?tab=automation', ['/settings?tab=automation', openRuleEditor],
     '/mail', ['/settings?tab=mailboxes', openMailboxEditor],
     '/support', `/support/${conversationId}`, '/settings?tab=widgets', `/w/${widgetId}`, '/decisions', '/meetings', `/meetings/${meetingId}`, '/incidents', `/incidents/${incidentId}`, '/secrets',
     // Behind the products switch, and reached only because the fixture above

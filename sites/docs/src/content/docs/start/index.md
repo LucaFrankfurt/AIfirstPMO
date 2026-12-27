@@ -63,7 +63,7 @@ every tool that writes, so handing an assistant a view of the backlog does not h
 | [Infrastructure](/planning/infrastructure/) | Servers, instances, SaaS and vendors — what runs today, what runs next March, and the documented steps between |
 | [Budgets](/planning/budgets/) | What things cost, planned against what has gone, split across the projects that pay for it, with a forecast and what-if scenarios |
 | [Pages](/pages/) | A nested markdown wiki two people can edit at once, with version history, comments and read-only share links |
-| [Automation](/automation/templates/) | Templates, repeating tasks, and rules that file work when something happens |
+| [Automation](/automation/templates/) | Templates, repeating tasks, and the rules and buttons that do the small steps |
 | [People](/people/chat/) | Chat, an in-app inbox with optional email, push and Telegram, intake forms for people with no account |
 | [Elsewhere](/beyond/calendar/) | A calendar subscription, CSV and JSON import, an assistant over MCP, a REST API and webhooks |
 

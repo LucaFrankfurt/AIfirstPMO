@@ -1328,6 +1328,9 @@ p { margin: 0 0 0.75em; }
 @container pane (max-width: 370px) { .props { grid-template-columns: minmax(0, 1fr); } }
 .prop-name { font-size: var(--text-label); color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .prop-value { display: flex; min-width: 0; }
+/* A word about a value, which has the line to itself then: half a pane has room for one of the two. */
+.prop-note { flex: none; font-size: var(--text-label); color: var(--fg-muted); }
+.prop:has(.prop-note) { grid-column: 1 / -1; }
 .prop-value > :is(button, select, input) { width: 100%; min-width: 0; padding-inline: 8px; color: var(--fg); }
 .prop-value > button { overflow: hidden; }
 .props-more {
@@ -2026,6 +2029,9 @@ mark.anchor.active { background: color-mix(in srgb, var(--accent) 18%, transpare
 .task-row .id { order: -1; min-width: 52px; }
 .task-row .where .project { flex: 0 1 auto; max-width: 160px; font-size: var(--text-label); color: var(--fg-muted); }
 .task-row .where .project { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Whole, where the project may be cut: "Blocked by …" has lost the half that says by what. */
+.task-row .where :is(.blocked, .looking, .note) { flex: none; max-width: 100%; font-size: var(--text-label); color: var(--fg-muted); }
+.task-row .where :is(.blocked, .looking, .note) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-row .id { font-size: var(--text-label); color: var(--fg-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .task-row .meta { display: flex; align-items: center; gap: 12px; flex: none; }
 .task-row .labels { display: flex; gap: 10px; min-width: 0; }
@@ -2052,8 +2058,10 @@ mark.anchor.active { background: color-mix(in srgb, var(--accent) 18%, transpare
   .task-row > .select-box.idle { display: none; }
   .task-row .state { grid-area: state; align-self: start; }
   .task-row .title { grid-area: title; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-  .task-row .where { display: flex; align-items: baseline; gap: 8px; grid-area: where; min-width: 0; }
-  .task-row .id { min-width: 0; }
+  /* Onto a line of its own where the three do not fit in one. Shrinking them
+     to fit drew one across the other. */
+  .task-row .where { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; grid-area: where; min-width: 0; }
+  .task-row .id { flex: none; min-width: 0; }
   .task-row .meta { grid-area: meta; }
   .task-row .due { min-width: 0; }
 }
@@ -2762,8 +2770,10 @@ mark.anchor.active { background: color-mix(in srgb, var(--accent) 18%, transpare
 
 .comment { display: flex; gap: 9px; padding: 10px 0; border-top: 1px solid var(--line); }
 .comment .body { flex: 1; min-width: 0; }
-.comment .who { font-size: var(--text-label); font-weight: 600; }
-.comment .when { font-size: var(--text-caption); color: var(--fg-muted); }
+.comment .who { min-width: 0; overflow: hidden; font-size: var(--text-label); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.comment .when { flex: none; font-size: var(--text-caption); color: var(--fg-muted); white-space: nowrap; }
+/* Only the room the name and the time leave, and no more than it needs. */
+.comment-rule { flex: 1 1 0; min-width: 40px; max-width: max-content; }
 
 .attachment {
   display: flex;
@@ -3431,41 +3441,87 @@ mark.anchor.active { background: color-mix(in srgb, var(--accent) 18%, transpare
 /* A switch rather than a checkbox: turning a rule off is the thing people
    reach for first, so it should be one obvious tap. */
 .auto-switch {
-  width: 34px; height: 20px; flex: none; padding: 0; cursor: pointer;
+  width: 40px; height: 24px; flex: none; padding: 0; cursor: pointer;
   border: 1px solid var(--line-strong); border-radius: 999px; background: var(--bg-active);
   display: flex; align-items: center; transition: background 180ms ease, border-color 180ms ease;
 }
 .auto-switch > i {
-  width: 14px; height: 14px; border-radius: 50%; background: var(--bg-raised);
+  width: 18px; height: 18px; border-radius: 50%; background: var(--bg-raised);
   margin-inline-start: 2px; box-shadow: var(--shadow-sm);
   transition: margin-inline-start 180ms ease;
 }
 .auto-switch.on { background: var(--accent); border-color: var(--accent); }
-.auto-switch.on > i { margin-inline-start: 16px; }
-.auto-switch:disabled { cursor: not-allowed; opacity: 0.6; }
+.auto-switch.on > i { margin-inline-start: 18px; }
+.auto-switch:disabled, .auto-switch[aria-disabled="true"] { cursor: not-allowed; opacity: 0.6; }
 
-.auto-h { font-size: var(--text-label); font-weight: 700; text-transform: uppercase; letter-spacing: .04em;
-  color: var(--fg-muted); margin: 18px 0 8px; }
+/* The rule builder: a column of boxes read from top to bottom. */
+.rule-head { margin: 18px 0 6px; font-size: var(--text-label); font-weight: 700; color: var(--fg-soft); }
+.rule-box { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-raised); }
+.rule-box .rule-line:first-child { margin-top: 0; }
+.rule-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; min-width: 0; }
+.rule-number {
+  display: inline-grid; place-items: center; width: 22px; height: 22px; flex: none; border-radius: 50%;
+  background: var(--bg-active); font-size: var(--text-label); font-variant-numeric: tabular-nums;
+}
+.rule-or { margin: 6px 0 6px 12px; font-size: var(--text-label); color: var(--fg-soft); }
+.rule-name {
+  height: 24px; padding: 0 8px; cursor: pointer; border: 1px solid var(--line); border-radius: var(--radius-sm);
+  background: var(--bg-raised); font-size: var(--text-caption); color: var(--fg-soft);
+}
+.rule-name:hover { background: var(--bg-hover); color: var(--fg); }
+.rule-present { margin: 8px 0 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius); font-size: var(--text-body); }
+.rule-said { margin-top: 18px; padding: 10px 12px; border-radius: var(--radius); background: var(--accent-soft); font-size: var(--text-body); line-height: 1.5; }
+.rule-try { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.rule-check { display: flex; align-items: flex-start; gap: 7px; padding: 2px 0; font-size: var(--text-body); }
+.rule-check > :first-child { flex: none; margin-top: 4px; }
+.rule-check > .rule-dot { margin-top: 7px; }
+.rule-check.compact { font-size: var(--text-caption); }
+.rule-check.compact > .rule-dot { margin-top: 5px; }
+.rule-dot { display: inline-block; width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--line-strong); }
+.rule-dot.ok { background: var(--ok); }
+.rule-dot.bad { background: var(--danger); }
+.rule-dot.part { background: var(--warn); }
+.rule-text { margin: 6px 0; padding-block: 2px; padding-inline-start: 10px; border-inline-start: 2px solid var(--line-strong); font-size: var(--text-body); overflow-wrap: anywhere; white-space: pre-line; }
+.rule-sample { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+.rule-sample-list { max-height: 300px; margin: 0 0 6px; padding: 0; overflow: auto; border-bottom: 1px solid var(--line); list-style: none; }
+.rule-sample-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-top: 1px solid var(--line); font-size: var(--text-label); }
+.rule-sample-row:first-child { border-top: 0; }
 
-.auto-run { display: flex; align-items: center; gap: 9px; padding: 8px 0; border-top: 1px solid var(--line); }
-.auto-run:first-of-type { border-top: none; }
-.auto-run-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); flex: none; }
-.auto-run-dot.skipped { background: var(--line-strong); }
-.auto-when { display: flex; align-items: center; gap: 6px; font-size: var(--text-caption); color: var(--fg-muted); flex: none; }
+/* The list, the log and the notes above them. */
+.rule-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+.rule-row:first-child, .rule-run:first-child { border-top: none; }
+/* What is off steps back; why it is off does not. */
+.rule-row.off .rule-open > :not(.rule-paused) { opacity: 0.65; }
+.rule-open { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: inherit; text-align: start; cursor: pointer; }
+.rule-open:disabled { cursor: default; }
+.rule-run { display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.rule-run > .rule-dot { margin-top: 7px; }
+.rule-note {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 12px 0; padding: 10px 12px;
+  border: 1px solid var(--line-strong); border-radius: var(--radius); font-size: var(--text-body);
+}
+.rule-starters { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+/* A column, because a button centres what is in it: a short card began lower than the one beside it. */
+.rule-starter {
+  display: flex; flex-direction: column; justify-content: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-raised);
+  color: inherit; text-align: start; cursor: pointer;
+}
+.rule-starter:hover { border-color: var(--line-strong); background: var(--bg-hover); }
 
 .gx-auto { flex-direction: row; align-items: stretch; gap: 8px; }
-.gx-auto .gx-tpl, .gx-auto .gx-auto-out { flex: 1; min-width: 0; }
-.gx-auto-middle { display: flex; flex-direction: column; justify-content: center; gap: 6px; flex: 0 0 34%; }
-.gx-auto .gx-rule { gap: 5px; }
+.gx-auto .gx-rule-card { flex: 0 1 40%; min-width: 0; align-self: flex-start; }
+.gx-auto .gx-auto-out { flex: 1; min-width: 0; }
+.gx-auto-middle { display: flex; flex-direction: column; justify-content: center; flex: 0 0 44px; }
 .gx-auto-out { display: flex; flex-direction: column; gap: 6px; }
-.gx-checks { display: flex; flex-direction: column; gap: 5px; }
-.gx-check { display: flex; align-items: center; gap: 6px; }
-.gx-check > i { width: 11px; height: 11px; border-radius: 3px; border: 1.4px solid var(--line-strong); flex: none; }
+/* The part's name over what it says: beside it, a long column name pushed the other out of the card. */
+.gx-part { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.gx-told { font-size: 11.5px; padding: 5px 6px; border-radius: 6px; background: var(--bg-raised); border: 1px solid var(--line); }
 .gx-made { border-color: var(--accent); gap: 5px; }
 .gx-runlog { font-size: 11px; gap: 6px; }
 .gx-run-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); flex: none; }
 @media (max-width: 699px) {
   .gx-auto { flex-direction: column; }
+  .gx-auto .gx-rule-card { flex: none; align-self: stretch; }
   .gx-auto-middle { flex: none; }
   .gx-auto .gx-conn.right { flex-direction: column; min-height: 20px; }
 }
@@ -3487,7 +3543,9 @@ mark.anchor.active { background: color-mix(in srgb, var(--accent) 18%, transpare
    of it — or the composer sits a header's height below the bottom edge. */
 .content:has(> .header) > .chat { height: calc(100% - var(--header-height)); }
 .content:has(> .header:not(.with-tabs)) { --sticky-top: var(--header-height); }
-@container screen (min-width: 900px) { .content:has(> .header) { --sticky-top: var(--header-height); } }
+/* Named as narrowly as the line that adds the strip's 40px, or that one wins on
+   a wide screen too, and rows show through between the header and a heading. */
+@container screen (min-width: 900px) { .content:has(> .header.with-tabs) { --sticky-top: var(--header-height); } }
 
 .chat { display: grid; grid-template-columns: 1fr; min-height: 0; height: 100%; }
 /* The chat's own bottom padding, the back-to-the-list button and the send

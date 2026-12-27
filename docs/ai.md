@@ -12,7 +12,7 @@ Sending a workspace's own words to a company is what everything below is shaped 
 
 ## Reviewing a task
 
-A task sheet grows a **Review** section under the description. Clicking *Ask for a review* sends the
+A task sheet grows an **AI review** section under the description. Clicking *Have an AI read it* sends the
 task to whichever model is configured and shows what came back:
 
 - a one-sentence verdict;

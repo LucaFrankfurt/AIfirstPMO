@@ -4,21 +4,22 @@ import {
   type EntityName, type ImportField, type Mapping, type WorkspaceRole,
 } from '@kolibri/shared';
 import { all, get, limitOf, run, type Row } from '../../platform/db/index.ts';
-import { hasRole, requireAuth, requireWorkspace } from '../../identity/auth.ts';
+import { doorOf, hasRole, requireAuth, requireWorkspace } from '../../identity/auth.ts';
 import { serverClock, createProject } from '../bootstrap.ts';
 import { badRequest, flag, forbidden, notFound, readJson, type Ctx, type Router } from '../../platform/http.ts';
 import { uid } from '../../platform/ids.ts';
-import { automationRuns, instantiateTemplate } from '../../../modules/automation/automation.ts';
 import { importCsv } from '../../../adapters/transfer/import.ts';
 import { copyProject, type CopyOptions } from '../../../modules/planning/copy.ts';
+import { carryRules } from '../../../modules/automation/carry.ts';
+import { settleWork } from '../../../modules/automation/clock.ts';
 import { canSeeSecret } from '../../../modules/secrets/rules/secrets.ts';
 import { openEnvironmentSql } from '../../../modules/secrets/rules/environments.ts';
 import { exportProject, importProject, type ProjectDoc } from '../../../adapters/transfer/transfer.ts';
 import {
   canSeeBudget, canSeeChannel, canSeeField, canSeeKpi, canSeePage, canSeeProject, canSeeSubject, canSeeTask,
-  coversProjectSql, deleteEntity,
-  inWriteScope, pageIsVisible, parseIds, serialize, serializeFor, visiblePageSql, visibleProjectsSql, visibleTaskSql,
-  writeEntity,
+  coversProjectSql, deleteEntity, lineFor,
+  inWriteScope, pageIsVisible, parseIds, quote, serialize, serializeFor, visiblePageSql, visibleProjectsSql, visibleTaskSql,
+  writeEntity, writtenTask,
 } from '../repo.ts';
 import { emptyTrash, purgeable } from '../../../modules/trash/trash.ts';
 import { listVersions, nameVersion } from '../../../modules/pages/rules/pages.ts';
@@ -285,6 +286,11 @@ function guardIncident(entity: EntityName, role: WorkspaceRole): void {
   }
 }
 
+/** A report from outside, and the address in it, is the team's: the pull's `case 'intake'`, at the other door. */
+function guardReport(entity: EntityName, role: WorkspaceRole): void {
+  if (entity === 'intake' && !hasRole(role, 'member')) throw forbidden('Reports from outside are for members of the workspace');
+}
+
 const BUDGET_CHILDREN = new Set<EntityName>(['budgetLine', 'budgetActual', 'budgetScenario']);
 const KPI_CHILDREN = new Set<EntityName>(['kpiTarget', 'kpiReading']);
 
@@ -315,6 +321,7 @@ function guardRow(ctx: Ctx, userId: string, entity: EntityName, row: Row, role: 
   guardBudget(userId, entity, row);
   guardMeeting(entity, role);
   guardIncident(entity, role);
+  guardReport(entity, role);
   guardRate(ctx, entity, String(row.workspace_id));
   if (entity === 'notification' && row.user_id !== userId) throw forbidden('Not your notification');
 }
@@ -368,8 +375,15 @@ export function registerEntityRoutes(router: Router): void {
         LIMIT ?`,
       ...params, limit,
     );
+    // Where a line was written is not where the task is today, and a page can be its author's alone: what
+    // it is called now is only for whoever may open it.
+    const entries = rows.map((row) => ({
+      ...lineFor(auth.userId, row),
+      ...(row.task_id && !canSeeTask(auth.userId, String(row.task_id)) ? { task_title: null } : {}),
+      ...(row.page_id && !canSeePage(auth.userId, String(row.page_id)) ? { page_title: null, old_value: null, new_value: null } : {}),
+    }));
     const last = rows[rows.length - 1];
-    return { entries: rows, oldest: last?.created_at ?? null, oldest_id: last?.id ?? null };
+    return { entries, oldest: last?.created_at ?? null, oldest_id: last?.id ?? null };
   });
 
   /* -------------------------------------------------------- import */
@@ -425,7 +439,8 @@ export function registerEntityRoutes(router: Router): void {
       mapping,
       dryRun: body.dry_run !== false,
       delimiter: body.delimiter,
-      opts: { workspaceId: ctx.params.ws, actorId: auth.userId, hlc: serverClock.now() },
+      // Old work arriving, not two hundred things that just happened.
+      opts: { workspaceId: ctx.params.ws, actorId: auth.userId, hlc: serverClock.now(), cause: { door: 'import' } },
     });
   });
 
@@ -453,8 +468,9 @@ export function registerEntityRoutes(router: Router): void {
       parentId: body.parentId,
       teamId: body.teamId,
       include: body.include,
-    });
-    return { project: serialize('project', report.project), counts: report.counts };
+    }, carryRules);
+    settleWork(String(report.project.id));
+    return { project: serialize('project', report.project), counts: report.counts, off: report.off };
   });
 
   /**
@@ -470,7 +486,7 @@ export function registerEntityRoutes(router: Router): void {
       ctx.params.id, ctx.params.ws);
     if (!project) throw notFound('Project not found');
     if (!canSeeProject(auth.userId, project.id)) throw forbidden('That project is private');
-    return exportProject(ctx.params.ws, String(project.id));
+    return exportProject(ctx.params.ws, String(project.id), { readerId: auth.userId });
   });
 
   /**
@@ -514,9 +530,13 @@ export function registerEntityRoutes(router: Router): void {
       // How many landed on a task the project already had. Zero on a new
       // project by construction, and the number somebody checks after a merge.
       updated: report.updated,
+      // Said, because whoever reads a file expects to find all of it: these are
+      // in another project of the workspace by now, and stay there.
+      elsewhere: report.elsewhere,
       // Named rather than counted: "3 files were missing" is a shrug, and
       // "diagram.png was missing" is something somebody can go and find.
       missingFiles: report.missingFiles,
+      off: report.off,
       from,
       notes,
     };
@@ -585,30 +605,34 @@ export function registerEntityRoutes(router: Router): void {
     const done = { status: verb === 'accept' ? 'accepted' : 'declined', handled_by: auth.userId, handled_at: Date.now() };
 
     if (verb === 'decline') {
-      writeEntity('intake', String(intake.id), done, { workspaceId: String(intake.workspace_id), actorId: auth.userId, hlc, system: true });
+      writeEntity('intake', String(intake.id), done, { workspaceId: String(intake.workspace_id), actorId: auth.userId, hlc, system: true, ...doorOf(auth) });
       return { intake: serialize('intake', get<Row>(`SELECT * FROM intakes WHERE id = ?`, intake.id)!) };
     }
 
     const body = await readJson<{ title?: string; state_id?: string; assignees?: string[] }>(ctx);
     // The reporter's words are the description, credited. Their name is not a
     // user here and never will be, so it is prose rather than a foreign key.
-    const credit = [intake.reporter, intake.email].filter(Boolean).join(' · ');
+    // Their address is not in it: a task goes to other projects, to shared
+    // lists and to webhooks, and the report it came from stays where it was
+    // sent. "Answer the reporter" on the task reads it from there.
+    const credit = intake.reporter;
     const { row: task } = writeEntity('task', uid(), {
       workspace_id: intake.workspace_id,
       project_id: intake.project_id,
       title: String(body.title ?? intake.title),
-      description: [intake.body, credit ? `\n\n— reported by ${credit}` : ''].filter(Boolean).join(''),
+      // And a name in them is nobody's here either, though it may spell one.
+      description: quote(String(intake.workspace_id), [intake.body, credit ? `\n\n— reported by ${credit}` : ''].filter(Boolean).join('')),
       state_id: body.state_id,
       assignees: body.assignees ?? [],
       created_by: auth.userId,
-    }, { workspaceId: String(intake.workspace_id), actorId: auth.userId, hlc: serverClock.now() });
+    }, { workspaceId: String(intake.workspace_id), actorId: auth.userId, hlc: serverClock.now(), ...doorOf(auth) });
 
     writeEntity('intake', String(intake.id), { ...done, task_id: task.id }, {
-      workspaceId: String(intake.workspace_id), actorId: auth.userId, hlc, system: true,
+      workspaceId: String(intake.workspace_id), actorId: auth.userId, hlc, system: true, ...doorOf(auth),
     });
     return {
       intake: serialize('intake', get<Row>(`SELECT * FROM intakes WHERE id = ?`, intake.id)!),
-      task: serialize('task', task),
+      task: writtenTask(task, auth.userId),
     };
   });
 
@@ -645,7 +669,9 @@ export function registerEntityRoutes(router: Router): void {
    * The newest thing this person has not read, for the service worker.
    *
    * One row, already worded for them, so a push can carry nothing and the
-   * worker can still show a sentence rather than "something happened".
+   * worker can still show a sentence rather than "something happened". Not one
+   * that was meant for other channels only: nothing woke the phone for it, and
+   * it would be shown in place of the one that did.
    */
   router.get('/api/notifications/latest', (ctx: Ctx) => {
     const auth = requireAuth(ctx);
@@ -656,6 +682,7 @@ export function registerEntityRoutes(router: Router): void {
       `SELECT * FROM notifications
         WHERE user_id = ?1 AND read_at IS NULL AND archived_at IS NULL AND deleted_at IS NULL
           AND (?2 IS NULL OR workspace_id = ?2)
+          AND (channels IS NULL OR EXISTS (SELECT 1 FROM json_each(channels) WHERE value = 'push'))
         ORDER BY created_at DESC LIMIT 1`,
       auth.userId, auth.confinedTo,
     );
@@ -675,6 +702,7 @@ export function registerEntityRoutes(router: Router): void {
                 : row.conversation_id ? `/support/${row.conversation_id}`
                   : row.incident_id ? `/incidents/${row.incident_id}`
                     : row.product_id ? `/products/${row.product_id}?tab=roadmap`
+                    : row.link ? String(row.link)
                     : row.project_id ? `/projects/${row.project_id}?tab=intake`
                       : '/inbox',
       unread: Number(get<Row>(
@@ -696,6 +724,7 @@ export function registerEntityRoutes(router: Router): void {
     if (entity === 'secret' && !hasRole(role, 'member')) throw forbidden('The vault is for members of the workspace');
     guardMeeting(entity, role);
     guardIncident(entity, role);
+    guardReport(entity, role);
     guardRate(ctx, entity, ctx.params.ws);
     const def = ENTITIES[entity];
     // A direct conversation belongs to no workspace, so listing this one has
@@ -704,9 +733,11 @@ export function registerEntityRoutes(router: Router): void {
     const filters: string[] = [isCrossWorkspace(entity) ? `(workspace_id = ? OR workspace_id IS NULL)` : `workspace_id = ?`];
     const params: unknown[] = [ctx.params.ws];
 
+    const closed = new Set((def as { opensProject?: readonly string[] }).opensProject ?? []);
     for (const field of def.fields) {
       const value = ctx.query.get(field);
-      if (value === null) continue;
+      // Not by a field whose answer depends on who asks: which rows come back would say what the rows do not.
+      if (value === null || closed.has(field)) continue;
       if (value === 'null') filters.push(`${field} IS NULL`);
       else if (entity === 'field' && field === 'project_id') {
         // "The fields of project X" means the fields X asks, its own and the
@@ -865,8 +896,9 @@ export function registerEntityRoutes(router: Router): void {
       workspaceId: ctx.params.ws,
       actorId: auth.userId,
       hlc: serverClock.now(),
+      ...doorOf(auth),
     });
-    return serializeFor(entity, row, auth.userId);
+    return entity === 'task' ? writtenTask(row, auth.userId) : serializeFor(entity, row, auth.userId);
   });
 
   router.get('/api/:collection/:id', (ctx: Ctx) => {
@@ -891,8 +923,9 @@ export function registerEntityRoutes(router: Router): void {
       workspaceId: row.workspace_id,
       actorId: auth.userId,
       hlc: serverClock.now(),
+      ...doorOf(auth),
     });
-    return serializeFor(entity, updated, auth.userId);
+    return entity === 'task' ? writtenTask(updated, auth.userId) : serializeFor(entity, updated, auth.userId);
   });
 
   router.delete('/api/:collection/:id', (ctx: Ctx) => {
@@ -903,51 +936,12 @@ export function registerEntityRoutes(router: Router): void {
     if (!auth.scopes.has('write')) throw forbidden('Token is read-only');
     guardRow(ctx, auth.userId, entity, row, role);
     deleteEntity(entity, ctx.params.id, {
-      workspaceId: row.workspace_id, actorId: auth.userId, hlc: serverClock.now(),
+      workspaceId: row.workspace_id, actorId: auth.userId, hlc: serverClock.now(), ...doorOf(auth),
     });
     return { ok: true };
   });
 
   /* --------------------------------------------------- task extras */
-
-  /** What a rule has actually done, so one that never fires is not a mystery. */
-  router.get('/api/automations/:id/runs', (ctx: Ctx) => {
-    const auth = requireAuth(ctx);
-    const rule = workspaceOf('automation', ctx.params.id);
-    requireWorkspace(ctx, String(rule.workspace_id));
-    guardProject(auth.userId, 'automation', rule);
-    return automationRuns(ctx.params.id, limitOf(ctx.query.get('limit'), 25, 500));
-  });
-
-  /**
-   * Make a real task out of a template by hand. The same code path an
-   * automation uses, so what you get from the button is what the rule files.
-   */
-  router.post('/api/templates/:id/apply', async (ctx: Ctx) => {
-    const auth = requireAuth(ctx);
-    if (!auth.scopes.has('write')) throw forbidden('Token is read-only');
-    const template = workspaceOf('template', ctx.params.id);
-    const role = requireWorkspace(ctx, String(template.workspace_id), 'member');
-    if (!hasRole(role, 'member')) throw forbidden('Guests cannot create content');
-
-    const body = await readJson<{ project_id?: string; assignees?: string[] }>(ctx);
-    const projectId = body.project_id ?? template.target_project_id ?? template.project_id;
-    if (!projectId) throw badRequest('This template has no project — pass project_id');
-    if (!canSeeProject(auth.userId, String(projectId))) throw forbidden('Project is private');
-
-    const project = get<Row>(`SELECT * FROM projects WHERE id = ?`, projectId);
-    const actor = get<Row>(`SELECT name FROM users WHERE id = ?`, auth.userId);
-    const task = instantiateTemplate(template, {
-      workspaceId: String(template.workspace_id),
-      actorId: auth.userId,
-      projectId: String(projectId),
-      assignees: Array.isArray(body.assignees) ? body.assignees : undefined,
-      // A template used by hand has no source task, so only the names that can
-      // be known are filled; the rest stay as written rather than becoming holes.
-      vars: { project: String(project?.name ?? ''), actor: String(actor?.name ?? '') },
-    });
-    return serialize('task', task);
-  });
 
   router.get('/api/tasks/:id/activity', (ctx: Ctx) => {
     const auth = requireAuth(ctx);
@@ -957,7 +951,7 @@ export function registerEntityRoutes(router: Router): void {
     return all<Row>(
       `SELECT * FROM activities WHERE task_id = ? ORDER BY created_at DESC LIMIT 200`,
       ctx.params.id,
-    ).map((row) => serialize('activity', row));
+    ).map((row) => lineFor(auth.userId, serialize('activity', row)!));
   });
 
   router.get('/api/tasks/:id/children', (ctx: Ctx) => {
@@ -965,7 +959,9 @@ export function registerEntityRoutes(router: Router): void {
     const task = workspaceOf('task', ctx.params.id);
     requireWorkspace(ctx, task.workspace_id);
     guardProject(auth.userId, 'task', task);
+    // A part can be kept in a private project, and then only its people know of it.
     return all<Row>(`SELECT * FROM tasks WHERE parent_id = ? AND deleted_at IS NULL ORDER BY sort_order`, ctx.params.id)
+      .filter((row) => canSeeProject(auth.userId, String(row.project_id)))
       .map((row) => serialize('task', row));
   });
 
@@ -976,8 +972,9 @@ export function registerEntityRoutes(router: Router): void {
       `SELECT * FROM tasks WHERE workspace_id = ? AND identifier = ? AND deleted_at IS NULL`,
       ctx.params.ws, ctx.params.identifier.toUpperCase(),
     );
-    if (!row) throw notFound(`No task ${ctx.params.identifier}`);
-    guardProject(requireAuth(ctx).userId, 'task', row);
+    // The same words for one that is not there and one in a private project:
+    // keys are short, and counting through them would tell the two apart.
+    if (!row || !canSeeProject(requireAuth(ctx).userId, String(row.project_id))) throw notFound(`No task ${ctx.params.identifier}`);
     return serialize('task', row);
   });
 
@@ -1053,7 +1050,7 @@ export function registerEntityRoutes(router: Router): void {
       const version = get<Row>(`SELECT * FROM page_versions WHERE id = ? AND page_id = ?`, body.restore, ctx.params.id);
       if (!version) throw notFound('Version not found');
       const { row } = writeEntity('page', ctx.params.id, { content: version.content, title: version.title }, {
-        workspaceId: page.workspace_id, actorId: auth.userId, hlc: serverClock.now(),
+        workspaceId: page.workspace_id, actorId: auth.userId, hlc: serverClock.now(), ...doorOf(auth),
       });
       return serialize('page', row);
     }
@@ -1144,7 +1141,7 @@ export function registerEntityRoutes(router: Router): void {
     const version = get<Row>(`SELECT * FROM artboard_versions WHERE id = ? AND artboard_id = ?`, body.restore, ctx.params.id);
     if (!version) throw notFound('Version not found');
     const { row } = writeEntity('artboard', ctx.params.id, { content: version.content }, {
-      workspaceId: board.workspace_id, actorId: auth.userId, hlc: serverClock.now(),
+      workspaceId: board.workspace_id, actorId: auth.userId, hlc: serverClock.now(), ...doorOf(auth),
     });
     return serialize('artboard', row);
   });
@@ -1165,10 +1162,10 @@ export function registerEntityRoutes(router: Router): void {
       // A task in a private project is skipped like a missing one, so the answer does not confirm it exists.
       if (!task || !visibleRow(auth.userId, 'task', task)) continue;
       const { row } = writeEntity('task', id, body.op === 'delete' ? {} : body.patch ?? {}, {
-        workspaceId: ctx.params.ws, actorId: auth.userId, hlc: serverClock.now(),
+        workspaceId: ctx.params.ws, actorId: auth.userId, hlc: serverClock.now(), ...doorOf(auth),
         op: body.op === 'delete' ? 'delete' : 'upsert',
       });
-      updated.push(serialize('task', row)!);
+      updated.push(writtenTask(row, auth.userId));
     }
     return { updated: updated.length, tasks: updated };
   });

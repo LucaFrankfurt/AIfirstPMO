@@ -22,6 +22,8 @@ import { directFetch, installBrowser, net, settle } from './browser.ts';
 installBrowser();
 
 const { server } = await import('../../server/src/index.ts');
+const { writeEntity } = await import('../../server/src/kernel/write-path/repo.ts');
+const { serverClock } = await import('../../server/src/kernel/write-path/bootstrap.ts');
 const store = await import('../src/kernel/sync/store');
 const sync = await import('../src/kernel/sync/sync');
 const mutations = await import('../src/kernel/sync/mutations');
@@ -264,6 +266,122 @@ describe('coming back after a reload', () => {
     const onServer = await otherDevice(`/api/tasks/${pendingId}`);
     assert.equal(onServer.title, pendingTitle, 'and it arrives once there is a network');
     reloaded.stop();
+  });
+});
+
+describe('a connection that goes between a change and the pull behind it', () => {
+  it('leaves the whole task on the disk, and not only what the server decided about it', async () => {
+    const { id } = await otherDevice(`/api/workspaces/${workspaceId}/tasks`, { project_id: projectId, title: 'The till is slow' });
+    await sync.pull();
+    const through = globalThis.fetch;
+    globalThis.fetch = ((url: string, init?: RequestInit) =>
+      (String(url).includes('/sync/pull') ? Promise.reject(new TypeError('Failed to fetch')) : through(url, init))) as typeof fetch;
+    try {
+      mutations.update('task', id, { priority: 'high' });
+      await sync.flush();
+      assert.equal(sync.getStatus().pending, 0, 'the change is with the server');
+      const saved = (await idb.readAll('task')).find((one: { id: string }) => one.id === id);
+      assert.deepEqual([saved?.title, saved?.project_id, saved?.priority], ['The till is slow', projectId, 'high']);
+      assert.ok(saved?.touched_at, 'with the date the server put on it');
+    } finally {
+      globalThis.fetch = through;
+    }
+    await sync.pull();
+  });
+});
+
+describe('a mirror an older app writes into as well', () => {
+  it('is read again from the start, so a rule that runs is in the list', async () => {
+    const states = await otherDevice(`/api/workspaces/${workspaceId}/states?project_id=${projectId}`);
+    const rule = await otherDevice(`/api/workspaces/${workspaceId}/rules`, {
+      name: 'Day one', project_id: projectId,
+      definition: { v: 1, when: { on: 'entered', states: [states[0].id] }, if: [], then: [{ do: 'priority', to: 'low' }], options: {} },
+    });
+    await sync.pull();
+    assert.equal(store.byId('automation', rule.id)?.name, 'Day one');
+
+    // A second tab, still the app from before the update: it does not say that
+    // it can read rules, and keeps what it is sent in the mirror both share.
+    const theirs = await otherDevice(`/api/sync/pull?workspace=${workspaceId}&since=${Number(rule.seq) - 1}`);
+    const kept = theirs.changes.automation.find((row: any) => row.id === rule.id);
+    assert.ok(kept.deleted_at, 'an app that cannot read a rule is told it is gone');
+    await idb.putMany([{ store: 'automation', values: [kept] }]);
+
+    const again = async (query: string) => {
+      const pulled: string[] = [];
+      const through = globalThis.fetch;
+      globalThis.fetch = ((url: string, init?: RequestInit) => { if (String(url).includes('/sync/pull')) pulled.push(String(url)); return through(url, init); }) as typeof fetch;
+      store.reset();
+      const fresh = `${'../src/kernel/sync/sync.ts'}?${query}`;
+      const reloaded = (await import(fresh)) as typeof sync;
+      await reloaded.start(workspaceId, userId);
+      await settle(30);
+      reloaded.stop();
+      globalThis.fetch = through;
+      return pulled;
+    };
+    const pulled = await again('beside=1');
+    assert.equal(store.byId('automation', rule.id)?.name, 'Day one', 'the rule the server runs is in the list again');
+    assert.match(pulled[0], /since=0&/);
+    // Once: what came down then is whole, and the next start goes on from there.
+    assert.doesNotMatch((await again('beside=2'))[0], /since=0&/);
+  });
+});
+
+describe('a role that changes while the app is in use', () => {
+  it('takes what a guest is not sent off the screen and off the disk, and brings it back', async () => {
+    const meeting = await otherDevice(`/api/workspaces/${workspaceId}/meetings`, { title: 'Weekly', starts_at: Date.now() });
+    await sync.pull();
+    const own = store.list('member', (row) => row.user_id === userId)[0];
+    const become = async (role: string) => {
+      writeEntity('member', own.id, { role }, { workspaceId, actorId: userId, hlc: serverClock.now(), system: true });
+      await sync.pull();
+      const saved = (await idb.readAll('meeting')).map((row: { id: string }) => row.id);
+      return [store.byId('meeting', meeting.id)?.title, saved.includes(meeting.id)];
+    };
+    assert.deepEqual(await become('guest'), [undefined, false]);
+    assert.deepEqual(await become('owner'), ['Weekly', true]);
+  });
+});
+
+describe('a project that is closed while the app is in use', () => {
+  it('leaves the screen and the disk with everything in it, and comes back whole', async () => {
+    const closed = await otherDevice(`/api/workspaces/${workspaceId}/projects`, { name: 'Merger', key: 'MRG' });
+    const card = await otherDevice(`/api/workspaces/${workspaceId}/tasks`, { project_id: closed.id, title: 'Prices' });
+    await otherDevice(`/api/workspaces/${workspaceId}/comments`, { task_id: card.id, body: 'Too high' });
+    await sync.pull();
+    const own = store.list('projectMember', (row) => row.project_id === closed.id && row.user_id === userId)[0];
+    const write = (entity: 'project' | 'projectMember', id: string, patch: Record<string, unknown>, op?: 'delete') =>
+      writeEntity(entity, id, patch, { workspaceId, actorId: userId, hlc: serverClock.now(), system: true, op });
+    const holds = async () => {
+      await sync.pull();
+      const saved = (await Promise.all((['project', 'task', 'comment', 'state', 'purge'] as const).map((entity) => idb.readAll<any>(entity)))).flat();
+      const about = (rows: any[]) => rows.filter((row) => [row.id, row.project_id, row.task_id].some((id) => id === closed.id || id === card.id)).length;
+      return [about(store.listAll('project')), about(store.listAll('task')), about(store.listAll('comment')), about(saved), store.listAll('purge').length];
+    };
+    if (own) write('projectMember', own.id, {}, 'delete');
+    const open = await holds();
+    assert.ok(open[0] === 1 && open[1] === 1 && open[2] === 1 && open[3] > 3);
+
+    // A change is under way when it closes: refused, and the line says to which task, which has gone by then.
+    net.online = false;
+    const { identifier } = store.byId('task', card.id)!;
+    mutations.updateTasks([store.byId('task', card.id)!], { priority: 'high' });
+    mutations.comment({ task_id: card.id }, 'Still too high', userId);
+    write('project', closed.id, { visibility: 'private' });
+    net.online = true;
+    await sync.pull();
+    assert.equal(store.byId('task', card.id), undefined);
+    await sync.flush();
+    await settle();
+    assert.deepEqual(await holds(), [0, 0, 0, 0, 0]);
+    const { rejected } = sync.getStatus();
+    assert.deepEqual(rejected.map(({ called }) => [called?.title, called?.on]), [['Prices', undefined], [undefined, identifier]]);
+    assert.deepEqual([...new Set(rejected.map(({ reason }) => reason))], ['What this was about was deleted, or you can no longer open it.']);
+    await sync.dismissRejected();
+
+    write('project', closed.id, { visibility: 'public' });
+    assert.deepEqual(await holds(), open);
   });
 });
 

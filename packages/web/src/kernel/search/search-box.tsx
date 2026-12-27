@@ -28,7 +28,7 @@ import {
   applySuggestion, suggest,
   type FacetKind, type FacetOption,
 } from './search-query';
-import { coversProject, labelApplies, type QueryVocabulary } from '@kolibri/shared';
+import { coversProject, fold, labelApplies, type QueryError, type QueryVocabulary } from '@kolibri/shared';
 
 export const FACET_LABEL: Record<FacetKind, TranslationKey> = {
   person: 'search.facetPerson', label: 'search.facetLabel', project: 'search.facetProject',
@@ -37,6 +37,30 @@ export const FACET_LABEL: Record<FacetKind, TranslationKey> = {
 export const FACET_HEADING: Record<FacetKind, TranslationKey> = {
   person: 'search.suggestPeople', label: 'search.suggestLabels', project: 'search.suggestProjects',
 };
+
+/* ----------------------------------------------------------------- errors */
+
+/**
+ * What is wrong with a line, beside the box it was typed in.
+ *
+ * Said by code and in the reader's language: `parseQuery` writes English for
+ * the readers that have no screen, and a German box that explained itself in
+ * English was explaining itself to nobody in particular.
+ */
+export function QueryErrors({ errors, className }: { errors: QueryError[]; className?: string }) {
+  const t = useT();
+  if (!errors.length) return null;
+  return (
+    <ul className={cn('list-none text-label text-danger', className)}>
+      {errors.map((error) => (
+        <li key={`${error.at}-${error.code}`} className="mb-1 flex items-start gap-1.5">
+          <Icon name="alert" size={13} className="mt-0.75 flex-none" />
+          <span>{t(`query.error.${error.code}`, error.vars)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 /* ------------------------------------------------------------- vocabulary */
 
@@ -48,6 +72,7 @@ export const FACET_HEADING: Record<FacetKind, TranslationKey> = {
  */
 export function useFacetOptions(projectId?: string | null): FacetOption[] {
   const { workspaceId } = useSession();
+  const me = useMe();
   const members = useMembers();
   // Scoped like the clause vocabulary below, and for the same reason: inside a
   // project, `#Bug` has to offer that project's labels and the workspace's, not
@@ -67,16 +92,21 @@ export function useFacetOptions(projectId?: string | null): FacetOption[] {
     const byName = new Map<string, FacetOption>();
     const add = (option: FacetOption) => {
       if (!option.name.trim()) return;
-      const key = `${option.kind}:${option.name.toLowerCase()}`;
+      // Folded, as everything that reads a name does: "Café" and "Cafe" are one
+      // word here, and two chips would have been a choice nobody could keep.
+      const key = `${option.kind}:${fold(option.name)}`;
       const existing = byName.get(key);
       if (existing) existing.ids.push(...option.ids);
       else byName.set(key, option);
     };
+    // The word itself, or Enter after `@me` chose the first name with those letters in it.
+    const mine = members.find((member) => member.id === me);
+    if (mine) add({ kind: 'person', ids: [me], name: 'me', hint: mine.name });
     for (const member of members) add({ kind: 'person', ids: [member.id], name: member.name, hint: member.email });
     for (const label of labels) add({ kind: 'label', ids: [label.id], name: label.name, color: label.color });
     for (const project of projects) add({ kind: 'project', ids: [project.id], name: project.name, hint: project.key });
     return [...byName.values()];
-  }, [members, labels, projects]);
+  }, [me, members, labels, projects]);
 }
 
 /* ------------------------------------------------------------------- box */
@@ -89,7 +119,7 @@ export function useFacetOptions(projectId?: string | null): FacetOption[] {
  * makes the popup worth noticing when it does appear.
  */
 export function SearchBox({
-  value, onChange, onSubmit, options, autoFocus, placeholder, label, loose, below, quiet,
+  value, onChange, onSubmit, options, autoFocus, placeholder, label, loose, below, quiet, wrong,
 }: {
   value: string;
   onChange: (next: string) => void;
@@ -114,6 +144,12 @@ export function SearchBox({
   quiet?: boolean;
   /** Shown under the field when there is no list — errors, or what to type. */
   below?: React.ReactNode;
+  /**
+   * Something in the line is not understood. Marked on the field as well as
+   * said under it, because what is under it goes when the field is left — and
+   * then `priorty = high` stands over a list it has not narrowed.
+   */
+  wrong?: boolean;
 }) {
   const t = useT();
   const boxRef = useRef<HTMLDivElement>(null);
@@ -247,6 +283,7 @@ export function SearchBox({
         aria-autocomplete={suggestion ? 'list' : undefined}
         aria-activedescendant={suggestion ? `search-suggestion-${active}` : undefined}
         aria-label={label ?? t('search.title')}
+        aria-invalid={wrong || undefined}
         placeholder={placeholder ?? t('search.placeholder')}
         value={value}
         quiet={quiet}
@@ -270,7 +307,7 @@ export function SearchBox({
           </div>
           {suggestion.options.map((option, index) => (
             <button
-              key={`${option.kind}-${option.ids.join('-')}`}
+              key={`${option.kind}-${option.name}`}
               id={`search-suggestion-${index}`}
               type="button"
               role="option"

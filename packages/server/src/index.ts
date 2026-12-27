@@ -33,8 +33,13 @@ import { registerSettingsRoutes } from './kernel/platform/routes/settings.ts';
 import { registerInboundRoutes } from './adapters/webhooks/routes/inbound.ts';
 import { registerCalendarRoutes } from './adapters/calendar/routes/calendar.ts';
 import { registerShareRoutes } from './adapters/share/routes/share.ts';
+import { registerReporterRoutes } from './adapters/share/routes/reporter.ts';
 import { registerSyncRoutes } from './kernel/sync/routes/sync.ts';
 import { registerSupportRoutes } from './modules/support/routes/support.ts';
+import { registerRuleRoutes } from './modules/automation/routes/rules.ts';
+import { registerRuleTidyRoutes } from './modules/automation/routes/tidy.ts';
+import { registerColumnRoutes } from './modules/work/routes/columns.ts';
+import { registerLabelRoutes } from './modules/planning/routes/labels.ts';
 import { registerRoadmapRoutes } from './modules/products/routes/roadmap.ts';
 import { registerDashboardRoutes } from './kernel/identity/routes/dashboard.ts';
 import { registerWidgetRoutes } from './adapters/widget/routes/widget.ts';
@@ -89,9 +94,17 @@ registerSupportRoutes(router);
 // Before the generic routes: `/api/workspaces/:ws/roadmap-rule` is a setting,
 // not a collection called `roadmap-rule`.
 registerRoadmapRoutes(router);
+registerRuleRoutes(router);
+registerRuleTidyRoutes(router);
+registerLabelRoutes(router);
+// `/api/states/:id/remove` is a deletion with its cards, not a row.
+registerColumnRoutes(router);
 // Before the generic routes as well: `/api/workspaces/:ws/dashboard-default` is
 // a setting, not a collection called `dashboard-default`.
 registerDashboardRoutes(router);
+// Before the generic routes: `/api/intakes/:id/answer` is a mail, and the verbs
+// a report has there are accept and decline.
+registerReporterRoutes(router);
 registerEntityRoutes(router);
 registerShareRoutes(router);
 registerInboundRoutes(router);
@@ -245,7 +258,7 @@ function failed(req: IncomingMessage, res: ServerResponse, err: unknown, pathnam
     return;
   }
   if (err instanceof HttpError) {
-    send(res, err.status, { error: err.code ?? 'error', message: err.message });
+    send(res, err.status, { error: err.code ?? 'error', message: err.message, ...(err.details ?? {}) });
     return;
   }
   const refused = constraintFailure(err);

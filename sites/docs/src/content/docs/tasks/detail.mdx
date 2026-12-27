@@ -30,9 +30,10 @@ your desk can differ.
 |---|---|
 | **Title** | One line. It is what shows in every list, so it is worth making it name an outcome rather than an area |
 | **Description** | Markdown, with `@mentions`, images you can drag in, and links to other tasks by identifier |
-| **State** | One of the project's workflow states. Which *group* it belongs to — backlog, todo, in progress, done, cancelled — is what the rest of the app reasons about |
+| **State** | One of the project's workflow states. What it *counts as* — backlog, not started, in progress, finished, dropped — is what the rest of the app reasons about |
 | **Priority** | Urgent, high, medium, low, or none |
 | **Assignees** | Several people can be on one task |
+| **Reviewer** | The one person who is asked to look at it. See [below](#asking-for-a-review) |
 | **Labels** | The project's own vocabulary. A task can wear any number |
 | **Estimate** | A number of **points** — see below |
 | **Due date** | A day, not a time. This is what the calendar feed and the due-soon reminder read |
@@ -69,9 +70,35 @@ Four kinds, to any other task in any project:
 A relation is written **once, in one direction** and shown from both. Adding "A blocks B" makes
 "B is blocked by A" appear on B; you do not — and cannot — add both.
 
-Blocking is the one relation that does something beyond linking: the
-[timeline](/planning/timeline/) reads it, so dragging a task later moves everything it blocks,
-and a board can be set to mark blocked cards.
+Blocking is the one relation that does something beyond linking. The
+[timeline](/planning/timeline/) reads it, so moving a task later moves everything it blocks — with
+a line in each moved task's trail saying which task did it. A task that is waiting says *Blocked by
+WEB-9* on its row and its card, and when the last thing in its way is finished, the people on it
+are told it can start.
+
+## Asking for a review
+
+**Ask for a review** in the task's menu, or the **Reviewer** field, names one person. They are told,
+and the task's row and card say *Review: Ada* for as long as it waits for her.
+
+It waits while the task is in the project's review column. Kolibri knows that column by its name:
+*In Review*, *To Be Reviewed*, *Approval*, and the same in German and French. You can name the
+reviewer earlier; they are told now that it will be theirs, and again when it is ready. In a project
+without a review column, a task waits from the moment somebody is named until it is finished.
+
+Whoever is asked finds the task at the top of [My work](/planning/portfolio/#my-work), under *Waiting
+for your review*, and two buttons in the task itself:
+
+- **Approve** moves it to the first column that counts as finished.
+- **Send back** asks what is still missing. The answer is kept as a comment, the task goes back to
+  the column it was worked on in, and the people on it get one notice with the sentence in it. The
+  reviewer stays the same, so the next round goes to the person who knows the first one.
+
+Both can be undone from the line that confirms them, and both work offline. Anybody else who may edit
+the task finds the same two in its menu, because a review should not stop when somebody is on holiday.
+
+Only somebody who can open the project can be asked. A task moved to a private project its reviewer is
+not in loses the reviewer.
 
 ## Following a task
 
@@ -82,8 +109,10 @@ with, and for the case where you want to stop.
 
 ## The activity trail
 
-Every change to the task, in order, with who made it. This is not a comment thread and cannot be
-written to — it is a record. A change that arrived from somebody's phone three hours after they
+Every change to the task, in order: from what, to what, and who made it. When it was not somebody
+at a screen it says that instead — an assistant working for them, a rule by name, a commit hook, or
+the schedule, with the task that caused it. This is not a comment thread and cannot be written to —
+it is a record. A change that arrived from somebody's phone three hours after they
 made it is stamped with when it was made, not when it landed.
 
 ## Archiving, deleting and the trash
@@ -107,10 +136,16 @@ destroyed by one click; the click that destroys is always a second, separate, ad
 
 ## Moving a task to another project
 
-Change its project. The identifier changes — `WEB-42` becomes `API-17` — because the identifier
-says which project it is in, and a task in `API` numbered `WEB-42` would be a lie that outlives
-everybody who understood it. Links to the old identifier stop resolving; the task's internal id
-does not change, so a link made through the interface still lands.
+Change its project. The identifier stays — `WEB-42` is still `WEB-42` in *API* — because it is an
+address people have pasted into commit messages and chats, and an address has to go on pointing at
+what it pointed at.
 
-If the identifier being stable matters more to you than it being honest, close the task and open
-a new one, and say so in the description.
+It lands in the column that means the same there, by the same name where there is one, and its
+sub-tasks go with it. Labels the whole workspace shares stay on it, and so do those the other
+project has by the same word; a cycle or a module comes along when it covers both projects. The
+line that confirms the move names the column and whatever could not come along, and **Undo** on it
+puts everything back as it was.
+
+A project can name the column its arrivals start in: *Project → Settings → New arrivals go to*.
+That is for a project that takes accepted ideas, where a finished idea is work nobody has begun.
+Its sub-tasks still go to the column that matches theirs.

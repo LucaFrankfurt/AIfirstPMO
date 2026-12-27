@@ -32,11 +32,12 @@
 import {
   APPLICATION_CRITICALITY, INCIDENT_CATEGORIES, INCIDENT_IMPACTS, INCIDENT_PRIORITIES, INCIDENT_RESOLUTIONS,
   INCIDENT_STATUS, INCIDENT_UPDATE_KINDS, INCIDENT_URGENCIES, incidentIdentifier, isActive, isIncidentImpact,
-  isIncidentUrgency, priorityFor, type IncidentStatus,
+  isIncidentUrgency, priorityFor, type Incident, type IncidentStatus,
 } from '@kolibri/shared';
 import { get, type Row } from '../../../kernel/platform/db/index.ts';
 import { badRequest, forbidden } from '../../../kernel/platform/http.ts';
 import { uid } from '../../../kernel/platform/ids.ts';
+import { happened, raise } from '../../../kernel/write-path/moments.ts';
 import { type EntityRule, writeEntity, type WriteOpts } from '../../../kernel/write-path/repo.ts';
 
 const incidentRow = (id: unknown): Row | undefined =>
@@ -247,6 +248,27 @@ function recordChanges(row: Row, before: Row | undefined, changed: Record<string
   }
 }
 
+/**
+ * Opened, and over: the two moments a rule can wait for.
+ *
+ * One written down after the fact, already resolved, was never opened as far as
+ * anybody waiting is concerned, and one that is resolved and then closed is
+ * over once. Called off is not "resolved" — nothing was.
+ */
+function raiseMoment(row: Row, before: Row | undefined, opts: WriteOpts): void {
+  if (!happened(opts)) return;
+  const [was, is] = [before && isActive(before as unknown as Incident), isActive(row as unknown as Incident)];
+  const moment = !before && is ? 'incident_opened' as const
+    : was && !is && row.status !== 'cancelled' ? 'incident_resolved' as const : null;
+  if (!moment) return;
+  const workspaceId = String(row.workspace_id);
+  raise(moment, {
+    workspaceId, projectId: null, actorId: opts.actorId, cause: opts.cause,
+    title: `${row.identifier}: ${row.summary}`, url: `/incidents/${row.id}`, details: row.description as string | null,
+    subject: row, seenBy: (userId) => isMember(workspaceId, userId),
+  });
+}
+
 export const incidentRules = {
   entities: ['application', 'incident', 'incidentUpdate'],
   defaults(entity, id, values, opts, setForced) {
@@ -290,6 +312,8 @@ export const incidentRules = {
     applyIncidentInvariants(entity, values, existing, forced, workspaceId);
   },
   effects(entity, row, before, changed, opts) {
-    if (entity === 'incident' && !row.deleted_at) recordChanges(row, before, changed, opts);
+    if (entity !== 'incident' || row.deleted_at) return;
+    recordChanges(row, before, changed, opts);
+    raiseMoment(row, before, opts);
   },
 } satisfies EntityRule;

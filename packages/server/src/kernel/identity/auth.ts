@@ -3,7 +3,7 @@ import { all, get, run, type Row } from '../platform/db/index.ts';
 import { env } from '../platform/env.ts';
 import { forbidden, unauthorized, type Ctx, parseCookies } from '../platform/http.ts';
 import { featuresOf } from '../platform/features.ts';
-import { serialize } from '../write-path/repo.ts';
+import { serialize, withCause, type Cause } from '../write-path/repo.ts';
 import { token, uid } from '../platform/ids.ts';
 import type { SessionInfo, WorkspaceRole } from '@kolibri/shared';
 
@@ -244,6 +244,18 @@ function build(userId: string, scopes: string[], tokenId?: string, confinedTo: s
     memberships: confinedTo ? confine(memberships, confinedTo) : memberships,
   };
 }
+
+/**
+ * A token is a program acting under somebody's name; a session is the person.
+ *
+ * Said by every door that writes for somebody, into the options of the write or
+ * around the whole of it: a rule can ask who did it, a receiver tells its own
+ * changes by it, and the person whose name it is has not seen it happen.
+ */
+export const doorOf = (auth: Auth): { cause?: Cause } => (auth.tokenId ? { cause: { door: 'api' } } : {});
+
+/** `doorOf` around something that writes with options of its own. */
+export const throughDoor = <T>(auth: Auth, work: () => T): T => (auth.tokenId ? withCause({ door: 'api' }, work) : work());
 
 export function requireAuth(ctx: Ctx): Auth {
   if (!ctx.auth) throw unauthorized();

@@ -12,13 +12,26 @@ every channel off never means missing something — it just means you have to lo
 | `mention` | Your `@handle` appears in a comment, a task description or a page | yes |
 | `comment` | A comment on a task you are assigned to, subscribed to, or created | no |
 | `comment` | A comment on a page you wrote, or on one you have already commented on | no |
+| `finished` | A task you are on, filed, or asked to hear about was finished | no |
+| `dropped` | …or was dropped | no |
+| `sent_back` | A task you are on went back a step: from *In Review* to *In Progress*, or out of *Done* again — not when somebody takes back their own move of a moment ago | yes |
+| `put_back` | Somebody took back their own move of a moment ago, and you had read by then that the task was finished, dropped or sent back: *"WEB-12 was moved back to In Progress"* | no |
+| `review_requested` | Somebody asks you to look at a task, or one you were already asked about reaches the review column | yes |
+| `unblocked` | The last open task yours was waiting for is finished or dropped — told to the project's lead when nobody is on it | yes |
+| `support_task` | The task made from a support chat you look after is finished or dropped: *"WEB-12 from the chat with X is finished. Tell them?"* — it opens the chat, and nothing is sent to the visitor by itself | yes |
+| `kpi_missed` | A KPI you own falls behind its target — once, and again only after it was back on its line | yes |
+| `budget_over` | What is spent or promised on a budget you own goes over what was approved, or planned where nothing was approved — once, and again only after it was within it | yes |
+| `date_moved` | The schedule moved the date of a task you are on, because a task it waits for got later | no |
 | `due_soon` | A task you are on is due within two days, or is already past due | yes |
-| `invite` | You were invited to a workspace (email only — you have no account yet) | yes |
+| `invite` | You were invited to a workspace (email only — you have no account yet), or put in a private project. Taken back when you are taken out of it again | yes |
 | `message` | Somebody wrote to you directly, or named you in a channel | instant channels only |
+| `rule` | A rule or a button names you in a message | the project decides, see below |
+| `rule_problem` | A rule you saved last failed, was switched off after failing five times in a row, lost something it needs, or can no longer do everything it says: its people have left, its connection is switched off, its project is closed. That is said once and not each time it runs. Also a rule for every project that a private project of yours had let in, when it is changed, and once after an update the ones that used to run there: they wait to be let in | yes |
 | `decision` | A ballot was opened that you can vote in | no |
 | `agenda` | Somebody made you responsible for a point on a meeting's agenda — not again when the point is carried to the next meeting | yes |
 | `incident` | Somebody made you the manager of an incident, or put you on it as a responder — not for one that is already over | yes |
-| `incident_major` | A P1 or a major incident was opened, or an active one was escalated to one — once per incident, to every member | instant channels only |
+| `incident_major` | A P1 or a major incident was opened, or an active one was escalated to one — once per incident, to every member who was not put on it in the same moment | instant channels only |
+| `incident_over` | An incident is resolved or cancelled — to everybody who was sent one of the two above, and to whoever opened it | instant channels only |
 
 "Important" is what a channel falls back to when somebody chooses "only what needs me". The in-app
 inbox always gets everything — it is the source of truth, not a channel.
@@ -26,12 +39,91 @@ inbox always gets everything — it is the source of truth, not a channel.
 Some kinds split: a **chat message is important for the instant channels** (Telegram, Web Push) and
 deliberately not for email. Email here is batched into a digest on purpose, and a chat message that
 arrives in a two-hour summary is one answered too late to matter. A **critical incident** splits the
-same way: an outage announced in tomorrow morning's digest is announced after it is over. Both answers come from a single
+same way: an outage announced in tomorrow morning's digest is announced after it is over, and its all-clear follows
+it. Both answers come from a single
 definition in `packages/shared/src/modules/chat/chat.ts`, so the two cannot quietly drift apart — which they had,
 under a comment claiming they matched.
 
+A **review** is asked of one named person, the task's *Reviewer*, and only they are told. How it is
+said depends on where the task is: *"Ada asks you to look at WEB-12"* where it waits already, *"Yours
+to review once it is ready"* while it is still being worked on, and *"Waiting for your review"* each
+time it reaches the review column after that. Whoever puts themselves down for it hears nothing. When
+the reviewer sends it back, their sentence is written as a comment and the people on the task get one
+notice, `sent_back`, with the sentence in it, instead of a comment and a move one after the other.
+Where the move is refused, because the column has become somebody else's to fill, they hear of the comment.
+Everybody else who follows the task hears of the comment as usual.
+
+**What a rule says goes where its project wants it**, and "important" is not asked. That list knows a
+deadline from a comment and nothing about what somebody will write in a rule. A project names the
+channels in its settings, the inbox always among them; until somebody does it is the inbox and
+Telegram. A reader has the last word under *Messages from rules*: as the project decides, inbox only,
+or nothing. See [`automation.md`](automation.md#where-messages-go).
+
+No other change of column is a notice. A team moves cards a dozen times a day, and a bell that rang
+for each would be one nobody looks at; these are the moves that end something somebody else is
+waiting for, or hand it back. "Back" is read off the project's own columns — by group first, then by
+their order inside it — and is defined once, in `packages/shared/src/modules/work/state-news.ts`.
+
+**A slip that is taken back is taken back from the lists too.** Somebody who puts a card on Done by mistake
+and presses *Undo*, or drags it back within ten minutes, has sent nothing back: nobody is told so, and what
+was told about the first half goes, as far as nobody has read it. That is the finish, what it had set free, whom
+it had asked to review and whom it had put on the task, and a comment that is deleted takes its own notice along. What
+somebody has read stays, and what a phone or a chat has shown is out. Whoever has read where the card had gone
+hears once where it is again (`put_back`), and whoever has not hears nothing. What a rule
+made of the move is out as well: the log says that it was said. Pressing *Send back* is an answer, whoever had put the card there, and a card that
+somebody else moves back is sent back as before. The server knows a way back by its own trail
+(`kernel/write-path/takeback.ts`), so it is the same for an undo and for a card that is dragged.
+
+## Whoever did it is not told — and an assistant is not them
+
+Nobody needs telling what they have just done. That was asked as "is this the actor?", and the actor
+is whose *authority* a write has: an assistant files and finishes under its owner's token, a commit
+closes a task as whoever set the hook up, a rule writes as whoever set it off. Their owners heard
+nothing about any of it.
+
+Every write records the door it came through, so the question is about that now, and it is asked in
+one place (`modules/notifications/audience.ts`). Through an assistant, an API token, a hook or a
+rule you did **not** do it yourself, and you are told: about a task finished, dropped, sent back,
+free to start or moved, about being assigned one (or a page's lines, a point on a meeting, an
+incident), and about your name being written. The notice says how it came about — *"Ada, through an
+assistant"* — and wears nobody's face when the face would be your own.
+
+One thing your own assistant does stays quiet: a plain comment. It usually says what the assistant
+has just done, and that has a notice already; a comment that names you is a mention and reaches you.
+Everybody else on the task hears both, as they always did.
+
+**One act of a program is one notice**, however many rows it writes (`modules/notifications/one-act.ts`).
+A commit that finishes a task leaves a comment on it and moves it: whoever is on the task hears that it is
+finished, with the commit's message under it. The same goes for a call that says "it is over" and for a
+rule that moves a task and comments on it, also where the clock set the rule off. A rule or a button that
+finishes a task's sub-tasks tells somebody who has a hand in several of them once: *"Finished: 12 sub-tasks
+of WEB-1 …"*. Nobody loses words by that. What was said is left out as a notice of its own only for
+somebody who reads it under the finish: what does not fit there, and what was said on parts that are told
+as one, comes as a comment. And whoever is put on an
+incident that is a P1 from the start hears that it is theirs, and not a second time that it is there.
+
+An import, a repeating task coming round again and the schedule's own writes tell nobody. A date the
+schedule moved is told once per task by the notice above, and not to whoever moved the blocker at a
+screen: they watched it happen.
+
+A KPI and a budget are weighed after every write that can move them and once an hour, because a day
+that goes by moves a target's line without anybody writing anything. The last answer is kept beside
+the row (`standing`), so the news is the difference and not the state: still behind is not news, and a
+server that starts telling people about them does not begin with every miss of the last two years.
+A KPI owner hears at the first step below the line, `at_risk`, and not again at `off_track`.
+
+A figure that is measured every few minutes and sits on its line crosses it all day, so it is said once a
+day at most, to the owner and to the rules that wait for it. A turn that falls into that day is not
+lost: where the figure is still behind once the day is over, it is said then. And a change is weighed when
+all of it is written. Deleting a planned line lets go of its invoices, and what that adds up to is said
+once, as the doing of whoever deleted the line.
+
 Mentions accept what people actually type: `@ada`, `@adalovelace`, `@ada@example.com`. Unknown
 handles are left alone, and mentioning yourself does nothing.
+
+Only what is written here mentions anybody. A report that is accepted, a mail or a support chat that becomes
+a task, a commit that names one, and whatever a rule fills into its texts keep their words, and a handle in
+them reaches nobody: it was never meant for a colleague who happens to have that first name.
 
 Only a **newly added** handle notifies. A page saves itself while you type, so a rule of "notify
 whoever is named" would ping the same person once a second for a name they were told about at the
@@ -71,11 +163,16 @@ earns a new reminder; missing one does not earn a daily repeat of the same sente
 Notifications are ordinary synced rows, so the inbox works offline and marking something read on
 your phone marks it read on your laptop.
 
+**Mark as read** puts the notification away and touches nothing else. On a due-date reminder or an
+assignment whose task is still open there is a second button, **Finish task**: it moves the task to
+the project's first column that counts as finished and marks the notification read, and *Undo* takes
+both back.
+
 ## A summary instead of each one
 
 **Settings → Notifications → A summary instead of each one**: off, daily or weekly. It widens the
-batching window for that person only. Mentions and assignments still go out on the normal window —
-a digest that swallows those is a digest people turn off.
+batching window for that person only. Mentions, assignments and requests for a review still go out on
+the normal window — a digest that swallows those is a digest people turn off.
 
 ## Email
 
@@ -106,8 +203,8 @@ yet, so it goes out in the inviter's language. See [`i18n.md`](i18n.md).
 
 Each person chooses their level under **Settings → Notifications**:
 
-- **Everything** — assignments, mentions and comments
-- **Only what needs me** (default) — assignments and mentions
+- **Everything** — assignments, mentions, comments, and what becomes of work you follow
+- **Only what needs me** (default) — what the table above counts as important
 - **Nothing** — in-app inbox only
 
 ### Configuring a relay

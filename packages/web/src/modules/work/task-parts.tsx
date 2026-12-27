@@ -1,15 +1,24 @@
 import { Fragment, type ReactNode } from 'react';
+import { useBlockedBy } from './blocked';
 import { useCardFacts } from './card-facts';
+import { useOpenReview } from './review';
+import { columnsOf, headings } from './choices';
+import { deletionAsked, deletionDone } from './deletion';
+import { movedSentence } from './refile';
 import {
+  relocate,
   labelApplies,
   PRIORITIES, ancestry, coversProject, descendants, fieldKeys, isDoneGroup, mayEnter,
   type Cycle, type Filters, type Label, type Layout, type Module, type State, type Task,
 } from '@kolibri/shared';
 import { byId, list, listBy, useQuery } from '../../kernel/sync/store';
-import { byOrder, moveTaskToProject, remove, restore, toggleAssignee, toggleLabel, update } from '../../kernel/sync/mutations';
+import { byOrder, followsParent, moveTasksToProject, removeTasks, toggleAssignee, toggleLabel, update, vocabularyOf } from '../../kernel/sync/mutations';
+import { gate, gateSentence } from '../planning/needs';
+import { useChangeTasks } from './use-gate';
 import { dueClass, dueWord, shiftDay, shortDate, today } from '../../kernel/design-system/format';
 import { useOpenedTask } from '../../kernel/design-system/navigation';
-import { priorityKey, useT, type Translate } from '../../kernel/i18n/i18n';
+import { priorityKey, useI18n, useT, type Translate } from '../../kernel/i18n/i18n';
+import { useProjectPeople } from '../../kernel/identity/project-people';
 import { useCanWrite, useMemberMap, useMembers, useSession } from '../../kernel/identity/session';
 import { EMPTY_SELECTION, SelectBox, useLongPressSelect, type Selection } from '../../kernel/design-system/selection';
 import { cn } from '../../kernel/design-system/cn';
@@ -24,11 +33,12 @@ import { useToast } from '../../kernel/design-system/ui/toast';
 /* ------------------------------------------------------------------ moving */
 
 /**
- * Filing a task under a different project, with the sentence that says so.
+ * Filing tasks under a different project, with the sentence that says so.
  *
  * One function for every way in, because they are the same act: dropping a
- * card on a project in the sidebar, choosing one from the card's own menu, and
- * picking one in the sheet. Only the first of those is a drag, and it is the
+ * card on a project in the sidebar, choosing one from the card's own menu,
+ * picking one in the sheet, and doing any of it to a whole selection. Only the
+ * first of those is a drag, and it is the
  * one that reaches the fewest people — a phone has no HTML5 drag and a
  * keyboard has none at all, so a move that exists only for a mouse is a move
  * most of this app's screens cannot make. The board was also the only screen
@@ -36,59 +46,57 @@ import { useToast } from '../../kernel/design-system/ui/toast';
  * calendar or a pasted link had no way out of its project at all, which is
  * what `ProjectPicker` below is for.
  *
- * It says what happened out loud because the card leaves the board it was on.
- * A row vanishing with nothing said reads as a deletion.
+ * It says what happened out loud because the card leaves the board it was on:
+ * a row vanishing with nothing said reads as a deletion. And it can be taken
+ * back from the same line, whole — see `moveTasksToProject`. The two lists of
+ * projects this hangs off are long and look alike, and what a wrong one cost
+ * was a column, labels and a sprint to put back from memory.
+ *
+ * Answers with the tasks that moved, for a caller that has somewhere to go on
+ * to.
  */
-export function useRefile(): (taskId: string, projectId: string) => void {
-  const t = useT();
+export function useRefile(): (taskIds: string[], projectId: string) => string[] {
+  const { t, locale } = useI18n();
   const toast = useToast();
-  return (taskId, projectId) => {
-    const task = byId('task', taskId);
-    const destination = byId('project', projectId);
-    if (!task || !destination) return;
-    const moved = moveTaskToProject(task, projectId);
-    if (!moved) return;
-    // The sub-tasks came too, and saying so is the point: the card that left
-    // the board is the one somebody dragged, and the other three rows that
-    // left with it are not on screen to be noticed.
-    toast(moved > 1
-      ? t('task.movedWithSubtasks', { task: task.identifier, project: destination.name, count: moved - 1 })
-      : t('task.movedToProject', { task: task.identifier, project: destination.name }));
+  return (taskIds, projectId) => {
+    // The column each would land in there is asked as well. Of the ones that
+    // were picked and not of their sub-tasks, which go where they go.
+    const picked = taskIds.map((id) => byId('task', id)).filter((task): task is Task => !!task && task.project_id !== projectId);
+    const asked = gate(picked, (task) => ({
+      project_id: projectId, state_id: relocate(task, vocabularyOf(task.project_id), vocabularyOf(projectId), followsParent(task, projectId)).state_id,
+    }));
+    const moved = moveTasksToProject(asked.go.map((task) => task.id), projectId);
+    const gated = gateSentence(asked, t, locale);
+    // Nothing to say when nothing moved: picking the project a task is already
+    // in is a no-op, not a failure.
+    if (moved.ids.length) {
+      const said = movedSentence(t, locale, taskIds, projectId, moved);
+      toast(gated ? `${said.replace(/\.$/, '')}. ${gated}` : said, { label: t('action.undo'), run: moved.undo });
+    } else if (gated) toast(gated);
+    return moved.ids;
   };
 }
 
 /**
- * Deleting a task, with the sentence that says what happens to the rest.
+ * Deleting tasks, with the sentence that says what goes with them.
  *
- * One function for the sheet's menu and the card's, for the reason `useRefile`
- * is one: they are the same act. The board had no way to delete at all — a
- * duplicate could only be cancelled, and then sat in every list, count and
- * search as work somebody decided not to do.
- *
- * The confirmation counts the sub-tasks because the one before it promised
- * they would be hidden, and nothing ever hid them: the server tombstones the
- * one row, and the children stay on the board with a parent that is gone.
- * They are not re-parented here either — `parent_id` still names the deleted
- * task, which is what puts them back under it when it is restored.
+ * One function for the pane's menu, the card's and the bar over a selection,
+ * for the reason `useRefile` is one: they are the same act. The board had no
+ * way to delete at all — a duplicate could only be cancelled, and then sat in
+ * every list, count and search as work somebody decided not to do.
  *
  * The toast can take it back, because a menu row is one slip away from the row
  * beside it. Undo is a restore, the same write the trash makes.
  */
-export function useDeleteTask(): { ask: (task: Task) => Promise<boolean>; dialog: ReactNode } {
+export function useDeleteTask(): { ask: (tasks: Task[]) => Promise<boolean>; dialog: ReactNode } {
   const t = useT();
   const toast = useToast();
   const { confirm, dialog } = useConfirm();
-  const ask = async (task: Task) => {
-    const children = list('task', (row) => row.parent_id === task.id).length;
-    const message = children
-      ? t('task.deleteConfirmSubtasks', { identifier: task.identifier, count: children })
-      : t('task.deleteConfirm', { identifier: task.identifier });
-    if (!(await confirm(message))) return false;
-    remove('task', task.id);
-    toast(t('task.deleted', { identifier: task.identifier }), {
-      label: t('action.undo'),
-      run: () => restore('task', task.id),
-    });
+  const ask = async (tasks: Task[]) => {
+    if (!(await confirm(deletionAsked(t, tasks)))) return false;
+    // Worded before they are gone, and counted by what the deletion then takes.
+    const said = deletionDone(t, tasks);
+    toast(said, { label: t('action.undo'), run: removeTasks(tasks.map((task) => task.id)).undo });
     return true;
   };
   return { ask, dialog };
@@ -149,6 +157,7 @@ export function StatePicker({ task, compact }: { task: Task; compact?: boolean }
   const states = useStates(task.project_id);
   const current = stateOf(task);
   const { role } = useSession();
+  const change = useChangeTasks();
   // A column somebody may not move work into is not offered. The server refuses
   // it as well; this is so nobody has to find that out by being told no.
   const items: MenuItem[] = states.filter((state) => mayEnter(state.allowed_roles, role)).map((state) => ({
@@ -158,7 +167,7 @@ export function StatePicker({ task, compact }: { task: Task; compact?: boolean }
     // rows — "Done" over "Done" — were most of the menu.
     icon: <StateDot group={state.group_key} color={state.color} />,
     selected: state.id === task.state_id,
-    onSelect: () => update('task', task.id, { state_id: state.id }),
+    onSelect: () => change([task], { state_id: state.id }),
   }));
   return (
     <MenuButton items={items} variant="ghost" size={compact ? 'iconSm' : 'sm'} title={current?.name ?? t('task.state')}>
@@ -188,14 +197,20 @@ export function PriorityPicker({ task, compact }: { task: Task; compact?: boolea
 export function AssigneePicker({ task, compact }: { task: Task; compact?: boolean }) {
   const t = useT();
   const members = useMembers();
+  const { people: here, invite } = useProjectPeople(task.project_id);
   const assigned = new Set(task.assignees ?? []);
-  const items: MenuItem[] = members.map((user) => ({
+  // Whoever has the task and has since left the project stays in the list, or nobody could take them off it.
+  const outside = members.filter((user) => assigned.has(user.id) && !here.includes(user));
+  const items: MenuItem[] = [...[...here, ...outside].map((user) => ({
     id: user.id,
     label: user.name,
+    hint: outside.includes(user) ? t('people.notIn') : undefined,
     selected: assigned.has(user.id),
     icon: <Avatar user={user} size={20} />,
     onSelect: () => toggleAssignee(task, user.id),
-  }));
+    // Two people on a task is one visit to the list, not two.
+    keepOpen: true,
+  })), ...invite];
   const people = (task.assignees ?? []).map((id) => members.find((m) => m.id === id)).filter(Boolean) as any[];
   return (
     <MenuButton items={items} search variant="ghost" size={compact ? 'iconSm' : 'sm'} title={t('task.assignees')}>
@@ -227,6 +242,7 @@ export function LabelPicker({ task }: { task: Task }) {
     selected: applied.has(label.id),
     icon: <span className={chipDot} style={{ background: label.color, width: 8, height: 8 }} />,
     onSelect: () => toggleLabel(task, label.id),
+    keepOpen: true,
   }));
   return (
     <MenuButton items={items} search variant="ghost" size="sm" title={t('task.labels')} empty={t('task.noLabelsYet')}>
@@ -303,7 +319,11 @@ export function ParentPicker({ task }: { task: Task }) {
  * `useRefile` does the move, so the sheet, the card menu and the sidebar drop
  * cannot disagree about what one is.
  */
-export function ProjectPicker({ task }: { task: Task }) {
+export function ProjectPicker({ task, onMove }: {
+  task: Task;
+  /** Makes the move itself, for a pane with something to do before and after it. */
+  onMove?: (move: () => string[]) => void;
+}) {
   const t = useT();
   const refile = useRefile();
   const projects = useProjectTargets(task);
@@ -312,7 +332,11 @@ export function ProjectPicker({ task }: { task: Task }) {
   const items: MenuItem[] = projects.map((project) => ({
     id: project.id,
     label: project.name,
-    onSelect: () => refile(task.id, project.id),
+    onSelect: () => {
+      const move = () => refile([task.id], project.id);
+      if (onMove) onMove(move);
+      else move();
+    },
   }));
 
   return (
@@ -453,14 +477,20 @@ export function LabelChips({ ids, projectId }: { ids: string[]; projectId?: stri
  * larger target for a pointer.
  */
 export function TaskRow({
-  task, onOpen, showProject, selection, order,
+  task, onOpen, showProject, showPeople = !showProject, note, selection, order, review,
 }: {
   task: Task;
   onOpen: (task: Task) => void;
   showProject?: boolean;
+  /** Not on a list of one's own work, where it is the reader's face forty times. */
+  showPeople?: boolean;
+  /** What this list is sorted or picked by, said on the row: who has it, how long it has lain there. */
+  note?: string;
   selection?: Selection;
   /** The visible order, so a shift-click knows what "in between" means. */
   order?: string[];
+  /** What a list of reviews says in place of whom the task waits for: the reader knows it is them. */
+  review?: string;
 }) {
   const t = useT();
   const state = stateOf(task);
@@ -471,18 +501,18 @@ export function TaskRow({
   const done = isDoneGroup(state?.group_key);
   const people = (task.assignees ?? []).map((id) => members.get(id)).filter(Boolean) as any[];
   const subtasks = useQuery(() => listBy('task', 'parent_id', task.id), [task.id]);
+  const blockedBy = useBlockedBy(task);
+  const reviewer = members.get(useOpenReview(task) ?? '')?.name;
+  const looking = review ?? (reviewer && t('task.reviewBy', { name: reviewer }));
   const picked = !!selection?.has(task.id);
-  const { swallowClick, ...press } = useLongPressSelect(task.id, order ?? [task.id], selection ?? EMPTY_SELECTION);
+  const press = useLongPressSelect(task.id, order ?? [task.id], selection ?? EMPTY_SELECTION);
 
   return (
     <div
       className={`task-row${done ? ' done' : ''}${picked ? ' selected' : ''}${open === task.id ? ' opened' : ''}`}
       data-task={task.id}
       {...(selection ? press : {})}
-      onClick={() => {
-        if (selection && swallowClick()) return;
-        onOpen(task);
-      }}
+      onClick={() => onOpen(task)}
     >
       {selection && <SelectBox id={task.id} order={order ?? [task.id]} selection={selection} label={t('select.selectRow')} />}
       {canWrite ? (
@@ -494,6 +524,12 @@ export function TaskRow({
       <span className="where">
         <span className="id">{task.identifier}</span>
         {showProject && project && <span className="project">{project.name}</span>}
+        {/* Text, like every fact on a row, and beside where the task belongs
+            rather than among the columns: most rows have none, and a gap that
+            wide between a title and its date is a table with a hole in it. */}
+        {blockedBy && <span className="blocked">{t('task.blockedBy', { tasks: blockedBy })}</span>}
+        {looking && <span className="looking">{looking}</span>}
+        {note && <span className="note">{note}</span>}
       </span>
       <span className="meta">
         <span className="labels"><LabelChips ids={task.labels ?? []} projectId={task.project_id} /></span>
@@ -504,8 +540,8 @@ export function TaskRow({
         )}
         {task.due_date ? <DueDate due={task.due_date} group={state?.group_key} /> : <span className="due" />}
         <PriorityBars priority={task.priority} />
-        {/* Not on a list of one's own work, where it is the reader's face forty times. */}
-        {!showProject && <AvatarStack users={people} size={22} />}
+        {/* A gap where nobody is, or every fact on that row stands one face further along than on the next. */}
+        {showPeople && (people.length ? <AvatarStack users={people} size={22} /> : <span className="w-5.5" />)}
       </span>
     </div>
   );
@@ -572,6 +608,8 @@ export function TaskCard({
   const showModule = facts.includes('module') && module && module.id !== implied?.moduleId;
   const showCycle = facts.includes('cycle') && cycle && cycle.id !== implied?.cycleId;
   const people = (task.assignees ?? []).map((id) => members.get(id)).filter(Boolean) as any[];
+  const blockedBy = useBlockedBy(task);
+  const reviewer = members.get(useOpenReview(task) ?? '')?.name;
   return (
     <article
       className={`task-card${dragging ? ' dragging' : ''}${opened === task.id ? ' opened' : ''}`}
@@ -612,7 +650,7 @@ export function TaskCard({
                   items: projects.map((project) => ({
                     id: `project-${project.id}`,
                     label: project.name,
-                    onSelect: () => refile(task.id, project.id),
+                    onSelect: () => refile([task.id], project.id),
                   })),
                 }] : []),
                 // Last, and red: the one row here that is not a move.
@@ -644,6 +682,8 @@ export function TaskCard({
         {task.title}
       </div>
       <div className="footer">
+        {blockedBy && <span className="truncate text-label text-muted">{t('task.blockedBy', { tasks: blockedBy })}</span>}
+        {reviewer && <span className="truncate text-label text-muted">{t('task.reviewBy', { name: reviewer })}</span>}
         <LabelChips ids={task.labels ?? []} projectId={task.project_id} />
         {showCycle && (
           <span className={factLine} title={t('task.cycle')}>
@@ -691,7 +731,7 @@ export type GroupBy = BaseGroupBy | `field:${string}`;
 export interface ViewConfig {
   layout: Layout;
   groupBy: GroupBy;
-  orderBy: 'manual' | 'priority' | 'due_date' | 'created_at' | 'updated_at' | 'title';
+  orderBy: 'manual' | 'priority' | 'due_date' | 'created_at' | 'updated_at' | 'quiet' | 'title';
   filters: Filters;
   showDone: boolean;
 }
@@ -714,6 +754,8 @@ export interface Group {
   title: string;
   color?: string;
   group?: string;
+  /** The rows this heading stands for, where one word names one in each of several projects. */
+  ids?: string[];
   tasks: Task[];
 }
 
@@ -815,13 +857,19 @@ export function groupTasks(
   if (fieldId) return groupByField(tasks, fieldId, context);
 
   if (groupBy === 'state') {
-    return context.states.map((state) => ({
-      id: state.id,
-      title: state.name,
-      color: state.color,
-      group: state.group_key,
-      tasks: tasks.filter((task) => task.state_id === state.id),
+    const groups: Group[] = headings(tasks, columnsOf(context.states)).map(({ id, name, first, ids }) => ({
+      id,
+      title: name,
+      color: first.color,
+      group: first.group_key,
+      ids,
+      tasks: tasks.filter((task) => ids.includes(task.state_id)),
     }));
+    // A task whose column is gone was under no heading, and the list was one
+    // shorter than the number above it.
+    const known = new Set(groups.flatMap((group) => group.ids!));
+    const lost = tasks.filter((task) => !known.has(task.state_id));
+    return lost.length ? [...groups, { id: 'none', title: t('task.noState'), tasks: lost }] : groups;
   }
 
   if (groupBy === 'due') return groupByDue(tasks, t);
@@ -845,11 +893,12 @@ export function groupTasks(
   }
 
   if (groupBy === 'label') {
-    const groups: Group[] = context.labels.map((label) => ({
-      id: label.id,
-      title: label.name,
-      color: label.color,
-      tasks: tasks.filter((task) => (task.labels ?? []).includes(label.id)),
+    const groups: Group[] = headings(tasks, context.labels).map(({ id, name, first, ids }) => ({
+      id,
+      title: name,
+      color: first.color,
+      ids,
+      tasks: tasks.filter((task) => (task.labels ?? []).some((one) => ids.includes(one))),
     }));
     groups.push({ id: 'none', title: t('view.noLabel'), tasks: tasks.filter((task) => !(task.labels ?? []).length) });
     return groups;
@@ -857,10 +906,11 @@ export function groupTasks(
 
   if (groupBy === 'cycle') {
     const cycles = list('cycle');
-    const groups: Group[] = cycles.map((cycle) => ({
-      id: cycle.id,
-      title: cycle.name,
-      tasks: tasks.filter((task) => task.cycle_id === cycle.id),
+    const groups: Group[] = headings(tasks, cycles).map(({ id, name, ids }) => ({
+      id,
+      title: name,
+      ids,
+      tasks: tasks.filter((task) => !!task.cycle_id && ids.includes(task.cycle_id)),
     }));
     groups.push({ id: 'none', title: t('task.noCycle'), tasks: tasks.filter((task) => !task.cycle_id) });
     return groups;

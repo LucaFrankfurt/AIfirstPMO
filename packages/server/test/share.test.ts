@@ -13,6 +13,7 @@ import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import { after, before, describe, it } from 'node:test';
 import type { AddressInfo } from 'node:net';
+import { todayIn } from '@kolibri/shared';
 
 const { server } = await import('../src/index.ts');
 const { get } = await import('../src/kernel/platform/db/index.ts');
@@ -302,6 +303,77 @@ describe('a shared task list', () => {
     const bare = await (await open(`/s/${(await makeShare({ kind: 'tasks', project_id: projectId, view_id: missing.id, include_done: 1 })).token}`)).text();
     assert.match(bare, /Mild and bare/, 'which bugs are missing their steps is the question a note filter is for');
     assert.equal(bare.includes('Severe and described'), false);
+  });
+
+  /*
+   * The clauses that are about a day, a group of columns, the words and the
+   * author. Each has its own task that is not the answer, because a clause
+   * nobody acts on is not an error: it is a longer list.
+   */
+  it('shows what the view shows, whichever clause it is made of', async () => {
+    const me = (await ok('/api/session')).user.id;
+    const project = await ok(`/api/workspaces/${workspaceId}/projects`, { name: 'Clauses', key: 'CL' });
+    const states = await ok(`/api/workspaces/${workspaceId}/states?project_id=${project.id}`);
+    const started = states.find((state: any) => state.group_key === 'started').id;
+    const task = (body: Record<string, unknown>) => ok(`/api/workspaces/${workspaceId}/tasks`, { project_id: project.id, ...body });
+    await task({ title: 'Long overdue', due_date: '2020-01-01', description: 'The late invoice' });
+    await task({ title: 'In hand', state_id: started, due_date: '2999-01-01' });
+    await task({ title: 'Salary talk' });
+
+    const shared = async (filters: Record<string, unknown>) => {
+      const view = await ok(`/api/workspaces/${workspaceId}/views`, { project_id: project.id, name: 'One clause', filters });
+      const share = await makeShare({ kind: 'tasks', project_id: project.id, view_id: view.id, include_done: 1 });
+      const body = await (await open(`/s/${share.token}`)).text();
+      return ['Long overdue', 'In hand', 'Salary talk'].filter((title) => body.includes(title));
+    };
+    assert.deepEqual(await shared({ due: 'overdue' }), ['Long overdue']);
+    assert.deepEqual(await shared({ due: 'none' }), ['Salary talk']);
+    assert.deepEqual(await shared({ group: ['started'] }), ['In hand']);
+    assert.deepEqual(await shared({ text: 'late' }), ['Long overdue'], 'the words are looked for in the description too');
+    assert.deepEqual(await shared({ cycle: [''], not: { group: ['started'] } }), ['Long overdue', 'Salary talk']);
+    assert.deepEqual(await shared({ created_by: ['somebody-else'] }), []);
+    assert.deepEqual(await shared({ created_by: [me], due: 'today' }), []);
+    resetRateLimits();
+  });
+
+  it('counts overdue by the day of whoever made the link', async () => {
+    // Pago Pago is twenty-five hours behind Kiritimati: today there is always
+    // yesterday here, whatever the clock of the machine running this says.
+    const project = await ok(`/api/workspaces/${workspaceId}/projects`, { name: 'Days', key: 'DY' });
+    await ok(`/api/workspaces/${workspaceId}/tasks`, {
+      project_id: project.id, title: 'Due on the far side', due_date: todayIn('Pacific/Pago_Pago'),
+    });
+    const view = await ok(`/api/workspaces/${workspaceId}/views`, { project_id: project.id, name: 'Late', filters: { due: 'overdue' } });
+    const share = await makeShare({ kind: 'tasks', project_id: project.id, view_id: view.id });
+    const holds = async () => (await (await open(`/s/${share.token}`)).text()).includes('Due on the far side');
+
+    await ok('/api/me', { timezone: 'Pacific/Kiritimati' }, 'PATCH');
+    assert.equal(await holds(), true);
+    await ok('/api/me', { timezone: 'Pacific/Pago_Pago' }, 'PATCH');
+    assert.equal(await holds(), false, 'it is due today where its maker is');
+  });
+
+  it('is gone with the view it was made from, and never becomes the whole project', async () => {
+    const view = await ok(`/api/workspaces/${workspaceId}/views`, {
+      project_id: projectId, name: 'Short-lived', filters: { priority: ['urgent'] },
+    });
+    const share = await makeShare({ kind: 'tasks', project_id: projectId, view_id: view.id });
+    assert.equal((await open(`/s/${share.token}`)).status, 200);
+    await ok(`/api/views/${view.id}`, undefined, 'DELETE');
+    const response = await open(`/s/${share.token}`);
+    assert.equal(response.status, 404);
+    assert.equal((await response.text()).includes('Still to do'), false);
+  });
+
+  it('stays inside the view’s own project when the link names none, and is nothing when it names another', async () => {
+    const other = await ok(`/api/workspaces/${workspaceId}/projects`, { name: 'Next door', key: 'ND' });
+    await ok(`/api/workspaces/${workspaceId}/tasks`, { project_id: other.id, title: 'Next door’s business' });
+    const view = await ok(`/api/workspaces/${workspaceId}/views`, { project_id: projectId, name: 'Ours', filters: {} });
+    const loose = await (await open(`/s/${(await makeShare({ kind: 'tasks', view_id: view.id })).token}`)).text();
+    assert.match(loose, /Still to do/);
+    assert.equal(loose.includes('Next door’s business'), false);
+    const crossed = await makeShare({ kind: 'tasks', project_id: other.id, view_id: view.id });
+    assert.equal((await open(`/s/${crossed.token}`)).status, 404);
   });
 
   it('shows nothing from a project it does not point at', async () => {

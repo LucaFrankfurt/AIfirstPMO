@@ -1,9 +1,12 @@
-import { Clock, ENVIRONMENTS, orderKey, orderKeys, type PageStatusKind, type StateGroup } from '@kolibri/shared';
+import {
+  Clock, definitionOf, ENVIRONMENTS, labelApplies, orderKey, orderKeys, RULE_VERSION, sameName,
+  type Label, type PageStatusKind, type RuleDefinition, type StateGroup,
+} from '@kolibri/shared';
 import { all, get, run, tx, type Row } from '../platform/db/index.ts';
 import { conflict } from '../platform/http.ts';
 import { translatorFor, type ServerKey } from '../i18n/i18n.ts';
 import { keyFromName, slugify, uid } from '../platform/ids.ts';
-import { resendUser, writeEntity } from './repo.ts';
+import { canSeeProject, resendUser, writeEntity } from './repo.ts';
 
 /** Server-side clock used for writes that do not originate from a client. */
 export const serverClock = new Clock('server');
@@ -296,8 +299,9 @@ export function createProject(workspaceId: string, actorId: string, input: NewPr
     // Checked here rather than left to `guardReferences`, which only runs on
     // writes that are *not* `system` — and this one is, because it allocates a
     // key and seeds states in the same transaction. A parent in somebody
-    // else's workspace would otherwise be written without a word.
-    const parentId = input.parentId
+    // else's workspace would otherwise be written without a word, and so would
+    // one this person cannot open.
+    const parentId = input.parentId && canSeeProject(actorId, input.parentId)
       ? get<Row>(
         `SELECT id FROM projects WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL`,
         input.parentId, workspaceId,
@@ -337,37 +341,93 @@ export function createProject(workspaceId: string, actorId: string, input: NewPr
           group_key: state.group_key, color: state.color, sort_order: orders[index],
         }, { workspaceId, actorId, hlc: hlc(), system: true });
       });
+      // A label the whole workspace has is offered here already. A copy of it
+      // would be the second "Bug" in every menu, which is what merging them ended.
+      const shared = all<Row>(`SELECT name, applies_to FROM labels WHERE workspace_id = ? AND project_id IS NULL AND deleted_at IS NULL`, workspaceId)
+        .filter((label) => labelApplies(label as unknown as Label, 'task'));
       for (const label of DEFAULT_LABELS) {
-        writeEntity('label', uid(), { workspace_id: workspaceId, project_id: id, name: t(label.name), color: label.color },
+        const name = t(label.name);
+        if (shared.some((one) => sameName(String(one.name), name))) continue;
+        writeEntity('label', uid(), { workspace_id: workspaceId, project_id: id, name, color: label.color },
           { workspaceId, actorId, hlc: hlc(), system: true });
       }
       if (firstStateId) {
         writeEntity('project', id, { default_state_id: firstStateId },
           { workspaceId, actorId, hlc: hlc(), system: true });
       }
-      if (reviewStateId) seedFeedbackAutomation(workspaceId, id, actorId, reviewStateId, t);
+      if (reviewStateId) seedReviewRule(workspaceId, get<Row>(`SELECT * FROM projects WHERE id = ?`, id)!, actorId, reviewStateId, t);
     }
     return get<Row>(`SELECT * FROM projects WHERE id = ?`, row.id)!;
   });
 }
 
 /**
- * Every project starts able to ask for feedback.
+ * Every project starts able to ask for feedback — by one rule for all of them.
+ *
+ * There was one per project, each with a template of its own. Ten projects in,
+ * changing a word of the checklist was ten edits, and the list of rules was ten
+ * lines saying the same thing. So the first project of a workspace brings the
+ * rule for the whole workspace, which finds the column by its name in every
+ * project that comes after it.
+ *
+ * Three cases do not get that:
+ *
+ * - A workspace that has such a rule, or had one and deleted it, has answered.
+ *   A new project adds nothing.
+ * - A workspace from before, whose projects each have their own, goes on that
+ *   way: a rule for all of them on top would file everything twice. The rules
+ *   screen offers its administrators to replace them with one (`same.ts`).
+ * - A private project, which a rule for the whole workspace does not reach
+ *   unless somebody there lets it in. It keeps a rule of its own.
+ */
+function seedReviewRule(workspaceId: string, project: Row, actorId: string, stateId: string, t: (key: ServerKey) => string): void {
+  const column = t('seed.stateInReview');
+  const about = (row: Row): boolean => {
+    const definition = definitionOf(row);
+    if (!definition || definition.when.on !== 'entered' || !definition.then.some((step) => step.do === 'file')) return false;
+    // By the name it goes by, which is the one it was saved with: whoever has
+    // called that column something else since has changed one project.
+    return (definition.when.states ?? []).some((id) => sameName(
+      definition.names?.[id] ?? (get<Row>(`SELECT name FROM states WHERE id = ?`, id)?.name as string | undefined), column,
+    ));
+  };
+  const rules = all<Row>(`SELECT * FROM automations WHERE workspace_id = ?`, workspaceId).filter(about);
+  const wide = rules.filter((row) => !row.project_id);
+  const own = rules.filter((row) => row.project_id && !row.deleted_at && get<Row>(
+    `SELECT 1 AS hit FROM projects WHERE id = ? AND visibility = 'public' AND deleted_at IS NULL`, row.project_id,
+  ));
+  // An emptied trash removes the row that said "deleted on purpose" and leaves
+  // this, which says only that some rule went. The other seeds read it the same way.
+  const emptied = !rules.length && !!get(`SELECT 1 FROM purges WHERE workspace_id = ? AND entity = 'automation'`, workspaceId);
+  if (project.visibility === 'private') {
+    const refused = emptied || (wide.length > 0 && !wide.some((row) => !row.deleted_at && Number(row.enabled)));
+    if (!refused) seedFeedbackAutomation(workspaceId, String(project.id), actorId, stateId, t);
+    return;
+  }
+  if (wide.length || emptied) return;
+  seedFeedbackAutomation(workspaceId, own.length ? String(project.id) : null, actorId, stateId, t);
+}
+
+/**
+ * The rule and the template it files.
  *
  * Enabled, because a rule nobody finds is a rule nobody uses — and because it
  * cannot fire until somebody moves a task into review, by which point the
  * project is being worked in. It goes to whoever leads the project and skips
  * the person who did the work, so on a one-person workspace it correctly does
  * nothing and says so in its run log. One switch in Settings turns it off.
+ *
+ * It is whoever made the project's, like a rule they had written: one nobody
+ * is on record for is one an administrator is asked to look over.
  */
 export function seedFeedbackAutomation(
   workspaceId: string,
-  projectId: string,
+  projectId: string | null,
   actorId: string,
   reviewStateId: string,
   t: (key: ServerKey, vars?: Record<string, string | number>) => string,
 ): { templateId: string; automationId: string } {
-  const hlc = () => serverClock.now();
+  const opts = () => ({ workspaceId, actorId, hlc: serverClock.now(), system: true });
   const templateId = uid();
   writeEntity('template', templateId, {
     workspace_id: workspaceId,
@@ -379,22 +439,33 @@ export function seedFeedbackAutomation(
     description: t('seed.feedbackBody'),
     priority: 'medium',
     subtasks: [t('seed.feedbackSub1'), t('seed.feedbackSub2'), t('seed.feedbackSub3')],
-  }, { workspaceId, actorId, hlc: hlc(), system: true });
+    as_subtasks: 0,
+    created_by: actorId,
+  }, opts());
 
+  const definition: RuleDefinition = {
+    v: RULE_VERSION,
+    when: { on: 'entered', states: [reviewStateId] },
+    // Where a task names its reviewer they are asked already, on the task itself.
+    if: [{ reviewer: [''] }],
+    then: [{ do: 'file', template: templateId, who: [{ kind: 'lead' }], each: false, link: 'relates_to' }],
+    options: { once: false, skip_actor: true, filed: false },
+    // For a whole workspace the id stands for this name, in projects that have
+    // a column of their own by it — and goes on doing so once this one is gone.
+    names: { [reviewStateId]: t('seed.stateInReview') },
+  };
   const automationId = uid();
   writeEntity('automation', automationId, {
     workspace_id: workspaceId,
     project_id: projectId,
     name: t('seed.feedbackRule'),
     enabled: 1,
-    trigger_kind: 'state_entered',
-    trigger_state_id: reviewStateId,
-    template_id: templateId,
-    recipients: [{ kind: 'lead' }],
-    fan_out: 'single',
-    exclude_actor: 1,
-    link_kind: 'relates_to',
-  }, { workspaceId, actorId, hlc: hlc(), system: true });
+    trigger_kind: 'definition',
+    definition,
+    created_by: actorId,
+    saved_by: actorId,
+    saved_at: Date.now(),
+  }, opts());
 
   return { templateId, automationId };
 }

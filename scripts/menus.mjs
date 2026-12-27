@@ -33,6 +33,12 @@
  * bottom edge at full width is a thing people scroll without being told. A
  * dropdown that scrolls is the original bug.
  *
+ * And a menu with a filter box is one somebody types into, so everything opened
+ * is also asked whether its box has the focus, and at the end of each window a
+ * person is assigned and a task linked with no mouse at all. The boxes had been
+ * there for a year and Enter did nothing in any of them; in a drawer not even
+ * the letters arrived.
+ *
  * Run it against a seeded instance, like the other browser scripts:
  *   KOLIBRI_URL=http://localhost:4400 node scripts/menus.mjs
  */
@@ -160,12 +166,88 @@ function faults(seen, kind) {
   return out;
 }
 
+/** A box that is there and is not where the next letter goes. */
+const unheld = (pane) => pane.evaluate((el) => {
+  const box = el.querySelector('input');
+  return box && box !== document.activeElement ? ['its filter box does not have the focus'] : [];
+});
+
 /** Escape as often as there are levels to leave, so the next menu starts clean. */
 async function shut(page) {
   for (let i = 0; i < 3; i++) {
     await page.keyboard.press('Escape');
     await page.waitForTimeout(60);
   }
+}
+
+/**
+ * Somebody assigned and a task linked, by keys alone.
+ *
+ * Two shapes of the same box: at the top of a menu, and inside a drawer — beside
+ * the menu on a laptop, in place of it on a narrow window. What Enter is about
+ * to choose is read from `aria-activedescendant`, because that is all a screen
+ * reader has to go by; a highlight that is only painted would pass by eye.
+ * Both are taken back, so the walk can be run again.
+ */
+async function withoutTheMouse(page, window) {
+  const out = [];
+  const standing = () => page.evaluate(() => {
+    const row = document.getElementById(document.activeElement?.getAttribute('aria-activedescendant') ?? '');
+    return row?.innerText.replace(/\s+/g, ' ').trim() ?? '';
+  });
+  const press = async (...keys) => {
+    for (const key of keys) { await page.keyboard.press(key); await page.waitForTimeout(150); }
+  };
+  // Asked of the server, and asked again until it has heard: the client writes
+  // to its own copy first.
+  const server = (path) => page.evaluate(async (at) => {
+    const url = at.replace('{ws}', localStorage.getItem('kolibri.workspace'));
+    return (await fetch(url, { credentials: 'include' })).json();
+  }, path);
+  const settles = async (read, want) => {
+    for (let tries = 0; tries < 20; tries++) {
+      if (want(await read())) return true;
+      await page.waitForTimeout(250);
+    }
+    return false;
+  };
+
+  const listed = await server('/api/workspaces/{ws}/tasks?limit=50');
+  const [task, other] = listed.tasks ?? listed;
+  const members = await server('/api/workspaces/{ws}/members');
+  const person = (members.members ?? members)[0].name;
+  await page.goto(`${base}/t/${task.identifier}`, { waitUntil: 'networkidle' });
+
+  const assignees = async () => (await server(`/api/tasks/${task.id}`)).assignees ?? [];
+  const before = (await assignees()).length;
+  await page.locator('button[title="Assignees"]').first().focus();
+  await press('Enter');
+  await page.keyboard.type(person);
+  await page.waitForTimeout(200);
+  if (!(await standing()).includes(person)) out.push(`typing "${person}" stands on "${await standing()}"`);
+  await press('Enter');
+  if (!(await settles(assignees, (now) => now.length !== before))) out.push(`Enter on ${person} assigned nobody`);
+  await press('Enter');
+  if (!(await settles(assignees, (now) => now.length === before))) out.push('the menu did not stay open for a second choice');
+  await press('Escape');
+
+  const relations = async () => {
+    const rows = await server(`/api/workspaces/{ws}/relations?limit=500`);
+    return (rows.relations ?? rows).filter((row) => row.task_id === task.id || row.related_task_id === task.id);
+  };
+  const linked = (await relations()).length;
+  await page.locator('button', { hasText: 'Link task' }).first().focus();
+  await press('Enter', 'ArrowDown', 'Enter');
+  await page.waitForTimeout(250);
+  await page.keyboard.type(other.identifier);
+  await page.waitForTimeout(200);
+  if (!(await standing()).startsWith(`${other.identifier} `)) out.push(`in the drawer, typing "${other.identifier}" stands on "${await standing()}"`);
+  await press('Enter');
+  if (!(await settles(relations, (now) => now.length === linked + 1))) out.push(`Enter on ${other.identifier} linked nothing`);
+  const made = (await relations()).filter((row) => [row.task_id, row.related_task_id].includes(other.id));
+  for (const row of made) await page.evaluate((id) => fetch(`/api/relations/${id}`, { method: 'DELETE', credentials: 'include' }), row.id);
+  await shut(page);
+  return out.map((one) => `${window.name}: ${one}`);
 }
 
 let failures = 0;
@@ -243,7 +325,7 @@ for (const window of WINDOWS) {
       };
 
       menus += 1;
-      const wrong = faults(await read(pane), 'menu');
+      const wrong = [...faults(await read(pane), 'menu'), ...await unheld(pane)];
       if (wrong.length) {
         const label = await name();
         for (const fault of wrong) {
@@ -300,7 +382,7 @@ for (const window of WINDOWS) {
         const opened = panes.nth((await panes.count()) - 1);
         if (await opened.count()) {
           drawers += 1;
-          const bad = faults(await read(opened), 'drawer');
+          const bad = [...faults(await read(opened), 'drawer'), ...await unheld(opened)];
           if (bad.length) {
             const drawer = (await row.innerText().catch(() => '?')).replace(/\s+/g, ' ').trim().slice(0, 24);
             const label = await name();
@@ -327,18 +409,25 @@ for (const window of WINDOWS) {
       console.log(`OK   ${name}`);
     }
   }
+
+  const stuck = await withoutTheMouse(page, window);
+  failures += stuck.length;
+  console.log(stuck.length ? `FAIL a picker worked from the keyboard` : 'OK   a picker worked from the keyboard');
+  for (const one of stuck) console.log(`       ${one}`);
   console.log('');
 }
 
 await browser.close();
 
 if (failures) {
-  console.log(`${failures} menu(s) hide part of themselves, or stand outside the window.`);
+  console.log(`${failures} menu(s) hide part of themselves, stand outside the window, or cannot be worked from the keyboard.`);
   console.log('');
   console.log('A list that grows with the workspace belongs in a drawer — a `MenuGroup`');
   console.log('in `design-system/ui/menu-button.tsx` — rather than poured into the menu in front of it.');
   console.log('A drawer that lands outside the window is a window with no room beside the');
   console.log('menu: that is what `useNarrow` and `.menu-sheet` are for.');
+  console.log('A filter box keeps the focus while the rows are walked: see `FilteredRows`');
+  console.log('in the same file.');
   process.exit(1);
 }
 console.log(`every one of ${menus} menus fits the window it opens in, and so does each of their ${drawers} drawers (${expected} to open)`);

@@ -49,7 +49,7 @@ describe('reading the box', () => {
     assert.deepEqual(parseFacets('@Anna', options).facets[0].ids, ['u2']);
   });
 
-  it('keeps a name nobody has as words', () => {
+  it('leaves a name that was not picked where it stands', () => {
     const parsed = parseFacets('@peter kunde', options);
     assert.equal(parsed.text, '@peter kunde');
     assert.deepEqual(parsed.facets, []);
@@ -196,11 +196,55 @@ describe('reading a whole line', () => {
     assert.deepEqual(parsed.filters.assignee, ['u1', 'u2']);
   });
 
-  it('a name nobody has stays prose, and does not become an error', () => {
+  it('a person typed rather than picked is the same person', () => {
+    assert.deepEqual(readQuery('@me #Bug', options, vocabulary).filters, { assignee: ['u1'], label: ['l1', 'l2'] });
+    assert.deepEqual(readQuery('@annaschmidt', options, vocabulary).filters, { assignee: ['u1'] });
+  });
+
+  describe('a name that stands in a clause', () => {
+    // As the box offers them: `me`, and everybody by their whole name.
+    const offered: FacetOption[] = [{ kind: 'person', ids: ['u1'], name: 'me', hint: 'Anna Schmidt' }, ...options];
+    const read = (line: string) => {
+      const { filters, errors } = readQuery(line, offered, vocabulary);
+      assert.deepEqual(errors, [], line);
+      return filters;
+    };
+
+    it('is what the clause asks for, and no filter of its own', () => {
+      for (const typed of ['reviewer = @me', 'reviewer: @annaschmidt', 'reviewer = @Anna Schmidt', 'reviewer = "Anna Schmidt"']) {
+        assert.deepEqual(read(typed), { reviewer: ['u1'] }, typed);
+      }
+      assert.deepEqual(read('assignee != @me'), { not: { assignee: ['u1'] } });
+      assert.deepEqual(read('reviewer in (@me, @Anna) absturz'), { reviewer: ['u1', 'u2'], text: 'absturz' });
+      assert.deepEqual(read('reviewer not in (@Anna Schmidt, @Anna)'), { not: { reviewer: ['u1', 'u2'] } });
+      assert.deepEqual(read('label = #Bug project = +Website'), { label: ['l1'], project: ['p1'] });
+    });
+
+    it('is a filter of its own again behind it, and after a word with a colon that is none', () => {
+      assert.deepEqual(read('reviewer = @me @Anna'), { reviewer: ['u1'], assignee: ['u2'] });
+      assert.deepEqual(read('reviewer in (@me) @Anna Schmidt'), { reviewer: ['u1'], assignee: ['u1'] });
+      assert.deepEqual(read('Absturz: @Anna Schmidt'), { assignee: ['u1'], text: 'Absturz :' });
+    });
+
+    it('is read as it is picked from the list', () => {
+      const typed = 'reviewer = @schm';
+      const found = suggest(typed, typed.length, offered)!;
+      assert.deepEqual(read(applySuggestion(typed, found.trigger, found.options[0]).value), { reviewer: ['u1'] });
+    });
+
+    it('leaves somebody out behind a minus', () => {
+      assert.deepEqual(read('-@me'), { not: { assignee: ['u1'] } });
+      assert.deepEqual(read('absturz -@Anna Schmidt -kasse'), { not: { assignee: ['u1'] }, text: 'absturz -kasse' });
+      assert.equal(suggest('-@An', 4, offered)?.trigger.start, 1);
+      assert.equal(suggest('a-@An', 5, offered), null);
+    });
+  });
+
+  it('a person nobody here is called is said, and not searched for', () => {
     const parsed = readQuery('@niemand rechnung', options, vocabulary);
-    assert.equal(parsed.filters.assignee, undefined);
-    assert.equal(parsed.text, '@niemand rechnung');
-    assert.deepEqual(parsed.errors, []);
+    assert.deepEqual(parsed.errors.map((error) => [error.code, error.vars.value]), [['person', 'niemand']]);
+    assert.equal(parsed.text, 'rechnung');
+    assert.deepEqual(readQuery('#niemand +nirgends', options, vocabulary).errors, [], 'a label or a project nobody has is words');
   });
 
   it('a clause nobody can resolve is an error, and the rest still asks', () => {

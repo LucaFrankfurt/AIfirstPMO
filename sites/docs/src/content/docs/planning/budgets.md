@@ -111,6 +111,9 @@ You can record a spend against a planned cost, or against nothing at all. **Spen
 for is the most interesting row on the screen**, so it gets its own figure rather than being
 filed under whichever line was closest.
 
+**Its owner hears when it goes over** what was approved, or what was planned where nothing was
+approved. Once, and again only after it was back within it, once a day at most.
+
 ## Closing a month in two presses
 
 Twelve identical hosting bills a year is why the actuals in a budget stop being filled in around

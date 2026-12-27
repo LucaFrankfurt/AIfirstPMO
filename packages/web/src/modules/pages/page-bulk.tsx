@@ -27,7 +27,7 @@ import { useT } from '../../kernel/i18n/i18n';
 import { remove, restore, update } from '../../kernel/sync/mutations';
 import { list, useQuery } from '../../kernel/sync/store';
 import { useSession } from '../../kernel/identity/session';
-import type { Selection } from '../../kernel/design-system/selection';
+import { useSelectionBar, type Selection } from '../../kernel/design-system/selection';
 import { Button } from '../../kernel/design-system/ui/button';
 import { navCount } from '../../kernel/design-system/ui/nav';
 import { chipDot } from '../../kernel/design-system/ui/chip';
@@ -56,6 +56,7 @@ export function PageBulkBar({ selection, pages }: { selection: Selection; pages:
   const types = usePageTypes();
 
   const selected = useMemo(() => pages.filter((page) => selection.has(page.id)), [pages, selection]);
+  const bar = useSelectionBar(selection, selected.length > 0);
   /*
    * The labels any page in the selection may carry — `labelsForPage` for each,
    * together. This offered the workspace-wide labels only, while a page's own
@@ -280,7 +281,7 @@ export function PageBulkBar({ selection, pages }: { selection: Selection; pages:
 
   return (
     <>
-      <div className="selection-bar" role="toolbar" aria-label={t('page.bulkTitle')}>
+      <div {...bar} className="selection-bar" role="toolbar" aria-label={t('page.bulkTitle')}>
         <span className="count">{t('page.bulkCount', { count })}</span>
         {below.length > 0 && <span className={navCount} title={t('page.bulkBelowHint')}>+{below.length}</span>}
 

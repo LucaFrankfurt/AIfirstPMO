@@ -108,6 +108,29 @@ export interface EntityDef {
    */
   ownerOnlyUnlessShared?: { owner: string; shared: string; fields: readonly string[] };
   /**
+   * An address that is itself the key to what is behind it, sent whole to the
+   * workspace's owners and admins and as its host to everybody else: `field`
+   * holds the address, `quotedIn` names the columns whose text may repeat it.
+   *
+   * Shortened rather than left out, for two reasons. A list that says where a
+   * hook leads is worth having, and a row the pull stops sending is a row a
+   * device keeps as it last was — here with the whole address in it.
+   * `serializeFor` applies it, on every door.
+   */
+  addressForAdmins?: { field: string; quotedIn: readonly string[] };
+  /**
+   * Fields holding a project the row points into rather than belongs to. Sent
+   * empty to whoever may not open that project: that it exists is already more
+   * than they were told.
+   */
+  opensProject?: readonly string[];
+  /**
+   * Keys inside a JSON column that the server wrote for itself, by the list in
+   * it whose entries carry them. No reader is sent them, and none has a use for
+   * them: a client saves the column whole and they are worked out again.
+   */
+  unsaid?: Readonly<Record<string, { list: string; keys: readonly string[] }>>;
+  /**
    * Writable by a guest, who may otherwise write nothing at all.
    *
    * Only for a row that is **entirely about the person writing it** and is not
@@ -173,9 +196,11 @@ export const ENTITIES = {
     fields: [
       'workspace_id', 'team_id', 'parent_id', 'name', 'key', 'description', 'icon', 'color',
       'lead_id', 'start_date', 'target_date', 'status', 'visibility', 'archived',
-      'default_state_id', 'default_view_id', 'working_days', 'sort_order', 'is_container',
+      'default_state_id', 'default_view_id', 'arrival_state_id', 'rule_channels', 'working_days', 'sort_order', 'is_container',
     ],
-    json: ['working_days'],
+    /** Which workspace rules a private project lets in: written by its own route, which knows the version somebody read. */
+    serverOnly: ['rules_let_in'],
+    json: ['working_days', 'rule_channels', 'rules_let_in'],
   },
   projectMember: {
     table: 'project_members',
@@ -185,9 +210,9 @@ export const ENTITIES = {
     table: 'states',
     fields: [
       'workspace_id', 'project_id', 'name', 'group_key', 'color', 'sort_order',
-      'wip_limit', 'allowed_roles',
+      'wip_limit', 'allowed_roles', 'needs', 'needs_mode',
     ],
-    json: ['allowed_roles'],
+    json: ['allowed_roles', 'needs'],
   },
   /** A field a project adds to its tasks. Every task in the project is asked. */
   /**
@@ -225,9 +250,9 @@ export const ENTITIES = {
       'workspace_id', 'project_id', 'title', 'description', 'state_id', 'priority',
       'assignees', 'labels', 'parent_id', 'cycle_id', 'module_id', 'estimate',
       'start_date', 'due_date', 'sort_order', 'completed_at', 'archived', 'created_by',
-      'subscribers', 'recurrence', 'recurred_from', 'agenda_item_id',
+      'subscribers', 'recurrence', 'recurred_from', 'agenda_item_id', 'reviewer_id',
     ],
-    serverOnly: ['number', 'identifier'],
+    serverOnly: ['number', 'identifier', 'state_since', 'touched_at', 'rule_id'],
     json: ['assignees', 'labels', 'subscribers'],
   },
   /**
@@ -726,7 +751,7 @@ export const ENTITIES = {
      * carrying a date in the past buried a real rewrite. The rule the two
      * docblocks in `work.ts` and `chat.ts` had always claimed is this line.
      */
-    serverOnly: ['edited_at', 'resolved_by', 'resolved_at'],
+    serverOnly: ['edited_at', 'resolved_by', 'resolved_at', 'rule_name'],
     json: ['reactions', 'anchor'],
   },
   /**
@@ -810,32 +835,51 @@ export const ENTITIES = {
     fields: [
       'workspace_id', 'project_id', 'name', 'kind', 'icon', 'title', 'description',
       'priority', 'labels', 'assignees', 'estimate', 'subtasks', 'target_project_id',
-      'due_in_days', 'archived', 'sort_order',
+      'due_in_days', 'as_subtasks', 'archived', 'sort_order',
     ],
+    serverOnly: ['created_by'],
     json: ['labels', 'assignees', 'subtasks'],
+    /** A template for everybody may file into a project that is not everybody's. */
+    opensProject: ['target_project_id'],
   },
   automation: {
     table: 'automations',
+    /** Where a template files, what it says and where a connection leads: not everybody's who reads the rule. */
+    unsaid: { definition: { list: 'then', keys: ['target', 'says', 'leads'] } },
     fields: [
       'workspace_id', 'project_id', 'name', 'enabled', 'trigger_kind', 'trigger_state_id',
       'trigger_days', 'action_kind', 'action_patch',
       'trigger_group', 'template_id', 'recipients', 'fan_out', 'exclude_actor',
       'link_kind', 'apply_to_generated', 'once', 'sort_order',
     ],
-    json: ['recipients'],
+    /**
+     * The definition is the server's to write, through its own route: merged
+     * field by field like everything else, two people's edits would become a
+     * rule neither of them wrote. The other five say who did and what became
+     * of it.
+     */
+    serverOnly: ['definition', 'created_by', 'saved_by', 'saved_at', 'paused_reason'],
+    json: ['recipients', 'action_patch', 'definition'],
   },
   webhook: {
     table: 'webhooks',
     fields: ['workspace_id', 'project_id', 'name', 'url', 'events', 'enabled', 'direction', 'format'],
     /** The delivery result is worth showing; it is just not the client's to set. */
-    serverOnly: ['last_status', 'last_error', 'last_sent_at'],
-    /** The signing secret is the receiver's and this server's. Nobody else's. */
-    secret: ['secret'],
+    serverOnly: ['last_status', 'last_error', 'last_sent_at', 'last_received_at', 'last_result', 'auth_header'],
+    json: ['last_result'],
+    /**
+     * The signing secret is the receiver's and this server's. Nobody else's.
+     * The key is the one the receiver asks for, sealed: `auth_header` says that
+     * there is one, and no door says what it is.
+     */
+    secret: ['secret', 'auth_value'],
+    /** For a chat service or an n8n flow the address *is* the credential. A failure can repeat it: "after a redirect to …". */
+    addressForAdmins: { field: 'url', quotedIn: ['last_error'] },
   },
   notification: {
     table: 'notifications',
-    fields: ['workspace_id', 'user_id', 'kind', 'title', 'body', 'task_id', 'page_id', 'project_id', 'channel_id', 'decision_id', 'meeting_id', 'conversation_id', 'incident_id', 'product_id', 'actor_id', 'read_at', 'archived_at'],
-    serverOnly: ['workspace_id', 'user_id', 'kind', 'title', 'body', 'task_id', 'page_id', 'channel_id', 'decision_id', 'meeting_id', 'conversation_id', 'incident_id', 'product_id', 'actor_id'],
+    fields: ['workspace_id', 'user_id', 'kind', 'title', 'body', 'task_id', 'page_id', 'project_id', 'channel_id', 'decision_id', 'meeting_id', 'conversation_id', 'incident_id', 'product_id', 'link', 'actor_id', 'read_at', 'archived_at'],
+    serverOnly: ['workspace_id', 'user_id', 'kind', 'title', 'body', 'task_id', 'page_id', 'channel_id', 'decision_id', 'meeting_id', 'conversation_id', 'incident_id', 'product_id', 'link', 'actor_id'],
     private: true,
     // A notification about a direct message has no workspace either: it has to
     // reach somebody who may not be in the one it was written from.
@@ -883,7 +927,7 @@ export const ENTITIES = {
   },
   activity: {
     table: 'activities',
-    fields: ['workspace_id', 'project_id', 'task_id', 'page_id', 'product_id', 'actor_id', 'verb', 'field', 'old_value', 'new_value'],
+    fields: ['workspace_id', 'project_id', 'task_id', 'page_id', 'product_id', 'actor_id', 'verb', 'field', 'old_value', 'new_value', 'via', 'cause_id', 'cause_name'],
     readOnly: true,
   },
   /**
@@ -897,8 +941,9 @@ export const ENTITIES = {
     table: 'intakes',
     fields: [
       'workspace_id', 'project_id', 'share_id', 'reporter', 'email',
-      'title', 'body', 'status', 'task_id', 'handled_by', 'handled_at',
+      'title', 'body', 'status', 'task_id', 'handled_by', 'handled_at', 'locale', 'answers',
     ],
+    json: ['answers'],
     readOnly: true,
   },
   /**

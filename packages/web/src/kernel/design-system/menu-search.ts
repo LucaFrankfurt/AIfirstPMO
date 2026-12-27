@@ -17,12 +17,14 @@
  *
  * No React here on purpose: this is the part worth testing.
  */
-import { matchesTerms, type SearchTerm } from '@kolibri/shared';
+import { fold, matchesTerms, type SearchTerm } from '@kolibri/shared';
 
 export interface SearchableItem {
   id: string;
   label: unknown;
   hint?: string;
+  /** Not looked for: there whatever is typed. */
+  always?: boolean;
 }
 
 export interface SearchableGroup<I> {
@@ -58,11 +60,12 @@ export function menuMatches<I extends SearchableItem>(
   const out: Entry<I>[] = [];
   for (const entry of entries) {
     if (!isGroup(entry)) {
-      if (matchesTerms(words(entry), terms)) out.push(entry);
+      if (entry.always || matchesTerms(words(entry), terms)) out.push(entry);
       continue;
     }
     for (const item of entry.items) {
-      if (matchesTerms(words(item, entry.label), terms)) out.push(from(item, entry));
+      if (item.always) out.push(item);
+      else if (matchesTerms(words(item, entry.label), terms)) out.push(from(item, entry));
     }
   }
   return out;
@@ -71,3 +74,42 @@ export function menuMatches<I extends SearchableItem>(
 /** How many rows a menu offers in all, drawers counted. Used by its own tests. */
 export const menuSize = <I>(entries: readonly Entry<I>[]): number =>
   entries.reduce((count, entry) => count + (isGroup(entry) ? entry.items.length : 1), 0);
+
+/* ------------------------------------------------------- the filter's row */
+
+/**
+ * The row that is exactly what was typed, ahead of the ones that only begin so.
+ *
+ * A word is matched from its start, which is what makes a list narrow while
+ * somebody types — and what makes `WEB-2` find `WEB-21` as well, wherever that
+ * one happens to stand. Enter takes the first row, so without this it linked the
+ * wrong task to whoever had typed the right one out in full.
+ */
+export function exactFirst<R extends { label: unknown }>(entries: readonly R[], query: string): R[] {
+  const typed = fold(query.trim());
+  if (!typed) return [...entries];
+  const exact = ({ label }: R): boolean => typeof label === 'string' && `${fold(label)} `.startsWith(`${typed} `);
+  return [...entries.filter(exact), ...entries.filter((entry) => !exact(entry))];
+}
+
+/**
+ * Which row Enter would choose, or -1 for none.
+ *
+ * `at` is the row somebody moved to, by arrow or by pointer. Typing stands on
+ * the first match without anybody asking, because "type a name, press Enter" is
+ * how every such box is used; an untouched menu stands on nothing, so Enter
+ * right after opening one changes nothing.
+ *
+ * By id rather than by position: a list can gain a row while its menu is open —
+ * another device adds a label — and the highlight belongs to the name that was
+ * highlighted, not to the third line.
+ */
+export function standingOn(ids: readonly string[], at: string | null, typed: boolean): number {
+  const found = at === null ? -1 : ids.indexOf(at);
+  if (found >= 0) return found;
+  return typed && ids.length ? 0 : -1;
+}
+
+/** Where an arrow key goes from there. -1 is the box above the rows; neither end wraps. */
+export const stepFrom = (index: number, by: 1 | -1, count: number): number =>
+  Math.max(-1, Math.min(count - 1, index + by));

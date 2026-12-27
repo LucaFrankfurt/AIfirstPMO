@@ -17,6 +17,7 @@ import { deliver } from './transport.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 import { isLocale, defaultLocale, translate, type Locale } from '../../kernel/i18n/i18n.ts';
 import { isImportantFor } from '@kolibri/shared';
+import { chosenFor } from '../../modules/notifications/notify.ts';
 
 export type EmailPreference = 'all' | 'important' | 'none';
 
@@ -272,7 +273,7 @@ export function batchNotifications(now = Date.now()): number {
     const pending = all<Row>(
       `SELECT * FROM notifications
         WHERE user_id = ? AND emailed_at IS NULL AND deleted_at IS NULL AND read_at IS NULL
-          AND (created_at <= ? OR (kind IN ('mention','assigned') AND created_at <= ?))
+          AND (created_at <= ? OR (kind IN ('mention','assigned','review_requested') AND created_at <= ?))
         ORDER BY created_at`,
       userId, own, cutoff,
     );
@@ -290,7 +291,7 @@ export function batchNotifications(now = Date.now()): number {
       stamp();
       continue;
     }
-    const relevant = preference === 'all' ? pending : pending.filter((row) => important(String(row.kind)));
+    const relevant = pending.filter((row) => chosenFor(row, 'email') ?? (preference === 'all' || important(String(row.kind))));
     stamp();
     if (!relevant.length) continue;
 
@@ -363,6 +364,7 @@ function renderDigest(user: Row, notifications: Row[]): { subject: string; text:
       // A product or topic that moved on the roadmap: its roadmap, where the
       // rung, the target and the history are. A topic answers there too.
       : notification.product_id ? link(`/products/${notification.product_id}?tab=roadmap`)
+      : notification.link ? link(String(notification.link))
       : link('/inbox');
     const actor = notification.actor_id
       ? get<Row>(`SELECT name FROM users WHERE id = ?`, notification.actor_id)?.name

@@ -250,6 +250,20 @@ describe('email notifications', () => {
     assert.equal(received.length, before, 'a plain comment is not important enough to email');
   });
 
+  it('does not keep a request for a review for the summary: somebody is waiting', async () => {
+    db.run(`UPDATE users SET digest = 'daily' WHERE id = 'u1'`);
+    notify('u1', 'sent_back', 'Sent back to Todo: WEB-4');
+    assert.equal(mail.batchNotifications(), 0, 'the rest waits for the day to be over');
+    notify('u1', 'review_requested', 'Grace asks you to look at WEB-5');
+    assert.equal(mail.batchNotifications(), 1);
+    await mail.flushQueue();
+    const body = decodeBody(received.at(-1)!.data);
+    assert.match(body, /Grace asks you to look at WEB-5/);
+    assert.doesNotMatch(body, /WEB-4/);
+    db.run(`UPDATE users SET digest = 'off' WHERE id = 'u1'`);
+    db.run(`UPDATE notifications SET emailed_at = 1 WHERE emailed_at IS NULL`);
+  });
+
   it('sends an invite immediately', async () => {
     mail.queueInvite({
       code: 'abc123',

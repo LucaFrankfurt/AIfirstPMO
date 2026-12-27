@@ -3,11 +3,12 @@ import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { dueTone, excerpt, isDoneGroup, type Page } from '@kolibri/shared';
 import { Header, Trail, type Crumb } from '../../../kernel/design-system/chrome';
-import { QuickAdd } from '../../work/QuickAdd';
+import { askNewTask } from '../../work/new-task';
 import { TaskViews, useVisibleTasks, ViewControls } from '../../work/views';
 import { DEFAULT_VIEW, type ViewConfig } from '../../work/task-parts';
 import { useSelection } from '../../../kernel/design-system/selection';
 import { SelectionBar } from '../../work/selection-bar';
+import { topTasks } from '../../work/visible';
 import { ProjectInsights } from '../insights';
 import { Markdown, MarkdownEditor } from '../../pages/Markdown';
 import { PageTree, usePageFolds } from '../../pages/PageTree';
@@ -57,6 +58,8 @@ import { ProjectTransfer } from '../../../adapters/transfer/project-transfer';
  * `docs/modules.md`. This makes the reach visible and cheap; it does not
  * pretend to remove it — the module contract's slots are what does that.
  */
+/** What happens by itself here. Fetched with the settings tab, not with every board. */
+const ProjectRules = lazy(() => import('../../automation/project-rules').then((m) => ({ default: m.ProjectRules })));
 const ProjectKpis = lazy(() => import('../../kpis/routes/kpis').then((m) => ({ default: m.ProjectKpis })));
 
 /**
@@ -285,6 +288,7 @@ export function ProjectNew() {
               <option value="public">{t('project.visibilityPublic')}</option>
               <option value="private">{t('project.visibilityPrivate')}</option>
             </Select>
+            {form.visibility === 'private' && <span className="text-label text-muted">{t('people.startAlone')}</span>}
           </div>
           {/* `type="submit"` is not decoration: `Button` defaults to
               `type="button"`, which is right everywhere except inside a form,
@@ -421,11 +425,10 @@ export function ProjectPage() {
   // already on screen changed the address and nothing else.
   const [search, setSearch] = useSearchParams();
   const asked = search.get('tab') as Tab;
-  const tab: Tab = TABS.includes(asked) ? asked : 'tasks';
+  const tab: Tab = TABS.includes(asked) && (asked !== 'intake' || canWrite) ? asked : 'tasks';
   const strip = useTabStrip(tab);
-  const [adding, setAdding] = useState(false);
 
-  const tasks = useQuery(() => list('task', (t) => t.project_id === id && !t.parent_id), [id]);
+  const tasks = useQuery(() => topTasks(id), [id]);
   const visible = useVisibleTasks(tasks, view);
   const waitingReports = useNewIntakeCount(id);
 
@@ -523,8 +526,9 @@ export function ProjectPage() {
         )}
         {/* Reports is always here, even for a project that will never use it.
             Hiding it until an intake link exists would make the one screen that
-            explains how to get one the screen nobody can find. */}
-        {!isContainer && (
+            explains how to get one the screen nobody can find. Not for a guest:
+            no report is ever sent to one. */}
+        {!isContainer && canWrite && (
           <Button
             variant="ghost" size="icon" className={cn('relative', tab === 'intake' && 'bg-active text-fg')}
             aria-current={tab === 'intake' ? 'page' : undefined}
@@ -549,7 +553,7 @@ export function ProjectPage() {
             <Icon name="plus" size={16} /> <span className="hide-sm">{t('project.newSub')}</span>
           </Button>
         ) : (
-          <Button variant="primary" title={t('nav.newTask')} onClick={() => setAdding(true)}>
+          <Button variant="primary" title={t('nav.newTask')} onClick={() => askNewTask()}>
             <Icon name="plus" size={16} /> <span className="hide-sm">{t('nav.newTask')}</span>
           </Button>
         ))}
@@ -597,11 +601,10 @@ export function ProjectPage() {
             fields: <ProjectFields projectId={id} />,
             time: <ProjectTime projectId={id} />,
             transfer: <ProjectTransfer projectId={id} />,
+            rules: <Suspense fallback={null}><ProjectRules projectId={id} /></Suspense>,
           }}
         />
       )}
-
-      {adding && <QuickAdd projectId={id} onClose={() => setAdding(false)} />}
     </>
   );
 }

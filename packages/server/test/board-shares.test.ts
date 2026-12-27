@@ -27,6 +27,7 @@ import { after, before, describe, it } from 'node:test';
 import type { AddressInfo } from 'node:net';
 
 const { server } = await import('../src/index.ts');
+const { run } = await import('../src/kernel/platform/db/index.ts');
 const { resetRateLimits } = await import('../src/kernel/identity/ratelimit.ts');
 
 let base = '';
@@ -166,6 +167,22 @@ describe('a shared board page', () => {
   it('stops serving the board when the link is turned off', async () => {
     const shareRow = (await api(`/api/workspaces/${workspace}/shares`)).find((one: any) => one.page_id === pageId);
     await api(`/api/shares/${shareRow.id}`, { method: 'DELETE' });
+    assert.equal((await open(`/s/${link}/boards/${board}`)).status, 404);
+  });
+});
+
+describe('a board on a page the share brings', () => {
+  it('goes when the shared page goes, as the document around it does', async () => {
+    const parent = await newPage({ title: 'Quarter', content: 'Below.' });
+    const child = await newPage({ title: 'One-pager', format: 'board', parent_id: parent.id });
+    const board = (await newBoard({ page_id: child.id, title: 'One-pager', content: '<h1>numbers</h1>' })).id;
+    const link = (await share(parent.id)).token;
+    assert.equal((await open(`/s/${link}/boards/${board}`)).status, 200);
+
+    // The page alone: deleting it through the API may take its children along,
+    // and what is asked here is whether the frame looks at the shared page.
+    run(`UPDATE pages SET deleted_at = ? WHERE id = ?`, Date.now(), parent.id);
+    assert.equal((await open(`/s/${link}`)).status, 404);
     assert.equal((await open(`/s/${link}/boards/${board}`)).status, 404);
   });
 });

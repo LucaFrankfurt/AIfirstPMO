@@ -14,7 +14,7 @@ is a separate feature and is not built.
 | URL | What it holds |
 |---|---|
 | `/calendar/<token>.ics` | Everything with a due date that is **on you**, across every workspace you are a member of — and the meetings you are expected at or called, in workspaces where you are a member and meetings are on |
-| `/calendar/<token>/<view-id>.ics` | One saved view, resolved the same way a shared link resolves it |
+| `/calendar/<token>/<view-id>.ics` | One saved view: every task with a due date that its filters let through. A view of a project looks in that project, any other in every project you may open that is not archived. Sub-tasks are in it, though the project's own list keeps them under their parent |
 
 | Query | Effect |
 |---|---|
@@ -83,10 +83,18 @@ descriptions and dates of everything in it — so:
 - It is **rate limited by address** like a share link, never cached
   (`no-store`), and carries `noindex`.
 
-What it can never do is widen what somebody can see. Every query runs as the
-person the token belongs to, through the same resolver a shared link uses,
-scoped to workspaces they are a member of — a feed token pointed at a view in
-somebody else's workspace answers `404`.
+What it can never do is widen what somebody can see. Every fetch is read as the
+person the token belongs to, as they stand at that moment: the workspaces they
+are a member of, and in each the projects they may open. A task that is on them
+in a private project they have been taken off is not in the feed, and a view in
+a workspace or a project they may not open answers `404`.
+
+A saved view goes through the function the task list itself filters with
+(`viewFilter` in `@kolibri/shared`), so every clause means here what it means on
+the screen — the words, the state groups and the custom fields included.
+*Overdue*, *today* and *this week* are counted from the holder's own day, by the
+time zone in their profile: the program fetching the feed does not say where it
+is.
 
 ## The format, and why the details matter
 

@@ -1828,3 +1828,88 @@ CREATE TABLE dashboards (
   seq          INTEGER NOT NULL DEFAULT 0,
   clocks       TEXT NOT NULL DEFAULT '{}'
 );
+
+CREATE TABLE rule_marks (
+  rule_id    TEXT NOT NULL,
+  mark       TEXT NOT NULL,
+  -- The task a call's key was filed as, so the next call about it finds it.
+  ref        TEXT,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (rule_id, mark)
+);
+
+CREATE TABLE rule_versions (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  rule_id      TEXT NOT NULL,
+  -- 'saved' | 'on' | 'off' | 'deleted' | 'restored'
+  what         TEXT NOT NULL,
+  actor_id     TEXT,
+  via          TEXT,
+  snapshot     TEXT NOT NULL,
+  created_at   INTEGER NOT NULL
+);
+
+CREATE TABLE rule_waits (
+  rule_id    TEXT NOT NULL,
+  subject_id TEXT NOT NULL,
+  actor_id   TEXT,
+  due_at     INTEGER NOT NULL,
+  PRIMARY KEY (rule_id, subject_id)
+);
+
+CREATE TABLE webhook_arrivals (
+  webhook_id   TEXT NOT NULL,
+  delivery     TEXT NOT NULL,
+  arrived_at   INTEGER NOT NULL,
+  PRIMARY KEY (webhook_id, delivery)
+);
+
+CREATE TABLE label_merges (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  actor_id     TEXT NOT NULL,
+  snapshot     TEXT NOT NULL,
+  created_at   INTEGER NOT NULL,
+  undone_at    INTEGER
+);
+
+CREATE TABLE webhook_calls (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  webhook_id   TEXT NOT NULL,
+  received_at  INTEGER NOT NULL,
+  -- What the sender calls it: 'push', 'pull_request closed', 'firing'.
+  event        TEXT,
+  result       TEXT NOT NULL,
+  body         TEXT
+);
+
+CREATE TABLE column_removals (
+  id           TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  actor_id     TEXT NOT NULL,
+  snapshot     TEXT NOT NULL,
+  created_at   INTEGER NOT NULL,
+  undone_at    INTEGER
+);
+
+CREATE TABLE closed_to (
+  entity       TEXT NOT NULL,
+  row_id       TEXT NOT NULL,
+  user_id      TEXT NOT NULL,
+  workspace_id TEXT NOT NULL,
+  seq          INTEGER NOT NULL,
+  PRIMARY KEY (entity, row_id, user_id)
+);
+
+CREATE TABLE opened_to (
+  user_id      TEXT NOT NULL,
+  entity       TEXT NOT NULL,
+  row_id       TEXT NOT NULL,
+  workspace_id TEXT NOT NULL,
+  after        INTEGER NOT NULL,
+  until        INTEGER NOT NULL,
+  seq          INTEGER NOT NULL,
+  PRIMARY KEY (user_id, entity, row_id, after)
+);

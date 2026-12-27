@@ -488,6 +488,20 @@ describe('a decision that belongs to no project', () => {
   });
 });
 
+describe('a file on an incident', () => {
+  it('is for the members, and for no guest', async () => {
+    const incident = await ok(`/api/workspaces/${workspace}/incidents`, { cookie: author.cookie, body: { summary: 'Down' } });
+    const file = await attach(author.cookie, `subject=incident&subject_id=${incident.id}`, 'log.csv');
+    assert.equal((await fetch(`${base}${file.url}`, { headers: { cookie: colleague.cookie } })).status, 200);
+    resetRateLimits();
+    const invite = await ok(`/api/workspaces/${workspace}/invites`, { cookie: author.cookie, body: { role: 'guest' } });
+    const guest = (await call('/api/auth/register', { body: { email: 'attach-guest@example.com', name: 'guest', password: 'correct horse battery' } })).setCookie!.split(';')[0];
+    await ok(`/api/invites/${invite.code}/accept`, { cookie: guest, body: {} });
+    assert.equal((await fetch(`${base}${file.url}`, { headers: { cookie: guest } })).status, 403);
+    assert.equal((await call(`/api/attachments/${file.attachment.id}`, { cookie: guest })).status, 403);
+  });
+});
+
 describe('what must not change', () => {
   it('a file on a task still behaves exactly as it did', async () => {
     const task = await ok(`/api/workspaces/${workspace}/tasks`, {

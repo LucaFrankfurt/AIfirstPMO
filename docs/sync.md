@@ -109,6 +109,26 @@ Consequences worth knowing:
 Rows are soft-deleted (`deleted_at`), so a delete syncs like any other change instead of leaving
 peers with a row they can never learn about.
 
+### Rules are saved whole
+
+One thing is not merged field by field: what an automation rule says. A rule is one thought, and half of
+one person's joined to half of another's is a rule neither of them wrote. So `definition` is
+`serverOnly` in the registry and has a door of its own, `POST /api/workspaces/:ws/rules` and
+`PUT /api/rules/:id`, which takes all of it and the `saved_at` it was edited from. A save that is out of
+date is a 409 with what the rule says now. Switching a rule, naming it, ordering and deleting it are
+ordinary writes and go through the outbox like any other, so those work offline and saving a rule does not.
+
+**An app has to say that it can read them.** One from before rules were definitions would draw such a rule
+as an empty form and, if somebody saved it, write the old columns over it. So the pull takes
+`knows=rules`, and without it a rule with a definition is sent as one that was deleted, which every
+version knows how to show. A newer app says it, and starts from cursor `0` once when it begins to, because
+the rules it was not sent are behind the cursor it has. What a client knows is kept beside the cursor for
+that comparison. The next change old apps cannot survive has a word to add there.
+
+The mirror is the browser's and not the tab's. On the day of an update a tab that still runs the old app
+writes into the one the new app reads, and what it writes there for a rule is the deleted row it was sent. So
+a mirror that holds a rule which says it is a definition and has none is read from `0` as well.
+
 ## Cursors: one monotonic counter
 
 Every write bumps a global counter and stamps the row with it. A pull is then a range scan:
@@ -121,7 +141,9 @@ GET /api/sync/pull?workspace=<id>&since=<cursor>
 Clients persist the cursor next to the data. A fresh client starts at `0` and receives the whole
 workspace; a client that was offline for a week receives exactly what changed. If one entity has
 more than 2000 rows to send, the server truncates the whole response at the last fully-covered
-sequence and the client immediately asks again — so a page boundary can never hide a row.
+sequence and the client immediately asks again — so a page boundary can never hide a row. A page
+never ends inside a sequence either: rows written in one go may share one, and since the client goes
+on behind it, all of them travel together, however many they are.
 
 `hasMore` is **stated, not inferred**. The server asks for one row more than a page and so knows
 for certain whether it truncated; a client guessing from "was any page exactly full" is right until
@@ -145,7 +167,45 @@ reach back for it. Whatever grants the access has to restamp the rows it just re
 that found this was somebody joining a workspace they had already had an account on: the membership
 row was new and arrived, and their `user` row was old and did not — so they turned up on everybody
 else's screen as a raw id with no name behind it. `addMember` restamps the user now. Anything else
-that widens visibility owes the same.
+that widens visibility owes the same. So does anything that *narrows* what is in a row: a webhook's
+address is sent whole to admins and as its host to everybody else, and a change of role restamps the
+workspace's hooks, or a former admin's device would keep the address it had.
+
+Some rows reach a device because of a role: rates go to administrators, and meetings, incidents, reports
+from outside and the vault's labels to members and not to guests. A change of role restamps all of them,
+and so does another floor on an environment the labels in it. To somebody a restamped row is no longer
+for, it goes out as a `purge` with the reason `role`, which names the row and says nothing else, and the
+device drops its copy. `BY_ROLE` in `kernel/sync/by-role.ts` is the list, and what a new kind of row
+with a role in its pull filter has to be added to.
+
+Everything else reaches a device because of the place it is in, and `kernel/sync/by-place.ts` does the same for
+those places: a project that is opened or closed, somebody who is let into one, taken out or let back in, a task
+that is carried into another project, a page that becomes its author's alone, a budget, a KPI, a sprint or a
+milestone whose projects change, a private conversation whose people do. Where more people may see it than before,
+it and everything that hangs on it gets a new sequence, once at the end of the transaction, and comes down as if it
+had just been written.
+
+Where it is one person who was let in, into a private project or a private conversation, the rows stay where they are,
+because everybody else has them. `opened_to` says who it was, what they were let into and which rows were there, a line
+for every page of them, and only that person's pull brings them.
+
+Where fewer may see it, `closed_to` says who is meant and what: a line for each person who had it and does not have it
+any more, or one for everybody where everybody had it. A pull that passes such a line tells its reader which rows in
+there they may not see now, as `purge` with the reason `place`, and nobody else hears that there is anything. What was
+somebody's own in there, a private page or a vote in a secret ballot, is not told of either. The rows are asked with
+the pull's own filter as they are at that moment, so what came back, or is in sight by another way, is left alone, and
+a device that was away through several of these gets the outcome. The line needs no other row, so it holds when the
+trash is emptied before the device is back; and what is carried out of a place takes the lines of those who had lost
+that place with it. Told are ids and nothing else, also of what has come in there since.
+
+A device that begins with nothing has nothing to give back. It says `fresh` with every page of its first pull, the
+`upto` of the first answer, and is spared what was opened and closed before that.
+
+What hangs on what is `ABOVE` in that file, and a new kind of row whose filter asks about another row has to be added
+to it; what a row asks besides its place is `ITS_OWN`. What somebody had changed in there and not sent yet is refused
+when it arrives, and stays in the list of changes that were not saved with the name of the task. What
+somebody was still writing on a task stays in its pane, to be copied, and a new task stays on its sheet until
+another project is chosen.
 
 ## Push: idempotent by construction
 
@@ -160,8 +220,41 @@ comes back.
 The outbox coalesces: a queued write to a row is dropped when a newer one rewrites every field it
 carries, so a page saved two hundred times offline is one CRDT state to push, not two hundred. A
 partial overlap is left alone, and so is the first queued write to a row the server has not sent
-yet, which may be its create. A push carries at most 200 mutations and 4 MiB, half the server's
+yet, which may be its create. So is everything before a write that stays, because that one may rest on
+it: a move into a column that asks for somebody is refused when the assignee written before it has been
+folded into one written after. A push carries at most 200 mutations and 4 MiB, half the server's
 body limit.
+
+**One act is one announcement.** A change to a selection is one write per task, and `together` in
+`kernel/sync/store.ts` holds back everything that follows from a write until the last of them: the screen
+is redrawn once, the queue and the rows are saved in one IndexedDB transaction, and the status is said
+once. Each write can be read right after it all the same.
+
+**What the server will decide is shown before it has.** `touched_at` and `state_since` are the server's
+to write, and an undo puts them back by its own trail. The device does the same to its copy, without
+queueing it, so the lists to clear up from are right on a train too; the answer, when it comes, replaces
+the guess.
+
+**One kind of entry is no edit.** A button pressed without a connection changes the task on the device,
+and what only the server can do, a message, a new task, a call, stands behind those edits as a mutation
+with a `press` and an empty `patch`: the button, the task, the steps that are left, the answers, and in
+`after` the ids of the edits it belongs to. The server carries it out in the same transaction that
+remembers its id, so it happens once like everything else here. It is refused with the edit it belongs
+to, and when the button has been changed or switched off since. Whether the button is for the task is asked when
+the first edit of the press arrives, before it is written, because the press itself may take the task out of what
+the button is for. Nothing the device says takes the place of that. The same answer holds where a rule has handed the
+task on by then to people the writer is not among: with a connection the rule hears of a press when all of it is done,
+so the comment and the message still go out, for the ten minutes a press may take on its way and for nothing but what
+the button does. The task itself is not changed again. What it files and whom it tells as the lead go by the project the
+press left the task in, also where a rule has carried it on to another one since. The app sends the same id with a press it
+hands over directly, so one whose answer was lost on the way can be queued without being done twice.
+A comment said with the button names the same edits in an `after` of its own and is refused with them.
+An edit a press waits for is not coalesced away. An undo takes the press out of the queue first and then
+writes the way back, so the edit is folded into that and the server never hears of it; a comment said with
+the button goes the same way while it has not left. What has been sent without an answer counts as out until one
+names it: a server may have done all of it and only the answer got lost, also of what a page sends off as it is left.
+Then an undo says that the message may be on its way, and the comment is deleted there and not forgotten here.
+Deleting a row the server has never heard of is no error. See [`automation.md`](automation.md#buttons).
 
 ## Failure handling
 
@@ -174,10 +267,13 @@ body limit.
 | Session expired (401) | Mirror and outbox are kept, a sign-in prompt appears, the outbox flushes after the same person signs in again. Every mirror on the device downloads again from cursor 0 on its next start, because restoring a snapshot signs everybody out and an older cursor would skip rows |
 | Signing out on purpose | Deletes this person's mirrors and outboxes on the device, after one last flush; if anything is still queued, a confirmation says how many changes would be lost |
 | Workspace switch, or a second tab | Each person and workspace has its own IndexedDB (`kolibri:<user>:<workspace>`), so nothing is cleared. A pull or push still on the network for the previous workspace is dropped when it answers |
-| Mutation rejected (e.g. permission) | Reported in `rejected[]` with the status the error would have had, and the rule's `code` where it has one. A refusal leaves the outbox and its row is re-read, but the change is kept on the device with its reason, and the status pill counts it until it is copied or dismissed. The list names the row the change was made to when the change itself carries no words, and a code the client has words for (`refusalText`) is said in the reader's language; any other reason is the server's own sentence. A 5xx (a locked database, say) is not a refusal: it stays queued and is retried with backoff |
+| Mutation rejected (e.g. permission) | Reported in `rejected[]` with the status the error would have had, and the rule's `code` where it has one. A refusal leaves the outbox and its row is re-read, but the change is kept on the device with its reason, and the status pill counts it until it is copied or dismissed. The list names the row the change was made to when the change itself carries no words, a button is one line with every task it was pressed on, and a code the client has words for (`refusalText`) is said in the reader's language; any other reason is the server's own sentence. A 5xx (a locked database, say) is not a refusal: it stays queued and is retried with backoff |
+| A new task in a column that does not take it (any more) | Filed where the project's new tasks start, with everything else it says. `rejected[]` names it with the code `filed_at_start`, and the device keeps the column as the one change that was not saved |
+| A row names something that is out of this person's reach by now | What the row is about decides. A comment on such a task, a line in such a budget or anything filed in such a project is refused. What a row names beside that is left out of it: the parent, the sprint and the milestone of a task, the page above a page, the task an hour was spent on, one of several projects, a reviewer who cannot open the project any more. A new row then has nothing there, an edited one what it had, `patched` says which, and the rest is written. `BESIDE` in `repo.ts` is the list. An edit that was about nothing else is refused |
 | Push refused as a whole (403) | Not a member any more, or a read-only token: the outbox is kept and not resent until the next start; the status pill says why |
 | Push too large (413) | The batch is halved until it fits, which also finds a proxy's lower limit. One mutation too large on its own is dropped like a rejection and reported, instead of blocking the queue behind it |
 | Tab in background | Polls every 60s; pulls immediately when it becomes visible again |
+| News while a pull is on the wire | One more pull follows it: what the news is about may have happened after the server answered |
 
 ## Deletion, and the end of it
 
@@ -189,10 +285,12 @@ Which means emptying the trash cannot just drop the row either: every device hol
 would keep showing it in its own trash, with a button offering to put it back. So a purge writes a
 **`purge` marker** in its place — `{ entity, row_id, reason }` — and that marker syncs like anything
 else. A client applying one deletes its copy of the row the marker names, from the store and from
-IndexedDB.
+IndexedDB, and does not keep the marker.
 
 The markers are small and are kept. They are the only remaining record that the thing was ever here,
 and dropping them would bring the original problem back one level up.
+One goes only when the thing is there again: a file that is read in a second time gives a task the id it
+had, and a marker beside the row would have every device drop it, new ones as well.
 
 What this does not fix, and does not claim to: a device that has been offline since before the purge
 still holds its copy. It drops it the moment it syncs. Until then the bytes are on that device —
@@ -208,9 +306,25 @@ child project, which in turn takes its own. The list is read from the registry
 rather than written out, so an entity added later is carried without anybody
 remembering to come back for it.
 
-`activity` is the one thing left behind, deliberately: the log is the record
-that any of it existed and who did what. A deletion that erased its own history
-would be the one kind nobody could audit afterwards.
+`activity` is left behind, deliberately: the log is the record that any of it
+existed and who did what. A deletion that erased its own history would be the
+one kind nobody could audit afterwards.
+
+So are its people. Who is on the list of a private project is who may open it,
+and in the trash that is who may put it back: its last person finds it there,
+on their device and over REST, and nobody else hears of it. The list goes when
+the project is emptied out of the trash, and with it whatever hangs on a row
+that goes for good without having been deleted itself, like what was said in a
+conversation or under a page.
+
+**Nobody deletes work in a project they cannot open.** A sub-task somebody has
+moved into a private project, or a private project below another one, stays when
+the thing above it is deleted by somebody outside. Nothing is written into it:
+it still names what is above it, is listed as a task of its own as long as that
+is in the trash, and is back in its place when that is back. Deleted by somebody
+who is in both, it goes along and comes back with it, whoever does the restoring.
+The same holds for moving a task, whose sub-tasks elsewhere follow only where
+whoever moves it can see them.
 
 None of this cascaded until it was measured, and the visible half was merely
 odd — a task stayed in every list, in every report and on every device while

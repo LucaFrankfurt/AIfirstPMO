@@ -80,9 +80,40 @@ function bump(entity: EntityName): void {
   revision += 1;
 }
 
-function emit(): void {
-  for (const listener of listeners) listener();
+const tell = (): void => { for (const listener of listeners) listener(); };
+
+let holding = 0;
+const owed = new Set<() => void>();
+
+/**
+ * Several writes that are one act: the screen hears of them once.
+ *
+ * Forty tasks changed by one tap were forty rounds of asking every row on
+ * screen whether it is still the same — and with five thousand of them the
+ * page stood still for twenty seconds, over writes that take a tenth of one.
+ * The writes themselves are not held back: each one can be read right after it.
+ */
+export function together<T>(work: () => T): T {
+  holding += 1;
+  try {
+    return work();
+  } finally {
+    holding -= 1;
+    if (!holding) {
+      const due = [...owed];
+      owed.clear();
+      for (const one of due) one();
+    }
+  }
 }
+
+/** Do this when the act is over, and once however often it was asked for. Right away where nothing is held together. */
+export function afterwards(once: () => void): void {
+  if (holding) owed.add(once);
+  else once();
+}
+
+const emit = (): void => afterwards(tell);
 
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
@@ -246,7 +277,8 @@ export function applyChanges(changes: ChangeSet, unsent: Unsent = NOTHING_UNSENT
   let touched = false;
   for (const entity of ENTITY_NAMES) {
     const rows = (changes as Record<string, any[]>)[entity];
-    if (!rows?.length) continue;
+    // A purge is done and not kept: a closed project is one for each row in it, and nothing here asks after them again.
+    if (!rows?.length || entity === 'purge') continue;
     const table = tables[entity];
     const merging = entityDef(entity)?.crdt;
     for (const row of rows) {

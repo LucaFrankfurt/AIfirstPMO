@@ -206,7 +206,7 @@ export function Dashboard() {
                     </Button>
                     <Link
                       className="inline-flex min-h-6 items-center text-label text-accent"
-                      to={tile.href}
+                      to={typeof tile.href === 'string' ? tile.href : tile.href(options)}
                       aria-label={t('dashboard.openNamed', { title: t(tile.title) })}
                     >
                       {t('dashboard.open')}

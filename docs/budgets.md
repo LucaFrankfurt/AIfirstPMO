@@ -168,6 +168,11 @@ plan line would have people filing it under whichever line was closest — which
 is how a budget report stops describing reality. Unplanned spend has its own
 figure.
 
+**Going over is told once.** When what is spent or promised passes what was approved — or what was
+planned, where nobody has approved anything — the budget's owner gets a notice (`budget_over`), and
+again only after it was back within its limit, no more than once a day. Not the forecast: that is a warning, and this says it has
+happened. A budget with no limit yet cannot be over one. See `modules/budgets/standing.ts`.
+
 ## Taking the plan across
 
 The recurring half of a budget is almost all of it — twelve identical hosting

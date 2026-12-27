@@ -1,7 +1,7 @@
 import * as Primitive from '@radix-ui/react-popover';
 import type { ComponentProps } from 'react';
 import { cn } from '../cn';
-import { floatingSurface } from './surface';
+import { floatingSurface, overMessages } from './surface';
 
 /**
  * A panel hung off a button, for the things a menu is the wrong shape for.
@@ -32,7 +32,7 @@ export function PopoverContent({ className, sideOffset = 6, ...props }: Componen
         sideOffset={sideOffset}
         collisionPadding={10}
         className={cn(
-          'z-50 p-1', floatingSurface, 'bg-raised backdrop-blur-none',
+          'p-1', floatingSurface, overMessages, 'bg-raised backdrop-blur-none',
           'data-[state=open]:animate-in data-[state=closed]:animate-out motion-reduce:animate-none',
           className,
         )}

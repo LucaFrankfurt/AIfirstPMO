@@ -85,7 +85,43 @@ describe('templates and automations', () => {
     assert.ok(states['In Review'], 'the seeded workflow has a review state');
   });
 
-  it('seeds every project with a feedback template and a rule pointing at review', async () => {
+  it('starts a workspace with one template and one rule for every project, by the column’s name', async () => {
+    const rules = await api(`/api/workspaces/${workspaceId}/automations`);
+    assert.equal(rules.length, 1, 'two projects and one rule');
+    assert.deepEqual([rules[0].project_id, rules[0].enabled, rules[0].created_by], [null, 1, adaId]);
+    assert.equal(rules[0].definition.when.on, 'entered');
+    assert.deepEqual(Object.values(rules[0].definition.names), ['In Review']);
+    const templates = await api(`/api/workspaces/${workspaceId}/templates`);
+    assert.equal(templates.length, 1);
+    assert.deepEqual([templates[0].project_id, templates[0].kind, templates[0].subtasks.length, templates[0].as_subtasks], [null, 'feedback', 3, 0]);
+
+    // It was picked in the starter project and runs in this one.
+    await api(`/api/projects/${projectId}`, { method: 'PATCH', body: { lead_id: linId } });
+    const task = await api(`/api/workspaces/${workspaceId}/tasks`, { body: { project_id: projectId, title: 'Look at me' } });
+    await move(task.id, states['In Review']);
+    const asked = (await tasksIn()).filter((row: any) => row.rule_id === rules[0].id);
+    assert.deepEqual(asked.map((row: any) => [row.project_id, row.assignees]), [[projectId, [linId]]]);
+    assert.match(asked[0].description, /- \[ \] /, 'with the checklist to tick in it');
+    await api(`/api/projects/${projectId}`, { method: 'PATCH', body: { lead_id: adaId } });
+
+    // The rest is about a rule of one project, written the way an older app writes one.
+    await api(`/api/automations/${rules[0].id}`, { method: 'PATCH', body: { enabled: 0 } });
+    for (const row of asked) await api(`/api/tasks/${row.id}`, { method: 'DELETE' });
+    const template = await api(`/api/workspaces/${workspaceId}/templates`, {
+      body: {
+        project_id: projectId, name: 'Feedback request', kind: 'feedback', title: 'Feedback: {title}', description: 'About {url}',
+        subtasks: ['one', 'two', 'three'],
+      },
+    });
+    await api(`/api/workspaces/${workspaceId}/automations`, {
+      body: {
+        project_id: projectId, name: 'Ask for feedback', trigger_kind: 'state_entered', trigger_state_id: states['In Review'],
+        template_id: template.id, recipients: [{ kind: 'lead' }],
+      },
+    });
+  });
+
+  it('reads a rule an older app wrote', async () => {
     const templates = await api(`/api/workspaces/${workspaceId}/templates?project_id=${projectId}`);
     assert.equal(templates.length, 1);
     assert.equal(templates[0].kind, 'feedback');
@@ -191,9 +227,11 @@ describe('templates and automations', () => {
 
     const runs = (await api(`/api/automations/${rules[0].id}/runs?limit=50`))
       .filter((r: any) => r.task_id === task.id && r.skipped === '');
-    assert.equal(runs.length, 2, 'one run recorded per recipient');
+    // One run, because the rule ran once; it says which tasks it filed.
+    assert.equal(runs.length, 1, 'one run for one thing that happened');
+    assert.equal(runs[0].detail.filed.length, 2);
     const filed = await tasksIn();
-    const theirs = runs.map((r: any) => filed.find((row: any) => row.id === r.created_task_id).assignees);
+    const theirs = runs[0].detail.filed.map((id: string) => filed.find((row: any) => row.id === id).assignees);
     assert.deepEqual(theirs.map((a: string[]) => a.length), [1, 1], 'each task went to exactly one person');
     assert.deepEqual([...new Set(theirs.flat())].sort(), [adaId, linId].sort());
   });
@@ -204,12 +242,13 @@ describe('templates and automations', () => {
     });
     const secretStates = await api(`/api/workspaces/${workspaceId}/states?project_id=${secret.id}`);
     const review = secretStates.find((s: any) => s.name === 'In Review');
-    const rules = await api(`/api/workspaces/${workspaceId}/automations?project_id=${secret.id}`);
-
     // Ask for a person who is not a member of this private project.
-    await api(`/api/automations/${rules[0].id}`, {
-      method: 'PATCH', body: { recipients: [{ kind: 'user', ref: linId }], exclude_actor: 0 },
-    });
+    const rules = [await api(`/api/workspaces/${workspaceId}/automations`, {
+      body: {
+        project_id: secret.id, name: 'Ask Lin', trigger_kind: 'state_entered', trigger_state_id: review.id, template_id: templateId,
+        recipients: [{ kind: 'user', ref: linId }], exclude_actor: 0,
+      },
+    })];
     const task = await api(`/api/workspaces/${workspaceId}/tasks`, { body: { project_id: secret.id, title: 'Quiet work' } });
     await move(task.id, review.id);
 
@@ -249,6 +288,30 @@ describe('templates and automations', () => {
     assert.equal(children.length, 3, 'by hand you get the checklist too');
     // Nothing was invented for the placeholders it cannot know.
     assert.ok(!task.title.includes('undefined'));
+  });
+
+  it('keeps what somebody had written before they picked one, and fills in the rest', async () => {
+    const [bug, mobile] = await Promise.all(['Crash', 'Mobile'].map((name) => api(`/api/workspaces/${workspaceId}/labels`, { body: { project_id: projectId, name } })));
+    const report = await api(`/api/workspaces/${workspaceId}/templates`, {
+      body: { project_id: projectId, name: 'Report a bug', title: 'Bug:', description: 'What happened?', priority: 'low', labels: [bug.id], due_in_days: 3, estimate: 2, subtasks: ['Reproduce it'], as_subtasks: 0 },
+    });
+    const apply = (body: Record<string, unknown>) => api(`/api/templates/${report.id}/apply`, { method: 'POST', body: { project_id: projectId, ...body } });
+
+    const written = await apply({
+      title: 'The sign-in page is empty', description: 'Since this morning.', priority: 'high', labels: [mobile.id], assignees: [adaId], due_date: '2031-04-01', state_id: states['In Progress'],
+    });
+    assert.deepEqual(
+      [written.title, written.priority, written.due_date, written.state_id, written.assignees],
+      ['The sign-in page is empty', 'high', '2031-04-01', states['In Progress'], [adaId]],
+    );
+    assert.deepEqual(written.labels, [mobile.id, bug.id], 'a task has several labels, so the ones of the template are on it as well');
+    assert.equal(written.description, 'Since this morning.\n\nWhat happened?\n\n- [ ] Reproduce it');
+    assert.equal(written.estimate, 2);
+
+    const empty = await apply({});
+    assert.deepEqual([empty.title, empty.priority, empty.labels, empty.description], ['Bug:', 'low', [bug.id], 'What happened?\n\n- [ ] Reproduce it']);
+    assert.ok(empty.due_date, 'and its own days until it is due');
+    assert.equal((await apply({ priority: 'none' })).priority, 'none', 'no priority is something somebody can say');
   });
 
   it('does nothing at all once the rule is switched off', async () => {

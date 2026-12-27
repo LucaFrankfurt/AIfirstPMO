@@ -1,23 +1,19 @@
+import type { Filters, ID, ISODate, Priority, Recipient, RelationKind, StateGroup, WorkspaceRole } from './basics.ts';
 import type { EntityName } from './entities.ts';
 import type { AttachmentSubject } from './attachments.ts';
 import type { CrdtState } from '../../modules/pages/text-crdt.ts';
 import type { HLC } from './hlc.ts';
+import type { RuleChannel, RuleDefinition } from './rules.ts';
 import type { Anchor, Pin } from '../../modules/pages/anchor.ts';
 import type { ChannelKind, ChannelNotify, InvitePolicy } from '../../modules/chat/chat.ts';
 import type { SecretAccess, SecretKind } from '../../modules/secrets/secret.ts';
 
-export type ID = string;
-export type ISODate = string;
+export * from './basics.ts';
 
 /* ------------------------------------------------------------------ enums */
 
-export const PRIORITIES = ['urgent', 'high', 'medium', 'low', 'none'] as const;
-export type Priority = (typeof PRIORITIES)[number];
-
 /** The longest task title the write path stores; MCP's `create_task` cuts to it instead of refusing. */
 export const TASK_TITLE_MAX = 500;
-
-export const STATE_GROUPS = ['backlog', 'unstarted', 'started', 'completed', 'cancelled'] as const;
 
 /**
  * What a page status *means*, underneath whatever it is called.
@@ -39,7 +35,6 @@ export const STATE_GROUPS = ['backlog', 'unstarted', 'started', 'completed', 'ca
  */
 export const PAGE_STATUS_KINDS = ['draft', 'review', 'final', 'superseded'] as const;
 export type PageStatusKind = (typeof PAGE_STATUS_KINDS)[number];
-export type StateGroup = (typeof STATE_GROUPS)[number];
 
 /**
  * A state group that means the work has stopped, one way or the other.
@@ -56,14 +51,8 @@ export const DONE_GROUPS: readonly StateGroup[] = ['completed', 'cancelled'];
 export const isDoneGroup = (group: string | null | undefined): boolean =>
   DONE_GROUPS.includes(group as StateGroup);
 
-export const WORKSPACE_ROLES = ['owner', 'admin', 'member', 'guest'] as const;
-export type WorkspaceRole = (typeof WORKSPACE_ROLES)[number];
-
 export const PROJECT_ROLES = ['lead', 'member', 'viewer'] as const;
 export type ProjectRole = (typeof PROJECT_ROLES)[number];
-
-export const RELATION_KINDS = ['blocks', 'blocked_by', 'relates_to', 'duplicates', 'duplicated_by'] as const;
-export type RelationKind = (typeof RELATION_KINDS)[number];
 
 export const LAYOUTS = ['list', 'board', 'calendar', 'table', 'gantt'] as const;
 export type Layout = (typeof LAYOUTS)[number];
@@ -945,23 +934,6 @@ export const AUTOMATION_ACTIONS = ['file_template', 'set_fields'] as const;
 export type AutomationAction = (typeof AUTOMATION_ACTIONS)[number];
 export type AutomationTriggerKind = (typeof AUTOMATION_TRIGGERS)[number];
 
-/**
- * Who gets the task an automation creates.
- *
- * Deliberately a list of *selectors* rather than a list of user ids: a rule
- * that says "the people working on it and whoever leads the project" keeps
- * meaning that after the team changes, which a list of ids does not. Several
- * selectors combine, and the result is de-duplicated.
- */
-export const RECIPIENT_KINDS = ['user', 'assignees', 'creator', 'actor', 'lead', 'team', 'role'] as const;
-export type RecipientKind = (typeof RECIPIENT_KINDS)[number];
-
-export interface Recipient {
-  kind: RecipientKind;
-  /** User id for `user`, team id for `team`, role name for `role`. */
-  ref?: ID | WorkspaceRole | null;
-}
-
 /** One task with everybody on it, or one task each. */
 export const FAN_OUT = ['single', 'each'] as const;
 export type FanOut = (typeof FAN_OUT)[number];
@@ -1194,6 +1166,17 @@ export interface Project extends Base {
    */
   default_view_id: ID | null;
   /**
+   * Where work moved in from another project lands. Null: the column that
+   * means the same as the one it left, which is right for a hand-over between
+   * two teams and wrong for an accepted idea that was "in review" as an idea.
+   * For the task that is moved, not for its sub-tasks: see `landingState`.
+   */
+  arrival_state_id?: ID | null;
+  /** Where the messages of this project's rules go. Null until somebody decides; see `RULE_CHANNELS`. */
+  rule_channels?: RuleChannel[] | null;
+  /** The workspace rules this private project lets in, each with the version somebody here read. */
+  rules_let_in?: { rule: ID; saved_at: number | null; by?: ID; says?: string }[];
+  /**
    * Which weekdays this project works on, as `Date.getUTCDay()` numbers. On the
    * project rather than the workspace because a support rota and an office team
    * can genuinely disagree inside one company. Empty means every day counts.
@@ -1223,7 +1206,17 @@ export interface State extends Base {
    * Workspace roles, so "only a lead signs work off" is one entry.
    */
   allowed_roles: WorkspaceRole[];
+  /** What a task has to have before it comes in. Missing on rows from before it: nothing is asked. */
+  needs?: ColumnNeed[];
+  /** What happens to one that does not: let in with a word, or not let in. */
+  needs_mode?: NeedsMode;
 }
+
+/** What a column can ask of a task that comes into it. */
+export const COLUMN_NEEDS = ['assignee', 'due_date', 'estimate', 'subtasks', 'unblocked', 'reviewer'] as const;
+export type ColumnNeed = (typeof COLUMN_NEEDS)[number];
+export const NEEDS_MODES = ['warn', 'refuse'] as const;
+export type NeedsMode = (typeof NEEDS_MODES)[number];
 
 /** What a share link points at. */
 /**
@@ -1280,6 +1273,18 @@ export interface Intake extends Base {
   task_id: ID | null;
   handled_by: ID | null;
   handled_at: number | null;
+  /** The language the form was in when it was filled in: an answer is written in it. Missing on older rows. */
+  locale?: string | null;
+  /** What the reporter has been written back, oldest first. Missing on older rows. */
+  answers?: IntakeAnswer[];
+}
+
+/** One mail to somebody who reported something. Sent by a person, each time. */
+export interface IntakeAnswer {
+  at: number;
+  by: ID;
+  about: 'accepted' | 'finished' | 'dropped';
+  text: string;
 }
 
 /** Dates as they were when somebody said "this is the plan". */
@@ -1395,6 +1400,18 @@ export interface Task extends Base {
    * whichever synced second holding the only one.
    */
   agenda_item_id: ID | null;
+  /**
+   * Who is asked to look at it. One person, because "somebody should review
+   * this" said to three is said to nobody. Missing on rows a device synced
+   * before it existed, like the three below: read them defensively.
+   */
+  reviewer_id?: ID | null;
+  /** When it came to its present column. The server's to say, whichever way it moved. */
+  state_since?: number | null;
+  /** When a person last changed it or wrote on it. A rule, a recount and a cascade do not count. */
+  touched_at?: number | null;
+  /** The rule that filed it, when one did — so a rule can tell its own work from a person's. */
+  rule_id?: ID | null;
 }
 
 export interface Relation extends Base {
@@ -1713,6 +1730,8 @@ export interface Comment extends Base {
    * name in a box is a name in a box.
    */
   guest_name: string | null;
+  /** The rule that wrote it, by name; `author_id` is whoever set the rule off. Empty where the rule is a private project's and the task is not in it. Missing on older rows. */
+  rule_name?: string | null;
   reactions: Record<string, ID[]>;
   /**
    * The passage this comment is about, for a comment made on a selection.
@@ -1766,45 +1785,6 @@ export interface Attachment extends Base {
   width: number | null;
   height: number | null;
   uploaded_by: ID;
-}
-
-export interface Filters {
-  state?: ID[];
-  group?: StateGroup[];
-  priority?: Priority[];
-  assignee?: ID[];
-  label?: ID[];
-  cycle?: ID[];
-  module?: ID[];
-  project?: ID[];
-  created_by?: ID[];
-  /**
-   * Custom field answers: the field's id, then the answers that pass. Two
-   * reserved tokens let a filter ask about a field with no list of options —
-   * `''` is "nothing here" and `'*'` is "something here". See `fields.ts`.
-   */
-  field?: Record<ID, string[]>;
-  text?: string;
-  due?: 'overdue' | 'today' | 'week' | 'none';
-  /**
-   * The same questions, asked the other way round.
-   *
-   * `Filters` is otherwise a conjunction of "is one of", which cannot say
-   * *not* — and "everything except the done column" is the second thing
-   * anybody wants from a filter. A field named here excludes rather than
-   * includes; for a field that holds a list (assignees, labels) a task is
-   * excluded when **any** of its values is named.
-   */
-  not?: {
-    state?: ID[];
-    group?: StateGroup[];
-    priority?: Priority[];
-    assignee?: ID[];
-    label?: ID[];
-    cycle?: ID[];
-    module?: ID[];
-    project?: ID[];
-  };
 }
 
 /**
@@ -2663,11 +2643,20 @@ export interface Template extends Base {
   target_project_id: ID | null;
   /** Days from creation; null leaves the due date empty. */
   due_in_days: number | null;
+  /** Whether the checklist becomes sub-tasks, or lines to tick in the description. Missing means sub-tasks. */
+  as_subtasks?: number;
+  created_by?: ID | null;
   archived: number;
   sort_order: string;
 }
 
-/** When something happens to a task, make a task from a template. */
+/**
+ * A rule: when something happens, only if it matches, do these things.
+ *
+ * `definition` is the rule. The flat columns are what a rule was before there
+ * was one, and are read as a definition for as long as nobody has saved it
+ * since — see `modules/automation/legacy.ts`.
+ */
 export interface Automation extends Base {
   workspace_id: ID;
   /** Null means every project in the workspace. */
@@ -2698,6 +2687,20 @@ export interface Automation extends Base {
   /** Fire at most once per task, rather than on every entry. */
   once: number;
   sort_order: string;
+  /** Null on a rule nobody has saved since, and missing on one a device holds from before. */
+  definition?: RuleDefinition | null;
+  created_by?: ID | null;
+  /** Whoever saved it last. The rule can do no more than they could. */
+  saved_by?: ID | null;
+  saved_at?: number | null;
+  /**
+   * Why it is off, when nobody switched it off: `failed`, `gone:…` for
+   * something it needs, `same:…` for the rule for every project that does the
+   * same in a project that was opened, or an assistant wrote it (`drafted`) or changed it
+   * (`redrafted`) and nobody has switched it on since. On a rule that is on,
+   * `idle:…` says why not all of it can be done any more.
+   */
+  paused_reason?: string | null;
 }
 
 /** An HTTP call out when something happens. Rules act inwards; this acts out. */
@@ -2729,6 +2732,10 @@ export type HookFormat = (typeof HOOK_FORMATS)[number];
  * `task.updated` without the state it left, and that is the archetypal
  * automation. Anything a workflow can fetch for itself over the API is not an
  * event — a hook that fires on everything is a hook somebody switches off.
+ *
+ * The last group is the exception, and on purpose: whatever a rule here can wait
+ * for, a receiver can subscribe to. Which moment is which event is said once, in
+ * the vocabulary (`MOMENTS`), and one listener sends them all.
  *
  * A state change fires `task.moved` **in addition to** `task.updated` or
  * `task.completed`, rather than instead of them: the classification a hook
@@ -2765,8 +2772,40 @@ export const WEBHOOK_EVENTS = [
    * one that was always right.
    */
   'budget.created', 'budget.updated', 'budget.spent',
+  /*
+   * What happens in the other areas, as opposed to what is written there. A chat
+   * begins with its first line and a KPI falls behind because a day went by, so
+   * no list of rows somebody polls has these in it.
+   */
+  'budget.exceeded', 'kpi.missed',
+  'support.opened', 'support.assigned', 'support.resolved',
+  'incident.opened', 'incident.resolved',
+  'decision.closed',
+  'mail.arrived',
+  'page.status_changed',
 ] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
+
+/**
+ * What came of the last thing an incoming hook was sent, for its card.
+ *
+ * Counts and a word rather than a sentence, because the reader's language is
+ * not known where it is written. `held` is the tasks a commit would have
+ * finished, had it been on the repository's main branch — the one outcome that
+ * otherwise looks like the hook not working.
+ */
+export interface HookResult {
+  outcome: 'done' | 'no-task' | 'no-commits' | 'repeat';
+  linked: number;
+  closed: number;
+  held: number;
+  /** Finished in a commit and still open, because the finished column asks for something the task does not have. Missing where there were none. */
+  kept?: number;
+  /** Rules that did something about it. Missing where none did, and on older rows. */
+  rules?: number;
+  /** Rules that looked at it and left it, where none did anything. */
+  asked?: number;
+}
 
 export interface Webhook extends Base {
   workspace_id: ID;
@@ -2781,6 +2820,11 @@ export interface Webhook extends Base {
   last_status: number | null;
   last_error: string | null;
   last_sent_at: number | null;
+  /** When something last arrived at an incoming hook, and what came of it. Missing on older rows. */
+  last_received_at?: number | null;
+  last_result?: HookResult | null;
+  /** The header its own key is sent in, when it has one. The key itself never leaves the server. Missing on older rows. */
+  auth_header?: string | null;
   /** Incoming hooks only, and only for the person who can already see the row. */
   secret?: string;
 }
@@ -2788,6 +2832,7 @@ export interface Webhook extends Base {
 export interface Notification extends Base {
   workspace_id: ID;
   user_id: ID;
+  /** What happened; the list is in docs/notifications.md. A device meets kinds newer than itself, so it is a string. */
   kind: string;
   title: string;
   body: string | null;
@@ -2810,6 +2855,8 @@ export interface Notification extends Base {
   incident_id?: ID | null;
   /** The product or topic, when it moved on the roadmap. Missing on older rows. */
   product_id?: ID | null;
+  /** A path in the app, for what has no field of its own here: a KPI, a budget, a mail. Missing on older rows. */
+  link?: string | null;
   actor_id: ID | null;
   read_at: number | null;
   archived_at: number | null;
@@ -2827,6 +2874,11 @@ export interface Activity extends Base {
   field: string | null;
   old_value: string | null;
   new_value: string | null;
+  /** The door it came through when not the actor at a screen: `assistant`, `rule`, `hook`, … Missing on older rows. */
+  via?: string | null;
+  cause_id?: ID | null;
+  /** What the rule or hook was called then — the row itself may be gone. */
+  cause_name?: string | null;
 }
 
 /**
@@ -2841,8 +2893,8 @@ export interface Purge extends Base {
   workspace_id: ID;
   entity: EntityName;
   row_id: ID;
-  /** `manual` if somebody pressed the button, `retention` if the clock did. */
-  reason: 'manual' | 'retention';
+  /** `manual` if somebody pressed the button, `retention` if the clock did; `role` and `place` if it is only gone for whoever is told. */
+  reason: 'manual' | 'retention' | 'role' | 'place';
 }
 
 /* ---------------------------------------------------------------- support */
@@ -3240,6 +3292,44 @@ export interface Mutation {
   /** Only the fields the user actually touched. */
   patch: Record<string, unknown>;
   hlc: HLC;
+  /**
+   * The button somebody pressed, when this is part of what it does. Their change all the same; the history says how.
+   * A rule's id, or `SENT_BACK` for the one the app was born with whose two changes are one thing to say.
+   */
+  button?: ID;
+  /** Beside `button`: its steps that came to nothing on this task, for the button's log. Nothing else can know them. */
+  short?: StepShort[];
+  /**
+   * Beside `button`: what the same press has changed about the task this one is
+   * about. A comment that says "Finished" is refused with a move that was
+   * refused. A `press` has a list of its own.
+   */
+  after?: ID[];
+  /**
+   * Set when this is no edit at all but the part of a button only the server
+   * can do, pressed without a connection. The entity is the button then, and
+   * `patch` is empty.
+   */
+  press?: QueuedPress;
+}
+
+/** A step that did nothing, by its number, and why. `needs` is what a column asked for. */
+export interface StepShort {
+  index: number;
+  why: string;
+  needs?: string[];
+}
+
+/** What is left of one press on one task: a message, a new task, a call. */
+export interface QueuedPress {
+  task_id: ID;
+  /** The steps still to do, by their number in the button as it was pressed. */
+  steps: number[];
+  answers: Record<string, string>;
+  /** The version of the button that was on the screen. Another one is not what somebody pressed. */
+  saved_at: number | null;
+  /** The edits this press made itself. A message about a move does not go out beside a move that was refused. */
+  after: ID[];
 }
 
 export interface PushRequest {
@@ -3279,6 +3369,12 @@ export interface PullResponse {
   hasMore?: boolean;
   /** Server asks the client to drop its cache and re-pull from zero. */
   reset?: boolean;
+  /**
+   * Where the server stood when it answered. A device that begins with nothing
+   * says it again (`fresh`) with every page of the same pull: what was closed or
+   * opened to somebody before that is in the rows it is sent already.
+   */
+  upto?: number;
   now: number;
 }
 

@@ -156,12 +156,15 @@ export function Stage({ captions, children, minHeight = 232, interval = 3000, la
  * in the real interface a moment later. These are the pieces they are built from.
  */
 
-export const Frame = ({ children, className = '' }: { children: ReactNode; className?: string }) => (
-  <div className={`gx-frame ${className}`}>{children}</div>
+/** `data-on` is how a part waits for its step. Named here, because nothing says so when a prop with a hyphen is handed to a component that drops it. */
+interface PartProps { children: ReactNode; className?: string; 'data-on'?: 'true' | 'false' }
+
+export const Frame = ({ children, className = '', 'data-on': on }: PartProps) => (
+  <div className={`gx-frame ${className}`} data-on={on}>{children}</div>
 );
 
-export const Row = ({ children, className = '' }: { children: ReactNode; className?: string }) => (
-  <div className={`gx-row ${className}`}>{children}</div>
+export const Row = ({ children, className = '', 'data-on': on }: PartProps) => (
+  <div className={`gx-row ${className}`} data-on={on}>{children}</div>
 );
 
 /** A task line: identifier, title, and optional trailing chips. */

@@ -73,6 +73,10 @@ See [Chat widgets](/people/support-widgets/#replies-by-email).
 
 Once. After that the button opens the task. Delete the task, and the button makes a new one.
 
+When the task is finished or dropped, whoever looks after the chat hears of it, and the
+conversation says so until somebody has written: press *Tell them* and a sentence is there to
+change and send. The visitor hears nothing until you do.
+
 ## What the visitor sees
 
 - A button on the site. Nothing loads until it is clicked — no cookie, no frame.

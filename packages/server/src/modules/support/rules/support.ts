@@ -9,12 +9,13 @@
  */
 import {
   ASSISTANT_STYLE_MAX, SUPPORT_MESSAGE_MAX, WIDGET_HOURS_CHARS, cleanAppScreens, cleanContextFields, cleanTerms, cleanOrigins, cleanQuestions, isWidgetAssistant, isWidgetColor, isWidgetIdentity,
-  type ConversationFile,
+  visitorLabel, type Conversation, type ConversationFile, type RuleMoment,
 } from '@kolibri/shared';
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
 import { hasFeature } from '../../../kernel/platform/features.ts';
 import { badRequest, forbidden } from '../../../kernel/platform/http.ts';
 import { token } from '../../../kernel/platform/ids.ts';
+import { happened, onRecall, raise, type Moment } from '../../../kernel/write-path/moments.ts';
 import {
   canSeeProject, isWorkspaceAdmin, parseIds, writeEntity, type EntityRule, type WriteOpts,
 } from '../../../kernel/write-path/repo.ts';
@@ -158,6 +159,39 @@ function ownFiles(workspaceId: string, value: unknown): ConversationFile[] {
     }));
 }
 
+/**
+ * A chat opened, given to somebody, or over — for the rules that wait for it.
+ *
+ * Opened is its first line and not its row: every visitor who opens a widget
+ * makes a row before saying a word, and the team is not shown those either.
+ */
+function raiseMoment(moment: RuleMoment, conversation: Row, details: string | null, opts: WriteOpts): void {
+  if (happened(opts)) raise(moment, momentOf(conversation, details, opts));
+}
+
+function momentOf(conversation: Row, details: string | null, { cause, actorId }: Pick<WriteOpts, 'cause' | 'actorId'>): Moment {
+  const byVisitor = cause?.door === 'visitor';
+  const name = visitorLabel(conversation as Conversation);
+  return {
+    workspaceId: String(conversation.workspace_id), projectId: String(conversation.project_id),
+    // The widget writes under its maker's name, who has done nothing.
+    actorId: byVisitor ? '' : actorId, actorName: byVisitor ? name : undefined, cause,
+    title: name, url: `/support/${conversation.id}`, details, subject: conversation,
+  };
+}
+
+/** For a rule that could not take them all at once. One that is over by then was not opened as far as anybody waiting is concerned. */
+export const installSupportRecall = (): void => onRecall('support_opened', (id) => {
+  const conversation = get<Row>(`SELECT * FROM conversations WHERE id = ? AND status <> 'resolved' AND deleted_at IS NULL`, id);
+  return conversation ? momentOf(conversation, firstLine(id), { actorId: '', cause: { door: 'visitor' } }) : null;
+});
+
+/** What the visitor first wrote: the most a chat has by way of a summary. */
+const firstLine = (conversationId: unknown): string | null => (get<Row>(
+  `SELECT body FROM conversation_messages WHERE conversation_id = ? AND author = 'visitor' AND deleted_at IS NULL AND body <> ''
+    ORDER BY created_at, rowid LIMIT 1`, conversationId,
+)?.body as string | undefined) ?? null;
+
 export const supportRules = {
   entities: ['widget', 'conversation', 'conversationMessage'] as const,
 
@@ -236,6 +270,11 @@ export const supportRules = {
       }
       return;
     }
+    if (entity === 'conversation' && before && !row.deleted_at) {
+      if (row.assignee_id && row.assignee_id !== before.assignee_id) raiseMoment('support_assigned', row, firstLine(row.id), opts);
+      // An empty one that is closed was never a chat; see `raiseMoment`.
+      if (row.status === 'resolved' && before.status !== 'resolved' && row.last_message_at) raiseMoment('support_resolved', row, firstLine(row.id), opts);
+    }
     if (entity !== 'conversationMessage' || before || row.deleted_at) return;
     // The conversation carries its latest message so the inbox can sort and
     // badge without reading every thread. Anybody writing into a resolved
@@ -254,6 +293,7 @@ export const supportRules = {
       if (!conversation.handover_at) patch.handover_at = at;
       if (conversation.handover_by !== 'member') patch.handover_by = 'member';
     }
-    writeEntity('conversation', String(conversation.id), patch, { ...opts, system: true });
+    const { row: now } = writeEntity('conversation', String(conversation.id), patch, { ...opts, system: true });
+    if (row.author === 'visitor' && !conversation.last_message_at) raiseMoment('support_opened', now, String(row.body ?? ''), opts);
   },
 } satisfies EntityRule;

@@ -147,8 +147,12 @@ members by the write path, so the picker never offers a name the server would ta
   already had the role, and not for an incident that is already over.
 - **A P1 or a major incident** tells every member of the workspace once (`incident_major`) —
   opened as one or escalated to one while active. `announced_at` is what keeps the next edit from
-  ringing again. It is in the *instant* set rather than the email one: an outage announced in
+  ringing again. Whoever the same write put on it hears only that. It is in the *instant* set rather than the email one: an outage announced in
   tomorrow morning's digest is announced after it is over.
+
+- **The end of it** tells everybody who was sent either of those, and whoever opened it
+  (`incident_over`) — with what was done, when that is written down. Each time it is resolved: one that
+  came back and is resolved again is over again. From resolved to closed tells nobody.
 
 The rest of `notifications.md` argues against telling a whole workspace anything; a critical outage is
 the exception for the reason a ballot is — rare, about everybody's day, and staying quiet has a cost:
@@ -194,8 +198,9 @@ subject or the chat — and people and applications by the words an assistant wa
 
 ## What it is not
 
-- **Not monitoring.** Nothing opens an incident on its own: no alert integration, no pager. An
-  incoming webhook or an assistant can open one; a monitor cannot yet.
+- **Not monitoring.** Nothing opens an incident on its own, and there is no pager. A monitor's alert can
+  open a task, through a rule on an [incoming webhook](api.md#integrations); making an incident of it is
+  a person's decision, or an assistant's.
 - **Not an on-call rota.** Who is on call is not here; who is *on this incident* is.
 - **Not a status page.** Updates are for the workspace. Nothing is published to customers.
 - **Not problem management.** A recurring cause is a follow-up task linked from several incidents,

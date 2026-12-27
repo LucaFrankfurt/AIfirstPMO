@@ -10,14 +10,14 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { duration } from '@kolibri/shared';
-import { dismissRejected, pull, subscribeSync, type RejectedChange, type SyncStatus } from '../sync/sync';
-import { byId } from '../sync/store';
+import { dismissRejected, pull, subscribeSync, type SyncStatus } from '../sync/sync';
 import { clockOffset, NOTICEABLE } from '../sync/clock';
 import { currentLocale, useT, type TranslationKey } from '../i18n/i18n';
 import { chipDot } from './ui/chip';
 import { Button } from './ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
 import { useMinute } from './minute';
+import { refusedLines } from './refused';
 import { Icon } from './ui/icon';
 import { cn } from './cn';
 
@@ -95,10 +95,10 @@ export function SyncPill() {
       <PopoverTrigger asChild>{pill}</PopoverTrigger>
       <PopoverContent align="end" className="w-80 max-w-[90vw] p-3 text-body">
         <ul className="m-0 flex max-h-64 list-none flex-col gap-2 overflow-auto p-0">
-          {refused.map((change) => (
-            <li key={change.id} className="min-w-0">
-              <div className="truncate">{preview(change)}</div>
-              <div className="text-soft">{change.reason}</div>
+          {refusedLines(refused, t).map((line) => (
+            <li key={line.id} className="min-w-0">
+              <div className={line.whole ? 'break-words' : 'truncate'}>{line.what}</div>
+              <div className="text-soft">{line.reason}</div>
             </li>
           ))}
         </ul>
@@ -112,18 +112,6 @@ export function SyncPill() {
     </Popover>
   );
 }
-
-/**
- * What a refused change was about: the words it carried, or — for a change
- * that carried none, such as taking a product off the roadmap — the name of
- * the row it was made to. Without that the line read "product" and nothing
- * else, which is a refusal nobody can act on.
- */
-const preview = (change: RejectedChange): string => {
-  const row = byId(change.entity, change.entityId) as Record<string, unknown> | undefined;
-  const text = change.patch.title ?? change.patch.name ?? change.patch.content ?? change.patch.body ?? row?.title ?? row?.name;
-  return `${change.entity}${typeof text === 'string' && text ? ` · ${text}` : ''}`;
-};
 
 /* ----------------------------------------------------------------- themes */
 

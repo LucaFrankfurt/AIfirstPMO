@@ -1,4 +1,4 @@
-import { CLOCK_HEADER, type ImportResult, type SessionInfo, type TaskReview } from '@kolibri/shared';
+import { CLOCK_HEADER, type ImportResult, type SessionInfo, type Task, type TaskReview } from '@kolibri/shared';
 import { currentLocale, translate, type Locale, type TranslationKey } from '../i18n/i18n';
 import { observeServerTime } from './clock';
 import { authHeaders, clientHeaders, serverUrl, useSessionToken } from './server';
@@ -40,6 +40,22 @@ const BY_STATUS: Partial<Record<number, TranslationKey>> = {
 const BY_CODE: Partial<Record<string, TranslationKey>> = {
   totp_required: 'error.totpRequired',
   roadmap_hide_forbidden: 'error.roadmapHideForbidden',
+  column_roles_forbidden: 'error.columnRolesForbidden',
+  project_lead_forbidden: 'error.projectLeadForbidden',
+  project_last_person: 'error.projectLastPerson',
+  project_lead_stays: 'error.projectLeadStays',
+  reviewer_outside: 'error.reviewerOutside',
+  column_needs: 'error.columnNeeds',
+  column_needs_forbidden: 'error.columnNeedsForbidden',
+  filed_at_start: 'error.filedAtStart',
+  address_refused: 'error.addressRefused',
+  answered_meanwhile: 'error.answeredMeanwhile',
+  press_off: 'error.pressOff',
+  press_changed: 'error.pressChanged',
+  press_refused: 'error.pressRefused',
+  press_unfit: 'error.pressUnfit',
+  out_of_reach: 'error.outOfReach',
+  project_closed: 'error.projectClosed',
 };
 
 /** What a failed request says in the reader's language; the server writes English, so an English reader gets its words. */
@@ -60,10 +76,11 @@ export function errorText(locale: Locale, status: number, code: string, detail: 
  * Not `errorText`, which turns every other 403 into "you are not allowed to do
  * that": a refused change is listed with its content until somebody dismisses
  * it, and there the server's specific sentence, even in English, says more
- * than a translated generic one.
+ * than a translated generic one. "Not found" is none: the change was written
+ * to something that was there.
  */
 export function refusalText(locale: Locale, refusal: { reason: string; code?: string }): string {
-  const key = refusal.code ? BY_CODE[refusal.code] : undefined;
+  const key = refusal.code ? BY_CODE[refusal.code === 'not_found' ? 'out_of_reach' : refusal.code] : undefined;
   return key ? translate(locale, key) : refusal.reason;
 }
 
@@ -148,10 +165,11 @@ export const api = {
   get: <T>(path: string, init?: RequestInit) => request<T>(path, init),
   post: <T>(path: string, body?: unknown, init?: RequestInit) => request<T>(path, { ...json(body ?? {}), ...init }),
   patch: <T>(path: string, body: unknown) => request<T>(path, { method: 'PATCH', body: JSON.stringify(body) }),
+  put: <T>(path: string, body: unknown) => request<T>(path, { method: 'PUT', body: JSON.stringify(body) }),
   delete: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
 
   config: () => request<{
-    allowSignup: boolean; hasUsers: boolean; maxUploadBytes: number; version: string;
+    allowSignup: boolean; hasUsers: boolean; maxUploadBytes: number; version: string; mailEnabled: boolean;
     sso: { label: string; only: boolean } | null;
     /** Null when no model is configured on this server. */
     ai: { provider: string } | null;
@@ -254,7 +272,8 @@ export const api = {
   createInvite: (workspaceId: string, role: string) => request<{ code: string; url: string }>(`/api/workspaces/${workspaceId}/invites`, json({ role })),
   acceptInvite: (code: string) => request<{ workspaceId: string; session: SessionInfo }>(`/api/invites/${code}/accept`, json({})),
   automationRuns: (id: string) => request<any[]>(`/api/automations/${id}/runs`),
-  applyTemplate: (id: string, body: { project_id?: string; assignees?: string[] }) =>
+  /** What the template does not have to fill in goes along: see `fromTemplate`. */
+  applyTemplate: (id: string, body: Partial<Task>) =>
     request<any>(`/api/templates/${id}/apply`, json(body)),
   pageVersions: (pageId: string) => request<any[]>(`/api/pages/${pageId}/versions`),
   pageVersion: (pageId: string, versionId: string) => request<any>(`/api/pages/${pageId}/versions/${versionId}`),

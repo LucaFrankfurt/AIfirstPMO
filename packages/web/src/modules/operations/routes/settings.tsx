@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Header, THEME_KEY, useTheme } from '../../../kernel/design-system/chrome';
 import { Avatar } from '../../../kernel/design-system/ui/avatar';
 import { Empty } from '../../../kernel/design-system/ui/empty';
@@ -8,11 +8,14 @@ import { Sheet, useConfirm } from '../../../kernel/design-system/ui/sheet';
 import { failure, useAction, useToast } from '../../../kernel/design-system/ui/toast';
 import { GuideHint } from '../../guide/hint';
 import { api } from '../../../kernel/sync/api';
+import { addressOf, publicOrigin } from '../../../kernel/sync/server';
 import { relativeTime } from '../../../kernel/design-system/format';
 import { useFeature, useRunsWorkspace, useSeesMoney, useSession } from '../../../kernel/identity/session';
 import { AutomationSettings } from '../../automation/settings';
+import { RuleMessages } from '../../automation/rule-messages';
 import { Trash } from '../../trash/trash';
-import { AuditLog, Webhooks } from '../admin';
+import { AuditLog } from '../admin';
+import { Webhooks } from '../../../adapters/webhooks/hooks';
 import { tokenScope } from '../tokens';
 import { Backups, PersonalExport, WorkspaceTransfer } from '../../../adapters/transfer/data';
 import { Sessions, TwoFactor } from '../../../kernel/identity/security';
@@ -29,6 +32,7 @@ import { RateSettings } from '../../time/rates';
 import { PageStatusSettings } from '../../pages/status';
 import { PageTypeSettings } from '../../pages/organise';
 import { WorkspaceLabelSettings } from '../../pages/labels';
+import { MergeLabels } from '../../planning/merge-labels';
 import { MailboxSettings } from '../../mail/settings';
 import { WidgetSettings } from '../../support/settings';
 import { WorkspaceAiUsage } from '../../ai-review/usage';
@@ -108,11 +112,28 @@ export function Settings() {
         {tab === 'rates' && seesMoney && time && <RateSettings />}
         {tab === 'mailboxes' && mail && <MailboxSettings />}
         {tab === 'widgets' && support && runs && <WidgetSettings />}
-        {tab === 'automation' && <AutomationSettings />}
+        {tab === 'automation' && <Automation />}
         {tab === 'api' && <ApiSettings />}
-        {tab === 'data' && <DataSettings />}
+        {tab === 'data' && <DataSettings onRules={() => setTab('automation')} />}
         {tab === 'instance' && instanceAdmin && <InstanceSettings />}
       </div>
+    </>
+  );
+}
+
+/**
+ * Rules, buttons and templates, and below them the connections a rule is set
+ * off by or sends out on. Composed here because the rules lean on no adapter.
+ */
+function Automation() {
+  const webhooks = useRef<HTMLElement>(null);
+  // `#webhooks`: the builder links here from a list of connections with nothing in it.
+  useEffect(() => { if (window.location.hash === '#webhooks') webhooks.current?.scrollIntoView(); }, []);
+  return (
+    <>
+      <AutomationSettings />
+      <div className="my-2 h-px bg-line" style={{ margin: '22px 0' }} />
+      <section id="webhooks" ref={webhooks}><Webhooks /></section>
     </>
   );
 }
@@ -410,6 +431,7 @@ function Notifications() {
       <PushToggle />
 
       <TelegramConnection />
+      <RuleMessages />
 
       <Suppressions />
 
@@ -793,7 +815,7 @@ function WorkspaceSettings() {
 
       <PageStatusSettings />
       <PageTypeSettings />
-      <WorkspaceLabelSettings />
+      <WorkspaceLabelSettings><MergeLabels /></WorkspaceLabelSettings>
     </>
   );
 }
@@ -879,7 +901,7 @@ function Members() {
             onClick={() => void action.run(async () => {
               const invite = await api.createInvite(workspaceId, 'member');
               load();
-              await navigator.clipboard?.writeText(`${location.origin}/invite/${invite.code}`);
+              await navigator.clipboard?.writeText(addressOf(`/invite/${invite.code}`));
               toast(t('members.inviteCopied'));
             })}
           >
@@ -887,11 +909,11 @@ function Members() {
           </Button>
           {invites.map((invite) => (
             <div className="flex items-center gap-2" key={invite.id} style={{ padding: '6px 0', borderTop: '1px solid var(--line)' }}>
-              <code className="mono font-mono text-label flex-1 min-w-0 truncate">{location.origin}/invite/{invite.code}</code>
+              <code className="mono font-mono text-label flex-1 min-w-0 truncate">{addressOf(`/invite/${invite.code}`)}</code>
               <Chip>{t(roleKey(invite.role))}</Chip>
               <Button variant="ghost" size="iconSm" title={t('action.copyLink')}
                 onClick={() => {
-                  void navigator.clipboard?.writeText(`${location.origin}/invite/${invite.code}`);
+                  void navigator.clipboard?.writeText(addressOf(`/invite/${invite.code}`));
                   toast(t('members.copied'));
                 }}
               >
@@ -1023,7 +1045,7 @@ function ApiSettings() {
    * this server, and a client that speaks HTTP can simply call it.
    */
   const token = created ?? 'kol_your_token_here';
-  const snippet = `claude mcp add --transport http kolibri ${location.origin}/mcp \\
+  const snippet = `claude mcp add --transport http kolibri ${addressOf('/mcp')} \\
   --header "Authorization: Bearer ${token}"`;
 
   return (
@@ -1106,7 +1128,7 @@ function ApiSettings() {
           it signs in instead. Nothing to configure here — the address is the
           whole of it. */}
       <p className="text-muted text-label mt-3">
-        {t('api.onTheWeb', { url: location.origin })}
+        {t('api.onTheWeb', { url: publicOrigin() })}
       </p>
 
       <CalendarFeed />
@@ -1131,8 +1153,9 @@ function ApiSettings() {
 
 /* ------------------------------------------------------------------ data */
 
-function DataSettings() {
+function DataSettings({ onRules }: { onRules: () => void }) {
   const t = useT();
+  const runs = useRunsWorkspace();
   const { signOut } = useSession();
   const toast = useToast();
   const [estimate, setEstimate] = useState<{ usage?: number; quota?: number } | null>(null);
@@ -1152,11 +1175,17 @@ function DataSettings() {
 
       <div className="my-2 h-px bg-line" style={{ margin: '22px 0' }} />
 
-      <AuditLog />
+      {/* An administrator's to read; everybody else got an error where the list should be. */}
+      {runs && <AuditLog />}
+      {runs && <div className="my-2 h-px bg-line" style={{ margin: '22px 0' }} />}
 
-      <div className="my-2 h-px bg-line" style={{ margin: '22px 0' }} />
-
-      <Webhooks />
+      {/* Where they stood until the rules that use them had a screen: somebody
+          following an old link or an old habit is told where they are now. */}
+      <p id="webhooks" className="m-0 text-body text-muted">
+        <Link className="text-accent underline underline-offset-2" to="/settings?tab=automation#webhooks" onClick={onRules}>
+          {t('hooks.moved', { place: t('settings.tabAutomation') })}
+        </Link>
+      </p>
 
       <div className="my-2 h-px bg-line" style={{ margin: '22px 0' }} />
 

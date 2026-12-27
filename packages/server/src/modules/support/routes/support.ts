@@ -10,10 +10,10 @@ import { currentSeq, get, run, type Row } from '../../../kernel/platform/db/inde
 import { publish } from '../../../kernel/platform/bus.ts';
 import { HttpError, forbidden, notFound, readJson, type Ctx, type Router } from '../../../kernel/platform/http.ts';
 import { token } from '../../../kernel/platform/ids.ts';
-import { hasRole, requireAuth, requireWorkspace } from '../../../kernel/identity/auth.ts';
+import { doorOf, hasRole, requireAuth, requireWorkspace } from '../../../kernel/identity/auth.ts';
 import { serverClock } from '../../../kernel/write-path/bootstrap.ts';
 import { isLocale, localeOf } from '../../../kernel/i18n/i18n.ts';
-import { canSeeProject, serialize } from '../../../kernel/write-path/repo.ts';
+import { canSeeProject, serialize, writtenTask } from '../../../kernel/write-path/repo.ts';
 import { env } from '../../../kernel/platform/env.ts';
 import { byValue, enforce } from '../../../kernel/identity/ratelimit.ts';
 import { AiError } from '../../ai-review/model.ts';
@@ -124,9 +124,9 @@ export function registerSupportRoutes(router: Router): void {
     // The language the member is looking at, which is not always the one their
     // account has stored: a browser in German on an account never told is.
     const locale = isLocale(body.locale) ? body.locale : localeOf(auth.userId);
-    const opts = { workspaceId: String(conversation.workspace_id), actorId: auth.userId, hlc: serverClock.now() };
+    const opts = { workspaceId: String(conversation.workspace_id), actorId: auth.userId, hlc: serverClock.now(), ...doorOf(auth) };
     const made = conversationAsTask(conversation, opts, locale, body.title);
-    return { task: serialize('task', made.task), conversation: serialize('conversation', made.conversation) };
+    return { task: writtenTask(made.task, auth.userId), conversation: serialize('conversation', made.conversation) };
   });
 
   /**

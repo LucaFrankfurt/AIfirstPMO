@@ -33,7 +33,7 @@ export const configTools: ToolDef[] = [
      */
     name: 'list_states',
     title: 'List workflow states',
-    description: "A project's workflow states in board order, with the group each belongs to and how many open tasks sit in it. Read this before setting a state: names are per project, and create_task silently falls back to the default column on a name it does not recognise (update_task refuses instead).",
+    description: "A project's workflow states in board order, with the group each belongs to and how many open tasks sit in it. Read this before setting a state: names are per project, and create_task silently falls back to the default column on a name it does not recognise (update_task refuses instead). Where a column has `needs`, a task has to have those first: with `needs_mode` `refuse` it is not let in without them, so set them in the same call.",
     readOnly: true,
     schema: {
       type: 'object',
@@ -59,6 +59,9 @@ export const configTools: ToolDef[] = [
       return rows.map((state) => ({
         ...stateView(state),
         is_default: state.id === lands,
+        // Said only where the project has said it: without one, work moved in
+        // lands in the column that matches the one it left.
+        ...(state.id === project.arrival_state_id ? { takes_arrivals: true } : {}),
         tasks: Number(get<Row>(
           `SELECT count(*) c FROM tasks WHERE state_id = ? AND deleted_at IS NULL AND archived = 0`,
           state.id,

@@ -265,7 +265,7 @@ describe('the command palette', () => {
   it('is a modal dialog that hands focus back', () => {
     assert.match(palette, /<DialogPrimitive\.Content\b/, 'not a Radix dialog: no focus trap, the page behind stays reachable');
     assert.doesNotMatch(palette, /createPortal|addEventListener\('keydown'/, 'a hand-rolled overlay is back');
-    assert.match(palette, /onCloseAutoFocus=\{[^]*?opener\.focus\(\)/, 'nothing returns focus to what opened it');
+    assert.match(palette, /onCloseAutoFocus=\{[^]*?goBackTo\(opener\)/, 'nothing returns focus to what opened it');
   });
 
   it('is a labelled combobox over a listbox', () => {
@@ -465,10 +465,18 @@ describe('deleting a label, a cycle or a module', () => {
   });
 
   it('asks first', () => {
-    const blind = calls.filter((call) => !/await confirm\(/.test(call.line)).map((call) => call.where);
+    // `ask` is the same question where rules name the thing: it lists them too (`useConfirmUsed`).
+    const blind = calls.filter((call) => !/await (confirm|(\w+\.)?ask)\(/.test(call.line)).map((call) => call.where);
     assert.deepEqual(blind, [], `deleted without a confirmation: ${blind.join(', ')}`);
   });
 });
+
+/** A row that is drawn from a list of its cells holds what that list says, which stands further up in the same file. */
+function withCells(file: string, body: string): string {
+  const list = /\{(\w+)\.map\(/.exec(body)?.[1];
+  const from = list ? file.search(new RegExp(`\\bconst ${list}\\b`)) : -1;
+  return from < 0 ? body : body + file.slice(from, file.indexOf('\n  ];', from));
+}
 
 // A clickable row/card must also open from the keyboard (UX-02).
 describe('every row or card that opens on a click', () => {
@@ -482,7 +490,7 @@ describe('every row or card that opens on a click', () => {
       return [{
         where: `${path.slice(SRC.length + 1)}:${text.slice(0, match.index).split('\n').length}`,
         tag,
-        body: close < 0 ? '' : text.slice(match.index! + tag.length, close),
+        body: close < 0 ? '' : withCells(text, text.slice(match.index! + tag.length, close)),
       }];
     }));
 
@@ -674,10 +682,25 @@ describe('a confirmation', () => {
 // UX-04: a bulk delete or archive had no way back short of the trash, and the trash was three taps deep.
 describe('a bulk delete or archive', () => {
   it('can be undone from its toast', () => {
+    // Archiving kept an undo of its own here while every other bulk change had
+    // none. They all go through one function now, which is what is checked:
+    // that it offers the undo, and that nothing on the bar writes around it.
+    // The toast is in `useChangeTasks` since a column can keep some of them
+    // out, which the same line has to say. What the undo puts back is
+    // `updateTasks` in relocate.test.ts.
     const tasks = readFileSync(join(SRC, 'modules/work/selection-bar.tsx'), 'utf8');
-    const archive = tasks.slice(tasks.indexOf("id: 'archive'"), tasks.indexOf("id: 'unarchive'"));
-    assert.match(archive, /label: t\('action\.undo'\)[^]*archived: 0/, 'archiving tasks offers no undo');
-    assert.match(tasks.slice(tasks.indexOf("id: 'delete'")), /label: t\('action\.undo'\)[^]*restore\('task'/, 'deleting tasks offers no undo');
+    const apply = tasks.slice(tasks.indexOf('const applyToAll'), tasks.indexOf('selection.clear();'));
+    assert.match(apply, /\bchange\(selected, patch,/, 'a bulk change writes around the one that offers the undo');
+    assert.match(
+      readFileSync(join(SRC, 'modules/work/use-gate.ts'), 'utf8'),
+      /= updateTasks\(asked\.go, patch\)[^]*label: t\('action\.undo'\), run: undo/, 'a bulk change offers no undo',
+    );
+    assert.match(tasks, /applyToAll\(\{ archived: 1 \}/, 'archiving tasks bypasses the undo');
+    assert.doesNotMatch(tasks, /\bupdate\(/, 'a bulk change is written without an undo');
+    // One task and a selection are deleted by the same function, which counts what goes along. What its undo
+    // brings back is in deletion.test.ts.
+    assert.match(tasks.slice(tasks.indexOf("id: 'delete'")), /removal\.ask\(selected\)/, 'deleting tasks goes around the one that offers the undo');
+    assert.match(functionBody('modules/work/task-parts.tsx', 'useDeleteTask'), /label: t\('action\.undo'\), run: removeTasks\([^]*\)\.undo/, 'deleting tasks offers no undo');
 
     const pages = readFileSync(join(SRC, 'modules/pages/page-bulk.tsx'), 'utf8');
     assert.doesNotMatch(pages, /applyTo\([^)]*\{ archived: 1 \}\)/, 'archiving pages bypasses the undo');

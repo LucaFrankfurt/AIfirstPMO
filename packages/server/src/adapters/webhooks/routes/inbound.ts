@@ -1,133 +1,92 @@
 /**
  * The way in.
  *
- * A commit message that says `fixes WEB-12` should reach WEB-12. That is the
- * one incoming integration worth having, and it is the opposite direction from
- * the webhooks that already exist — so it shares their row (`direction = 'in'`)
- * and their screen, because both are "this workspace talks to that service".
+ * A commit message that says `fixes WEB-12` should reach WEB-12 — see
+ * `arrivals.ts` for what becomes of one. It is the opposite direction from the
+ * outgoing webhooks, so it shares their row (`direction = 'in'`) and their
+ * screen, because both are "this workspace talks to that service".
  *
  * The URL is the authorisation: the row's secret is the path. Nothing here
  * reads a signature, because GitHub and GitLab sign differently and a shared
  * secret in an unguessable URL is the same strength as a shared secret in a
  * header — as long as the URL is only ever given to the service that needs it.
- *
- * What arrives is somebody else's JSON, so nothing is trusted: only commit
- * messages are read, only task identifiers are taken out of them, and the most
- * that can happen is a comment and a move to a Done column.
  */
-import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
-import { serverClock } from '../../../kernel/write-path/bootstrap.ts';
-import { requireWorkspace } from '../../../kernel/identity/auth.ts';
+import { get, run, type Row } from '../../../kernel/platform/db/index.ts';
+import { requireAuth, requireWorkspace, requireWrite } from '../../../kernel/identity/auth.ts';
 import { env } from '../../../kernel/platform/env.ts';
-import { badRequest, HttpError, notFound, readJson, type Ctx, type Router } from '../../../kernel/platform/http.ts';
-import { uid } from '../../../kernel/platform/ids.ts';
-import { byAddress, enforce, LIMITS } from '../../../kernel/identity/ratelimit.ts';
-import { writeEntity } from '../../../kernel/write-path/repo.ts';
+import { badRequest, HttpError, notFound, readBody, readJson, type Ctx, type Router } from '../../../kernel/platform/http.ts';
+import { byAddress, byValue, enforce, LIMITS } from '../../../kernel/identity/ratelimit.ts';
+import { token } from '../../../kernel/platform/ids.ts';
+import { canSeeProject } from '../../../kernel/write-path/repo.ts';
+import { deliveryKey, receive } from '../arrivals.ts';
+import { callsOf, kindOf, lastSample } from '../inbox.ts';
+import { clearKey, setKey } from '../key.ts';
 import { deliveriesOf, replayDelivery, testHook } from '../webhooks.ts';
 
-/** `WEB-12`, `fixes WEB-12`, `Closes web-12.` — anything that names a task. */
-const REFERENCE = /\b([A-Za-z][A-Za-z0-9]{0,9})-(\d{1,7})\b/g;
-/** The words that mean "and it is done", in the two languages this speaks. */
-const CLOSING = /\b(fix|fixes|fixed|close|closes|closed|resolve|resolves|resolved|erledigt|schließt|schliesst|behebt)\b/i;
-
-interface Commit {
-  message: string;
-  url?: string;
-  author?: string;
-}
+const MAX_BODY = 2 * 1024 * 1024;
 
 /**
- * The commits in a push, from GitHub, GitLab or anybody willing to send the
- * same three fields. Deliberately shallow: this reads what it recognises and
- * ignores the rest of somebody else's payload.
+ * The payload, in either of the two shapes GitHub offers.
+ *
+ * Its settings page has a "Content type" with the form first in the list, and
+ * the form carries the same JSON in a field called `payload`. `readJson`
+ * refuses a form because a browser can be made to send one across sites with
+ * somebody's cookie on it; no cookie is read here, only the token in the path.
  */
-function commitsIn(body: any): Commit[] {
-  const raw = Array.isArray(body?.commits) ? body.commits : [];
-  return raw
-    .map((commit: any) => ({
-      message: String(commit?.message ?? commit?.title ?? ''),
-      url: typeof commit?.url === 'string' ? commit.url : undefined,
-      author: String(commit?.author?.name ?? commit?.author?.username ?? commit?.author_name ?? '') || undefined,
-    }))
-    .filter((commit: Commit) => commit.message.trim());
+async function readArrival(ctx: Ctx): Promise<{ raw: Buffer; body: unknown }> {
+  const type = String(ctx.req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+  if (type === 'text/plain' || type === 'multipart/form-data') {
+    throw new HttpError(415, 'Send this as application/json', 'unsupported_media_type');
+  }
+  const raw = await readBody(ctx.req, MAX_BODY);
+  const text = raw.toString('utf8');
+  const json = type === 'application/x-www-form-urlencoded' ? new URLSearchParams(text).get('payload') : text;
+  // A form that is only a form: its fields are what it says.
+  if (!json) return { raw, body: Object.fromEntries(type === 'application/x-www-form-urlencoded' ? new URLSearchParams(text) : []) };
+  try {
+    return { raw, body: JSON.parse(json) };
+  } catch {
+    throw badRequest('Invalid JSON body');
+  }
 }
 
 export function registerInboundRoutes(router: Router): void {
   router.post('/api/hooks/:token', async (ctx: Ctx) => {
-    // The token is unguessable, but "unguessable" is not "un-hammerable".
-    enforce(ctx, byAddress(ctx, LIMITS.invite, 'inbound'));
-
-    const hook = get<Row>(
+    const at = () => get<Row>(
       `SELECT * FROM webhooks WHERE secret = ? AND direction = 'in' AND enabled = 1 AND deleted_at IS NULL`,
       ctx.params.token,
     );
-    if (!hook) throw notFound('No such hook');
-
-    const body = await readJson<any>(ctx, 2 * 1024 * 1024);
-    const commits = commitsIn(body);
-    if (!commits.length) {
-      // A ping, a branch deletion, an event this does not read: accepted and
-      // ignored, because answering an error trains people to turn the hook off.
-      return { ok: true, linked: 0, closed: 0, ignored: true };
+    const hook = at();
+    // Two allowances, because there are two callers. Whoever brings a token
+    // nobody issued is guessing, and pays the strict one per address. A service
+    // with the right one is only being paced, per hook: it used to share the
+    // guesser's, so one busy build server shut out every hook behind its address.
+    if (!hook) {
+      enforce(ctx, byAddress(ctx, LIMITS.invite, 'inbound'));
+      throw notFound('No such hook');
     }
+    enforce(ctx, [byValue(LIMITS.hook, 'hook', String(hook.id))]);
 
-    const opts = () => ({
-      workspaceId: String(hook.workspace_id),
-      actorId: String(hook.created_by ?? ''),
-      hlc: serverClock.now(),
-      system: true as const,
+    const { raw, body } = await readArrival(ctx);
+    // Asked again, because a body can take its time: a call that was begun before
+    // the address was renewed, or switched off, is one to the old address.
+    const still = at();
+    if (!still) throw notFound('No such hook');
+    const { outcome, linked, closed, held, rules } = receive(still, body, deliveryKey(ctx.req.headers, raw), Date.now(), {
+      chain: String(ctx.req.headers['x-kolibri-chain'] ?? '').trim() || null,
+      event: kindOf(ctx.req.headers, body),
     });
-
-    // Only tasks this hook is allowed to touch: its project, or the workspace.
-    const tasks = all<Row>(
-      hook.project_id
-        ? `SELECT id, identifier, project_id, state_id FROM tasks WHERE project_id = ? AND deleted_at IS NULL`
-        : `SELECT id, identifier, project_id, state_id FROM tasks WHERE workspace_id = ? AND deleted_at IS NULL`,
-      hook.project_id ?? hook.workspace_id,
-    );
-    const byIdentifier = new Map(tasks.map((task) => [String(task.identifier).toUpperCase(), task]));
-
-    let linked = 0;
-    let closed = 0;
-    const seen = new Set<string>();
-
-    for (const commit of commits) {
-      const first = commit.message.split('\n')[0];
-      for (const match of commit.message.matchAll(REFERENCE)) {
-        const identifier = `${match[1].toUpperCase()}-${match[2]}`;
-        const task = byIdentifier.get(identifier);
-        if (!task) continue;
-
-        // One comment per task per push, however many commits mention it.
-        const key = `${task.id}:${commit.url ?? first}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-
-        writeEntity('comment', uid(), {
-          workspace_id: hook.workspace_id,
-          task_id: task.id,
-          author_id: hook.created_by ?? null,
-          body: [
-            `**${commit.author ? `${commit.author} ` : ''}committed**: ${first}`,
-            commit.url ? `\n\n${commit.url}` : '',
-          ].join(''),
-        }, opts());
-        linked++;
-
-        // "fixes WEB-12" moves it; a bare mention only links.
-        const before = commit.message.slice(0, match.index ?? 0);
-        if (!CLOSING.test(before.slice(-30))) continue;
-        const done = get<Row>(
-          `SELECT id FROM states WHERE project_id = ? AND group_key = 'completed' AND deleted_at IS NULL ORDER BY sort_order LIMIT 1`,
-          task.project_id,
-        );
-        if (!done || done.id === task.state_id) continue;
-        writeEntity('task', String(task.id), { state_id: done.id }, opts());
-        closed++;
-      }
-    }
-
-    return { ok: true, linked, closed };
+    return {
+      ok: true,
+      linked,
+      closed,
+      ...(held ? { held } : {}),
+      ...(rules ? { rules } : {}),
+      // A ping, a branch deletion, an event nothing here waits for: accepted and
+      // ignored, because answering an error trains people to turn the hook off.
+      ...(outcome === 'no-commits' && !rules ? { ignored: true } : {}),
+      ...(outcome === 'repeat' ? { repeat: true } : {}),
+    };
   });
 
   /**
@@ -143,22 +102,58 @@ export function registerInboundRoutes(router: Router): void {
     const hook = get<Row>(`SELECT * FROM webhooks WHERE id = ? AND deleted_at IS NULL`, ctx.params.id);
     if (!hook) throw notFound('Hook not found');
     requireWorkspace(ctx, String(hook.workspace_id), 'admin');
-    return {
-      secret: String(hook.secret ?? ''),
-      url: hook.direction === 'in' ? `${env.publicUrl}/api/hooks/${hook.secret}` : null,
-    };
+    return secretOf(hook);
   });
+
+  /**
+   * A new address for an incoming hook, or a new signing secret for an outgoing
+   * one. The old one stops with this request: an address that got out is an
+   * address anybody can post to, and deleting the hook to be rid of it took its
+   * rules and its log along.
+   */
+  router.post('/api/webhooks/:id/renew', (ctx: Ctx) => {
+    requireWrite(ctx);
+    const { hook } = hookForAdmin(ctx);
+    const secret = token();
+    run(`UPDATE webhooks SET secret = ? WHERE id = ?`, secret, hook.id);
+    return secretOf({ ...hook, secret });
+  });
+
+  /** The receiver's own key: written here, sent with every call, and answered by nothing. See `key.ts`. */
+  router.put('/api/webhooks/:id/key', async (ctx: Ctx) => {
+    requireWrite(ctx);
+    const { hook } = hookForAdmin(ctx);
+    if (hook.direction === 'in') throw badRequest('An incoming hook calls nobody, so it needs no key');
+    const { header, value } = await readJson<{ header?: string; value?: string }>(ctx);
+    setKey(hook, header, value);
+    return { ok: true, auth_header: String(header).trim() };
+  });
+
+  router.delete('/api/webhooks/:id/key', (ctx: Ctx) => {
+    requireWrite(ctx);
+    clearKey(hookForAdmin(ctx).hook);
+    return { ok: true, auth_header: null };
+  });
+
+  /** What arrived here lately and what each rule made of it, newest first. */
+  router.get('/api/webhooks/:id/calls', (ctx: Ctx) => {
+    const { hook, readerId } = hookForReader(ctx);
+    return { calls: callsOf(String(hook.id), readerId) };
+  });
+
+  /** The last call as it came, for building a rule by pointing at its fields. */
+  router.get('/api/webhooks/:id/sample', (ctx: Ctx) => ({ sample: lastSample(String(hookForReader(ctx).hook.id)) }));
 
   /**
    * What this hook has called out, and what became of each one.
    *
    * Admin, like the secret, and for a milder version of the same reason: a
-   * delivery names tasks, and being able to read the log is being able to read
-   * them without being in the projects they came from.
+   * delivery names tasks. Which ones is left out for an admin who is not in the
+   * project a task came from.
    */
   router.get('/api/webhooks/:id/deliveries', (ctx: Ctx) => {
-    const hook = hookForAdmin(ctx);
-    return { deliveries: deliveriesOf(String(hook.id), Number(ctx.query.get('limit') ?? 20)) };
+    const { hook, readerId } = hookForAdmin(ctx);
+    return { deliveries: deliveriesOf(String(hook.id), readerId, Number(ctx.query.get('limit') ?? 20)) };
   });
 
   /**
@@ -170,13 +165,13 @@ export function registerInboundRoutes(router: Router): void {
    * has since become — so it is a redelivery and not a new claim about now.
    */
   router.post('/api/webhooks/:id/deliveries/:delivery/replay', (ctx: Ctx) => {
-    const hook = hookForAdmin(ctx);
+    const { hook, readerId } = hookForAdmin(ctx);
     const row = get<Row>(
       `SELECT id FROM webhook_deliveries WHERE id = ? AND webhook_id = ?`,
       ctx.params.delivery, hook.id,
     );
     if (!row) throw notFound('No such delivery');
-    return { delivery: replayDelivery(String(row.id)) };
+    return { delivery: replayDelivery(String(row.id), readerId) };
   });
 
   /**
@@ -189,7 +184,7 @@ export function registerInboundRoutes(router: Router): void {
    * and changing a task.
    */
   router.post('/api/webhooks/:id/test', async (ctx: Ctx) => {
-    const hook = hookForAdmin(ctx);
+    const { hook } = hookForAdmin(ctx);
     if (hook.direction === 'in') throw badRequest('An incoming hook is a URL to be posted to, not one to call');
     const result = await testHook(hook);
     if (!result.ok) throw new HttpError(400, result.detail, 'hook_test_failed');
@@ -197,10 +192,22 @@ export function registerInboundRoutes(router: Router): void {
   });
 }
 
-/** Both routes above answer to an admin of the hook's workspace, or to nobody. */
-function hookForAdmin(ctx: Ctx): Row {
+const secretOf = (hook: Row): { secret: string; url: string | null } => ({
+  secret: String(hook.secret ?? ''),
+  url: hook.direction === 'in' ? `${env.publicUrl}/api/hooks/${hook.secret}` : null,
+});
+
+/** And what arrived is read by an admin who is also in the project the hook belongs to: it is that project's news. */
+function hookForReader(ctx: Ctx): { hook: Row; readerId: string } {
+  const found = hookForAdmin(ctx);
+  if (found.hook.project_id && !canSeeProject(found.readerId, String(found.hook.project_id))) throw notFound('Hook not found');
+  return found;
+}
+
+/** The routes above answer to an admin of the hook's workspace, or to nobody. */
+function hookForAdmin(ctx: Ctx): { hook: Row; readerId: string } {
   const hook = get<Row>(`SELECT * FROM webhooks WHERE id = ? AND deleted_at IS NULL`, ctx.params.id);
   if (!hook) throw notFound('Hook not found');
   requireWorkspace(ctx, String(hook.workspace_id), 'admin');
-  return hook;
+  return { hook, readerId: requireAuth(ctx).userId };
 }

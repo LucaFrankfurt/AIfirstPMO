@@ -1,5 +1,6 @@
 import {
   ENTITIES,
+  ENTITY_NAMES,
   artboard,
   attachmentSubject,
   crdt,
@@ -9,16 +10,45 @@ import {
   htmlText,
   isCrossWorkspace,
   projectScope,
+  quoting,
   reconcileReactions,
   type AttachmentSubject,
   type CrdtState,
   type EntityName,
+  type StepShort,
 } from '@kolibri/shared';
-import { all, get, nextSeq, run, tx, type Row } from '../platform/db/index.ts';
+import { afterCommit, all, get, nextSeq, run, tx, type Row } from '../platform/db/index.ts';
 import { badRequest, notFound } from '../platform/http.ts';
 import { shareToken, token, uid } from '../platform/ids.ts';
 import { publish } from '../platform/bus.ts';
+import { shortenAddress, shortenAddressesIn } from './addresses.ts';
 
+
+/**
+ * The door a write came through.
+ *
+ * `actorId` says on whose authority; this says how. The two were one thing
+ * while everything came from a person at a screen. An assistant works under
+ * its owner's token, a commit closes a task as whoever set the hook up, and a
+ * rule changes one on behalf of whoever set it off — and "you did it yourself,
+ * so you are not told" was wrong in all three.
+ */
+export const DOORS = [
+  'person', 'button', 'assistant', 'api', 'rule', 'hook', 'form', 'visitor', 'recurrence', 'import', 'cascade',
+] as const;
+export type Door = (typeof DOORS)[number];
+
+export interface Cause {
+  door: Door;
+  /** The rule or the hook, where one of them is what did it; `SENT_BACK` where a person answered a review. */
+  ref?: string | null;
+  /** What to call it in the trail, kept because the row behind `ref` may go. */
+  name?: string | null;
+  /** The run of rules this write is part of. The engine's own; see `automation/engine.ts`. */
+  chain?: object;
+  /** Steps of a button that came to nothing where an app pressed it. For its log. */
+  short?: StepShort[];
+}
 
 export interface WriteOpts {
   workspaceId: string;
@@ -29,6 +59,8 @@ export interface WriteOpts {
   /** Client id that produced the change; echoed on the event stream. */
   origin?: string;
   op?: 'upsert' | 'delete';
+  /** When the deletion this one is a part of was made: what went together has one date, and is told by it when it comes back. */
+  goneAt?: number;
   silent?: boolean;
   /**
    * A system write that is still news: recorded in the trail and handed to the
@@ -44,7 +76,47 @@ export interface WriteOpts {
    * nobody did. The actor of such a write is `system`, and the trail says that.
    */
   announce?: boolean;
+  /**
+   * One part of something that is written in the same go and is itself the
+   * news: a sub-task out of a template's list. In the trail, to the rules and
+   * to a webhook it is a write like any other. Nobody's inbox hears of it.
+   */
+  part?: boolean;
+  /**
+   * Out of a device's queue: what it names may have gone out of its writer's
+   * reach since they wrote it, and they are not there to write it again. So it
+   * is written without that, where the rest of it stands by itself. See `leaveOut`.
+   */
+  queued?: boolean;
+  /**
+   * A task this write may point at although its writer cannot open it by now:
+   * the one they pressed a button on while they could, and this is the rest of
+   * that press. Whoever sets it has asked; see `standing` in `automation/save.ts`.
+   */
+  pressedOn?: string;
+  /** How the write came about, when it was not a person at a screen. Inherited — see `withCause`. */
+  cause?: Cause;
 }
+
+let ambient: Cause | undefined;
+
+/**
+ * Everything written inside `fn` came about this way.
+ *
+ * Ambient rather than passed, because the writes that forgot to pass it are
+ * exactly the ones it is for: a rule files a task, the template's sub-tasks
+ * and the relation back are three more calls, and the guard against a rule
+ * feeding itself missed all of them. Synchronous only — nothing in here may
+ * await, and nothing on the write path does.
+ */
+export function withCause<T>(cause: Cause, fn: () => T): T {
+  const outer = ambient;
+  ambient = cause;
+  try { return fn(); } finally { ambient = outer; }
+}
+
+/** What brought the current write about, for a listener deeper down. */
+export const currentCause = (): Cause | undefined => ambient;
 
 export interface WriteResult {
   row: Row;
@@ -53,7 +125,7 @@ export interface WriteResult {
   created: boolean;
 }
 
-const JSON_DEFAULTS: Record<string, string> = { assignees: '[]', labels: '[]', subscribers: '[]', reactions: '{}', filters: '{}', projects: '[]' };
+const JSON_DEFAULTS: Record<string, string> = { assignees: '[]', labels: '[]', subscribers: '[]', reactions: '{}', filters: '{}', projects: '[]', recipients: '[]', action_patch: '{}', needs: '[]', answers: '[]' };
 
 const isJsonField = (entity: EntityName, field: string): boolean =>
   ((ENTITIES[entity] as { json?: readonly string[] }).json ?? []).includes(field);
@@ -75,6 +147,7 @@ export function serialize(entity: EntityName, row: Row | undefined): Row | undef
       } catch {
         value = JSON.parse(JSON_DEFAULTS[field] ?? 'null');
       }
+      value = withoutMarks(entity, field, value);
     }
     out[field] = value ?? null;
   }
@@ -85,7 +158,18 @@ export function serialize(entity: EntityName, row: Row | undefined): Row | undef
   return out;
 }
 
-/** `serialize` for one reader: a share link opens with its maker's eyes, so only the maker is sent its token. */
+/** A JSON column without what the server wrote into it for itself: the registry's `unsaid`. For every door that hands one out, an older version of it included. */
+export function withoutMarks(entity: EntityName, field: string, value: any): any {
+  const unsaid = (ENTITIES[entity] as { unsaid?: Record<string, { list: string; keys: readonly string[] }> }).unsaid?.[field];
+  if (!unsaid || !Array.isArray(value?.[unsaid.list])) return value;
+  return { ...value, [unsaid.list]: value[unsaid.list].map((entry: Row) => Object.fromEntries(Object.entries(entry).filter(([key]) => !unsaid.keys.includes(key)))) };
+}
+
+/**
+ * `serialize` for one reader: a share link opens with its maker's eyes, so only
+ * the maker is sent its token, and two registry rules say what else depends on
+ * who is asking. A route that hands a generic row to a person calls this one.
+ */
 export function serializeFor(entity: EntityName, row: Row | undefined, userId: string): Row | undefined {
   const out = serialize(entity, row);
   if (out && entity === 'share' && out.created_by !== userId) out.token = null;
@@ -96,8 +180,30 @@ export function serializeFor(entity: EntityName, row: Row | undefined, userId: s
   if (out && own && out[own.owner] !== userId && !Number(out[own.shared])) {
     for (const field of own.fields) out[field] = isJsonField(entity, field) ? {} : '';
   }
+  // A project this reader may not open is not named to them by a row that points
+  // into it — the registry's `opensProject`.
+  for (const field of (ENTITIES[entity] as { opensProject?: readonly string[] }).opensProject ?? []) {
+    if (out?.[field] && !canSeeProject(userId, String(out[field]))) out[field] = null;
+  }
+  // An address that is a credential reaches the people who may set one up, and
+  // everybody else as the host it leads to — the registry's `addressForAdmins`.
+  const address = (ENTITIES[entity] as { addressForAdmins?: { field: string; quotedIn: readonly string[] } }).addressForAdmins;
+  if (out && address && !isWorkspaceAdmin(String(out.workspace_id), userId)) {
+    out[address.field] = shortenAddress(out[address.field]);
+    for (const field of address.quotedIn) out[field] = shortenAddressesIn(out[field]);
+  }
   return out;
 }
+
+/**
+ * A task as the answer to whoever has just written it.
+ *
+ * A rule may have taken it on already, into a project they are not in. Then its
+ * key is all there is to say: the column it is in there, and who was put on it,
+ * are that project's.
+ */
+export const writtenTask = (row: Row, userId: string): Row => (canSeeProject(userId, String(row.project_id))
+  ? serialize('task', row)! : { id: row.id, workspace_id: row.workspace_id, identifier: row.identifier });
 
 export function readRaw(entity: EntityName, id: string): Row | undefined {
   return get<Row>(`SELECT * FROM ${ENTITIES[entity].table} WHERE id = ?`, id);
@@ -131,7 +237,8 @@ export function writeEntity(entity: EntityName, id: string, patch: Record<string
   if (!def) throw badRequest(`Unknown entity ${entity}`);
   if (def.readOnly && !opts.system) throw badRequest(`${entity} is managed by the server`);
 
-  return tx(() => {
+  if (!opts.cause && ambient) opts = { ...opts, cause: ambient };
+  const written = tx((): WriteResult => {
     const table = def.table;
     const existing = get<Row>(`SELECT * FROM ${table} WHERE id = ?`, id);
     // An id names a row anywhere in the database; a write only reaches its own workspace's.
@@ -171,7 +278,8 @@ export function writeEntity(entity: EntityName, id: string, patch: Record<string
 
     const deleting = opts.op === 'delete';
     if (deleting && (opts.system || hlcGreater(opts.hlc, clocks.__deleted))) {
-      values.deleted_at = now;
+      // One that is in the trash already went there when it went.
+      values.deleted_at = existing?.deleted_at ?? opts.goneAt ?? now;
       clocks.__deleted = opts.hlc;
     } else if (!deleting && existing?.deleted_at && (opts.system || hlcGreater(opts.hlc, clocks.__deleted))) {
       values.deleted_at = null; // an edit resurrects a row deleted concurrently elsewhere
@@ -182,18 +290,28 @@ export function writeEntity(entity: EntityName, id: string, patch: Record<string
       return { row: existing!, forced: {}, created: false };
     }
 
+    const forced: Record<string, unknown> = {};
     if (!opts.system) {
+      // First, or a module's own guard refuses the row for what it does without.
+      if (opts.queued) {
+        Object.assign(forced, leaveOut(entity, values, existing, opts));
+        const before = safeJson(String(existing?.clocks ?? '{}'));
+        for (const field of Object.keys(forced)) if (values[field] === undefined) clocks[field] = before[field];
+      }
       for (const rule of rulesFor(entity)) rule.guards?.(entity, id, values, existing, opts);
-      guardReferences(entity, values, opts);
+      guardReferences(entity, values, existing, opts);
     }
 
-    const forced = created ? applyCreateDefaults(entity, id, values, opts) : {};
+    if (created) Object.assign(forced, applyCreateDefaults(entity, id, values, opts));
     // What the server enforces regardless of what a client sent. It used to be
     // a 194-line switch here; the rules belong to the modules that own the
     // entities now, and this is the whole of what is left of the dispatch.
     for (const rule of rulesFor(entity)) rule.invariants?.(entity, id, values, existing, forced, opts);
 
     const seq = nextSeq();
+    // It is there again: a file read a second time gives a row the id it had.
+    // The marker would go on telling every device to drop it, new ones as well.
+    if (created) run(`DELETE FROM purges WHERE row_id = ? AND entity = ?`, id, entity);
     // The write's own workspace, unless something above decided otherwise: a
     // direct conversation has none, and its messages follow it.
     const workspaceId = 'workspace_id' in values ? (values.workspace_id as string | null) : opts.workspaceId;
@@ -203,13 +321,18 @@ export function writeEntity(entity: EntityName, id: string, patch: Record<string
 
     afterWrite(entity, row, existing, values, opts);
     if (!opts.silent) {
-      publish({ workspaceId: opts.workspaceId, seq, origin: opts.origin, kind: entity });
+      afterCommit(() => publish({ workspaceId: opts.workspaceId, seq, origin: opts.origin, kind: entity }));
       if (row.workspace_id == null && isCrossWorkspace(entity)) {
-        publish({ workspaceId: opts.workspaceId, seq, origin: opts.origin, kind: entity, users: audienceOf(row) });
+        const users = audienceOf(row);
+        afterCommit(() => publish({ workspaceId: opts.workspaceId, seq, origin: opts.origin, kind: entity, users }));
       }
     }
     return { row, forced, created };
   });
+  // Read again: a rule may have changed the row since, and an answer that says
+  // "none" about a priority the database holds as "low" is an answer the caller
+  // builds on.
+  return { ...written, row: get<Row>(`SELECT * FROM ${def.table} WHERE id = ?`, id) ?? written.row };
 }
 
 /** Who pulls a row that sits in no workspace: its owner, or the people in its conversation. */
@@ -255,6 +378,7 @@ const SCOPED_REFERENCES: Record<string, string> = {
   target_project_id: 'projects',
   trigger_state_id: 'states',
   default_state_id: 'states',
+  arrival_state_id: 'states',
   default_view_id: 'views',
   automation_id: 'automations',
   share_id: 'shares',
@@ -273,24 +397,196 @@ const SCOPED_REFERENCES: Record<string, string> = {
   incident_id: 'incidents',
 };
 
-function guardReferences(entity: EntityName, values: Record<string, unknown>, opts: WriteOpts): void {
-  const def = entityDef(entity);
-  if (!def) return;
+/** The lists that name rows somewhere else, asked the same of each entry. `allocations` holds one in every share of a cost. */
+const LISTED_REFERENCES: Record<string, string> = { projects: 'projects', allocations: 'projects', tasks: 'tasks', pages: 'pages' };
+/** Whose own rules leave out what is not of this workspace, rather than refuse the whole list over it. */
+const NARROWED: ReadonlySet<EntityName> = new Set<EntityName>(['agendaItem', 'incident']);
+
+function listedIds(column: string, value: unknown): string[] {
+  if (column !== 'allocations') return parseIds(value);
+  try {
+    const shares: unknown = typeof value === 'string' ? JSON.parse(value) : value;
+    return Array.isArray(shares) ? shares.flatMap((share: Row) => (typeof share?.project_id === 'string' ? [share.project_id] : [])) : [];
+  } catch { return []; }
+}
+
+/**
+ * How long somebody may still point at a task they have just made, wherever it
+ * is by now.
+ *
+ * A rule can take a new task into a project its author is not in before the
+ * sub-tasks and links that belong to it have been written: they come after it
+ * in a template, a press and a queue. Long enough for those, and no longer.
+ */
+const JUST_MADE = 10 * 60_000;
+
+const inItsProject = (table: string) => (userId: string, id: string): boolean =>
+  canSeeProject(userId, get<Row>(`SELECT project_id FROM ${table} WHERE id = ?`, id)?.project_id as string | null | undefined);
+const inIts = (table: string, column: string, kind: AttachmentSubject) => (userId: string, id: string): boolean =>
+  canSeeSubject(userId, kind, String(get<Row>(`SELECT ${column} AS above FROM ${table} WHERE id = ?`, id)?.above ?? ''));
+
+/** Who may read a row that a reference names, by its table. One that is missing here belongs to the whole workspace. */
+const READABLE: Record<string, (userId: string, id: string) => boolean> = {
+  projects: canSeeProject,
+  tasks: (userId, id) => canSeeTask(userId, id)
+    || !!get(`SELECT 1 FROM tasks WHERE id = ? AND created_by = ? AND created_at > ?`, id, userId, Date.now() - JUST_MADE),
+  pages: canSeePage,
+  comments: (userId, id) => canSeeSubject(userId, 'comment', id),
+  cycles: (userId, id) => canSeeSubject(userId, 'cycle', id),
+  modules: (userId, id) => canSeeSubject(userId, 'module', id),
+  budgets: (userId, id) => canSeeSubject(userId, 'budget', id),
+  budget_lines: inIts('budget_lines', 'budget_id', 'budget'),
+  kpis: (userId, id) => canSeeSubject(userId, 'kpi', id),
+  decisions: (userId, id) => canSeeSubject(userId, 'decision', id),
+  decision_options: inIts('decision_options', 'decision_id', 'decision'),
+  custom_fields: (userId, id) => canSeeField(userId, id),
+  states: inItsProject('states'),
+  views: inItsProject('views'),
+  templates: inItsProject('templates'),
+  automations: inItsProject('automations'),
+  shares: inItsProject('shares'),
+  conversations: inItsProject('conversations'),
+};
+
+/** Whether a row of this person's may name that one. `guardReferences` says why it is asked. */
+export const mayPointAt = (userId: string, table: string, id: string): boolean => READABLE[table]?.(userId, id) ?? true;
+
+/** What a table's rows are called in a refusal. */
+const calledIn = (table: string): string => ENTITY_NAMES.find((name) => ENTITIES[name].table === table) ?? 'row';
+
+/**
+ * …and only at what its writer may read.
+ *
+ * What a row points at is changed by it. A sub-task keeps its parent out of a
+ * column, a link moves the dates at its other end, a field is asked on every
+ * task of its project, an hour or an invoice is added up where it is filed. An
+ * id is no permission to do that: it is said in more places than a name, and a
+ * device that was in the project once still has it.
+ *
+ * Asked of what is new in the write. A row that names something its editor
+ * cannot see, because somebody else put it there, can still be edited, also by
+ * a client that sends the row back whole. In the words for one that does not
+ * exist, because anything else would say that it does.
+ */
+function guardReferences(entity: EntityName, values: Record<string, unknown>, existing: Row | undefined, opts: WriteOpts): void {
+  for (const { column, table, ids, known, listed } of referencesOf(entity, values, existing, opts.workspaceId)) {
+    for (const id of ids) {
+      const row = get<Row>(`SELECT workspace_id FROM ${table} WHERE id = ?`, id);
+      // A row that is not there is somebody else's error to report — a dangling
+      // reference is a 404 elsewhere, not a leak. Only a row that exists *and*
+      // lives in another workspace is refused here.
+      if (!row) continue;
+      // `null` is a workspace of its own: a direct conversation belongs to none,
+      // and nothing in a workspace may point into one.
+      if (row.workspace_id !== opts.workspaceId) {
+        if (listed && NARROWED.has(entity)) continue;
+        throw badRequest(`${entity}.${column} refers to another workspace`);
+      }
+      if (!known.has(id) && id !== opts.pressedOn && !mayPointAt(opts.actorId, table, id)) throw noSuch(table);
+    }
+  }
+}
+
+const noSuch = (table: string): Error => notFound(`There is no such ${calledIn(table)}`);
+
+/** The rows this write points at, by the column that says so, and those of them it said before. */
+function* referencesOf(
+  entity: EntityName, values: Record<string, unknown>, existing: Row | undefined, workspaceId: string,
+): Generator<{ column: string; table: string; ids: string[]; known: Set<unknown>; listed: boolean }> {
+  const own = ENTITIES[entity].table;
   for (const [column, referenced] of Object.entries(SCOPED_REFERENCES)) {
     const value = values[column];
     if (value === undefined || value === null || value === '') continue;
-    const table = referenced || def.table;
-    const row = get<Row>(`SELECT workspace_id FROM ${table} WHERE id = ?`, String(value));
-    // A row that is not there is somebody else's error to report — a dangling
-    // reference is a 404 elsewhere, not a leak. Only a row that exists *and*
-    // lives in another workspace is refused here.
-    if (!row) continue;
-    // `null` is a workspace of its own: a direct conversation belongs to none,
-    // and nothing in a workspace may point into one.
-    if (row.workspace_id !== opts.workspaceId) {
-      throw badRequest(`${entity}.${column} refers to another workspace`);
+    yield { column, table: referenced || own, ids: [String(value)], known: new Set([existing?.[column]]), listed: false };
+  }
+  // A point of an agenda goes on from another one, and everybody who is sent
+  // meetings reads there what that one names. Said again it is no news.
+  const from = values.carried_from ?? existing?.carried_from;
+  const source = from ? get<Row>(`SELECT * FROM ${own} WHERE id = ? AND workspace_id = ?`, from, workspaceId) : undefined;
+  for (const [column, table] of Object.entries(LISTED_REFERENCES)) {
+    if (values[column] === undefined || !isJsonField(entity, column)) continue;
+    // One project of its own and a list of one say the same, so an owner is no news in the list.
+    const known = new Set([...listedIds(column, existing?.[column]), ...listedIds(column, source?.[column]), ...(table === 'projects' ? [existing?.project_id] : [])]);
+    yield { column, table, ids: listedIds(column, values[column]), known, listed: true };
+  }
+}
+
+/**
+ * What a row names beside what it is about, by entity.
+ *
+ * A comment is about its task, an invoice about its budget, and a row that is
+ * filed in a project is that project's: without it they are nothing, or
+ * everybody's, so they are refused with it. The parent of a page, the sprint
+ * of a task and the task an hour was spent on are said about something that is
+ * worth keeping without them.
+ *
+ * Named, and what is missing here is refused. A share without the view it was
+ * made of would show more than was meant, and an old rule without its column
+ * would do more. The column of a task is `filed`'s, in `sync.ts`.
+ */
+const BESIDE: Partial<Record<EntityName, readonly string[]>> = {
+  project: ['parent_id', 'default_state_id', 'arrival_state_id', 'default_view_id'],
+  task: ['parent_id', 'cycle_id', 'module_id', 'agenda_item_id'],
+  timeEntry: ['task_id'],
+  page: ['parent_id'],
+  comment: ['parent_id'],
+  decision: ['task_id'],
+  meeting: ['minutes_page_id'],
+  agendaItem: ['projects'],
+  incident: ['tasks', 'pages'],
+  budgetLine: ['allocations'],
+  budgetActual: ['line_id', 'allocations'],
+  kpiTarget: ['module_id'],
+  component: ['line_id', 'projects'],
+  template: ['target_project_id'],
+  cycle: ['projects'],
+  module: ['projects'],
+  field: ['projects'],
+  budget: ['projects'],
+  kpi: ['projects'],
+};
+
+/** Whose list of projects says who reads it, and an empty one says everybody. A point of an agenda has one too, and goes to every member. */
+export const SCOPED_BY_LIST: ReadonlySet<EntityName> = new Set<EntityName>(['cycle', 'module', 'field', 'budget', 'kpi']);
+
+/**
+ * Take off what a row out of a queue names in passing and its writer may not
+ * read any more, and answer with what stands there instead, for the device.
+ *
+ * Somebody writes two hours of notes on a train, and meanwhile the sprint, the
+ * page above it or the task it is about has gone where they cannot look. They
+ * wrote it in good faith and are not there to be told that there is no such
+ * thing. It says nothing about the other row then, which is all that whoever
+ * is not in good faith could have gained from naming it.
+ *
+ * A new row has nothing in that column, and one that is edited what it had. An
+ * edit that was about nothing else is refused, like at every other door: then
+ * it stays on the device with its reason.
+ */
+function leaveOut(entity: EntityName, values: Record<string, unknown>, existing: Row | undefined, opts: WriteOpts): Record<string, unknown> {
+  const told: Record<string, unknown> = {};
+  let unseen = '';
+  for (const { column, table, ids, known, listed } of referencesOf(entity, values, existing, opts.workspaceId)) {
+    if (!BESIDE[entity]?.includes(column)) continue;
+    const seen = ids.filter((id) => known.has(id) || mayPointAt(opts.actorId, table, id));
+    if (seen.length === ids.length) continue;
+    // Left without a project it would be everybody's, which nobody said.
+    if (SCOPED_BY_LIST.has(entity) && !seen.length) continue;
+    // Nor of an hour that says by its task alone where it belongs, and everybody would read its note.
+    if (entity === 'timeEntry' && !(values.project_id ?? existing?.project_id)) continue;
+    unseen ||= table;
+    // The shares of a cost add up to all of it, so one of them cannot go alone.
+    const kept = !listed ? null : column === 'allocations' ? [] : seen;
+    if (existing && !kept?.length) {
+      delete values[column];
+      told[column] = listed ? asJson(existing[column]) : existing[column] ?? null;
+    } else {
+      values[column] = listed ? JSON.stringify(kept) : null;
+      told[column] = kept;
     }
   }
+  if (unseen && existing && !Object.keys(values).some((field) => values[field] !== existing[field])) throw noSuch(unseen);
+  return told;
 }
 
 export function deleteEntity(entity: EntityName, id: string, opts: Omit<WriteOpts, 'op'>): WriteResult {
@@ -403,20 +699,17 @@ function afterWrite(entity: EntityName, row: Row, before: Row | undefined, chang
   recordActivity(entity, row, before, changed, opts);
   /*
    * The two effects that leave the process — notifications reach phones and
-   * webhooks reach other people's servers — honour the deferral window below.
-   * Everything above them is a database write, which a rollback takes back;
-   * these two cannot be taken back, so inside a wrapped transaction they wait
-   * for the commit. The listeners stay inline on purpose — the rules engine is
-   * one, and what it *writes* must land inside the transaction, while what
-   * those writes notify comes back through here and queues itself. See
-   * `onWrite` below for why this is a list of functions rather than the bus.
+   * webhooks reach other people's servers — wait for the commit, because a
+   * rollback cannot take them back. The listeners stay inline on purpose: the
+   * rules engine is one, and what it *writes* must land inside the transaction,
+   * while what those writes notify comes back through here and queues itself.
+   *
+   * Queued before the listeners run, so the news goes out in the order it
+   * happened. It used to be the other way round, and a receiver heard about the
+   * task a rule filed before it heard about the move that had it filed.
    */
-  const external = (): void => {
-    for (const listener of committed) listener(entity, row, before, changed, opts);
-  };
+  for (const listener of committed) afterCommit(() => listener(entity, row, before, changed, opts));
   for (const listener of listeners) listener(entity, row, before, changed, opts);
-  if (pendingEffects) pendingEffects.push(external);
-  else external();
 }
 
 /* ------------------------------------------------------------ entity rules */
@@ -540,8 +833,9 @@ export function onWrite(listener: WriteListener): void {
  * land in the same transaction. These run after the commit instead, because
  * what they do leaves the process: a notification reaches a phone, a webhook
  * reaches somebody else's server, and a rollback calls neither of them back.
- * Inside a wrapped transaction they wait; outside one there is nothing to wait
- * for and they run at the end of the write.
+ * However deep the write was, they wait for the outermost transaction — see
+ * `afterCommit` in `platform/db`, which `create_tasks_batch` relies on for the
+ * half of "every task or none" that a rollback cannot keep on its own.
  *
  * `notify` and `fireWebhooks` used to be called from `afterWrite` by name,
  * which is how the write path came to hold the notification copy and the
@@ -559,40 +853,6 @@ export function onCommitted(listener: WriteListener): void {
 export function clearWriteListeners(): void {
   listeners.length = 0;
   committed.length = 0;
-}
-
-/* ------------------------------------------------------- deferred effects */
-
-let pendingEffects: (() => void)[] | null = null;
-
-/**
- * Hold the irreversible side effects of every write inside `fn` until it
- * returns, then release them; a throw discards them along with the writes.
- *
- * This exists for `create_tasks_batch`, whose promise is "every task or none".
- * The database half of that promise was a transaction; the other half was not:
- * `afterWrite` fired webhooks and push notifications inline, so a batch of
- * twenty that failed on the twentieth had already told Slack about nineteen
- * tasks that, after the rollback, never existed — and the retry the
- * transaction makes safe told it about them all again.
- *
- * The queue is released *after* `fn` returns — after the transaction inside it
- * has committed — so a webhook can never describe an uncommitted row. Nested
- * windows join the outer one, exactly as nested `tx` calls do.
- */
-export function withEffectsHeld<T>(fn: () => T): T {
-  if (pendingEffects) return fn();
-  const queue: (() => void)[] = [];
-  pendingEffects = queue;
-  let out: T;
-  try {
-    out = fn();
-  } finally {
-    // Cleared either way; on a throw the queue is simply never released.
-    pendingEffects = null;
-  }
-  for (const effect of queue) effect();
-  return out;
 }
 
 /**
@@ -747,7 +1007,7 @@ const stripMarkdown = (text: string): string =>
  */
 const TRACKED_FIELDS = new Set([
   'title', 'state_id', 'priority', 'assignees', 'due_date', 'cycle_id', 'module_id', 'estimate',
-  'parent_id', 'archived', 'labels', 'access', 'project_id', 'is_template', 'public_knowledge',
+  'parent_id', 'archived', 'labels', 'access', 'project_id', 'is_template', 'public_knowledge', 'reviewer_id',
 ]);
 
 /**
@@ -764,26 +1024,39 @@ const PRODUCT_TRACKED = new Set([
   'name', 'stage', 'target_stage', 'target_date', 'kind', 'status', 'archived', 'roadmap_hidden',
 ]);
 
+/**
+ * One line of the trail, as whoever the options say and through the door they name.
+ *
+ * Exported for the one writer that is not `afterWrite`: the schedule moves a
+ * date as a system write, which starts no rule and no webhook and so leaves no
+ * line either — and somebody's deadline that is two weeks later than it was
+ * needs one. `cascadeSchedule` in the planning rules writes it.
+ */
+export function recordLine(
+  entity: EntityName, row: Row, verb: string, field: string | null, oldValue: unknown, newValue: unknown,
+  opts: WriteOpts, before?: Row,
+): void {
+  run(
+    `INSERT INTO activities (id, workspace_id, project_id, task_id, page_id, product_id, actor_id, verb, field, old_value, new_value, via, cause_id, cause_name, was_since, was_touched, created_at, updated_at, seq, clocks)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}')`,
+    uid(), opts.workspaceId,
+    entity === 'project' ? row.id : entity === 'product' ? null : row.project_id ?? null,
+    entity === 'task' ? row.id : null,
+    entity === 'page' ? row.id : null,
+    entity === 'product' ? row.id : null,
+    opts.actorId,
+    verb, field, oldValue == null ? null : String(oldValue), newValue == null ? null : String(newValue),
+    opts.cause?.door ?? null, opts.cause?.ref ?? null, opts.cause?.name ?? null,
+    before?.state_since ?? null, before?.touched_at ?? null,
+    Date.now(), Date.now(), nextSeq(),
+  );
+}
+
 function recordActivity(entity: EntityName, row: Row, before: Row | undefined, changed: Record<string, unknown>, opts: WriteOpts): void {
   if (entity !== 'task' && entity !== 'page' && entity !== 'project' && entity !== 'product') return;
   const tracked = entity === 'product' ? PRODUCT_TRACKED : TRACKED_FIELDS;
-  const base = {
-    workspace_id: opts.workspaceId,
-    project_id: entity === 'project' ? row.id : entity === 'product' ? null : row.project_id ?? null,
-    task_id: entity === 'task' ? row.id : null,
-    page_id: entity === 'page' ? row.id : null,
-    product_id: entity === 'product' ? row.id : null,
-    actor_id: opts.actorId,
-  };
-  const push = (verb: string, field: string | null, oldValue: unknown, newValue: unknown) => {
-    run(
-      `INSERT INTO activities (id, workspace_id, project_id, task_id, page_id, product_id, actor_id, verb, field, old_value, new_value, created_at, updated_at, seq, clocks)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}')`,
-      uid(), base.workspace_id, base.project_id, base.task_id, base.page_id, base.product_id, base.actor_id,
-      verb, field, oldValue == null ? null : String(oldValue), newValue == null ? null : String(newValue),
-      Date.now(), Date.now(), nextSeq(),
-    );
-  };
+  const push = (verb: string, field: string | null, oldValue: unknown, newValue: unknown) =>
+    recordLine(entity, row, verb, field, oldValue, newValue, opts, before);
 
   if (!before) {
     push('created', null, null, row.title ?? row.name ?? null);
@@ -829,6 +1102,10 @@ export function findMentions(workspaceId: string, text: string): string[] {
   if (!String(text ?? '').includes('@')) return [];
   return mentionsIn(workspacePeople(workspaceId), text);
 }
+
+/** Somebody else's words on their way into a task or a comment, naming nobody here but whom `own` names. See `quoting`. */
+export const quote = (workspaceId: string, text: string, own = ''): string =>
+  (text.includes('@') ? quoting(text, workspacePeople(workspaceId), own) : text);
 
 /**
  * The people of a workspace, as much of them as a handle is read against.
@@ -1403,9 +1680,44 @@ export function canSeeSubject(userId: string, kind: AttachmentSubject, id: strin
     case 'product':
     case 'component':
       return canSeeWorkspaceRow(userId, WORKSPACE_SUBJECTS[kind], id);
+    // The members' and no guest's, as the pull has it: `case 'incident'` there.
+    case 'incident':
+      return !!get(
+        `SELECT 1 FROM incidents i JOIN workspace_members m ON m.workspace_id = i.workspace_id AND m.user_id = ? AND m.role <> 'guest' AND m.deleted_at IS NULL
+          WHERE i.id = ?`, userId, id,
+      );
     default:
       return false;
   }
+}
+
+/**
+ * Whether somebody may know by name what brought a change about.
+ *
+ * It can be somewhere they may not look: the task that got later, a private
+ * project's rule or button that sent this one on, a connection of its own.
+ * "Layoffs, round two" is a sentence about a project, whichever task it was
+ * done to and wherever that task is now. That it was a rule is said to
+ * everybody, by the door, and its name and id to whoever may open where it
+ * belongs. Asked by everything that names a cause: the trail, the change log,
+ * a notice, a call to a receiver.
+ */
+export function knowsCause(userId: string, door: unknown, ref: unknown): boolean {
+  if (!ref) return true;
+  if (door === 'cascade') return canSeeTask(userId, String(ref));
+  // By the row and not by the door: a button pressed by an assistant comes through the assistant's.
+  const table = door === 'hook' ? 'webhooks' : 'automations';
+  return canSeeProject(userId, get<Row>(`SELECT project_id FROM ${table} WHERE id = ?`, ref)?.project_id as string | null | undefined);
+}
+
+/** A line of the trail as one reader may have it: without the name behind it, or the project a task was in, where those are not theirs. */
+export function lineFor(userId: string, line: Row): Row {
+  const out: Row = { ...line, project_id: canSeeProject(userId, line.project_id as string | null) ? line.project_id : null };
+  if (!knowsCause(userId, line.via, line.cause_id)) Object.assign(out, { cause_id: null, cause_name: null });
+  if (line.field === 'project_id') {
+    for (const side of ['old_value', 'new_value']) if (!canSeeProject(userId, line[side] as string | null)) out[side] = null;
+  }
+  return out;
 }
 
 /**
