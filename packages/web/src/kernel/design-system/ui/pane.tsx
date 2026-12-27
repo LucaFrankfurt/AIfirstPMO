@@ -21,7 +21,7 @@ import { Divider } from './divider';
 import { Icon } from './icon';
 import { Sheet } from './sheet';
 
-/** The row, card or line on the screen behind that this pane was opened from. */
+/** The row, card or line on the screen behind that this pane was opened from: whatever opens one says so with `data-task`. */
 const originOf = (id: string): HTMLElement | null => {
   const row = document.querySelector<HTMLElement>(`#content [data-task="${CSS.escape(id)}"]`);
   return row?.querySelector<HTMLElement>('button.title, .title button, [role="button"].title') ?? row;

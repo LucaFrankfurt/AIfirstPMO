@@ -1044,7 +1044,7 @@ export function CalendarView({ tasks, onOpen }: { tasks: Task[]; onOpen: (task: 
             >
               <span className="num">{date.getDate()}</span>
               {items.slice(0, 4).map((task) => (
-                <button type="button" key={task.id} className="pill" onClick={() => onOpen(task)} title={task.title}>
+                <button type="button" key={task.id} data-task={task.id} className="pill" onClick={() => onOpen(task)} title={task.title}>
                   {task.title}
                 </button>
               ))}
@@ -1309,7 +1309,7 @@ export function TableView({
               )}
             >
               {(task) => (
-                <Tr key={task.id} selected={selection?.has(task.id)} onClick={() => onOpen(task)}>
+                <Tr key={task.id} data-task={task.id} selected={selection?.has(task.id)} onClick={() => onOpen(task)}>
                   {selection && (
                     <Td className="w-7.5" onClick={(event) => event.stopPropagation()}>
                       <SelectBox id={task.id} order={order} selection={selection} label={t('select.selectRow')} />

@@ -4611,7 +4611,7 @@ await step('a long list gives the keyboard back after fifty steps, goes on past 
   const focused = () => view.evaluate(() => document.activeElement?.closest('[data-task]')?.dataset.task);
   /** Open one by the keyboard, step on, close: what was open last, and where the focus is. */
   const walk = async (from, steps) => {
-    await view.locator(`#content [data-task="${ids[from]}"] .title`).first().focus();
+    await view.locator(`#content [data-task="${ids[from]}"]`).first().locator('button.title, .title button, [role="button"].title').first().focus();
     await view.keyboard.press('Enter');
     await view.locator('aside.pane').waitFor({ timeout: 5000 });
     for (let at = 0; at < steps; at += 1) {
@@ -4640,6 +4640,9 @@ await step('a long list gives the keyboard back after fifty steps, goes on past 
     if (carded.back !== carded.last) throw new Error('closing it on the board dropped the keyboard on the page');
 
     await lay(LABELS.tableLayout);
+    const tabled = await walk(5, 3);
+    if (tabled.last !== ids[8]) throw new Error('three steps down the table did not end on the third');
+    if (tabled.back !== tabled.last) throw new Error('closing it on the table dropped the keyboard on the page');
     const columns = () => view.evaluate(() => [...document.querySelectorAll('#content thead th')].map((head) => Math.round(head.getBoundingClientRect().left)).join());
     const first = await columns();
     await view.mouse.move(700, 500);

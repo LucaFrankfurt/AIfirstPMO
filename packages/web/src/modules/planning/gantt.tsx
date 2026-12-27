@@ -291,7 +291,7 @@ export function GanttView({ tasks, onOpen, projectId }: {
         <div className="gantt-names">
           <div className="gantt-head" />
           {dated.map((task) => (
-            <button key={task.id} className="gantt-name" onClick={() => onOpen(task)} title={task.title}>
+            <button key={task.id} data-task={task.id} className="gantt-name" onClick={() => onOpen(task)} title={task.title}>
               <StateDot group={byId('state', task.state_id)?.group_key} color={byId('state', task.state_id)?.color} />
               <span className="truncate">{task.title}</span>
             </button>
@@ -409,7 +409,7 @@ export function GanttView({ tasks, onOpen, projectId }: {
           <strong className="text-label">{t('gantt.undated', { count: undated.length })}</strong>
           <div className="flex items-center flex-wrap gap-1.5 mt-1.5">
             {undated.slice(0, 40).map((task) => (
-              <button key={task.id} className={chipVariants({ interactive: true })} onClick={() => onOpen(task)}>
+              <button key={task.id} data-task={task.id} className={chipVariants({ interactive: true })} onClick={() => onOpen(task)}>
                 <Icon name="calendar" size={11} /> {task.identifier} {task.title}
               </button>
             ))}
