@@ -572,6 +572,8 @@ function leaveOut(entity: EntityName, values: Record<string, unknown>, existing:
     if (seen.length === ids.length) continue;
     // Left without a project it would be everybody's, which nobody said.
     if (SCOPED_BY_LIST.has(entity) && !seen.length) continue;
+    // Nor of an hour that says by its task alone where it belongs, and everybody would read its note.
+    if (entity === 'timeEntry' && !(values.project_id ?? existing?.project_id)) continue;
     unseen ||= table;
     // The shares of a cost add up to all of it, so one of them cannot go alone.
     const kept = !listed ? null : column === 'allocations' ? [] : seen;

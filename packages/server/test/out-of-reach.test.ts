@@ -98,6 +98,8 @@ describe('what a row out of a device’s queue names', () => {
       const card = inside.task.id;
       const cases: [EntityName, Record<string, unknown>, string][] = [
         ['page', { title: 'x', project_id: secret.id }, 'project'], ['timeEntry', { project_id: secret.id, minutes: 5 }, 'project'],
+        // It would be nobody's project's then, and its note everybody's to read.
+        ['timeEntry', { task_id: card, minutes: 5, note: 'Merger call' }, 'task'],
         ['relation', { task_id: own.task.id, related_task_id: card, kind: 'blocks' }, 'task'], ['fieldValue', { task_id: own.task.id, field_id: inside.field.id, project_id: open.id, value: 'x' }, 'field'],
         ['budgetLine', { budget_id: inside.budget.id, name: 'x', amount: 1 }, 'budget'], ['kpiReading', { kpi_id: inside.kpi.id, value: 1 }, 'kpi'],
         ['decisionOption', { decision_id: inside.decision.id, label: 'x' }, 'decision'], ['share', { kind: 'tasks', project_id: open.id, view_id: inside.view.id, name: 'x' }, 'view'],
@@ -111,6 +113,18 @@ describe('what a row out of a device’s queue names', () => {
         assert.deepEqual([(await push(mut(entity, id, { id, ...body }))).rejected[0].status, stored(entity, id)], [403, undefined]);
       }
     });
+  });
+
+  it('is filed with its task, where an hour names a task and no project', async () => {
+    const booked = await api(ada, at('time-entries'), { task_id: inside.task.id, minutes: 5, note: 'Merger call' });
+    assert.equal(booked.project_id, secret.id);
+    assert.ok(!JSON.stringify(await api(lin, at('time-entries'))).includes(booked.id));
+    const id = crypto.randomUUID();
+    const answer = await push(mut('timeEntry', id, { id, task_id: own.task.id, minutes: 5 }));
+    assert.deepEqual([reasons(answer), answer.patched.timeEntry[0].project_id], [[], open.id], 'and the device is told');
+    const loose = await api(ada, at('time-entries'), { minutes: 5 });
+    assert.equal(loose.project_id, null, 'one on no task is still nobody’s project’s');
+    assert.equal((await api(ada, `/api/time-entries/${loose.id}`, { task_id: inside.task.id }, 'PATCH')).project_id, secret.id);
   });
 
   describe('an edit out of the queue', () => {

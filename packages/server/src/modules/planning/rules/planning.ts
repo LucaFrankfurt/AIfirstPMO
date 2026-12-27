@@ -252,6 +252,12 @@ export const planningRules = {
    */
   invariants(entity, id, values, existing, forced) {
     if (entity === 'cycle' || entity === 'module') settleProjectScope(values, forced);
+    // An hour with no project is anybody's to read, note and all. One on a task is its project's, whether a program says so or not.
+    const task = values.task_id ?? existing?.task_id;
+    if (entity === 'timeEntry' && task && !(values.project_id === undefined ? existing?.project_id : values.project_id)) {
+      values.project_id = get<Row>(`SELECT project_id FROM tasks WHERE id = ?`, task)?.project_id ?? null;
+      forced.project_id = values.project_id;
+    }
     // Stored as what it is read as: known names only, and one of the two ways of asking.
     if (entity === 'state' && values.needs !== undefined) {
       const needs = JSON.stringify(needsOf(values as unknown as State));
