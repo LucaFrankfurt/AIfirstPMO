@@ -153,8 +153,7 @@ export function planContextFor(row: Row, facts: PlanFacts): PlanContext {
   // asked and nobody is there to have a day of their own.
   if (!facts.actorId) context.today = dayOfTask(row, facts.now);
   context.landing = (project, task): Scoped | null => {
-    const target = get<Row>(`SELECT id, is_container FROM projects WHERE id = ? AND workspace_id = ? AND archived = 0 AND deleted_at IS NULL`, project, row.workspace_id);
-    if (!target || Number(target.is_container ?? 0) || !facts.mayFile(project)) return null;
+    if (!takesWork(project, row.workspace_id) || !facts.mayFile(project)) return null;
     return relocate(
       { state_id: task.state_id, labels: task.labels, cycle_id: task.cycle_id, module_id: task.module_id },
       vocabularyOf(task.project_id), vocabularyOf(project), followsParent(task.parent_id, project),
@@ -167,6 +166,11 @@ export function planContextFor(row: Row, facts: PlanFacts): PlanContext {
     ? task : { ...task, reviewer_id: null });
   return context;
 }
+
+/** Whether work can be filed in this project at all: it is there, still going on, and no folder of others. */
+export const takesWork = (projectId: string, workspaceId: unknown): boolean => !!get(
+  `SELECT 1 FROM projects WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL AND archived = 0 AND coalesce(is_container, 0) = 0`, projectId, workspaceId,
+);
 
 /** Whether everybody in the workspace may open this project. */
 export const isOpen = (projectId: unknown): boolean =>
@@ -267,6 +271,25 @@ export const leadsAsAgreed = (leads: string | null | undefined, hook: string): b
   const marks = marksOf(hook);
   return leads === (marks?.now ?? null) || leads === marks?.all;
 };
+
+/**
+ * Whether a template still files what this rule was read as filing.
+ *
+ * The template is its own author's to change, and the rule was read — and let
+ * in, where that was needed — as filing where the template filed then. A rule
+ * from before that was written down keeps to itself what is private.
+ *
+ * Where private work would leave its project, also with the words the template
+ * had then: "one more task" can be made to say the title. The project's own
+ * templates are its own to word. `home` is the project it is about, and `from`
+ * every project it belongs to, which can be several for a KPI.
+ */
+export function filesAsAgreed(step: Extract<RuleStep, { do: 'file' }>, template: Row, home: string, from: readonly unknown[]): boolean {
+  const target = (template.target_project_id as string | null) ?? null;
+  const goesOut = from.some((id) => !!id && id !== (target ?? home) && !isOpen(id));
+  const agreed = step.target !== undefined ? step.target === target : !target || target === home || (isOpen(target) && isOpen(home));
+  return agreed && !(goesOut && template.project_id !== home && step.says !== wordsOf(template));
+}
 
 /**
  * What the columns and labels are called today, for the day one of them is

@@ -17,6 +17,7 @@ import { todayFor, translatorFor } from '../../kernel/i18n/i18n.ts';
 import { createNotification } from '../notifications/notify.ts';
 import { canSeeProject, writeEntity, type WriteOpts } from '../../kernel/write-path/repo.ts';
 import { clockTurns, runClock, runWaits } from './clock.ts';
+import { lookAfterRules } from './engine.ts';
 import { dayOfTask } from './facts.ts';
 import { pruneRuns } from './log.ts';
 import { applyRetention } from '../trash/trash.ts';
@@ -245,6 +246,7 @@ export function sweep(now = Date.now(), rules: (now: number) => number = runCloc
     const done = part(chore.name ?? 'a chore', () => chore.run(now));
     if (chore.name) counted[chore.name] = done;
   }
+  part('rules that have stopped', lookAfterRules);
   return {
     reminders: part('reminders', () => remindAboutDueTasks(now)),
     recurred: part('repeating tasks', () => rollRecurringTasks()),

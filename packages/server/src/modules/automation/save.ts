@@ -23,7 +23,7 @@ import { canSeeProject, canSeeTask, onWrite, serialize, writeEntity, type Cause,
 import { tryCall } from './calls.ts';
 import { reasonOf, refused } from './carry.ts';
 import { present, settle, settleWork } from './clock.ts';
-import { definitionFor, fits, letIn, newChain, reaches, runRule, tellOwners, type LetIn, type Outcome } from './engine.ts';
+import { definitionFor, fits, letIn, lookAfter, newChain, reaches, runRule, tellOwners, type LetIn, type Outcome } from './engine.ts';
 import { carried, columnIn, isOpen, labelIn, lookFor, lookup, remember, sayingOf, spellFor, stillNamed, taskOf } from './facts.ts';
 import { guardDefinition, mayEditRule, missingIn, onWordOf, roleOf } from './rules/automation.ts';
 
@@ -112,7 +112,8 @@ export function saveRule(workspaceId: string, userId: string, id: string | null,
     // to pass over that.
     const before = existing && Number(existing.enabled) && !kept.back && ((existing.project_id as string | null) ?? null) === projectId ? definitionFor(existing) : null;
     if (Number(row.enabled) && !input.include_present && !(before && asksTheSame(before, definition))) settle(row, definition.when);
-    return row;
+    lookAfter(String(row.id), { quiet: true });
+    return get<Row>(`SELECT * FROM automations WHERE id = ?`, row.id)!;
   });
 }
 
@@ -518,7 +519,10 @@ function writeRef(entity: RefChange['entity'], row: Row, value: unknown, opts: R
     ...(entity === 'automation' ? { trigger_kind: 'definition', saved_at: savedAt, ...(by ? { saved_by: by } : {}) } : {}),
   }, { ...opts, workspaceId: String(row.workspace_id), hlc: serverClock.now(), system: true });
   if (entity === 'automation' && by) onWordOf(String(row.id), String(row.workspace_id), by);
-  if (entity === 'automation') keepLetIn(row, savedAt, value as RuleDefinition, same);
+  if (entity === 'automation') {
+    keepLetIn(row, savedAt, value as RuleDefinition, same);
+    lookAfter(String(row.id), { quiet: true });
+  }
 }
 
 /**

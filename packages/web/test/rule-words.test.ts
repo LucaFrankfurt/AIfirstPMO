@@ -16,6 +16,7 @@ const { onRuleRequest } = await import('../src/modules/automation/host-events');
 const { meant } = await import('../src/modules/automation/meant');
 const { inScope } = await import('../src/modules/automation/mirror');
 const { reasons } = await import('../src/modules/automation/outcome');
+const { pausedText, reasonShown } = await import('../src/modules/automation/paused');
 const { suggestName } = await import('../src/modules/automation/suggest-name');
 
 const LOCALES = ['en', 'de', 'fr'] as const;
@@ -47,6 +48,25 @@ describe('why a rule left a task alone', () => {
 
   it('reads a line from before the second half was kept', () => {
     assert.equal(said('en', { missed: [{ priority: ['urgent'] }] }), 'did not fit: only if its priority is urgent');
+  });
+});
+
+describe('what a row of the list says under a rule', () => {
+  const REASONS = ['nobody', 'lead', 'no_connection', 'no_access', 'template_moved', 'connection_moved'];
+
+  it('is why it is off, and why one that is on cannot do all of it, in each language', () => {
+    assert.equal(reasonShown({ enabled: 1, paused_reason: null }), null);
+    assert.equal(reasonShown({ enabled: 0, paused_reason: 'drafted' }), 'drafted');
+    // Written on its row while it was off, and somebody has switched it on since.
+    assert.equal(reasonShown({ enabled: 1, paused_reason: 'drafted' }), null);
+    assert.equal(reasonShown({ enabled: 1, paused_reason: 'idle:lead' }), 'idle:lead');
+    for (const locale of LOCALES) {
+      for (const reason of REASONS) {
+        const { text, waits } = pausedText(`idle:${reason}`, speaking(locale));
+        assert.ok(!waits && /\. \S.*\.$/.test(text) && !text.includes('rule.idle') && !text.includes('{'), `${locale} ${reason}: ${text}`);
+      }
+    }
+    assert.equal(pausedText('idle:no_connection', speaking('en')).text, 'It no longer does everything it says. A connection it uses is switched off.');
   });
 });
 

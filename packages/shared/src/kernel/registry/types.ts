@@ -2697,7 +2697,8 @@ export interface Automation extends Base {
    * Why it is off, when nobody switched it off: `failed`, `gone:…` for
    * something it needs, `same:…` for the rule for every project that does the
    * same in a project that was opened, or an assistant wrote it (`drafted`) or changed it
-   * (`redrafted`) and nobody has switched it on since.
+   * (`redrafted`) and nobody has switched it on since. On a rule that is on,
+   * `idle:…` says why not all of it can be done any more.
    */
   paused_reason?: string | null;
 }

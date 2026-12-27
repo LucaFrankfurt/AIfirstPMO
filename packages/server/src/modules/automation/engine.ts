@@ -25,7 +25,7 @@
  *   What it did says so: in the task's history, in the message, in the webhook.
  */
 import {
-  DEFAULT_RULE_CHANNELS, SENT_BACK, actionSpec, checkFilters, definitionOf, fillCall, fillText, insteadOf, leaves, meeting, meetsAny, planSteps, sayClosed, sayDay, subjectOf, unfilled,
+  DEFAULT_RULE_CHANNELS, SENT_BACK, actionSpec, checkFilters, definitionOf, fillCall, fillText, insteadOf, leaves, meeting, meetsAny, oneLine, planSteps, sayClosed, sayDay, sayRule, subjectOf, unfilled,
   type EntityName, type Filters, type Plan, type RuleCondition, type RuleDefinition, type RuleMaker, type RuleStep, type StateGroup, type Task,
 } from '@kolibri/shared';
 import { all, get, run, savepoint, tx, type Row } from '../../kernel/platform/db/index.ts';
@@ -41,7 +41,8 @@ import {
 import { createNotification } from '../notifications/notify.ts';
 import { guardTaskFields, keptOut, mayMoveInto } from '../work/rules/work.ts';
 import { eventsOf, makerOf, type RuleEvent } from './events.ts';
-import { isOpen, leadsAsAgreed, lookup, planContextFor, spellFor, taskOf, wordsOf } from './facts.ts';
+import { filesAsAgreed, isOpen, leadsAsAgreed, lookup, namesFor, planContextFor, spellFor, takesWork, taskOf } from './facts.ts';
+import { idleIn, MAY_LAST, type Idle } from './idle.ts';
 import { amend, mark, marked, record, type RunDetail, type SkipReason } from './log.ts';
 import { resolveRecipients } from './recipients.ts';
 import { instantiateTemplate, taskVars } from './templates.ts';
@@ -561,6 +562,7 @@ function runOne(rule: Rule, event: RuleEvent, context: RunContext): Outcome {
     // The clock asks again every hour, and "not yet" is not worth a line each time.
     if (outcome.skipped === 'conditions' && event.days !== undefined) return outcome;
     record({ ...where, skipped: outcome.skipped, detail: outcome.detail, createdTaskId: outcome.createdTaskId });
+    if (!context.trying && outcome.detail.skipped?.some((step) => MAY_LAST.has(step.why))) lookAfter(String(row.id), { seen: true });
     if (outcome.skipped === '') {
       // Kept whether or not the rule says "once" today: somebody may say so
       // tomorrow, and means the times before as well.
@@ -781,7 +783,7 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
           const projectId = step.project ?? context.pressedIn ?? home;
           if (!projectId) return 'no_project';
           if (leaves(definition.when, row.project_id, projectId)) return 'outside';
-          if (!takesWork(projectId)) return 'no_access';
+          if (!mayFileIn(projectId)) return 'no_access';
           const made = writeEntity('task', uid(), {
             workspace_id: workspaceId, project_id: projectId, title: text(step.title).slice(0, 500) || String(row.name),
             description: prose(step.body) || null, assignees: people(step.who ?? [], projectId),
@@ -798,7 +800,7 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
           // Whoever runs the workspace may point a connection elsewhere, or have
           // it sent more. What a private project sends to it was agreed to for
           // where it led and how much it took then.
-          if (closedTo(null) && !leadsAsAgreed(step.leads, step.hook)) return 'connection_moved';
+          if (belongsTo().some((id) => !!id && !isOpen(id)) && !leadsAsAgreed(step.leads, step.hook)) return 'connection_moved';
           const payload = {
             workspaceId, rule: { id: String(row.id), name: String(row.name) }, chain: chain.id,
             text: text(step.text), task: about === 'task' ? task : undefined, vars, projectId: home, thing: event.thing,
@@ -815,13 +817,12 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
     }
 
     /**
-     * Whether it comes from a private project other than this one. A KPI or a
-     * budget can be of several, and each of them has let a rule for every
-     * project in; a rule of one of them is that one's.
+     * The projects it comes from. A KPI or a budget can be of several, and each
+     * of them has let a rule for every project in; a rule of one of them is
+     * that one's.
      */
-    function closedTo(projectId: string | null): boolean {
-      const from = !row.project_id && event.covers?.length ? event.covers : [task.project_id ?? row.project_id];
-      return from.some((id) => !!id && id !== projectId && !isOpen(id));
+    function belongsTo(): unknown[] {
+      return !row.project_id && event.covers?.length ? event.covers : [task.project_id ?? row.project_id];
     }
 
     /**
@@ -829,9 +830,8 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
      * project as it was that day: it may have been closed since, or made
      * private without anybody inside having let the rule in.
      */
-    function takesWork(projectId: string): boolean {
-      return !!get(`SELECT 1 FROM projects WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL AND archived = 0 AND coalesce(is_container, 0) = 0`, projectId, workspaceId)
-        && (context.button || within(row, projectId));
+    function mayFileIn(projectId: string): boolean {
+      return takesWork(projectId, workspaceId) && (context.button || within(row, projectId));
     }
 
     function refresh({ task: filed, mine }: NonNullable<RunContext['known']>, says: { title?: string; description?: string | null }): string | null {
@@ -853,16 +853,9 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
       const home = String(context.pressedIn ?? task.project_id ?? row.project_id ?? '');
       const projectId = target ?? home;
       if (!projectId) return 'no_project';
-      // The template is its own author's to change, and the rule was read — and
-      // let in, where that was needed — as filing where the template filed then.
-      // A rule from before that was written down keeps to itself what is private.
-      const agreed = step.target !== undefined ? step.target === target : !target || target === home || (isOpen(target) && isOpen(home));
-      // Where private work would leave its project, also with the words the template had then:
-      // "one more task" can be made to say the title. The project's own templates are its own to word.
-      const goesOut = closedTo(projectId);
-      if (!agreed || (goesOut && template.project_id !== home && step.says !== wordsOf(template))) return 'template_moved';
+      if (!filesAsAgreed(step, template, home, belongsTo())) return 'template_moved';
       if (leaves(definition.when, row.project_id, projectId)) return 'outside';
-      if (!takesWork(projectId)) return 'no_access';
+      if (!mayFileIn(projectId)) return 'no_access';
       const takers = people(step.who, projectId);
       // A ticket nobody is on is a ticket nobody reads.
       if (!takers.length) return 'nobody';
@@ -931,6 +924,10 @@ function named(workspaceId: string, definition: RuleDefinition, answers: Record<
 
 const isMember = (workspaceId: string, userId: string): boolean =>
   !!get(`SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ? AND deleted_at IS NULL`, workspaceId, userId);
+
+/** Somebody here who is no guest: rules are not a guest's to change. */
+const mayDecide = (workspaceId: string, userId: string): boolean =>
+  !!get(`SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ? AND role <> 'guest' AND deleted_at IS NULL`, workspaceId, userId);
 
 const LISTS = new Set(['assignees', 'labels']);
 const valueOf = (row: Row, field: string): unknown => (LISTS.has(field) ? parseIds(row[field]) : row[field] ?? null);
@@ -1026,14 +1023,115 @@ function heldBack(row: Row, { waits }: RunDetail, about: string, note: () => voi
   tellOwners(row, waits ? 'notify.ruleHeldWaits' : 'notify.ruleHeld', about);
 }
 
-export type OwnerNews = 'notify.ruleStopped' | 'notify.ruleFailed' | 'notify.ruleGone' | 'notify.ruleHeld' | 'notify.ruleHeldWaits';
+/** What the row of a rule that is on says about itself: that not all of it can be done, and why. */
+const IDLE = 'idle:';
+
+/**
+ * Whether a rule can still do what it says, told once where it cannot.
+ *
+ * To whoever saved it, and written on its row, which every list shows. It stays
+ * on: most of these come right by themselves, when the connection is switched
+ * on again or somebody else leads the project, and then the mark goes too. That
+ * mark is also what "once" means here, and not a day: a rule that nobody has
+ * put right is told about when it stops and not every morning after.
+ *
+ * `seen` says that a run has just come to nothing for want of somebody to turn
+ * to. `quiet` is for a save: whoever saved it is looking at the list.
+ */
+export function lookAfter(ruleId: string, { seen, quiet }: { seen?: boolean; quiet?: boolean } = {}): void {
+  const row = get<Row>(`SELECT * FROM automations WHERE id = ? AND enabled = 1 AND deleted_at IS NULL`, ruleId);
+  const definition = row && definitionFor(row);
+  if (!row || !definition) return;
+  const [rule, before] = [{ row, definition }, String(row.paused_reason ?? '')];
+  const idle = idleWhere(rule, homesOf(row), !!seen || before === `${IDLE}lead`);
+  const reason = idle && `${IDLE}${idle}`;
+  if ((reason ?? '') !== before) {
+    writeEntity('automation', ruleId, { paused_reason: reason }, {
+      workspaceId: String(row.workspace_id), actorId: 'system', hlc: serverClock.now(), system: true,
+    });
+    if (idle && !quiet) tellOwners(row, 'notify.ruleIdle', (userId) => translatorFor(userId)(`rule.idle.${idle}`));
+  }
+  if (!row.project_id) lookAfterLetIn(rule);
+}
+
+/** All rules that are on, once an hour: nobody writes a row when the last person of a team leaves it. */
+export function lookAfterRules(): void {
+  for (const { id } of all<Row>(`SELECT id FROM automations WHERE enabled = 1 AND deleted_at IS NULL`)) lookAfter(String(id));
+}
+
+/** Where a rule is at work: its own project, or every one it reaches. Nowhere once its project is closed. */
+const homesOf = (row: Row): string[] => all<Row>(
+  `SELECT id FROM projects WHERE workspace_id = ? AND deleted_at IS NULL AND archived = 0 AND coalesce(is_container, 0) = 0 AND (?2 IS NULL OR id = ?2)`,
+  row.workspace_id, row.project_id ?? null,
+).map(({ id }) => String(id)).filter((id) => reaches(row, id));
+
+/** The reason that holds wherever it is at work. One project without a lead is no trouble of a rule for forty. */
+function idleWhere(rule: Rule, homes: readonly string[], seen: boolean): Idle | null {
+  if (rule.row.project_id && !homes.length) return null;
+  const world = { within: (projectId: string) => within(rule.row, projectId), seen };
+  let first: Idle | null = null;
+  for (const home of homes.length ? homes : [null]) {
+    const why = idleIn(rule, home, world);
+    if (!why) return null;
+    first ??= why;
+  }
+  return first;
+}
+
+/**
+ * The same for the private projects that have let a rule in: where it has been
+ * changed since, or what it leads to has, it has stopped there and goes on
+ * everywhere else. Told to the people who said yes, and not to its author, who
+ * may not even know the project. Once for each yes.
+ */
+function lookAfterLetIn(rule: Rule): void {
+  const { row, definition } = rule;
+  for (const project of all<Row>(
+    `SELECT * FROM projects WHERE workspace_id = ? AND visibility <> 'public' AND deleted_at IS NULL AND archived = 0 AND rules_let_in LIKE ?`,
+    row.workspace_id, `%${row.id}%`,
+  )) {
+    const id = String(project.id);
+    const entry = letIn(project).find((one) => one.rule === row.id);
+    if (!entry) continue;
+    const idle = reaches(row, id) ? idleIn(rule, id, { within: (projectId) => within(row, projectId) }) : null;
+    const moved = idle === 'template_moved' || idle === 'connection_moved' ? idle : null;
+    const news = reaches(row, id) ? moved : 'changed';
+    const [key, yes] = [`letin:${id}`, `${entry.saved_at}:${news}`];
+    if (!news || marked(String(row.id), key)?.ref === yes) continue;
+    mark(String(row.id), key, yes);
+    const names = { name: String(row.name), project: String(project.name) };
+    tellPeopleOf(project, (t) => t(moved ? 'notify.ruleIdleIn' : 'notify.ruleChanged', names), (userId) => {
+      if (moved) return translatorFor(userId)(`rule.idle.${moved}`);
+      // What it says now: that is what they are asked about.
+      const locale = localeOf(userId);
+      return oneLine(sayRule(definition, names.name, namesFor(String(row.workspace_id), userId, definition.names), locale), locale);
+    });
+  }
+}
+
+/** To the people of a project who may decide about its rules: its members, without the guests of the workspace. */
+export function tellPeopleOf(project: Row, title: (t: ReturnType<typeof translatorFor>) => string, body: (userId: string) => string): void {
+  for (const { user_id: member } of all<Row>(
+    `SELECT DISTINCT m.user_id FROM project_members m JOIN workspace_members w ON w.user_id = m.user_id AND w.workspace_id = ?1
+      WHERE m.project_id = ?2 AND m.deleted_at IS NULL AND w.deleted_at IS NULL AND w.role <> 'guest'`, project.workspace_id, project.id,
+  )) {
+    const userId = String(member);
+    createNotification({
+      workspaceId: String(project.workspace_id), userId, kind: 'rule_problem', title: title(translatorFor(userId)), body: body(userId),
+      projectId: String(project.id), link: `/projects/${project.id}?tab=settings`,
+    });
+  }
+}
+
+export type OwnerNews = 'notify.ruleStopped' | 'notify.ruleFailed' | 'notify.ruleGone' | 'notify.ruleHeld' | 'notify.ruleHeldWaits' | 'notify.ruleIdle';
 
 export function tellOwners(row: Row, what: OwnerNews, body: string | ((userId: string) => string)): void {
   const workspaceId = String(row.workspace_id);
   // Only somebody who may still open the project it is about: its author, once
   // they are out of it, and an administrator who never was in it, would learn
-  // from this what the rule is called and what it could not do.
-  const may = (userId: unknown): userId is string => !!userId && isMember(workspaceId, String(userId))
+  // from this what the rule is called and what it could not do. And nobody who
+  // is a guest by now, for whom there is nothing to be done about it.
+  const may = (userId: unknown): userId is string => !!userId && mayDecide(workspaceId, String(userId))
     && (!row.project_id || canSeeProject(String(userId), String(row.project_id)));
   const everybody = (sql: string, ...params: unknown[]) => all<Row>(sql, ...params).map((member) => String(member.user_id)).filter(may);
   const [author, lead] = [row.saved_by ?? row.created_by, row.project_id && get<Row>(`SELECT lead_id FROM projects WHERE id = ?`, row.project_id)?.lead_id];

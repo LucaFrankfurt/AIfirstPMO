@@ -24,6 +24,7 @@ import { localeOf, translatorFor } from '../../../kernel/i18n/i18n.ts';
 import { canSeeProject, displayName, writeEntity } from '../../../kernel/write-path/repo.ts';
 import { definitionFor, reaches, type Outcome } from '../../../modules/automation/engine.ts';
 import { lookFor, namesFor } from '../../../modules/automation/facts.ts';
+import type { Idle } from '../../../modules/automation/idle.ts';
 import { runsFor } from '../../../modules/automation/log.ts';
 import { mayEditRule, roleOf } from '../../../modules/automation/rules/automation.ts';
 import { pressButton, saveRule, tryRule, type RuleInput } from '../../../modules/automation/save.ts';
@@ -87,7 +88,9 @@ function ruleView(row: Row, ctx: McpCtx) {
   const definition = definitionFor(row);
   const workspaceId = String(row.workspace_id);
   const [problem] = runsFor(ctx.auth.userId, { workspaceId, ruleId: String(row.id), problems: true, limit: 1 });
-  const paused = Number(row.enabled) ? null : pausedView(row.paused_reason);
+  const reason = String(row.paused_reason ?? '');
+  const paused = Number(row.enabled) ? null : pausedView(reason);
+  const cannot = Number(row.enabled) && reason.startsWith('idle:') ? translatorFor(ctx.auth.userId)(`rule.idle.${reason.slice(5) as Idle}`) : null;
   return {
     id: row.id,
     name: row.name,
@@ -97,6 +100,8 @@ function ruleView(row: Row, ctx: McpCtx) {
     on: !!Number(row.enabled),
     says: definition ? sentence(definition, String(row.name), namesFor(workspaceId, ctx.auth.userId, definition.names), ctx) : null,
     ...(paused ? { paused } : {}),
+    // It is on, and not all of it can be done until somebody changes this.
+    ...(cannot ? { cannot_do_it_all: cannot } : {}),
     ...(problem ? { last_problem: { at: when(problem.created_at), why: whyNot(String(problem.skipped), problem.detail), ...(problem.detail?.error ? { error: problem.detail.error } : {}) } } : {}),
     may_change: ctx.auth.scopes.has('write') && mayEditRule(row, ctx.auth.userId),
   };
@@ -171,7 +176,7 @@ export const ruleTools: ToolDef[] = [
     title: 'List rules and buttons',
     description:
       'What Kolibri does by itself here, and the buttons this workspace built: each with what it says as a sentence, whether it is on, '
-      + 'why it is paused if nobody switched it off, and the last thing that went wrong. Start here when somebody wants something automated, '
+      + 'why it is paused if nobody switched it off, why a rule that is on can no longer do everything it says, and the last thing that went wrong. Start here when somebody wants something automated, '
       + 'because the rule may exist already: then read rule_vocabulary, draft_rule, test_rule, and ask the person to switch it on. '
       + 'In the order they run; when two would move the same task, the first one does.',
     readOnly: true,

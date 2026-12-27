@@ -211,6 +211,16 @@ done, everything the rule did is put back and written down, and the card somebod
 used to take their change down with it, with an error about a project they had never opened. After five
 failures in a row the rule is switched off, and whoever saved it last is told, with the reason.
 
+**A rule that cannot do its work any more says so.** Some things end a step for good without anything being
+deleted: the people it names have left, or their team is empty; a connection it sends on or waits for is
+switched off; the project it puts work into is archived, or private by now; its template or its connection
+is not what it was read with; it turns to the project's lead, and there is none. Whoever saved the rule is
+told once, and the row in the list says it for as long as it is so. The rule stays on, because most of
+this comes right by itself: once the connection is on again, the mark goes. It is looked at whenever a step comes to
+nothing and once an hour, so it is mostly noticed before anything has been missed. A step that comes to nothing
+because of one task, nobody is on it or somebody had moved it already, is no news and stands in the log. One place
+decides which is which, `idle.ts`.
+
 One change can be news to several tasks: what finishes frees everything that waited only for it, and the
 rule runs for each of them.
 
@@ -268,6 +278,8 @@ rule in by name, in its own settings, and anybody in the project may decide that
 private to. The yes is for the version they read. A rule that is changed afterwards needs a new one,
 because a harmless rule could otherwise become one that copies titles somewhere public. One that says again,
 word for word, what they had read does not: a change that was taken back, an earlier version brought back.
+The people of the project are told when a rule they had let in has been changed, once and with what it says
+now, and the same when its template or its connection has.
 
 A project's own rules and buttons need no letting in. A button for every project does, like a rule:
 whoever presses it sees its name and not that it copies the title somewhere else since yesterday.

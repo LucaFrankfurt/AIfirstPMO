@@ -15,13 +15,11 @@
  */
 import { definitionOf } from '@kolibri/shared';
 import { all, get, nextSeq, run, type Row } from '../../kernel/platform/db/index.ts';
-import { LOCALES, translate, translatorFor, type Locale } from '../../kernel/i18n/i18n.ts';
-import { canSeeProject, parseIds } from '../../kernel/write-path/repo.ts';
-import { createNotification } from '../notifications/notify.ts';
+import { LOCALES, translate, type Locale } from '../../kernel/i18n/i18n.ts';
+import { parseIds } from '../../kernel/write-path/repo.ts';
 import { settleOldClocks } from './clock.ts';
-import { reaches } from './engine.ts';
+import { reaches, tellPeopleOf } from './engine.ts';
 import { markedNow } from './facts.ts';
-import { roleOf } from './rules/automation.ts';
 
 /** A line of the log an older version wrote: this one says which chain a run was part of, or what a button did. */
 const OLDER = `r.chain_id IS NULL AND r.detail IS NULL`;
@@ -76,15 +74,7 @@ function tellPrivateProjects(): void {
     stopped.set(String(row.home), entry);
   }
   for (const [projectId, { project, rules }] of stopped) {
-    const workspaceId = String(project.workspace_id);
-    for (const { user_id: member } of all<Row>(`SELECT user_id FROM project_members WHERE project_id = ? AND deleted_at IS NULL`, projectId)) {
-      const userId = String(member);
-      if (!canSeeProject(userId, projectId) || roleOf(workspaceId, userId) === 'guest') continue;
-      createNotification({
-        workspaceId, userId, kind: 'rule_problem', title: translatorFor(userId)('notify.rulesAsk', { project: String(project.home_name) }),
-        body: rules.join(', '), projectId, link: `/projects/${projectId}?tab=settings`,
-      });
-    }
+    tellPeopleOf({ id: projectId, workspace_id: project.workspace_id }, (t) => t('notify.rulesAsk', { project: String(project.home_name) }), () => rules.join(', '));
   }
   run(`INSERT OR REPLACE INTO reminders (marker, user_id, created_at) VALUES (?, '', ?)`, LOOKED, Date.now());
 }

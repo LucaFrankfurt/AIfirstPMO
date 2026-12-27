@@ -21,7 +21,7 @@ import { uid } from '../../../kernel/platform/ids.ts';
 import { canSeeProject, isWorkspaceAdmin, withoutMarks, type EntityRule, type WriteOpts } from '../../../kernel/write-path/repo.ts';
 import { guardTaskFields, mayMoveInto } from '../../work/rules/work.ts';
 import { settle } from '../clock.ts';
-import { definitionFor, FLAT } from '../engine.ts';
+import { definitionFor, FLAT, lookAfter } from '../engine.ts';
 import { columnIn, firstColumn, isOpen, lookFor, remember } from '../facts.ts';
 
 export const roleOf = (workspaceId: string, userId: string): string | null => (get<Row>(
@@ -181,6 +181,8 @@ export const ruleRules = {
       }
       stamp('paused_reason', null);
     }
+    // What a rule that is on could not do is no reason for its being off: somebody has switched it off.
+    if (values.enabled === 0 && String(existing?.paused_reason ?? '').startsWith('idle:')) stamp('paused_reason', null);
   },
 
   effects(entity, row, before, changed, opts) {
@@ -209,6 +211,7 @@ export const ruleRules = {
       const definition = definitionFor(row);
       if (definition) settle(row, definition.when);
     }
+    if (what === 'on' || what === 'restored') lookAfter(String(row.id), { quiet: true });
   },
 } satisfies EntityRule;
 

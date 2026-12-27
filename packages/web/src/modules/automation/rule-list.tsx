@@ -19,7 +19,7 @@ import { openRule } from './host-events';
 import { HistorySheet, LogSheet } from './log';
 import { useMayEdit } from './use-may-edit';
 import { readRule, rulesIn } from './mirror';
-import { pausedText } from './paused';
+import { pausedText, reasonShown } from './paused';
 import { ruleRuns } from './requests';
 import { Sentence } from './sentence';
 
@@ -66,7 +66,7 @@ export function RuleRows({ rules, scoped }: { rules: Automation[]; /** Say which
           const editable = mayEdit(rule);
           // The server would refuse the switch; said here before somebody presses it.
           const held = !rule.enabled && !admin && !!definition && needsAdmin(definition);
-          const reason = held ? 'rights' : rule.paused_reason;
+          const reason = held ? 'rights' : reasonShown(rule);
           const locked = !editable ? whoMay(rule) : held ? t('rule.paused.rights') : undefined;
           return (
             <li className={`rule-row${rule.enabled ? '' : ' off'}`} key={rule.id}>
@@ -88,7 +88,7 @@ export function RuleRows({ rules, scoped }: { rules: Automation[]; /** Say which
                   ? <Sentence className="block text-label text-soft" definition={definition} name={rule.name} />
                   : <span className="block text-label text-danger">{t('rule.unreadable')}</span>}
                 {scoped && <span className="block text-caption text-muted">{rule.project_id ? byId('project', rule.project_id)?.name : t('rule.everyProject')}</span>}
-                {!rule.enabled && reason && <Paused reason={reason} />}
+                {reason && <Paused reason={reason} />}
               </button>
               {/* A guest reads what a rule says: its log, and a copy of it, the server would refuse. */}
               {canWrite && (
