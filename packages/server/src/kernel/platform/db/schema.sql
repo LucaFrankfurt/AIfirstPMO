@@ -2038,6 +2038,9 @@ CREATE TABLE IF NOT EXISTS notifications (
   clocks       TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS notifications_user ON notifications (user_id, seq);
+-- What has been said about a task since a moment: a move that is taken back asks
+-- for each card, see `modules/notifications/withdraw.ts`.
+CREATE INDEX IF NOT EXISTS notifications_task ON notifications (task_id, created_at);
 
 -- A tombstone that was itself thrown away. Emptying the trash removes the row
 -- and leaves one of these, because a device holding the tombstone would

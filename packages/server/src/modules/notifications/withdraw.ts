@@ -65,11 +65,19 @@ function stillTrue(notice: Row, row: Row, since: unknown): boolean {
     && !!get(`SELECT 1 FROM activities WHERE task_id = ? AND field = 'reviewer_id' AND new_value = ? AND created_at >= ?`, row.id, notice.user_id, since);
 }
 
-const caused = (kinds: readonly string[], since: unknown, opts: WriteOpts, tasks: unknown[], chats: unknown[] = []): Row[] => (tasks.length || chats.length ? all<Row>(
-  `SELECT * FROM notifications WHERE kind IN (SELECT value FROM json_each(?)) AND created_at >= ? AND (actor_id = ? OR actor_id IS NULL)
-      AND (task_id IN (SELECT value FROM json_each(?)) OR conversation_id IN (SELECT value FROM json_each(?))) AND deleted_at IS NULL`,
-  JSON.stringify(kinds), since, opts.actorId, JSON.stringify(tasks), JSON.stringify(chats),
-) : []);
+/**
+ * Asked of the tasks and of the chats apart, and of a chat's as the ones about
+ * no task: both are then found by `notifications_task`, and not by reading what
+ * everybody has ever been told, for each card of a selection that is put back.
+ */
+const caused = (kinds: readonly string[], since: unknown, opts: WriteOpts, tasks: unknown[], chats: unknown[] = []): Row[] => {
+  const about = (which: string, ids: unknown[]): Row[] => (ids.length ? all<Row>(
+    `SELECT * FROM notifications WHERE ${which} IN (SELECT value FROM json_each(?)) AND created_at >= ?
+        AND kind IN (SELECT value FROM json_each(?)) AND (actor_id = ? OR actor_id IS NULL) AND deleted_at IS NULL`,
+    JSON.stringify(ids), since, JSON.stringify(kinds), opts.actorId,
+  ) : []);
+  return [...about('task_id', tasks), ...about('task_id IS NULL AND conversation_id', chats)];
+};
 
 /** The tasks that have this one in their way, whichever of its spellings the link was stored in. */
 const waitingFor = (taskId: string): unknown[] => all<Row>(

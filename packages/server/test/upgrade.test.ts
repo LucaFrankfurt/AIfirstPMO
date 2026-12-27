@@ -75,6 +75,8 @@ function agedDatabase(): [table: string, column: string][] {
   // A search index from before `search_refs`: an entry and no map of it.
   db.exec(`DROP TABLE search_refs`);
   db.exec(`INSERT INTO search_index (kind, ref_id, workspace_id, title, body) VALUES ('task', 'aged-task', 'aged', 'Aged', '')`);
+  // The notices from before there was an index over the tasks they are about.
+  db.exec(`DROP INDEX notifications_task`);
   // A webhook as it was sent to every device, address and all.
   db.exec(`INSERT INTO webhooks (id, workspace_id, url, created_at, updated_at, seq) VALUES ('aged-hook', 'aged', 'https://hooks.example.com/a/b', 1, 1, 7)`);
   db.close();
@@ -127,6 +129,16 @@ describe('every column the upgrade list names comes back on a restart', () => {
     ).get();
     db.close();
     assert.ok(mapped);
+  });
+
+  it('finds the notices of a task by an index, however many have been written by then', () => {
+    const db = new DatabaseSync(DB, { readOnly: true });
+    const plan = (about: string) => (db.prepare(
+      `EXPLAIN QUERY PLAN SELECT * FROM notifications WHERE ${about} AND created_at >= 1 AND kind IN ('finished') AND deleted_at IS NULL`,
+    ).all() as { detail: string }[]).map((step) => step.detail).join();
+    const plans = [`task_id IN (SELECT value FROM json_each('[]'))`, `task_id IS NULL AND conversation_id IN (SELECT value FROM json_each('[]'))`].map(plan);
+    db.close();
+    for (const one of plans) assert.match(one, /SEARCH notifications USING INDEX notifications_task \(task_id=\? AND created_at>\?\)/);
   });
 });
 
