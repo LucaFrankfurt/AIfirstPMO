@@ -4489,6 +4489,7 @@ export const fr: Catalogue = {
   'rule.idle.nobody': 'Les personnes qu’elle nomme sont parties ou ne peuvent pas ouvrir le projet.',
   'rule.idle.lead': 'Elle s’adresse au responsable du projet, et il n’y en a pas en ce moment.',
   'rule.idle.no_connection': 'Une connexion dont elle a besoin est désactivée.',
+  'rule.idle.no_area': 'Le domaine qu’elle surveille est désactivé dans cet espace.',
   'rule.idle.no_access': 'Le projet qu’elle nomme est archivé, ou devenu privé.',
   'rule.idle.template_moved': 'Son modèle a été modifié. Regardez les deux, puis enregistrez la règle à nouveau.',
   'rule.idle.connection_moved': 'Sa connexion a une autre adresse ou envoie plus qu’avant. Lisez la règle et enregistrez-la à nouveau.',

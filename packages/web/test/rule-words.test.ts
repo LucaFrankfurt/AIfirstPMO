@@ -52,7 +52,7 @@ describe('why a rule left a task alone', () => {
 });
 
 describe('what a row of the list says under a rule', () => {
-  const REASONS = ['nobody', 'lead', 'no_connection', 'no_access', 'template_moved', 'connection_moved'];
+  const REASONS = ['nobody', 'lead', 'no_connection', 'no_area', 'no_access', 'template_moved', 'connection_moved'];
 
   it('is why it is off, and why one that is on cannot do all of it, in each language', () => {
     assert.equal(reasonShown({ enabled: 1, paused_reason: null }), null);

@@ -213,7 +213,7 @@ failures in a row the rule is switched off, and whoever saved it last is told, w
 
 **A rule that cannot do its work any more says so.** Some things end a step for good without anything being
 deleted: the people it names have left, or their team is empty; a connection it sends on or waits for is
-switched off; the project it puts work into is archived, or private by now; its template or its connection
+switched off, or the area it listens to; the project it puts work into is archived, or private by now; its template or its connection
 is not what it was read with; it turns to the project's lead, and there is none. Whoever saved the rule is
 told once, and the row in the list says it for as long as it is so. The rule stays on, because most of
 this comes right by itself: once the connection is on again, the mark goes. It is looked at whenever a step comes to

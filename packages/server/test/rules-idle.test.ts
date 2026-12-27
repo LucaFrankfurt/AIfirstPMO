@@ -66,13 +66,19 @@ describe('a rule that can no longer do what it says', () => {
     assert.deepEqual(state(made.id), [1, null]);
   });
 
-  it('because the connection it waits for is switched off', async () => {
+  it('because the connection or the area it waits for is switched off', async () => {
     const p = await project();
+    const area = (on: boolean) => api(ada, `/api/workspaces/${place.ws}`, { features: { incidents: on } }, 'PATCH');
+    await area(true);
+    const incidents = await rule(null, { when: { on: 'moment', moment: 'incident_opened' }, then: [tell(user(lin))] });
     const hook = await connection('Alerts', { direction: 'in', url: '' });
     const made = await rule(p, { when: { on: 'call', hook: hook.id }, then: [{ do: 'task', title: '{body.title}' }] });
     await api(ada, `/api/webhooks/${hook.id}`, { enabled: 0 }, 'PATCH');
     lookAfterRules();
-    assert.deepEqual([state(made.id)[1], news(ada).length], ['idle:no_connection', 1]);
+    assert.deepEqual([state(made.id)[1], state(incidents.id)[1], news(ada).length], ['idle:no_connection', null, 1]);
+    await area(false);
+    lookAfterRules();
+    assert.equal(state(incidents.id)[1], 'idle:no_area');
   });
 
   it('because the project it puts work into is archived', async () => {

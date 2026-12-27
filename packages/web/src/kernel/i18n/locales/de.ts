@@ -4492,6 +4492,7 @@ export const de: Catalogue = {
   'rule.idle.nobody': 'Die Leute, die sie nennt, sind nicht mehr da oder können das Projekt nicht öffnen.',
   'rule.idle.lead': 'Sie wendet sich an die Projektleitung, und die gibt es gerade nicht.',
   'rule.idle.no_connection': 'Eine Verbindung, die sie braucht, ist ausgeschaltet.',
+  'rule.idle.no_area': 'Der Bereich, auf den sie wartet, ist in diesem Workspace ausgeschaltet.',
   'rule.idle.no_access': 'Das Projekt, das sie nennt, ist archiviert oder inzwischen privat.',
   'rule.idle.template_moved': 'Ihre Vorlage wurde geändert. Sieh dir beide an und speichere die Regel dann noch einmal.',
   'rule.idle.connection_moved': 'Ihre Verbindung hat eine andere Adresse oder sendet mehr als vorher. Lies die Regel und speichere sie noch einmal.',

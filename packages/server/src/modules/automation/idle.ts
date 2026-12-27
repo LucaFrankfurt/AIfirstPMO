@@ -19,12 +19,13 @@
  * on again. Only a lead nobody has named needs a run to show it: a rule for
  * whoever has a task, or else the lead, may never come to need one.
  */
-import { type Recipient, type RuleDefinition, type RuleStep } from '@kolibri/shared';
+import { momentSpec, type Recipient, type RuleDefinition, type RuleStep } from '@kolibri/shared';
 import { all, get, type Row } from '../../kernel/platform/db/index.ts';
+import { hasFeature } from '../../kernel/platform/features.ts';
 import { canSeeProject } from '../../kernel/write-path/repo.ts';
 import { filesAsAgreed, isOpen, leadsAsAgreed, takesWork } from './facts.ts';
 
-export const IDLE = ['nobody', 'lead', 'no_connection', 'no_access', 'template_moved', 'connection_moved'] as const;
+export const IDLE = ['nobody', 'lead', 'no_connection', 'no_area', 'no_access', 'template_moved', 'connection_moved'] as const;
 export type Idle = (typeof IDLE)[number];
 
 /** The reasons a step gives in the log that may be one of these: the moment to look. */
@@ -41,6 +42,8 @@ export interface World {
 export function idleIn({ row, definition }: { row: Row; definition: RuleDefinition }, home: string | null, world: World): Idle | null {
   const { when } = definition;
   if ((when.on === 'call' || when.on === 'pull_request') && !switchedOn(when.hook, 'in')) return 'no_connection';
+  const area = when.on === 'moment' && momentSpec(when.moment)?.feature;
+  if (area && !hasFeature(String(row.workspace_id), area)) return 'no_area';
   // Once a step has moved the task, the ones after it are about a task there.
   let at = home;
   for (const step of definition.then) {

@@ -4500,6 +4500,7 @@ export const en = {
   'rule.idle.nobody': 'The people it names have left or cannot open the project.',
   'rule.idle.lead': 'It turns to the project lead, and there is none at the moment.',
   'rule.idle.no_connection': 'A connection it uses is switched off.',
+  'rule.idle.no_area': 'The area it waits for is switched off in this workspace.',
   'rule.idle.no_access': 'The project it names is archived, or private by now.',
   'rule.idle.template_moved': 'Its template has been changed. Look at both, then save the rule again.',
   'rule.idle.connection_moved': 'Its connection has another address or sends more than before. Read the rule and save it again.',
