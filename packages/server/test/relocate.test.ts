@@ -443,7 +443,8 @@ describe('a project that says where arrivals go', () => {
 });
 
 describe('one move through both doors', () => {
-  const clock = new Clock('screen');
+  // A step ahead, so that what was changed a moment ago by hand is never the later of the two.
+  const clock = new Clock('screen', () => Date.now() + 20);
   const push = async (mutations: { id: string; patch: Record<string, unknown> }[]): Promise<any> => ok('/api/sync/push', {
     workspaceId, clientId: 'screen',
     mutations: mutations.map(({ id, patch: values }) => ({

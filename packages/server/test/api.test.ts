@@ -21,7 +21,8 @@ const { resetRateLimits } = await import('../src/kernel/identity/ratelimit.ts');
 
 let base = '';
 let cookie = '';
-const clock = new Clock('test');
+// A step ahead, so that what was changed a moment ago by hand is never the later of the two.
+const clock = new Clock('test', () => Date.now() + 20);
 
 interface Options {
   method?: string;

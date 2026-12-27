@@ -173,7 +173,7 @@ describe('a comment its author rewrites', () => {
           entity: 'comment',
           entityId: made.id,
           op: 'upsert',
-          hlc: new Clock('test-client').now(),
+          hlc: new Clock('test-client', () => Date.now() + 20).now(),
           patch: { anchor: { quote: 'something else', before: '', after: '' } },
         }],
       },

@@ -373,7 +373,8 @@ export function createProject(workspaceId: string, actorId: string, input: NewPr
  * Three cases do not get that:
  *
  * - A workspace that has such a rule, or had one and deleted it, has answered.
- *   A new project adds nothing.
+ *   A new project adds nothing. The same where each project had its own and
+ *   none is left: ten rules deleted one by one are a "no" said ten times.
  * - A workspace from before, whose projects each have their own, goes on that
  *   way: a rule for all of them on top would file everything twice. The rules
  *   screen offers its administrators to replace them with one (`same.ts`).
@@ -382,29 +383,44 @@ export function createProject(workspaceId: string, actorId: string, input: NewPr
  */
 function seedReviewRule(workspaceId: string, project: Row, actorId: string, stateId: string, t: (key: ServerKey) => string): void {
   const column = t('seed.stateInReview');
-  const about = (row: Row): boolean => {
+  /** A rule that files something when a task enters a column: where it waits, and which templates it files. */
+  const filing = (row: Row): { names: Record<string, string>; states: string[]; templates: string[] } | null => {
     const definition = definitionOf(row);
-    if (!definition || definition.when.on !== 'entered' || !definition.then.some((step) => step.do === 'file')) return false;
-    // By the name it goes by, which is the one it was saved with: whoever has
-    // called that column something else since has changed one project.
-    return (definition.when.states ?? []).some((id) => sameName(
-      definition.names?.[id] ?? (get<Row>(`SELECT name FROM states WHERE id = ?`, id)?.name as string | undefined), column,
+    if (!definition || definition.when.on !== 'entered') return null;
+    const templates = definition.then.flatMap((step) => (step.do === 'file' ? [step.template] : []));
+    return templates.length ? { names: definition.names ?? {}, states: definition.when.states ?? [], templates } : null;
+  };
+  // By the name it goes by, which is the one it was saved with: whoever has
+  // called that column something else since has changed one project.
+  const about = (row: Row): boolean => {
+    const rule = filing(row);
+    return !!rule && rule.states.some((id) => sameName(
+      rule.names[id] ?? (get<Row>(`SELECT name FROM states WHERE id = ?`, id)?.name as string | undefined), column,
     ));
   };
-  const rules = all<Row>(`SELECT * FROM automations WHERE workspace_id = ?`, workspaceId).filter(about);
+  const known = all<Row>(`SELECT * FROM automations WHERE workspace_id = ?`, workspaceId);
+  const rules = known.filter(about);
   const wide = rules.filter((row) => !row.project_id);
   const own = rules.filter((row) => row.project_id && !row.deleted_at && get<Row>(
     `SELECT 1 AS hit FROM projects WHERE id = ? AND visibility = 'public' AND deleted_at IS NULL`, row.project_id,
   ));
+  // Deleted for itself, and not along with its project. A rule from before names
+  // no column, only the one it waited in, which may be called anything by now:
+  // so it is known by the template it files as well.
+  const declined = !own.length && known.some((row) => !!row.project_id && !!row.deleted_at
+    && (about(row) || !!filing(row)?.templates.some((id) => get<Row>(`SELECT kind FROM templates WHERE id = ?`, id)?.kind === 'feedback'))
+    && !!get(
+      `SELECT 1 FROM projects WHERE id = ? AND visibility = 'public' AND (deleted_at IS NULL OR deleted_at > ?)`, row.project_id, row.deleted_at,
+    ));
   // An emptied trash removes the row that said "deleted on purpose" and leaves
   // this, which says only that some rule went. The other seeds read it the same way.
   const emptied = !rules.length && !!get(`SELECT 1 FROM purges WHERE workspace_id = ? AND entity = 'automation'`, workspaceId);
   if (project.visibility === 'private') {
-    const refused = emptied || (wide.length > 0 && !wide.some((row) => !row.deleted_at && Number(row.enabled)));
+    const refused = emptied || (wide.length ? !wide.some((row) => !row.deleted_at && Number(row.enabled)) : declined);
     if (!refused) seedFeedbackAutomation(workspaceId, String(project.id), actorId, stateId, t);
     return;
   }
-  if (wide.length || emptied) return;
+  if (wide.length || emptied || declined) return;
   seedFeedbackAutomation(workspaceId, own.length ? String(project.id) : null, actorId, stateId, t);
 }
 

@@ -165,7 +165,8 @@ describe('what hangs off it', () => {
     assert.ok(live('tasks', other.id), 'the task at the other end of the relation is not part of this one');
 
     // The way the trash screen restores: an outbox write.
-    const clock = new Clock('trash-parts');
+    // A step ahead, so that what was changed a moment ago by hand is never the later of the two.
+    const clock = new Clock('trash-parts', () => Date.now() + 20);
     await ok('/api/sync/push', {
       workspaceId, clientId: 'trash-parts',
       mutations: [{ id: crypto.randomUUID(), entity: 'task', entityId: task.id, op: 'upsert', patch: { deleted_at: null }, hlc: clock.now() }],
@@ -178,7 +179,8 @@ describe('what hangs off it', () => {
     /** No two writes in the same millisecond: what one deletion takes is told by its date, and a fast machine hides a wrong one. */
     before(() => { let ticks = 0; Date.now = () => real() + (ticks += 1); });
     after(() => { Date.now = real; });
-    const clock = new Clock('trash-several');
+    // By the real one: the time above runs ahead of the server's, which would stay there for the tests after these.
+    const clock = new Clock('trash-several', () => real() + 20);
     const push = (ids: string[], change: Record<string, unknown>) => ok('/api/sync/push', {
       workspaceId, clientId: 'trash-several',
       mutations: ids.map((entityId) => ({ id: crypto.randomUUID(), entity: 'task', entityId, hlc: clock.now(), ...change })),
@@ -320,7 +322,7 @@ describe('putting it back', () => {
    * Through the sync push rather than a PATCH, because that is the way both
    * the trash screen and the Undo take: `restore()` is an outbox write.
    */
-  const clock = new Clock('trash-test');
+  const clock = new Clock('trash-test', () => Date.now() + 20);
   const push = (entityId: string, patch: Record<string, unknown>, op: 'upsert' | 'delete' = 'upsert') =>
     ok('/api/sync/push', {
       workspaceId, clientId: 'trash-test',
