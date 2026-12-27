@@ -309,6 +309,9 @@ export function writeEntity(entity: EntityName, id: string, patch: Record<string
     for (const rule of rulesFor(entity)) rule.invariants?.(entity, id, values, existing, forced, opts);
 
     const seq = nextSeq();
+    // It is there again: a file read a second time gives a row the id it had.
+    // The marker would go on telling every device to drop it, new ones as well.
+    if (created) run(`DELETE FROM purges WHERE row_id = ? AND entity = ?`, id, entity);
     // The write's own workspace, unless something above decided otherwise: a
     // direct conversation has none, and its messages follow it.
     const workspaceId = 'workspace_id' in values ? (values.workspace_id as string | null) : opts.workspaceId;

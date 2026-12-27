@@ -2088,6 +2088,8 @@ CREATE TABLE IF NOT EXISTS purges (
   clocks       TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS idx_purges_workspace ON purges(workspace_id, seq);
+-- Every new row asks whether one with its id was ever thrown away.
+CREATE INDEX IF NOT EXISTS idx_purges_row ON purges(row_id);
 
 -- Whom a thing was closed to, and when: a project they were taken out of, a task
 -- carried into another one, a page that is its author's alone now. One person, or

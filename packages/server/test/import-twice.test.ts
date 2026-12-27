@@ -13,6 +13,7 @@
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { before, describe, it } from 'node:test';
+import { Device } from './mirror-kit.ts';
 import { ada, all, api, lin, patch, place, project, rule, task, template, type Project, type Who } from './rules-kit.ts';
 
 const { server } = await import('../src/index.ts');
@@ -178,6 +179,26 @@ for (const [where, who, ws] of [['the same workspace', ada, () => place.ws], ['a
     });
   });
 }
+
+describe('a task that comes back with its file after the trash was emptied', () => {
+  it('is on every device: in use, away since before, and new', async () => {
+    const from = await project();
+    for (const title of ['One', 'Two']) await task(from, { title });
+    const document = await written(from.id);
+    const { project: { id: into } } = await api(ada, at('/import/json'), { document, name: 'Read' });
+    const [device, away] = [await new Device(ada).pull(), await new Device(ada).pull()];
+    const two = (everything(into).tasks as any[]).find((one) => one.title === 'Two').id;
+    await api(ada, `/api/tasks/${two}`, undefined, 'DELETE');
+    await new Promise((done) => setTimeout(done, 5));
+    await api(ada, at('/trash/empty'), {});
+    assert.ok(!(await device.pull()).rows.has(`task:${two}`));
+    await api(ada, at('/import/json'), { document, project_id: into });
+    for (const [which, one] of [['in use', device], ['away', away], ['new', new Device(ada)]] as const) {
+      const theirs = [...(await one.pull()).rows].filter(([key, row]) => key.startsWith('task:') && row.project_id === into);
+      assert.deepEqual(theirs.map(([, row]) => row.title).sort(), ['One', 'Two'], which);
+    }
+  });
+});
 
 const held = (id: string) => (everything(id).tasks as any[]).map((one) => [one.title, one.description]).sort();
 

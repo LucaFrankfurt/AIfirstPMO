@@ -287,6 +287,8 @@ IndexedDB, and does not keep the marker.
 
 The markers are small and are kept. They are the only remaining record that the thing was ever here,
 and dropping them would bring the original problem back one level up.
+One goes only when the thing is there again: a file that is read in a second time gives a task the id it
+had, and a marker beside the row would have every device drop it, new ones as well.
 
 What this does not fix, and does not claim to: a device that has been offline since before the purge
 still holds its copy. It drops it the moment it syncs. Until then the bytes are on that device —
