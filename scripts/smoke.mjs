@@ -81,6 +81,7 @@ const LABELS = {
     bulkOrganise: 'Organise', unarchive: 'Unarchive', filterPages: 'Filter by label', statusDrawer: 'Status', bulkStatusDrawer: 'Set the status',
     edit: 'Edit', deleteTask: 'Delete task', confirmDelete: 'Delete',
     assigneeDrawer: 'Assignee', unassigned: 'Unassigned', clearFilters: 'Clear all filters',
+    useTemplate: 'Use', fromTemplate: 'From template', withSubtask: /and its sub-task/, copyProject: 'Copy this project', copyName: / \(copy\)$/,
     supportResolve: 'Resolve', supportMakeTask: 'Make a task', visitorDone: 'Mark as resolved',
   },
   de: {
@@ -119,6 +120,7 @@ const LABELS = {
     bulkOrganise: 'Einordnen', unarchive: 'Aus dem Archiv holen', filterPages: 'Nach Label filtern', statusDrawer: 'Status', bulkStatusDrawer: 'Status setzen',
     edit: 'Bearbeiten', deleteTask: 'Aufgabe löschen', confirmDelete: 'Löschen',
     assigneeDrawer: 'Zuständigkeit', unassigned: 'Niemand zuständig', clearFilters: 'Alle Filter zurücksetzen',
+    useTemplate: 'Nutzen', fromTemplate: 'Aus Vorlage', withSubtask: /mit der Teilaufgabe|mit Teilaufgabe/, copyProject: 'Dieses Projekt kopieren', copyName: / \(Kopie\)$/,
     supportResolve: 'Erledigen', supportMakeTask: 'Aufgabe erstellen', visitorDone: 'Als erledigt markieren',
   },
   fr: {
@@ -157,6 +159,7 @@ const LABELS = {
     bulkOrganise: 'Ranger', unarchive: 'Désarchiver', filterPages: 'Filtrer par étiquette', statusDrawer: 'Statut', bulkStatusDrawer: 'Définir le statut',
     edit: 'Modifier', deleteTask: 'Supprimer la tâche', confirmDelete: 'Supprimer',
     assigneeDrawer: 'Assigné', unassigned: 'Non assignée', clearFilters: 'Effacer tous les filtres',
+    useTemplate: 'Utiliser', fromTemplate: 'Depuis un modèle', withSubtask: /et sa sous-tâche/, copyProject: 'Copier ce projet', copyName: / \(copie\)$/,
     supportResolve: 'Résoudre', supportMakeTask: 'Créer une tâche', visitorDone: 'Marquer comme résolu',
   },
 }[locale];
@@ -4419,6 +4422,17 @@ await step('a button of one’s own is pressed with the keyboard, and taken back
   await page.waitForTimeout(900);
   if (await where() !== home) throw new Error('Undo did not bring the task back');
 
+  // The palette opened over a selection offers it for what is selected, and the selection is still there afterwards.
+  await page.goto(`${base}/`, { waitUntil: 'networkidle' });
+  await page.locator(`.task-row input[aria-label="${LABELS.selectRow}"]`).first().check();
+  await page.keyboard.press('Control+k');
+  await page.keyboard.type('Smoke button');
+  await page.waitForTimeout(300);
+  const offered = await page.locator('#palette-option-0').innerText();
+  if (!/Smoke button.*1 /s.test(offered)) throw new Error(`with one task selected the palette offers "${offered}"`);
+  await page.keyboard.press('Escape');
+  if (!(await page.locator('.selection-bar').count())) throw new Error('looking into the palette lost the selection');
+
   // And away with both, so a second run of this script finds the same workspace.
   await page.goto(`${base}/settings?tab=automation`, { waitUntil: 'networkidle' });
   for (const name of ['Smoke button', 'Smoke rule']) {
@@ -4430,6 +4444,91 @@ await step('a button of one’s own is pressed with the keyboard, and taken back
   }
 });
 await page.screenshot({ path: `${shots}/8-automation.png` });
+
+/**
+ * A template by hand, from both of its places.
+ *
+ * The one every workspace starts with belongs to no project, and a task always
+ * does: *Use* sent none and was refused, every time. And picked on a sheet with
+ * a line written on it, a template filed a task called after itself.
+ */
+await step('a template for the whole workspace asks for its project, and leaves what was typed', async () => {
+  const task = async (identifier) => page.evaluate(async (wanted) => {
+    const ws = localStorage.getItem('kolibri.workspace');
+    const rows = await (await fetch(`/api/workspaces/${ws}/tasks?limit=400`)).json();
+    return (rows.tasks ?? rows).find((one) => one.identifier === wanted);
+  }, identifier);
+  const filed = async () => {
+    const said = page.locator('.toast', { hasText: /WEB-\d+/ }).last();
+    await said.waitFor({ timeout: 6000 });
+    const row = await task((await said.innerText()).match(/WEB-\d+/)[0]);
+    await page.evaluate((id) => fetch(`/api/tasks/${id}`, { method: 'DELETE' }), row.id);
+    await said.waitFor({ state: 'detached', timeout: 8000 });
+    return row;
+  };
+  await page.goto(`${base}/settings?tab=automation`, { waitUntil: 'networkidle' });
+  await page.locator('.auto-row', { hasText: 'Feedback request' }).getByRole('button', { name: LABELS.useTemplate, exact: true }).click();
+  await page.getByRole('menuitem', { name: /Website/ }).click();
+  const used = await filed();
+  if (!/^Feedback/.test(used.title)) throw new Error(`it filed "${used.title}"`);
+
+  await openProject(page);
+  await newTask(page);
+  await page.fill('.sheet input >> nth=0', 'Smoke: the sign-in page is empty !high');
+  await page.getByRole('button', { name: LABELS.fromTemplate }).click();
+  await page.getByRole('menuitem', { name: /Feedback request/ }).click();
+  const typed = await filed();
+  if (typed.title !== 'Smoke: the sign-in page is empty' || typed.priority !== 'high') throw new Error(`what was typed became "${typed.title}", ${typed.priority}`);
+  if (!typed.description) throw new Error('the template filled in nothing');
+});
+
+/** The question used to promise that a sub-task stays, and the server took it along. */
+await step('a task is deleted with its sub-task, says so, and comes back with it', async () => {
+  const [parent, child] = await page.evaluate(async () => {
+    const ws = localStorage.getItem('kolibri.workspace');
+    const json = async (path, body) => (await fetch(path, body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
+    const projects = await json(`/api/workspaces/${ws}/projects`);
+    const project_id = (projects.projects ?? projects).find((one) => one.name === 'Website').id;
+    const top = await json(`/api/workspaces/${ws}/tasks`, { project_id, title: 'Smoke: whole' });
+    return [top, await json(`/api/workspaces/${ws}/tasks`, { project_id, title: 'Smoke: its part', parent_id: top.id })];
+  });
+  /** How many of the two are there, asked until it is as many as expected. */
+  const live = async (want) => {
+    let there = -1;
+    for (let tries = 0; tries < 25 && there !== want; tries += 1) {
+      there = await page.evaluate(async (ids) => {
+        const ws = localStorage.getItem('kolibri.workspace');
+        const rows = await (await fetch(`/api/workspaces/${ws}/tasks?limit=400`)).json();
+        return (rows.tasks ?? rows).filter((one) => ids.includes(one.id)).length;
+      }, [parent.id, child.id]);
+      if (there !== want) await page.waitForTimeout(300);
+    }
+    if (there !== want) throw new Error(`${there} of the two are there, and not ${want}`);
+  };
+  await page.goto(`${base}/t/${parent.id}`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('.sheet .task-title');
+  await page.locator('.sheet').getByRole('button', { name: LABELS.moreActions }).first().click();
+  await page.getByRole('menuitem', { name: LABELS.deleteTask }).click();
+  await page.waitForSelector(`.sheet:has-text("${LABELS.confirmTitle}")`, { timeout: 5000 });
+  const question = await page.locator('.sheet').last().innerText();
+  if (!LABELS.withSubtask.test(question)) throw new Error(`the sub-task is not mentioned: "${question}"`);
+  await page.locator('.sheet').last().getByRole('button', { name: LABELS.confirmDelete, exact: true }).click();
+  const said = page.locator('.toast', { hasText: parent.identifier });
+  if (!LABELS.withSubtask.test(await said.innerText())) throw new Error(`nor afterwards: "${await said.innerText()}"`);
+  await live(0);
+  await said.getByRole('button').click();
+  await live(2);
+  await page.evaluate((id) => fetch(`/api/tasks/${id}`, { method: 'DELETE' }), parent.id);
+});
+
+await step('a copy of a project is named in the reader’s language', async () => {
+  await openProject(page);
+  await page.goto(`${page.url().split('?')[0]}?tab=settings`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: LABELS.copyProject }).click();
+  const name = await page.inputValue('#copy-name');
+  if (!LABELS.copyName.test(name)) throw new Error(`it suggests "${name}"`);
+  await page.keyboard.press('Escape');
+});
 
 // --- new steps from here
 await step('all work: every tab says how many it holds, and a filter word nobody knows is said', async () => {
