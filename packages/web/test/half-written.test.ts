@@ -10,7 +10,7 @@ const written = (over: Partial<Writing>, task: typeof saved | undefined = saved)
 describe('what is written in an open task and saved nowhere', () => {
   it('is nothing on a task somebody only reads, or has only opened an editor on', () => {
     assert.deepEqual(written({}), []);
-    assert.deepEqual(written({ editing: true, comment: ' \n' }), []);
+    assert.deepEqual(written({ editing: true, comment: ' \n', title: 'Book the stand ' }), []);
   });
 
   it('is each text that is not what the task says, as it was typed', () => {

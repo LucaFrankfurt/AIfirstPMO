@@ -50,7 +50,7 @@ export function ReviewerPicker({ task }: { task: Task }) {
     <MenuButton items={items} search variant="ghost" size="sm" title={t('task.reviewer')}>
       {reviewer ? <Avatar user={reviewer} size={20} /> : <Icon name="eye" size={14} />}
       <span className="truncate">{reviewer?.name ?? <span className="text-muted">{t('common.nobody')}</span>}</span>
-      {outside && <span className="flex-none text-label text-muted">{t('people.notIn')}</span>}
+      {outside && <span className="prop-note">{t('people.notIn')}</span>}
     </MenuButton>
   );
 }

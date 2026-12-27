@@ -1328,6 +1328,9 @@ p { margin: 0 0 0.75em; }
 @container pane (max-width: 370px) { .props { grid-template-columns: minmax(0, 1fr); } }
 .prop-name { font-size: var(--text-label); color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .prop-value { display: flex; min-width: 0; }
+/* A word about a value, which has the line to itself then: half a pane has room for one of the two. */
+.prop-note { flex: none; font-size: var(--text-label); color: var(--fg-muted); }
+.prop:has(.prop-note) { grid-column: 1 / -1; }
 .prop-value > :is(button, select, input) { width: 100%; min-width: 0; padding-inline: 8px; color: var(--fg); }
 .prop-value > button { overflow: hidden; }
 .props-more {

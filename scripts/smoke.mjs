@@ -4653,6 +4653,44 @@ await step('somebody is invited into a private project, is offered in it from th
   await page.evaluate(({ project }) => fetch(`/api/projects/${project}`, { method: 'DELETE' }), made);
 });
 
+await step('what somebody is writing stays on the screen when the project goes from under it', async () => {
+  const made = await page.evaluate(async () => {
+    const json = async (path, body) => (await fetch(path, body
+      ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {})).json();
+    const { workspaces: [{ id: ws }] } = await json('/api/session');
+    const project = await json(`/api/workspaces/${ws}/projects`, { name: 'Smoke fair' });
+    const task = await json(`/api/workspaces/${ws}/tasks`, { project_id: project.id, title: 'Book the stand' });
+    return { project: project.id, task: task.id };
+  });
+  const away = (path) => page.evaluate((path) => fetch(path, { method: 'DELETE' }), path);
+
+  await page.goto(`${base}/t/${made.task}`, { waitUntil: 'networkidle' });
+  await page.locator('.comment-bar textarea').fill('Half a comment');
+  await away(`/api/tasks/${made.task}`);
+  const kept = page.locator('textarea[readonly]');
+  await kept.waitFor({ timeout: 6000 });
+  if (await kept.inputValue() !== 'Half a comment') throw new Error(`the task went, and what is left of the comment is "${await kept.inputValue()}"`);
+
+  await page.goto(`${base}/projects/${made.project}`, { waitUntil: 'networkidle' });
+  await page.locator('.header').getByRole('button', { name: LABELS.newTask }).click();
+  const title = page.locator('.sheet input').first();
+  await title.fill('Half a task');
+  await away(`/api/projects/${made.project}`);
+  const create = page.locator('.sheet').getByRole('button', { name: LABELS.createTask });
+  await page.waitForFunction((words) => [...document.querySelectorAll('.sheet button')].some((one) => one.textContent.includes(words) && one.disabled), LABELS.createTask, { timeout: 6000 });
+  if (await title.inputValue() !== 'Half a task') throw new Error('the new task went with its project');
+  // And it goes where the sheet says from then on.
+  await title.fill('Half a task #WEB');
+  await create.click();
+  await page.waitForTimeout(900);
+  const landed = await page.evaluate(async () => {
+    const { workspaces: [{ id: ws }] } = await (await fetch('/api/session')).json();
+    return (await (await fetch(`/api/workspaces/${ws}/tasks?limit=400`)).json()).filter((task) => task.title === 'Half a task').map((task) => [task.id, task.identifier]);
+  });
+  if (landed.length !== 1 || !landed[0][1].startsWith('WEB-')) throw new Error(`the task that named another project is ${JSON.stringify(landed)}`);
+  await away(`/api/tasks/${landed[0][0]}`);
+});
+
 await step('an alert from another system files one task, says so on its card, and is not filed twice', async () => {
   const made = await page.evaluate(async () => {
     const json = async (path, body, method) => {

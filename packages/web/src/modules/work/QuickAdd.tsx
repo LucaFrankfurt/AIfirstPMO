@@ -39,7 +39,15 @@ export function QuickAdd({ onClose, projectId: initialProject, cycleId }: { onCl
 
   // Somewhere a task can go — in the menu, through a `#KEY` token, and where the sheet stands.
   const projects = useQuery(() => projectsForTasks(workspaceId), [workspaceId]);
-  const start = () => standsIn(projects, initialProject, localStorage.getItem(LAST_PROJECT_KEY));
+  /** The sprint the sheet was opened from, where it is one of the project the task goes to. */
+  const cycleOf = (goes: string) => {
+    const cycle = byId('cycle', cycleId);
+    return cycle && coversProject(cycle, goes) ? cycle.id : undefined;
+  };
+  const start = () => {
+    const inCycle = projects.filter((one) => cycleOf(one.id));
+    return standsIn(inCycle.length ? inCycle : projects, initialProject, localStorage.getItem(LAST_PROJECT_KEY));
+  };
   const [projectId, setProjectId] = useState(start);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -131,12 +139,6 @@ export function QuickAdd({ onClose, projectId: initialProject, cycleId }: { onCl
   }, [projects, projectId]);
 
   useEffect(() => setStateId(defaultStateId(projectId)), [projectId]);
-
-  /** The sprint the sheet was opened from, where it is one of the project the task goes to. */
-  const cycleOf = (goes: string) => {
-    const cycle = byId('cycle', cycleId);
-    return cycle && coversProject(cycle, goes) ? cycle.id : undefined;
-  };
 
   const submit = (keepOpen = false) => {
     if (!parsed.title.trim() || !project) return;

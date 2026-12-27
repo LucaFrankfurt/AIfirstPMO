@@ -25,7 +25,8 @@ export type HalfWritten = [field: 'title' | 'description' | 'subtask' | 'comment
 /** `saved` is the task as this device last knew it. */
 export function halfWritten({ title, description, editing, subtask, comment }: Writing, saved?: Pick<Task, 'title' | 'description'>): HalfWritten[] {
   const all: HalfWritten[] = [
-    ['title', title === saved?.title ? '' : title],
+    // A space at the end of a title is not something anybody has yet to save.
+    ['title', title.trim() === (saved?.title ?? '').trim() ? '' : title],
     ['description', editing && description !== (saved?.description ?? '') ? description : ''],
     ['subtask', subtask],
     ['comment', comment],
