@@ -46,6 +46,7 @@ const shots = process.env.KOLIBRI_SHOT_DIR ?? (locale === 'en' ? '/tmp/shots' : 
  */
 const LABELS = {
   en: {
+    invite: 'Invite somebody', takeOut: /^Take out/, peopleTitle: 'People',
     deleteWord: 'Delete', newRule: 'New rule', ruleStarter: /Whoever starts/, ruleTry: /Try it/, ruleDeleted: /Deleted lately/, newButton: 'New button', buttonStarter: /^Accept/,
     allWork: 'All work', tableLayout: 'Table', nextTask: 'Next task', sendBack: 'Send back', filterTypo: /priority/, callsList: 'Calls',
     board: 'Board', newTask: 'New task', createTask: 'Create task', pages: 'Pages',
@@ -83,6 +84,7 @@ const LABELS = {
     supportResolve: 'Resolve', supportMakeTask: 'Make a task', visitorDone: 'Mark as resolved',
   },
   de: {
+    invite: 'Jemanden einladen', takeOut: /^Herausnehmen/, peopleTitle: 'Personen',
     deleteWord: 'Löschen', newRule: 'Neue Regel', ruleStarter: /Wer anfängt/, ruleTry: /ausprobieren/, ruleDeleted: /Zuletzt gelöscht/, newButton: 'Neuer Knopf', buttonStarter: /^Annehmen/,
     allWork: 'Alle Aufgaben', tableLayout: 'Tabelle', nextTask: 'Nächste Aufgabe', sendBack: 'Zurückschicken', filterTypo: /priority|Priorität/, callsList: 'Aufrufe',
     board: 'Board', newTask: 'Neue Aufgabe', createTask: 'Aufgabe anlegen', pages: 'Seiten',
@@ -120,6 +122,7 @@ const LABELS = {
     supportResolve: 'Erledigen', supportMakeTask: 'Aufgabe erstellen', visitorDone: 'Als erledigt markieren',
   },
   fr: {
+    invite: 'Inviter quelqu’un', takeOut: /^Retirer/, peopleTitle: 'Personnes',
     deleteWord: 'Supprimer', newRule: 'Nouvelle règle', ruleStarter: /Qui commence/, ruleTry: /Essayer/, ruleDeleted: /Supprimées récemment/, newButton: 'Nouveau bouton', buttonStarter: /^Accepter/,
     allWork: 'Toutes les tâches', tableLayout: 'Tableur', nextTask: 'Tâche suivante', sendBack: 'Renvoyer', filterTypo: /priority|priorité/, callsList: 'Appels',
     board: 'Tableau', newTask: 'Nouvelle tâche', createTask: 'Créer la tâche', pages: 'Pages',
@@ -4434,6 +4437,52 @@ await step('a review is asked of one person, who sends it back with a sentence, 
   await page.locator('.toast button').first().click();
   await page.waitForTimeout(900);
   if (await now() !== task.state_id) throw new Error('Undo did not bring it back to the review');
+});
+
+await step('somebody is invited into a private project, is offered in it from then on, and is taken out again', async () => {
+  const made = await page.evaluate(async () => {
+    const json = async (path, body) => (await fetch(path, body
+      ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {})).json();
+    const { workspaces: [{ id: ws }] } = await json('/api/session');
+    const project = await json(`/api/workspaces/${ws}/projects`, { name: 'Smoke private', visibility: 'private' });
+    const task = await json(`/api/workspaces/${ws}/tasks`, { project_id: project.id, title: 'Only for us' });
+    return { ws, project: project.id, task: task.id };
+  });
+  const inside = () => page.evaluate(async ({ ws, project }) =>
+    (await (await fetch(`/api/workspaces/${ws}/project-members?project_id=${project}`)).json()).length, made);
+  /** Whom the task can be given to: what stands in the menu before the row that invites. */
+  const offered = async () => {
+    await page.goto(`${base}/t/${made.task}`, { waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: LABELS.unassigned }).first().click();
+    const rows = page.locator('[role=menu]').last().locator('[role=menuitem]');
+    await rows.last().filter({ hasText: LABELS.invite }).waitFor({ timeout: 4000 });
+    return (await rows.count()) - 1;
+  };
+  if (await offered() !== 1) throw new Error('somebody who cannot open the project is offered for a task in it');
+  // Nobody by that name is there, so the row that invites is what Enter chooses.
+  await page.keyboard.type('Grace');
+  await page.keyboard.press('Enter');
+  const sheet = page.locator('.sheet', { hasText: LABELS.peopleTitle });
+  await sheet.getByRole('button', { name: LABELS.invite }).click();
+  await page.keyboard.type('Grace');
+  await page.keyboard.press('Enter');
+  await sheet.getByRole('listitem').filter({ hasText: 'Grace' }).waitFor({ timeout: 4000 });
+  await page.waitForTimeout(700);
+  if (await inside() !== 2) throw new Error('the invitation did not reach the server');
+  if (await offered() !== 2) throw new Error('whoever was invited is not offered');
+
+  await page.goto(`${base}/projects/${made.project}?tab=settings`, { waitUntil: 'networkidle' });
+  const list = page.getByRole('list', { name: LABELS.peopleTitle });
+  await list.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${shots}/8b-people.png` });
+  await list.getByRole('button', { name: LABELS.takeOut }).click();
+  await page.locator('.sheet').getByRole('button', { name: LABELS.takeOut }).click();
+  await list.getByRole('listitem').filter({ hasText: 'Grace' }).waitFor({ state: 'detached', timeout: 4000 });
+  // The last one has a reason beside their name in place of a button.
+  if (await list.getByRole('button').count()) throw new Error('the last person in the project can leave it');
+  await page.waitForTimeout(700);
+  if (await inside() !== 1) throw new Error('taking somebody out did not reach the server');
+  await page.evaluate(({ project }) => fetch(`/api/projects/${project}`, { method: 'DELETE' }), made);
 });
 
 await step('an alert from another system files one task, says so on its card, and is not filed twice', async () => {

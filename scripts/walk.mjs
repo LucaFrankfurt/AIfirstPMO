@@ -40,6 +40,27 @@ const showLayout = (layout) => async (page) => {
   if (layout === 'board') await page.waitForSelector('.board-column', { timeout: 5000 });
 };
 
+/**
+ * A project for invited people only, with everybody in it who can be.
+ *
+ * Its settings have a list no open project has: a face, a name, what somebody is
+ * in it and a button on one line, and a sentence under the names that have no
+ * button. Made once, however many checks walk the same server.
+ */
+const privateProject = (page) => page.evaluate(async () => {
+  const workspace = localStorage.getItem('kolibri.workspace');
+  const at = `/api/workspaces/${workspace}`;
+  const json = async (path, body) => (await fetch(path, body
+    ? { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }
+    : { credentials: 'include' })).json();
+  const name = 'Only for invited people';
+  const there = (await json(`${at}/projects`)).find((row) => row.name === name);
+  if (there) return there.id;
+  const { id } = await json(`${at}/projects`, { name, visibility: 'private' });
+  for (const { user_id } of await json(`${at}/members`)) await json(`${at}/project-members`, { project_id: id, user_id });
+  return id;
+});
+
 /** Sign in, switch everything on, and say what there is to walk. */
 export async function walkable(page, base) {
   await page.goto(base, { waitUntil: 'networkidle' });
@@ -52,7 +73,7 @@ export async function walkable(page, base) {
   const project = await page.evaluate(async () => {
     const workspace = localStorage.getItem('kolibri.workspace');
     const body = await (await fetch(`/api/workspaces/${workspace}/projects`, { credentials: 'include' })).json();
-    return (body.projects ?? body)[0]?.id;
+    return (body.projects ?? body).find((row) => row.visibility !== 'private')?.id;
   });
 
   // Mail is off in a seeded workspace, so its two screens are not merely
@@ -65,6 +86,8 @@ export async function walkable(page, base) {
   await switchOnVault(page);
   await switchOnProducts(page);
   const { budgetId, kpiId } = await switchOnPlanning(page);
+  // After the fixtures, which each take a project out of the list for their own.
+  const closedProject = await privateProject(page);
 
   /*
    * A product to open, because `/products` alone was never enough.
@@ -156,6 +179,8 @@ export async function walkable(page, base) {
     ['project: board', `/projects/${project}`, showLayout('board')],
     // The last tab of the widest strip: where the active one goes off the end.
     ['project: settings', `/projects/${project}?tab=settings`],
+    // The people of a private project, which an open one says in one sentence.
+    ['project: private, settings', `/projects/${closedProject}?tab=settings`],
     ['all work', '/work'],
     ['inbox', '/inbox'],
     ['search', '/search?q=design'],

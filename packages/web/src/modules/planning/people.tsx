@@ -85,8 +85,6 @@ export function ProjectPeople({ projectId, onLeft }: { projectId: ID; onLeft?: (
           items={missing.map((member) => ({
             id: member.id, label: member.name, hint: roles.get(member.id) === 'guest' ? t(roleKey('guest')) : undefined,
             icon: <Avatar user={member} size={20} />,
-            // Five people are one visit to the list. Whoever was chosen is gone from it, and stands in the one behind.
-            keepOpen: true,
             onSelect: () => { invite(projectId, member.id); toast(t('people.invited', { name: member.name })); },
           }))}
         >
