@@ -4358,6 +4358,7 @@ export const de: Catalogue = {
   'tpl.use': 'Nutzen',
   'tpl.useIn': 'In welchem Projekt?',
   'tpl.used': '{identifier} angelegt',
+  'tpl.usedIn': '{identifier} in „{project}“ angelegt',
   'tpl.subtaskCount_one': '{count} Schritt',
   'tpl.subtaskCount_other': '{count} Schritte',
   'tpl.deleteConfirm': 'Die Vorlage „{name}“ löschen?',

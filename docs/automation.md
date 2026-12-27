@@ -465,7 +465,9 @@ task from a template*: always the same code, so what you get from the button is 
 
 Quick add lets you pick one with the line half written. What you have said stands: the title, the priority,
 the date, the column, the project. The template fills in the rest, its people and labels are on the task as
-well as yours, and its text stands under what you wrote.
+well as yours, and its text stands under what you wrote. Where the template goes to another project than the one
+on the sheet, the message says which. If you have named somebody who cannot open that one, you are told first and
+nothing is filed.
 
 A rule files for the people it names, in one task or in one each, linked back to the task it is about.
 The people in the template itself come on top.

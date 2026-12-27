@@ -4367,6 +4367,7 @@ export const en = {
   'tpl.use': 'Use',
   'tpl.useIn': 'In which project?',
   'tpl.used': '{identifier} created',
+  'tpl.usedIn': '{identifier} filed in “{project}”',
   'tpl.subtaskCount_one': '{count} step',
   'tpl.subtaskCount_other': '{count} steps',
   'tpl.deleteConfirm': 'Delete the template “{name}”?',

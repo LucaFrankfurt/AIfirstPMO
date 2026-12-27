@@ -4355,6 +4355,7 @@ export const fr: Catalogue = {
   'tpl.use': 'Utiliser',
   'tpl.useIn': 'Dans quel projet ?',
   'tpl.used': '{identifier} créée',
+  'tpl.usedIn': '{identifier} créée dans « {project} »',
   'tpl.subtaskCount_one': '{count} étape',
   'tpl.subtaskCount_other': '{count} étapes',
   'tpl.deleteConfirm': 'Supprimer le modèle « {name} » ?',

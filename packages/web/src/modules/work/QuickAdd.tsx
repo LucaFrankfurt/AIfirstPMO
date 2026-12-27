@@ -5,7 +5,7 @@ import { createTask, defaultStateId } from '../../kernel/sync/mutations';
 import { api } from '../../kernel/sync/api';
 import { pull } from '../../kernel/sync/sync';
 import { priorityKey, useI18n } from '../../kernel/i18n/i18n';
-import { useProjectPeople } from '../../kernel/identity/project-people';
+import { useProjectPeople, useTurnedAway } from '../../kernel/identity/project-people';
 import { useMe, useMembers, useSession } from '../../kernel/identity/session';
 import { MarkdownEditor } from '../pages/Markdown';
 import { gateNew, gateSentence } from '../planning/needs';
@@ -35,6 +35,7 @@ export function QuickAdd({ onClose, projectId: initialProject, cycleId }: { onCl
   const me = useMe();
   const members = useMembers();
   const toast = useToast();
+  const turnedAway = useTurnedAway();
 
   // Somewhere a task can go — in the menu, through a `#KEY` token, and where the sheet stands.
   const projects = useQuery(() => projectsForTasks(workspaceId), [workspaceId]);
@@ -172,12 +173,22 @@ export function QuickAdd({ onClose, projectId: initialProject, cycleId }: { onCl
    * A template, on top of what is on the sheet already. The task goes where
    * somebody has said, then where the template says, and then where the sheet
    * stands. The sheet stays open until the task is there: what was typed is on it.
+   *
+   * What the sheet says about people is about its own project. Where the
+   * template leads to another, whoever was named and cannot open that one is
+   * said before anything is filed, and the message names the project.
    */
   const pick = async (template: Template) => {
     const goes = parsed.projectId ?? (chosen ? projectId : projectOf(template) ?? projectId);
+    const there = projects.find((p) => p.id === goes);
+    if (!there) return;
+    const elsewhere = goes !== project?.id;
+    const typed = [...new Set([...spoken.assignees, ...parsed.assignees])];
+    const people = elsewhere ? (typed.length ? typed : assignees) : effective.assignees;
+    if (elsewhere && turnedAway(people, goes)) return;
     const column = goes === projectId && stateId !== defaultStateId(projectId) ? stateId : undefined;
     const asked = gateNew(goes, column, {
-      assignees: [...effective.assignees, ...(template.assignees ?? [])],
+      assignees: [...people, ...(template.assignees ?? [])],
       due_date: effective.due || (template.due_in_days == null ? null : today()),
       estimate: template.estimate,
     });
@@ -185,12 +196,12 @@ export function QuickAdd({ onClose, projectId: initialProject, cycleId }: { onCl
     setApplying(true);
     try {
       const task = await api.applyTemplate(template.id, fromTemplate(goes, {
-        title: parsed.title, description, labels: parsed.labels, assignees: effective.assignees, due: effective.due,
+        title: parsed.title, description, labels: parsed.labels, assignees: people, due: effective.due,
         priority: parsed.priority ?? (priority === 'none' ? undefined : priority),
         stateId: column, cycleId: cycleOf(goes), recurrence: parsed.recurrence,
       }));
       await pull();
-      toast(t('tpl.used', { identifier: task.identifier }));
+      toast(t(elsewhere ? 'tpl.usedIn' : 'tpl.used', { identifier: task.identifier, project: there.name }));
       onClose();
     } catch (error) {
       toast(error instanceof Error ? error.message : t('common.somethingWentWrong'));
@@ -345,7 +356,7 @@ export function QuickAdd({ onClose, projectId: initialProject, cycleId }: { onCl
           </div>
 
           {more ? (
-            <MarkdownEditor value={description} onChange={setDescription} minHeight={110} placeholder={t('quickAdd.descriptionPlaceholder')} label={t('task.description')} />
+            <MarkdownEditor value={description} onChange={setDescription} projectId={project?.id} minHeight={110} placeholder={t('quickAdd.descriptionPlaceholder')} label={t('task.description')} />
           ) : (
             <Button variant="ghost" size="sm" onClick={() => setMore(true)}>
               <Icon name="plus" size={13} /> {t('quickAdd.addDescription')}

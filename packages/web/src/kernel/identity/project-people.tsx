@@ -12,10 +12,10 @@ import { Select } from '../design-system/ui/field';
 import { Icon } from '../design-system/ui/icon';
 import type { MenuItem } from '../design-system/ui/menu-button';
 import { useToast } from '../design-system/ui/toast';
-import { useT } from '../i18n/i18n';
+import { useI18n, useT } from '../i18n/i18n';
 import { byId, useQuery } from '../sync/store';
 import { useCanWrite, useMembers, usePeople } from './session';
-import { closedOf, peopleIn, peopleOf } from './who-is-in';
+import { closedOf, outsideOf, peopleIn } from './who-is-in';
 
 /** Asks the shell for the people of a project, which hosts them the way it hosts a new task. */
 export const PEOPLE_EVENT = 'kolibri:people';
@@ -49,17 +49,19 @@ export function useProjectPeople(projects: ID | null | undefined | Iterable<ID>)
 /**
  * Says that somebody cannot be given work in a project, where a list could not
  * leave them out: a lane that holds the tasks of several projects takes any card
- * that is dropped on it. The way to invite them is on the message.
+ * that is dropped on it, and a template may go to another project than the one
+ * its task was written in. The way to invite them is on the message.
  */
-export function useTurnedAway(): (userId: ID, projectId: ID) => boolean {
-  const t = useT();
+export function useTurnedAway(): (who: ID | ID[], projectId: ID) => boolean {
+  const { t, locale } = useI18n();
   const toast = useToast();
   const known = usePeople();
   const canWrite = useCanWrite();
-  return (userId, projectId) => {
-    if (!closedOf([projectId]).length || peopleOf(projectId).has(userId)) return false;
+  return (who, projectId) => {
+    const names = outsideOf([who].flat(), projectId).map((id) => known.get(id)?.name ?? t('common.someone'));
+    if (!names.length) return false;
     toast(
-      t('people.cannotHave', { count: 1, names: known.get(userId)?.name ?? t('common.someone'), project: byId('project', projectId)?.name ?? '' }),
+      t('people.cannotHave', { count: names.length, names: new Intl.ListFormat(locale, { type: 'conjunction' }).format(names), project: byId('project', projectId)?.name ?? '' }),
       canWrite ? { label: t('people.invite'), run: () => openPeople(projectId) } : undefined,
     );
     return true;

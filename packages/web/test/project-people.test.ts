@@ -14,7 +14,7 @@ net.online = false;
 
 const { applyChanges, byId, reset } = await import('../src/kernel/sync/store');
 const idb = await import('../src/kernel/sync/idb');
-const { peopleIn, peopleOf } = await import('../src/kernel/identity/who-is-in');
+const { outsideOf, peopleIn, peopleOf } = await import('../src/kernel/identity/who-is-in');
 const { close, ifClosed, invite, openTasksOf, stays, takeOut } = await import('../src/modules/planning/membership');
 
 const seen = new Set<string>();
@@ -53,6 +53,11 @@ describe('who is offered', () => {
     assert.deepEqual(names([]), ['ada', 'lin', 'grace']);
     assert.deepEqual(names(['open']), ['ada', 'lin', 'grace'], 'An open project has a list too, and it keeps nobody out');
     assert.deepEqual(names(['open', 'closed']), ['ada'], 'Lin was taken off it');
+  });
+
+  it('and whoever was named already is said to be missing from a private one alone', () => {
+    assert.deepEqual(outsideOf(['ada', 'lin', 'grace'], 'closed'), ['lin', 'grace']);
+    assert.deepEqual(outsideOf(['ada', 'lin', 'grace'], 'open'), []);
   });
 });
 
