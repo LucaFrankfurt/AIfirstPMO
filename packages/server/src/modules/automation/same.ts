@@ -135,6 +135,8 @@ function standIn(own: Row, definition: RuleDefinition | null): Row | undefined {
  * deleted, switched off or made to say something else, nobody would do it any
  * more, and nobody would have decided that: its own rule goes on where it left
  * off. It rests again when the other is back, because it is the same two rules.
+ * A rule in the trash hears nothing of either, so one that comes back with its
+ * project is asked then.
  *
  * Asked after every write and not only somebody's: a rule is saved, and one
  * that fails is switched off, by the server itself.
@@ -147,6 +149,11 @@ export const sameRule: EntityRule = {
       if (!before || before.visibility === row.visibility || row.deleted_at) return;
       if (row.visibility === 'public') rest(ownRules(workspaceId, String(row.id), 1), actorId);
       else wake(ownRules(workspaceId, String(row.id), 0), actorId);
+      return;
+    }
+    if (row.project_id && before?.deleted_at && !row.deleted_at) {
+      if (Number(row.enabled)) rest([row].filter((own) => marked(String(own.id), RESTS)), actorId);
+      else if (String(row.paused_reason ?? '').startsWith('same:')) wake([row], actorId);
       return;
     }
     if (row.project_id && (!before || before.project_id)) {

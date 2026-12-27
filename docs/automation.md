@@ -313,6 +313,7 @@ Once the project is opened to everybody it does, and then a rule of the project 
 is switched off and says which one stands in for it. It goes on by itself, without doing again what
 the other has done, once nothing does the same there any more: the project is closed again, or the one for
 every project is deleted, switched off or saved with something else in it. And it rests again when that is back.
+A project that comes out of the trash is asked the same about its own rules.
 
 ## From outside
 

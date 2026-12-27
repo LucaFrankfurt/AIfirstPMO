@@ -62,6 +62,20 @@ describe('a rule that rests because one for every project does the same', () => 
     assert.deepEqual([state(own.id), await heard(p)], [ON, 1]);
   });
 
+  it('is asked again when its project comes out of the trash: whether the other still does it, or does it again', async () => {
+    const { p, own, wide } = await opened();
+    const away = async (meanwhile: () => Promise<unknown>) => {
+      await api(ada, `/api/projects/${p.id}`, undefined, 'DELETE');
+      await meanwhile();
+      await api(ada, `/api/projects/${p.id}`, { deleted_at: null }, 'PATCH');
+      return [state(own.id), await heard(p)];
+    };
+    assert.deepEqual(await away(async () => {}), [RESTS, 1], 'nothing has changed');
+    assert.deepEqual(await away(() => turn(wide.id, 0)), [ON, 1]);
+    assert.deepEqual(await away(() => turn(wide.id, 1)), [RESTS, 1]);
+    assert.deepEqual(await away(() => api(ada, `/api/automations/${wide.id}`, undefined, 'DELETE')), [ON, 1]);
+  });
+
   it('goes on resting for another that does the same, and names that one', async () => {
     const { own, wide } = await opened();
     const second = await rule(null, says(), { name: 'Second' });
