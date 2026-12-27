@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { TRIGGERS, type RuleMaker } from '@kolibri/shared';
+import { SENT_BACK, TRIGGERS, type RuleMaker } from '@kolibri/shared';
 import { base, tokenOf, tool, withToken } from './doors-kit.ts';
 import { ada, all, api, DAY, get, input, lin, max, patch, place, project, raw, read, rule, run, runs, task, template, told, type Project } from './rules-kit.ts';
 
@@ -73,6 +73,14 @@ describe('who made the change', () => {
     assert.deepEqual([line(made[1].id, 'priority'), line(part.id, 'state_id')].map(({ via, cause_name }) => [via, cause_name]), [['api', 'Now'], ['api', 'Now']]);
     assert.match(told(lin).at(-1).body, /API token/);
     assert.equal(runs(button.id).length, 2, 'and both are in the button’s log');
+
+    // Work sent back is told as one act and is no button, so it stands in no log.
+    const review = await task(p, { state_id: p.states['In Review'], assignees: [lin.id], reviewer_id: ada.id });
+    assert.deepEqual(await push(
+      { entity: 'comment', entityId: crypto.randomUUID(), patch: { task_id: review.id, body: 'Not yet' }, button: SENT_BACK },
+      { entity: 'task', entityId: review.id, patch: { state_id: p.states['In Progress'] }, button: SENT_BACK },
+    ), []);
+    assert.deepEqual([told(lin, 'sent_back').at(-1).body, all(`SELECT 1 FROM automation_runs WHERE automation_id = ?`, SENT_BACK)], ['Not yet', []]);
   });
 
   it('is a rule where one rule sets off another', async () => {

@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { Clock, type Mutation, type QueuedPress } from '@kolibri/shared';
-import { ada, api, count, DAY, guest, lin, place, project, raw, read, row, rule, run, runs, task, told, type Who } from './rules-kit.ts';
+import { ada, all, api, count, DAY, guest, lin, place, project, raw, read, row, rule, run, runs, task, template, told, type Who } from './rules-kit.ts';
 
 let made = 0;
 const clock = new Clock('press-queue');
@@ -19,6 +19,7 @@ const rest = (button: any, press: Partial<QueuedPress> & { task_id: string }): M
   ...edit('automation', button.id, {}), press: { steps: [1], answers: {}, saved_at: button.saved_at, after: [], ...press },
 });
 const push = (who: Who, ...mutations: Mutation[]) => api(who, '/api/sync/push', { workspaceId: place.ws, clientId: 'test', mutations });
+const patchState = (id: string, state_id: string) => api(ada, `/api/tasks/${id}`, { state_id }, 'PATCH');
 const NOT_NOW = (state: string) => ({
   when: { on: 'button' }, then: [{ do: 'move', state }, { do: 'tell', who: [{ kind: 'creator' }], text: 'Not now: {title}' }],
 });
@@ -129,6 +130,72 @@ describe('what is left of a press', () => {
     // A task of another project that this press did not bring there is not the button's.
     const other = await task(into, {}, lin);
     assert.equal((await push(ada, rest(button, { task_id: other.id }))).rejected.length, 1);
+  });
+
+  /** A project whose finished tasks a rule hands to people Lin is not among, and a button that finishes one and does everything a button can. */
+  const handedOver = async (own: boolean) => {
+    const [secret, open] = [await project({ visibility: 'private' }), await project()];
+    const { Done } = open.states;
+    await rule(open, { when: { on: 'entered', states: [Done] }, then: [{ do: 'move', project: secret.id }] }, { name: 'Hand over' });
+    const next = await template({ name: 'Follow-up', title: 'After {title}', project_id: open.id });
+    const button = await rule(own ? open : null, {
+      when: { on: 'button' },
+      then: [{ do: 'move', state: Done }, { do: 'comment', text: 'Finished' }, { do: 'tell', who: [{ kind: 'user', ref: ada.id }], text: 'Finished {title}' },
+        { do: 'file', template: next.id, who: [{ kind: 'user', ref: lin.id }], link: 'relates_to' }],
+    }, { name: 'Finish' });
+    return { secret, open, button };
+  };
+  const finish = (button: any, id: string, state: string, by = lin) => {
+    const moved = edit('task', id, { state_id: state }, button.id);
+    const say = (body = 'Finished') => ({ ...edit('comment', crypto.randomUUID(), { task_id: id, body, author_id: by.id }, button.id), after: [moved.id] });
+    return { moved, say, tell: (steps = [2, 3]) => rest(button, { task_id: id, steps, after: [moved.id] }) };
+  };
+  /** What became of it: the comments on it, who was told, and what was filed beside it where. */
+  const became = (title: string) => {
+    const it: any = all(`SELECT id, project_id FROM tasks WHERE title = ?`, title)[0];
+    return {
+      project: it.project_id, said: all<any>(`SELECT body FROM comments WHERE task_id = ?`, it.id).map((entry) => entry.body), told: told(ada).filter((entry) => entry.title === `Finished ${title}`).length,
+      filed: all<any>(`SELECT t.project_id FROM tasks t JOIN task_relations r ON r.task_id = t.id AND r.related_task_id = ? WHERE t.title = ?`, it.id, `After ${title}`).map((entry) => entry.project_id),
+    };
+  };
+
+  it('is done where a rule has handed the task on by then, as it is with a connection', async () => {
+    for (const own of [true, false]) {
+      const { secret, open, button } = await handedOver(own);
+      const [here, there] = [await task(open, { title: `Here ${own}` }), await task(open, { title: `There ${own}` })];
+      await api(lin, `/api/rules/${button.id}/press`, { task_ids: [here.id] });
+      const { moved, say, tell } = finish(button, there.id, open.states.Done);
+      // Also when the queue is sent in two parts.
+      assert.deepEqual([...(await push(lin, moved, say())).rejected, ...(await push(lin, tell())).rejected], []);
+      const online = became(`Here ${own}`);
+      assert.deepEqual(online, { project: secret.id, said: ['Finished'], told: 1, filed: [open.id] });
+      assert.deepEqual(became(`There ${own}`), online);
+    }
+  });
+
+  it('opens the task to nobody whom the press has taken it away from', async () => {
+    const { secret, open, button } = await handedOver(false);
+    const t = await task(open, { title: 'Gone' });
+    const { moved, say, tell } = finish(button, t.id, open.states.Done);
+    assert.deepEqual((await push(lin, moved, say())).rejected, []);
+    assert.equal((await push(lin, say('And another thing'))).rejected.length, 1, 'the button says one thing');
+    // Not moved again where it is now, whatever steps a device says are left.
+    const stands = read(t.id).state_id;
+    await patchState(t.id, secret.states.Todo);
+    await push(lin, tell([0, 2]));
+    assert.deepEqual([read(t.id).state_id === secret.states.Todo, stands === secret.states.Todo, became('Gone').told], [true, false, 1]);
+    assert.equal((await push(lin, tell())).rejected.length, 1, 'and once');
+
+    // A press that has been over for a while is over.
+    const late = await task(open, { title: 'Late' });
+    const second = finish(button, late.id, open.states.Done);
+    assert.deepEqual((await push(lin, second.moved)).rejected, []);
+    run(`UPDATE applied_mutations SET applied_at = applied_at - 3600000 WHERE id LIKE 'offered:%' OR id = ?`, second.moved.id);
+    assert.equal((await push(lin, second.say(), second.tell())).rejected.length, 2);
+    // And a task that was never open to her is not made so by naming a button for every project.
+    const theirs = await task(secret, { title: 'Theirs' });
+    assert.equal((await push(lin, { ...edit('comment', crypto.randomUUID(), { task_id: theirs.id, body: 'x' }, button.id) }, rest(button, { task_id: theirs.id, steps: [2] }))).rejected.length, 2);
+    assert.deepEqual([became('Late'), became('Theirs')].map(({ said, told: news }) => [said, news]), [[[], 0], [[], 0]]);
   });
 
   it('asks what the button is for as pressing it online does, whatever the device says it has done', async () => {

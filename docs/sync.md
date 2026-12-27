@@ -213,7 +213,10 @@ with a `press` and an empty `patch`: the button, the task, the steps that are le
 remembers its id, so it happens once like everything else here. It is refused with the edit it belongs
 to, and when the button has been changed or switched off since. Whether the button is for the task is asked when
 the first edit of the press arrives, before it is written, because the press itself may take the task out of what
-the button is for. Nothing the device says takes the place of that. The app sends the same id with a press it
+the button is for. Nothing the device says takes the place of that. The same answer holds where a rule has handed the
+task on by then to people the writer is not among: with a connection the rule hears of a press when all of it is done,
+so the comment and the message still go out, for the ten minutes a press may take on its way and for nothing but what
+the button does. The task itself is not changed again. The app sends the same id with a press it
 hands over directly, so one whose answer was lost on the way can be queued without being done twice.
 A comment said with the button names the same edits in an `after` of its own and is refused with them.
 An edit a press waits for is not coalesced away. An undo takes the press out of the queue first and then

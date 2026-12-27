@@ -86,6 +86,12 @@ export interface WriteOpts {
    * is written without that, where the rest of it stands by itself. See `leaveOut`.
    */
   queued?: boolean;
+  /**
+   * A task this write may point at although its writer cannot open it by now:
+   * the one they pressed a button on while they could, and this is the rest of
+   * that press. Whoever sets it has asked; see `standing` in `automation/save.ts`.
+   */
+  pressedOn?: string;
   /** How the write came about, when it was not a person at a screen. Inherited — see `withCause`. */
   cause?: Cause;
 }
@@ -470,7 +476,7 @@ function guardReferences(entity: EntityName, values: Record<string, unknown>, ex
         if (listed && NARROWED.has(entity)) continue;
         throw badRequest(`${entity}.${column} refers to another workspace`);
       }
-      if (!known.has(id) && !mayPointAt(opts.actorId, table, id)) throw noSuch(table);
+      if (!known.has(id) && id !== opts.pressedOn && !mayPointAt(opts.actorId, table, id)) throw noSuch(table);
     }
   }
 }

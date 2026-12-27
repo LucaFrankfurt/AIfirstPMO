@@ -28,7 +28,7 @@ import { BY_ROLE, type ByRole } from '../by-role.ts';
 import { subscribe, subscribeUser, type BusEvent } from '../../platform/bus.ts';
 import { snapshot, subscribePresence, touch, visiblePeople } from '../../../modules/chat/presence.ts';
 import { tellUnheard } from '../../../modules/notifications/effects.ts';
-import { finishPress, pressBegins } from '../../../modules/automation/save.ts';
+import { finishPress, pressBegins, saidWith } from '../../../modules/automation/save.ts';
 import { openEnvironmentSql } from '../../../modules/secrets/rules/environments.ts';
 
 /** Activities are history, not state: they are read on demand, never mirrored. */
@@ -782,7 +782,8 @@ export function registerSyncRoutes(router: Router): void {
  * log would otherwise say whatever a device tells them to. One that is not
  * there is not a reason to lose the change, which is somebody's own.
  */
-function pressed({ button, short, entity, entityId, patch }: Mutation, workspaceId: string, actorId: string): { cause?: Cause } {
+function pressed(mutation: Mutation, workspaceId: string, actorId: string): { cause?: Cause; pressedOn?: string } {
+  const { button, short, entity, entityId, patch } = mutation;
   if (typeof button !== 'string') return {};
   // Not a rule's: the answer to a review, whose comment and move are told as one.
   if (button === SENT_BACK) return { cause: { door: 'person', ref: SENT_BACK } };
@@ -791,9 +792,11 @@ function pressed({ button, short, entity, entityId, patch }: Mutation, workspace
   // else. One that was switched off since it was pressed on a train did press.
   const task = entity === 'task' ? entityId : (patch as Row | undefined)?.task_id;
   const at = task && get<Row>(`SELECT project_id FROM tasks WHERE id = ?`, String(task))?.project_id;
-  const own = rule && !rule.deleted_at && definitionOf(rule)?.when.on === 'button'
-    && (!rule.project_id || (rule.project_id === at && canSeeProject(actorId, String(rule.project_id))));
-  return own ? { cause: { door: 'button', ref: String(rule.id), name: String(rule.name), short: shortOf(short) } } : {};
+  if (!rule || rule.deleted_at || definitionOf(rule)?.when.on !== 'button' || !canSeeProject(actorId, rule.project_id as string | null)) return {};
+  // What the press said may arrive when a rule has taken the task on already.
+  const said = entity === 'comment' && !!task && saidWith(String(rule.id), String(task), actorId, awaited(mutation));
+  if (rule.project_id && rule.project_id !== at && !said) return {};
+  return { cause: { door: 'button', ref: String(rule.id), name: String(rule.name), short: shortOf(short) }, ...(said ? { pressedOn: String(task) } : {}) };
 }
 
 /** Only words the rules have: this goes into a log other people read. */
@@ -864,7 +867,7 @@ function applyMutation(mutation: Mutation, workspaceId: string, auth: Auth, clie
     if (!hlc) throw badRequest('Malformed hlc');
 
     // A program that syncs is one, whatever it says it did: its own door, with the button's name beside it.
-    const own = pressed(mutation, workspaceId, actorId).cause;
+    const { cause: own, pressedOn } = pressed(mutation, workspaceId, actorId);
     const through = auth.tokenId ? { cause: { ...own, door: 'api' as const } } : own ? { cause: own } : {};
     if (own?.door === 'button') pressBegins(String(own.ref), entity === 'task' ? mutation.entityId : mutation.patch?.task_id, actorId);
 
@@ -875,6 +878,7 @@ function applyMutation(mutation: Mutation, workspaceId: string, auth: Auth, clie
       op: mutation.op === 'delete' ? 'delete' : 'upsert',
       origin: clientId,
       queued: true,
+      ...(pressedOn ? { pressedOn } : {}),
       ...through,
     }));
 

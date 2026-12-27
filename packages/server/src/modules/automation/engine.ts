@@ -25,7 +25,7 @@
  *   What it did says so: in the task's history, in the message, in the webhook.
  */
 import {
-  DEFAULT_RULE_CHANNELS, actionSpec, checkFilters, definitionOf, fillText, insteadOf, leaves, meeting, meetsAny, planSteps, sayClosed, sayDay, subjectOf, unfilled,
+  DEFAULT_RULE_CHANNELS, SENT_BACK, actionSpec, checkFilters, definitionOf, fillText, insteadOf, leaves, meeting, meetsAny, planSteps, sayClosed, sayDay, subjectOf, unfilled,
   type EntityName, type Filters, type Plan, type RuleCondition, type RuleDefinition, type RuleMaker, type RuleStep, type StateGroup, type Task,
 } from '@kolibri/shared';
 import { all, get, run, savepoint, tx, type Row } from '../../kernel/platform/db/index.ts';
@@ -330,7 +330,8 @@ const STAMPS = new Set(['sort_order', 'state_since', 'touched_at', 'completed_at
  */
 function pressedInApp(entity: EntityName, row: Row, before: Row | undefined, changed: Record<string, unknown>, opts: WriteOpts): void {
   // An app that syncs with a token comes through the token's door, and says which button it was all the same.
-  if ((opts.cause?.door !== 'button' && opts.cause?.door !== 'api') || !opts.cause.ref || opts.cause.chain) return;
+  // Work sent back is marked the same way and is no button: there is no log it would stand in.
+  if ((opts.cause?.door !== 'button' && opts.cause?.door !== 'api') || !opts.cause.ref || opts.cause.ref === SENT_BACK || opts.cause.chain) return;
   const about = entity === 'task' && before ? row : entity === 'comment' && !before ? get<Row>(`SELECT * FROM tasks WHERE id = ?`, row.task_id) : undefined;
   if (!about) return;
   const short = opts.cause.short?.length ? { skipped: opts.cause.short } : {};
@@ -420,6 +421,12 @@ export interface RunContext {
   vars?: Record<string, string>;
   /** Set when a person pressed a button: it is their change, with their rights. */
   button?: boolean;
+  /**
+   * The project the task was in when the button was pressed, where that very
+   * press has taken it to one whoever pressed cannot open. What is written about
+   * the task is still theirs then, and what they file goes where it would have.
+   */
+  pressedIn?: string;
   /** What the button asked, by question. */
   answers?: Record<string, string>;
   /** Which step of the button each of these is, where the app has done the others: the log counts as the button does. */
@@ -591,12 +598,12 @@ export interface RunText {
 }
 
 /** On whose behalf the steps are written: the rule's own, or the person who pressed a button. */
-function writing(context: RunContext, workspaceId: string): () => WriteOpts {
+function writing(context: RunContext, workspaceId: string, subject: Row): () => WriteOpts {
   return () => {
     spend(context.chain);
     return {
       workspaceId, actorId: context.actorId || 'system', hlc: serverClock.now(),
-      ...(context.button ? {} : { system: true, announce: true }),
+      ...(context.button ? {} : { system: true, announce: true }), ...(context.pressedIn ? { pressedOn: String(subject.id) } : {}),
     };
   };
 }
@@ -613,7 +620,7 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
   const cause = context.button
     ? { door: BUTTON[context.by ?? 'person'], ref: String(row.id), name: String(row.name), chain }
     : { door: 'rule' as const, ref: String(row.id), name: String(row.name), chain };
-  const opts = writing(context, workspaceId);
+  const opts = writing(context, workspaceId, subject);
   const detail: RunDetail = {};
   const filed: string[] = [];
   const texts: RunText[] = [];
@@ -766,7 +773,7 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
               ...(says(step.body) ? { description: prose(step.body) || null } : {}),
             });
           }
-          const projectId = step.project ?? home;
+          const projectId = step.project ?? context.pressedIn ?? home;
           if (!projectId) return 'no_project';
           if (leaves(definition.when, row.project_id, projectId)) return 'outside';
           if (!takesWork(projectId)) return 'no_access';
@@ -838,12 +845,12 @@ export function act(rule: Rule, subject: Row, event: RuleEvent, context: RunCont
       const template = get<Row>(`SELECT * FROM templates WHERE id = ? AND deleted_at IS NULL`, step.template);
       if (!template) return 'no_template';
       const target = (template.target_project_id as string | null) ?? null;
-      const projectId = String(target ?? task.project_id ?? row.project_id ?? '');
+      const home = String(context.pressedIn ?? task.project_id ?? row.project_id ?? '');
+      const projectId = target ?? home;
       if (!projectId) return 'no_project';
       // The template is its own author's to change, and the rule was read — and
       // let in, where that was needed — as filing where the template filed then.
       // A rule from before that was written down keeps to itself what is private.
-      const home = String(task.project_id ?? row.project_id ?? '');
       const agreed = step.target !== undefined ? step.target === target : !target || target === home || (isOpen(target) && isOpen(home));
       // Where private work would leave its project, also with the words the template had then:
       // "one more task" can be made to say the title. The project's own templates are its own to word.
