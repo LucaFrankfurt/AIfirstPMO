@@ -193,6 +193,60 @@ describe('a private project in the trash', () => {
   });
 });
 
+describe('what is in a private project and below something open', () => {
+  let [open, secret] = [] as unknown as Project[];
+  beforeEach(async () => { [open, secret] = [await project(), await project({ visibility: 'private' })]; });
+  const dead = (table: string, id: string) => get<any>(`SELECT deleted_at FROM ${table} WHERE id = ?`, id).deleted_at !== null;
+  /** A task everybody can open, a part of it that went into the private project, one that went into another open one, and the part's own part. */
+  async function family() {
+    const top = await task(open, { title: 'Move' });
+    const [kept, near, below] = [await task(open, { parent_id: top.id, title: 'Dismissals' }), await task(open, { parent_id: top.id }), await task(open, { parent_id: top.id })];
+    const beside = await project();
+    await api(ada, `/api/tasks/${kept.id}`, { project_id: secret.id }, 'PATCH');
+    await api(ada, `/api/tasks/${near.id}`, { project_id: beside.id }, 'PATCH');
+    return { top, kept, near, below };
+  }
+  const gone = (ids: Record<string, any>) => Object.keys(ids).filter((name) => dead('tasks', ids[name].id));
+
+  it('stays when somebody outside deletes the task above it, as it was', async () => {
+    const all4 = await family();
+    const [before, theirs] = [get<any>(`SELECT * FROM tasks WHERE id = ?`, all4.kept.id), await new Device(lin).pull()];
+    assert.equal(await push(lin, 'task', all4.top.id, {}, 'delete'), undefined);
+    assert.deepEqual(gone(all4), ['top', 'near', 'below'], 'what they can open goes along');
+    assert.deepEqual(get(`SELECT * FROM tasks WHERE id = ?`, all4.kept.id), before);
+    assert.ok(!JSON.stringify((await theirs.pull()).news).includes(all4.kept.id));
+    // Deleted on its own later, it is not theirs to bring back either.
+    await api(ada, `/api/tasks/${all4.kept.id}`, undefined, 'DELETE');
+    assert.equal(await push(lin, 'task', all4.top.id, { deleted_at: null }), undefined);
+    assert.deepEqual(gone(all4), ['kept']);
+  });
+
+  it('goes with it where somebody inside deletes that, and comes back whoever puts it back', async () => {
+    const all4 = await family();
+    await api(ada, `/api/tasks/${all4.top.id}`, undefined, 'DELETE');
+    assert.deepEqual(gone(all4), ['top', 'kept', 'near', 'below']);
+    await api(lin, `/api/tasks/${all4.top.id}`, { deleted_at: null }, 'PATCH');
+    assert.deepEqual(gone(all4), []);
+    assert.equal(get<any>(`SELECT parent_id FROM tasks WHERE id = ?`, all4.kept.id).parent_id, all4.top.id);
+  });
+
+  it('stays when the project of the task above it is deleted, or the one above its own', async () => {
+    const above = await api(ada, `/api/workspaces/${place.ws}/projects`, { name: 'All of it', key: 'ALL', is_container: 1 });
+    for (const one of [secret, open]) await api(ada, `/api/projects/${one.id}`, { parent_id: above.id }, 'PATCH');
+    const all4 = await family();
+    assert.equal(await push(lin, 'project', above.id, {}, 'delete'), undefined);
+    assert.deepEqual([secret, open].map((one) => dead('projects', one.id)), [false, true]);
+    assert.deepEqual(gone(all4), ['top', 'near', 'below']);
+    assert.equal(await push(lin, 'project', above.id, { deleted_at: null }), undefined);
+    assert.deepEqual([gone(all4), dead('projects', open.id)], [[], false]);
+    await api(ada, `/api/projects/${above.id}`, undefined, 'DELETE');
+    assert.deepEqual([secret, open].map((one) => dead('projects', one.id)), [true, true], 'and goes with it for somebody who is in it');
+    await api(lin, `/api/projects/${above.id}`, { deleted_at: null }, 'PATCH');
+    assert.deepEqual([secret, open].map((one) => dead('projects', one.id)), [false, false]);
+    assert.deepEqual(gone(all4), []);
+  });
+});
+
 describe('a project that becomes private', () => {
   let open: Project;
   beforeEach(async () => { open = await project(); run(`DELETE FROM notifications`); });

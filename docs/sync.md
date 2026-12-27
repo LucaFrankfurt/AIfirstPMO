@@ -315,6 +315,15 @@ the project is emptied out of the trash, and with it whatever hangs on a row
 that goes for good without having been deleted itself, like what was said in a
 conversation or under a page.
 
+**Nobody deletes work in a project they cannot open.** A sub-task somebody has
+moved into a private project, or a private project below another one, stays when
+the thing above it is deleted by somebody outside. Nothing is written into it:
+it still names what is above it, is listed as a task of its own as long as that
+is in the trash, and is back in its place when that is back. Deleted by somebody
+who is in both, it goes along and comes back with it, whoever does the restoring.
+The same holds for moving a task, whose sub-tasks elsewhere follow only where
+whoever moves it can see them.
+
 None of this cascaded until it was measured, and the visible half was merely
 odd — a task stayed in every list, in every report and on every device while
 `list_projects` and every project-scoped call refused the project it named.

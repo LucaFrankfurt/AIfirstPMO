@@ -340,6 +340,8 @@ const CONTAINED = ENTITY_NAMES.filter(
  * One deletion, one date, all the way down (`goneAt`). What connects two tasks
  * goes with the first of them and can only come back with the last, and stayed
  * in the trash where that one had gone a millisecond later than it.
+ *
+ * A project below this one that whoever deletes it cannot open stays. See `inSight`.
  */
 function cascadeProject(project: Row, restoring: boolean, opts: WriteOpts): void {
   const write = (entity: EntityName, id: string) =>
@@ -361,10 +363,35 @@ function cascadeProject(project: Row, restoring: boolean, opts: WriteOpts): void
      effect takes it from there, which is why this recurses without saying so.
      The tree cannot loop: `wouldLoop` refuses a parent that would make one. */
   const children = restoring
-    ? all<Row>(`SELECT id FROM projects WHERE parent_id = ? AND deleted_at >= ?`, project.id, Number(project.deleted_at ?? 0))
-    : all<Row>(`SELECT id FROM projects WHERE parent_id = ? AND deleted_at IS NULL`, project.id);
-  for (const child of children) write('project', String(child.id));
+    ? all<Row>(`SELECT id, deleted_at FROM projects WHERE parent_id = ? AND deleted_at >= ?`, project.id, Number(project.deleted_at ?? 0))
+    : all<Row>(`SELECT id, deleted_at FROM projects WHERE parent_id = ? AND deleted_at IS NULL`, project.id);
+  for (const child of children) if (goesAlong(child, child.id, project, opts)) write('project', String(child.id));
 }
+
+/**
+ * Whether whoever is changing something can see this project, and what they do
+ * to the thing above may be done to what is in there.
+ *
+ * Nobody deletes or moves work in a project they cannot open, by way of a task
+ * above it that they can. They were not asked about it either: a device counts
+ * the parts it knows of. A rule sees what everybody sees, because the person who
+ * happened to set it off did not ask for any of this.
+ */
+const inSight = (projectId: unknown, opts: WriteOpts, asEverybody = opts.cause?.door === 'rule'): boolean => (asEverybody
+  ? !!get(`SELECT 1 FROM projects WHERE id = ? AND visibility = 'public'`, projectId)
+  : canSeeProject(opts.actorId, String(projectId)));
+
+/**
+ * Whether a part of something goes to the trash with it, or comes back.
+ *
+ * One that stays, stays as it is, under what is in the trash now: nothing is
+ * written into a project by somebody outside it, and it has its place again when
+ * the thing above it comes back. Until then the screens list it as a task of its
+ * own. What went in one act has one date, so it comes back whoever puts it back;
+ * by a later one it went on its own, or before a deletion had one.
+ */
+const goesAlong = (part: Row, projectId: unknown, whole: Row, opts: WriteOpts): boolean =>
+  (!!part.deleted_at && part.deleted_at === whole.deleted_at) || inSight(projectId, opts);
 
 const TASK_PARTS: [EntityName, string][] = [['comment', 'task_id'], ['attachment', 'task_id'], ['fieldValue', 'task_id']];
 
@@ -386,7 +413,10 @@ function cascadeTask(task: Row, restoring: boolean, opts: WriteOpts): void {
     : '';
   for (const row of pick('task_relations', `(r.task_id = ? OR r.related_task_id = ?)${ends}`, task.id, task.id)) write('relation', row.id);
   // Each sub-task's own effect carries on below it.
-  for (const row of pick('tasks', 'r.parent_id = ?', task.id)) write('task', row.id);
+  for (const { id } of pick('tasks', 'r.parent_id = ?', task.id)) {
+    const part = get<Row>(`SELECT id, project_id, deleted_at FROM tasks WHERE id = ?`, id)!;
+    if (part.project_id === task.project_id || goesAlong(part, part.project_id, task, opts)) write('task', id);
+  }
 }
 
 /**
@@ -465,17 +495,11 @@ function settleProjectMove(
 /**
  * Whether a sub-task may be taken along.
  *
- * One from where the parent was, always. One from somewhere else only where
- * whoever is moving can see it — and a rule sees what everybody sees, because
- * the person who happened to set it off did not ask for any of this.
+ * One from where the parent was, always. One from somewhere else only where it
+ * is in sight of whoever is moving.
  */
-function mayDrag(child: Row, from: string, opts: WriteOpts): boolean {
-  const project = String(child.project_id);
-  if (project === from) return true;
-  return opts.cause?.door === 'rule' || opts.system
-    ? !!get(`SELECT 1 FROM projects WHERE id = ? AND visibility = 'public'`, project)
-    : canSeeProject(opts.actorId, project);
-}
+const mayDrag = (child: Row, from: string, opts: WriteOpts): boolean =>
+  child.project_id === from || inSight(child.project_id, opts, opts.cause?.door === 'rule' || !!opts.system);
 
 /**
  * The sub-tasks of a task that moved, which go where their parent went.

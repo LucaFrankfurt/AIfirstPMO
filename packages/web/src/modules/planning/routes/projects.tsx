@@ -428,7 +428,8 @@ export function ProjectPage() {
   const strip = useTabStrip(tab);
   const [adding, setAdding] = useState(false);
 
-  const tasks = useQuery(() => list('task', (t) => t.project_id === id && !t.parent_id), [id]);
+  // A sub-task is under its task, and one whose task is not here has no other place: it is in the trash, or in a project that is closed to this person.
+  const tasks = useQuery(() => list('task', (t) => t.project_id === id && !byId('task', t.parent_id)), [id]);
   const visible = useVisibleTasks(tasks, view);
   const waitingReports = useNewIntakeCount(id);
 
