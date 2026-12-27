@@ -3,7 +3,7 @@ import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { dueTone, excerpt, isDoneGroup, type Page } from '@kolibri/shared';
 import { Header, Trail, type Crumb } from '../../../kernel/design-system/chrome';
-import { QuickAdd } from '../../work/QuickAdd';
+import { askNewTask } from '../../work/new-task';
 import { TaskViews, useVisibleTasks, ViewControls } from '../../work/views';
 import { DEFAULT_VIEW, type ViewConfig } from '../../work/task-parts';
 import { useSelection } from '../../../kernel/design-system/selection';
@@ -426,7 +426,6 @@ export function ProjectPage() {
   const asked = search.get('tab') as Tab;
   const tab: Tab = TABS.includes(asked) && (asked !== 'intake' || canWrite) ? asked : 'tasks';
   const strip = useTabStrip(tab);
-  const [adding, setAdding] = useState(false);
 
   // A sub-task is under its task, and one whose task is not here has no other place: it is in the trash, or in a project that is closed to this person.
   const tasks = useQuery(() => list('task', (t) => t.project_id === id && !byId('task', t.parent_id)), [id]);
@@ -554,7 +553,7 @@ export function ProjectPage() {
             <Icon name="plus" size={16} /> <span className="hide-sm">{t('project.newSub')}</span>
           </Button>
         ) : (
-          <Button variant="primary" title={t('nav.newTask')} onClick={() => setAdding(true)}>
+          <Button variant="primary" title={t('nav.newTask')} onClick={() => askNewTask()}>
             <Icon name="plus" size={16} /> <span className="hide-sm">{t('nav.newTask')}</span>
           </Button>
         ))}
@@ -606,8 +605,6 @@ export function ProjectPage() {
           }}
         />
       )}
-
-      {adding && <QuickAdd projectId={id} onClose={() => setAdding(false)} />}
     </>
   );
 }

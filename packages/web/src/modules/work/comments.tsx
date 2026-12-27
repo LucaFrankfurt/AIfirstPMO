@@ -48,22 +48,19 @@ const byRule = (name: string, t: Translate): string => (name ? t('comment.fromRu
  * began with scrolling past all of that. The editor underneath is the chat's —
  * `@`, `#`, a pasted screenshot — with the send button on the same line.
  */
-export function CommentBar({ target, reply, onDraft }: {
+export function CommentBar({ target, reply, start = '', onDraft }: {
   target: CommentTarget;
   reply?: boolean;
-  /** Whether there is a sentence here nobody has sent, for a pane about to show something else. */
-  onDraft?: (unsent: boolean) => void;
+  /** What was written here before the bar was drawn anew. */
+  start?: string;
+  /** What is written here and not sent, for a pane about to show something else. */
+  onDraft?: (text: string) => void;
 }) {
   const t = useT();
   const me = useMe();
   const canWrite = useCanWrite();
-  const [draft, setDraft] = useState('');
-  const key = target.task_id ?? target.page_id;
-  // A draft is about the thing it was typed under. The pane shows the next task
-  // in place of this one, and half a sentence must not follow somebody there.
-  useEffect(() => setDraft(''), [key]);
-  const unsent = !!draft.trim();
-  useEffect(() => onDraft?.(unsent), [unsent, onDraft]);
+  const [draft, setDraft] = useState(start);
+  useEffect(() => onDraft?.(draft), [draft, onDraft]);
   if (!canWrite) return null;
   const send = () => {
     if (!draft.trim()) return;
@@ -73,7 +70,6 @@ export function CommentBar({ target, reply, onDraft }: {
   return (
     <div className="comment-bar">
       <MarkdownEditor
-        key={key}
         compact value={draft} onChange={setDraft} autoFocus={reply}
         placeholder={t('task.writeComment')} label={t('task.comment')}
         attachTo={attachTarget(target)} onSubmit={send}

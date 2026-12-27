@@ -297,6 +297,7 @@ export const de: Catalogue = {
   'review.failed': 'Das Review kam nicht zurück.',
   'task.gone': 'Diese Aufgabe gibt es nicht mehr',
   'task.goneHint': 'Sie wurde gelöscht, oder du kannst ihr Projekt nicht mehr öffnen.',
+  'task.goneKept': 'Was du gerade geschrieben hast, wurde nicht gespeichert. Du kannst es hier kopieren.',
   'task.deleteConfirm': '{identifier} löschen? Wiederherstellen geht unter Einstellungen → Daten.',
   'task.deleteConfirmSubtasks_one': '{identifier} mit der Teilaufgabe löschen? Wiederherstellen geht unter Einstellungen → Daten.',
   'task.deleteConfirmSubtasks_other': '{identifier} mit {count} Teilaufgaben löschen? Wiederherstellen geht unter Einstellungen → Daten.',

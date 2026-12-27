@@ -203,7 +203,9 @@ A device that begins with nothing has nothing to give back. It says `fresh` with
 
 What hangs on what is `ABOVE` in that file, and a new kind of row whose filter asks about another row has to be added
 to it; what a row asks besides its place is `ITS_OWN`. What somebody had changed in there and not sent yet is refused
-when it arrives, and stays in the list of changes that were not saved with the name of the task.
+when it arrives, and stays in the list of changes that were not saved with the name of the task. What
+somebody was still writing on a task stays in its pane, to be copied, and a new task stays on its sheet until
+another project is chosen.
 
 ## Push: idempotent by construction
 

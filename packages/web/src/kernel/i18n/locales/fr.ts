@@ -304,6 +304,7 @@ export const fr: Catalogue = {
   'review.failed': 'La relecture n’est pas revenue.',
   'task.gone': 'Cette tâche n’existe plus',
   'task.goneHint': 'Elle a été supprimée, ou vous ne pouvez plus ouvrir son projet.',
+  'task.goneKept': 'Ce que vous étiez en train d’écrire n’a pas été enregistré. Vous pouvez le copier ici.',
   'task.deleteConfirm': 'Supprimer {identifier} ? Elle pourra être restaurée sous Réglages → Données.',
   'task.deleteConfirmSubtasks_one': 'Supprimer {identifier} et sa sous-tâche ? Elles pourront être restaurées sous Réglages → Données.',
   'task.deleteConfirmSubtasks_other': 'Supprimer {identifier} et ses {count} sous-tâches ? Elles pourront être restaurées sous Réglages → Données.',

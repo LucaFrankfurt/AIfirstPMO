@@ -11,7 +11,12 @@ import { useT } from '../../kernel/i18n/i18n';
 import { Button } from '../../kernel/design-system/ui/button';
 import { Icon } from '../../kernel/design-system/ui/icon';
 
-const ask = (): void => { window.dispatchEvent(new CustomEvent('kolibri:new-task')); };
+/**
+ * From a screen of its own as well: a project's page and a sprint's each drew a
+ * sheet, and it went with the page when the project was closed to whoever was
+ * writing in it. `cycleId` is the sprint the task goes into.
+ */
+export const askNewTask = (cycleId?: string): void => { window.dispatchEvent(new CustomEvent('kolibri:new-task', { detail: cycleId })); };
 
 /**
  * Search and a new task, on a phone, in the header of the screens somebody
@@ -31,7 +36,7 @@ export function PhoneTools({ children }: { children?: ReactNode }) {
       <Link to="/search" className={button} aria-label={t('nav.search')} title={t('nav.search')}><Icon name="search" size={20} /></Link>
       {canWrite && (
         <button type="button" className={button} aria-label={t('nav.newTask')} title={t('nav.newTask')}
-          onClick={ask}>
+          onClick={() => askNewTask()}>
           <Icon name="plus" size={21} />
         </button>
       )}
@@ -48,7 +53,7 @@ export function NewTaskButton() {
   return (
     <Button
       variant="primary" className="from-tablet" title={`${t('nav.newTask')} · C`}
-      onClick={ask}
+      onClick={() => askNewTask()}
     >
       <Icon name="plus" size={16} /> {t('nav.newTask')}
     </Button>

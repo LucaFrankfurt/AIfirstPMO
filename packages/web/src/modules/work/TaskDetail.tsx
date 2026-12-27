@@ -17,6 +17,7 @@ import { Relations } from './Relations';
 import { nextListed } from './refile';
 import { TaskExtras } from './task-extras';
 import { extrasAbout, onLeaving } from '../../kernel/design-system/extras';
+import { halfWritten, type HalfWritten } from './half-written';
 import { inReview } from './review';
 import { ReviewerPicker, ReviewQuestion, useReviewMenu } from './review-parts';
 import { TaskTime } from '../time/time';
@@ -129,6 +130,11 @@ function Properties({ task }: { task: Task }) {
  */
 const listed = (): string[] => [...new Set(drawnOrLeftOut('#content', 'task'))];
 
+/** What each half-written thing is called, where its task has gone from under it. */
+const WRITTEN: Record<HalfWritten[0], TranslationKey> = {
+  title: 'task.titleLabel', description: 'task.description', subtask: 'task.subtasks', comment: 'trash.kindComment',
+};
+
 /** The task before and after this one on that screen. */
 function neighbour(taskId: string, step: 1 | -1): string | undefined {
   const ids = listed();
@@ -151,6 +157,10 @@ export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
   const canWrite = useCanWrite();
   const t = useT();
   const task = useRow('task', taskId);
+  // As it last was. It can go from under a sentence somebody is writing, and come back.
+  const last = useRef(task);
+  if (task) last.current = task;
+  const known = last.current?.id === taskId ? last.current : undefined;
   const me = useMe();
   const members = useMemberMap();
   const toast = useToast();
@@ -165,8 +175,11 @@ export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
   const strip = useTabStrip(tab);
   const [newSubtask, setNewSubtask] = useState('');
   const [around, setAround] = useState<{ before?: string; after?: string }>({});
-  const unsent = useRef(false);
-  const onDraft = useCallback((has: boolean) => { unsent.current = has; }, []);
+  /** The comment nobody has sent, and which task it is about: half a sentence must not follow somebody to the next one. */
+  const draft = useRef({ of: taskId, text: '' });
+  const onDraft = useCallback((text: string) => { draft.current = { of: taskId, text }; }, [taskId]);
+  const unsent = () => (draft.current.of === taskId ? draft.current.text : '');
+  const writing = () => halfWritten({ title, description, editing: editingDescription, subtask: newSubtask, comment: unsent() }, known);
   /** A button finished with this one: on to the next, as after a move. See `kernel/design-system/extras.ts`. */
   const leaving = useRef<(ids: string[]) => void>(() => undefined);
   useEffect(() => onLeaving((ids) => leaving.current(ids)), []);
@@ -179,9 +192,9 @@ export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
   const hasDescription = !!task?.description?.trim();
 
   useEffect(() => {
-    setTitle(task?.title ?? '');
-    setDescription(task?.description ?? '');
-  }, [taskId, task?.title, task?.description]);
+    setTitle(known?.title ?? '');
+    setDescription(known?.description ?? '');
+  }, [taskId, known?.title, known?.description]);
 
   // What was half typed belongs to the task it was typed in, and the pane shows
   // the next one without being closed in between.
@@ -195,9 +208,23 @@ export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
   }, [taskId, task?.state_id]);
 
   if (!task) {
+    const kept = writing();
     return (
       <Pane of={taskId} label={t('task.title')} title={t('task.title')} onClose={onClose} expanded={expanded} onExpand={setExpanded}>
         <Empty icon="search" title={t('task.gone')} hint={t('task.goneHint')} />
+        {/* There is nothing left to save it to, so it stays here to be read and copied. */}
+        {kept.length > 0 && <p role="status" className="mb-3 text-soft">{t('task.goneKept')}</p>}
+        {kept.map(([field, text]) => (
+          <section key={field} className="mb-4">
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <strong>{t(WRITTEN[field])}</strong>
+              <Button size="sm" onClick={() => { void navigator.clipboard?.writeText(text); toast(t('members.copied')); }}>
+                <Icon name="copy" size={13} /> {t('action.copy')}
+              </Button>
+            </div>
+            <Textarea readOnly aria-label={t(WRITTEN[field])} value={text} />
+          </section>
+        ))}
       </Pane>
     );
   }
@@ -227,10 +254,9 @@ export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
    */
   const refiled = (move: () => string[]) => {
     const behind = listed();
-    const halfWritten = unsent.current || !!newSubtask.trim()
-      || (editingDescription && description !== (task.description ?? ''));
+    const waits = writing().length > 0;
     const next = nextListed(behind, taskId, move());
-    if (next && !halfWritten) onStep(next);
+    if (next && !waits) onStep(next);
   };
   leaving.current = (ids) => {
     if (!ids.includes(taskId)) return;
@@ -238,7 +264,7 @@ export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
     // the task may already be drawn in its new column, and what follows it
     // there is not what somebody working down the list comes to next.
     const next = around.after && !ids.includes(around.after) ? around.after : nextListed(listed(), taskId, ids);
-    if (next && !unsent.current) onStep(next);
+    if (next && !writing().length) onStep(next);
   };
 
   return (
@@ -291,7 +317,7 @@ export function TaskDetail({ taskId, onClose, onOpen, onStep, reply }: {
             </MenuButton>
           </>
         }
-        footer={canWrite ? <CommentBar target={{ task_id: task.id }} reply={reply} onDraft={onDraft} /> : undefined}
+        footer={canWrite ? <CommentBar key={task.id} target={{ task_id: task.id }} reply={reply} start={unsent()} onDraft={onDraft} /> : undefined}
       >
         {/* Above the title, because "what is this a part of" is read before the
             title rather than after it. */}

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext } from 'react';
+import { createContext, useCallback, useContext, useRef } from 'react';
 import { useLocation, useNavigate, type Location } from 'react-router-dom';
 import type { Task } from '@kolibri/shared';
 import { byId, list, useQuery } from '../sync/store';
@@ -58,11 +58,16 @@ export { stackDepth } from './task-stack.ts';
  * or it is decoration.
  *
  * Unknown either way, the ref is handed back unchanged so the detail view can
- * say it cannot find it, rather than opening something else.
+ * say it cannot find it, rather than opening something else. One that has been
+ * found stays the task it was: the task can go while it is open, or get another
+ * number in another project, and the pane still has what is being written on it.
  */
 export function useTaskRef(ref: string): string {
-  return useQuery(
+  const found = useRef({ ref: '', id: '' });
+  const id = useQuery(
     () => (byId('task', ref) ? ref : list('task', (task) => task.identifier === ref)[0]?.id ?? ref),
     [ref],
   );
+  if (id !== ref) found.current = { ref, id };
+  return found.current.ref === ref ? found.current.id : id;
 }

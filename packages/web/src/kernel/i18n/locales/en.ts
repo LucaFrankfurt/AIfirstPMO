@@ -300,6 +300,7 @@ export const en = {
   'review.failed': 'The review did not come back.',
   'task.gone': 'This task is gone',
   'task.goneHint': 'It was deleted, or you can no longer open its project.',
+  'task.goneKept': 'What you were writing was not saved. You can copy it here.',
   'task.deleteConfirm': 'Delete {identifier}? It can be restored under Settings → Data.',
   'task.deleteConfirmSubtasks_one': 'Delete {identifier} and its sub-task? They can be restored under Settings → Data.',
   'task.deleteConfirmSubtasks_other': 'Delete {identifier} and its {count} sub-tasks? They can be restored under Settings → Data.',

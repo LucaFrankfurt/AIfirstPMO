@@ -3,7 +3,7 @@ import { Suspense, lazy, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { isDoneGroup } from '@kolibri/shared';
 import { Header, Trail } from '../../../kernel/design-system/chrome';
-import { QuickAdd } from '../../work/QuickAdd';
+import { askNewTask } from '../../work/new-task';
 import { TaskViews, useVisibleTasks, ViewControls } from '../../work/views';
 import { DEFAULT_VIEW, type ViewConfig } from '../../work/task-parts';
 import { Markdown } from '../../pages/Markdown';
@@ -36,7 +36,6 @@ export function CyclePage() {
   const cycle = useRow('cycle', id);
   const productsOn = useFeature('products');
   const [view, setView] = useState<ViewConfig>({ ...DEFAULT_VIEW, groupBy: 'state' });
-  const [adding, setAdding] = useState(false);
   const canWrite = useCanWrite();
   const tasks = useQuery(() => list('task', (t) => t.cycle_id === id), [id]);
   const visible = useVisibleTasks(tasks, view);
@@ -71,12 +70,10 @@ export function CyclePage() {
   return (
     <>
       <Header title={cycle.name}>
-        {/* `?? undefined` on all three below, and it is the whole shared-cycle
-            answer on this screen: a cycle several projects run has no single
-            project to scope a view to or to file a new task into. QuickAdd
-            already offers a picker when it is not told one, which is exactly
-            the right question to ask here. */}
-        {canWrite && <Button variant="primary" size="sm" title={t('nav.newTask')} onClick={() => setAdding(true)}><Icon name="plus" size={14} /></Button>}
+        {/* A cycle several projects run has no single project to scope a view
+            to, hence `?? undefined` below, or to file a new task into: the
+            sheet reads the project off the address and has a picker. */}
+        {canWrite && <Button variant="primary" size="sm" title={t('nav.newTask')} onClick={() => askNewTask(id)}><Icon name="plus" size={14} /></Button>}
       </Header>
       <div className={pageBody}>
         <Trail parts={planningCrumbs(cycle.project_id, 'cycles', t('nav.projects'))} />
@@ -103,7 +100,6 @@ export function CyclePage() {
         <ViewControls view={view} onChange={setView} projectId={cycle.project_id ?? undefined} className="mb-3" />
         <TaskViews tasks={visible} view={view} projectId={cycle.project_id ?? undefined} onOpen={openTask} implied={{ cycleId: cycle.id }} />
       </div>
-      {adding && <QuickAdd projectId={cycle.project_id ?? undefined} cycleId={id} onClose={() => setAdding(false)} />}
     </>
   );
 }
