@@ -388,7 +388,7 @@ describe('kolibri api', () => {
       token: apiToken,
       body: {
         jsonrpc: '2.0', id: 10, method: 'tools/call',
-        params: { name: 'create_task', arguments: { quick_add: 'Redraw the empty state !urgent #WEB due:2026-12-24' } },
+        params: { name: 'create_task', arguments: { quick_add: 'Redraw the empty state !urgent #WEB @ada@example.com due:2026-12-24' } },
       },
     });
     const made = quick.result.structuredContent;
@@ -396,6 +396,7 @@ describe('kolibri api', () => {
     assert.equal(made.priority, 'urgent');
     assert.equal(made.due_date, '2026-12-24');
     assert.match(made.identifier, /^WEB-/, '#WEB chose the project, so `project` was not needed');
+    assert.equal(made.assignees.length, 1, 'and an address names somebody as well as a name does');
 
     // The same string as a title is left exactly as typed.
     const plain = await api('/mcp', {

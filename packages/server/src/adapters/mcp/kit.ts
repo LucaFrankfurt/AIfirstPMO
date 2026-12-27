@@ -706,7 +706,7 @@ export function vocabularyFor(workspaceId: string, userId?: string): Vocabulary 
          JOIN workspace_members m ON m.user_id = u.id
         WHERE m.workspace_id = ? AND m.deleted_at IS NULL AND u.deleted_at IS NULL`,
       workspaceId,
-    ).map((row) => ({ id: String(row.id), name: String(row.name ?? '') })),
+    ).map((row) => ({ id: String(row.id), name: String(row.name ?? ''), email: row.email as string | null })),
     projects: all<Row>(
       // A container holds projects, not tasks, so `#KEY` naming one would file
       // work somewhere it cannot be seen.
