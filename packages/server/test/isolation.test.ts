@@ -186,7 +186,8 @@ describe('a stranger holding an id', () => {
     assert.ok(!JSON.stringify(created.body).includes('Next quarter salaries'), 'the refusal carried the row');
 
     const { Clock } = await import('@kolibri/shared');
-    const clock = new Clock('mallory-device');
+    // A step ahead, so that what was changed a moment ago by hand is never the later of the two.
+    const clock = new Clock('mallory-device', () => Date.now() + 20);
     const { body: pushed } = await call('/api/sync/push', {
       cookie: mallory.cookie,
       body: {
@@ -474,7 +475,7 @@ describe('a colleague outside a private project', () => {
     assert.equal(created.status, 403, `create-with-id answered ${created.status}, where PATCH refuses`);
 
     const { Clock } = await import('@kolibri/shared');
-    const clock = new Clock('outsider-device');
+    const clock = new Clock('outsider-device', () => Date.now() + 20);
     const { body: pushed } = await call('/api/sync/push', {
       cookie: outsider.cookie,
       body: {
@@ -504,7 +505,7 @@ describe('a colleague outside a private project', () => {
       cookie: insider.cookie,
       body: {
         workspaceId: ada.workspace, clientId: 'insider-device',
-        mutations: [{ id: crypto.randomUUID(), entity: 'task', entityId: privateTask, op: 'upsert', patch: { priority: 'high' }, hlc: new Clock('insider-device').now() }],
+        mutations: [{ id: crypto.randomUUID(), entity: 'task', entityId: privateTask, op: 'upsert', patch: { priority: 'high' }, hlc: new Clock('insider-device', () => Date.now() + 20).now() }],
       },
     });
     assert.equal(pushed.accepted.length, 1, `the sync door refused a project member: ${JSON.stringify(pushed.rejected)}`);
@@ -660,7 +661,7 @@ describe('a colleague outside a private project', () => {
       cookie: outsider.cookie,
       body: {
         workspaceId: ada.workspace, clientId: 'outsider-device',
-        mutations: [{ id: crypto.randomUUID(), entity: 'task', entityId: own.id, op: 'upsert', patch: into, hlc: new Clock('outsider-device').now() }],
+        mutations: [{ id: crypto.randomUUID(), entity: 'task', entityId: own.id, op: 'upsert', patch: into, hlc: new Clock('outsider-device', () => Date.now() + 20).now() }],
       },
     });
     assert.deepEqual(pushed.accepted, [], 'a push moved a task into a private project');

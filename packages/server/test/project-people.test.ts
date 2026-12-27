@@ -13,7 +13,8 @@ import { ada, all, api, get, guest, lin, max, place, project, raw, run, task, ty
 
 const { settleOldRows } = await import('../src/kernel/platform/db/index.ts');
 
-const clock = new Clock('device');
+// A step ahead, so that what was changed a moment ago by hand is never the later of the two.
+const clock = new Clock('device', () => Date.now() + 20);
 /** One edit as a device sends it. */
 async function push(who: Who, entity: string, entityId: string, patch: Record<string, unknown>, op = 'upsert') {
   const answer = await api(who, '/api/sync/push', {

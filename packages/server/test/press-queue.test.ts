@@ -12,7 +12,8 @@ import { Clock, type Mutation, type QueuedPress } from '@kolibri/shared';
 import { ada, all, api, count, DAY, guest, lin, max, place, project, raw, read, row, rule, run, runs, task, template, told, type Who } from './rules-kit.ts';
 
 let made = 0;
-const clock = new Clock('press-queue');
+// A step ahead, so that what was changed a moment ago by hand is never the later of the two.
+const clock = new Clock('press-queue', () => Date.now() + 20);
 const edit = (entity: string, entityId: string, patch: Record<string, unknown>, button?: string): Mutation =>
   ({ id: `m-${++made}-${Date.now()}`, entity, entityId, op: 'upsert', patch, hlc: clock.now(), ...(button ? { button } : {}) }) as Mutation;
 const rest = (button: any, press: Partial<QueuedPress> & { task_id: string }): Mutation => ({

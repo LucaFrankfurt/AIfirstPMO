@@ -157,7 +157,8 @@ const heard = (who: Person) =>
 const forget = () => run(`DELETE FROM notifications`);
 
 /** What a device sends when somebody presses "Send back": the sentence and the move, both marked. */
-const device = new Clock('phone');
+// A step ahead, so that what was changed a moment ago by hand is never the later of the two.
+const device = new Clock('phone', () => Date.now() + 20);
 const marked = (entity: string, entityId: string, fields: Record<string, unknown>) =>
   ({ id: crypto.randomUUID(), entity, entityId, op: 'upsert', patch: fields, hlc: device.now(), button: SENT_BACK });
 const pushAs = (who: Person, mutations: unknown[]) => call(who, '/api/sync/push', { workspaceId: ws, clientId: 'phone', mutations });
