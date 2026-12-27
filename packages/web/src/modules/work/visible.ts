@@ -24,6 +24,16 @@ const SORTERS: Record<ViewConfig['orderBy'], (a: Task, b: Task) => number> = {
   title: (a, b) => a.title.localeCompare(b.title),
 };
 
+/**
+ * What stands in a project's own list and on its board: everything that hangs
+ * under nothing. A sub-task is on the task it belongs to. One whose task is not
+ * here hangs under nothing either: it was brought back from the trash on its
+ * own, or its task is in a project this person cannot open. The search found
+ * it, and the project it is in did not show it.
+ */
+export const topTasks = (projectId: string): Task[] =>
+  list('task', (task) => task.project_id === projectId && !byId('task', task.parent_id));
+
 /** What a list does not show, by what kept it out. */
 export interface Hidden {
   /** The filters. Taking them away brings these back. */

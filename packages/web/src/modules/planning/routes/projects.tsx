@@ -8,6 +8,7 @@ import { TaskViews, useVisibleTasks, ViewControls } from '../../work/views';
 import { DEFAULT_VIEW, type ViewConfig } from '../../work/task-parts';
 import { useSelection } from '../../../kernel/design-system/selection';
 import { SelectionBar } from '../../work/selection-bar';
+import { topTasks } from '../../work/visible';
 import { ProjectInsights } from '../insights';
 import { Markdown, MarkdownEditor } from '../../pages/Markdown';
 import { PageTree, usePageFolds } from '../../pages/PageTree';
@@ -427,8 +428,7 @@ export function ProjectPage() {
   const tab: Tab = TABS.includes(asked) && (asked !== 'intake' || canWrite) ? asked : 'tasks';
   const strip = useTabStrip(tab);
 
-  // A sub-task is under its task, and one whose task is not here has no other place: it is in the trash, or in a project that is closed to this person.
-  const tasks = useQuery(() => list('task', (t) => t.project_id === id && !byId('task', t.parent_id)), [id]);
+  const tasks = useQuery(() => topTasks(id), [id]);
   const visible = useVisibleTasks(tasks, view);
   const waitingReports = useNewIntakeCount(id);
 
