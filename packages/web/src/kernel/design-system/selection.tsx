@@ -118,6 +118,11 @@ const boxes = () => [...document.querySelectorAll<HTMLElement>('[data-select]')]
  * where it is, and a lit checkbox far from it would only be a riddle.
  *
  * `shown` is whether the bar is on the screen. What comes back belongs on it.
+ *
+ * How far up it reaches is said on the page, as `--selection-bar`, and the
+ * messages stand above that: they lay over the bar's own buttons, for the
+ * seconds in which somebody going through a list wants the next one. Measured,
+ * because the buttons wrap and a narrow window gives them two rows or three.
  */
 export function useSelectionBar(selection: Selection, shown: boolean) {
   const bar = useRef<HTMLDivElement>(null);
@@ -141,6 +146,15 @@ export function useSelectionBar(selection: Selection, shown: boolean) {
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
+  }, [shown]);
+
+  useEffect(() => {
+    const node = bar.current;
+    if (!shown || !node) return undefined;
+    const page = document.documentElement.style;
+    const watch = new ResizeObserver(() => page.setProperty('--selection-bar', `${Math.ceil(window.innerHeight - node.getBoundingClientRect().top)}px`));
+    watch.observe(node);
+    return () => { watch.disconnect(); page.removeProperty('--selection-bar'); };
   }, [shown]);
 
   useEffect(() => {

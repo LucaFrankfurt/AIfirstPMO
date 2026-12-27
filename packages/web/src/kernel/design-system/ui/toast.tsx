@@ -83,15 +83,23 @@ export function ToastHost({ children }: { children: ReactNode }) {
         // is not one of the screen's own surfaces — the Material snackbar.
         // Spanning the window rather than hung from its middle: a box that
         // starts at 50% has only the other half to be wide in, and a sentence
-        // of two lines came out as nine on a phone.
-        <div className="pointer-events-none fixed inset-x-4 bottom-[calc(80px+env(safe-area-inset-bottom))] z-[100] flex flex-col items-center gap-2 min-[600px]:bottom-6">
+        // of two lines came out as nine on a phone. Above the bar over a
+        // selection while there is one: see `useSelectionBar`.
+        //
+        // The area is what announces and not each message, because an open
+        // sheet hides everything else on the page from a screen reader, and
+        // leaves out only what says `aria-live` itself: the message and its
+        // Undo were on the screen, over the sheet, and did not exist.
+        <div
+          aria-live="polite"
+          className="pointer-events-none fixed inset-x-4 bottom-[max(calc(80px+env(safe-area-inset-bottom)),calc(var(--selection-bar,0px)+8px))] z-[100] flex flex-col items-center gap-2 min-[600px]:bottom-[max(24px,calc(var(--selection-bar,0px)+8px))]"
+        >
           {toasts.map((toast) => (
             <div
               // `toast` draws nothing; the walkthrough finds an undo by it.
               className={cn(snackbar, 'toast pointer-events-auto animate-in motion-reduce:animate-none')}
               key={toast.id}
               id={`toast-${toast.id}`}
-              role="status"
             >
               <span className={toast.action ? undefined : 'pe-2'}>{toast.message}</span>
               {toast.action && (

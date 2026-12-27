@@ -253,6 +253,21 @@ const newTask = async (target) => {
   else await target.keyboard.press('c');
   await target.waitForSelector('.sheet');
 };
+/**
+ * The buttons of the bar over a selection that a message lies on.
+ *
+ * Going through a list is one selection after another, and what the last one
+ * did is still being said when the next one is ticked: the message received the
+ * clicks meant for the buttons under it, for as long as it stood there.
+ */
+const underMessages = (target) => target.evaluate(() => {
+  const says = [...document.querySelectorAll('.toast')].map((one) => one.getBoundingClientRect());
+  if (!says.length) throw new Error('nothing was said, so nothing can be in the way');
+  return [...document.querySelectorAll('.selection-bar button')].filter((button) => {
+    const box = button.getBoundingClientRect();
+    return says.some((one) => one.top < box.bottom && one.bottom > box.top && one.left < box.right && one.right > box.left);
+  }).map((button) => button.textContent.trim() || button.getAttribute('aria-label'));
+});
 const errors = [];
 const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale });
@@ -1656,6 +1671,14 @@ await step('a selection is filed elsewhere in one go, and taken back in one', as
   await refile();
   let stranded = await notIn('Mobile app');
   if (stranded.length) throw new Error(`still where they were: ${stranded.join(', ')}`);
+
+  // The next one ticked while the last is still being said.
+  const next = page.locator(`.task-row input[aria-label="${LABELS.selectRow}"]`).first();
+  await next.check();
+  await bar.waitFor({ timeout: 5000 });
+  const covered = await underMessages(page);
+  if (covered.length) throw new Error(`the message lies on ${covered.join(', ')}`);
+  await next.uncheck();
 
   await page.locator(`.toast:has-text("Mobile app") button:has-text("${LABELS.undo}")`).last().click();
   await page.waitForTimeout(1200);
@@ -4013,11 +4036,26 @@ await step('a drawer on a phone opens into the menu, and a tap in it acts', asyn
   const nameless = await bar.locator('button').evaluateAll((buttons) => buttons
     .filter((button) => !(button.getAttribute('aria-label') || button.title || button.innerText.trim())).length);
   if (nameless) throw new Error(`${nameless} buttons on the selection bar have no name where their words are hidden`);
+  // Two rows of buttons here, and the message stands above both.
+  const say = (words) => m.evaluate((detail) => window.dispatchEvent(new CustomEvent('kolibri:toast', { detail })), words);
+  await say('Smoke: said');
+  await m.waitForTimeout(300);
+  const covered = await underMessages(m);
+  if (covered.length) throw new Error(`the message lies on ${covered.join(', ')}`);
   await bar.locator(`button[title="${LABELS.moveToProject}"]`).tap();
   await m.waitForTimeout(600);
   if (!(await bar.count())) throw new Error('a tap on "move to project" moved the task instead of asking where to');
   if (!(await m.locator('[role=menu] [role=menuitem]').count())) throw new Error('a tap on "move to project" opened nothing');
   await m.keyboard.press('Escape');
+
+  // Over an open sheet a message is still there for somebody who cannot see it.
+  await m.waitForTimeout(400);
+  await bar.locator('button').last().tap();
+  await row.locator('.title').first().tap();
+  await m.waitForSelector('.sheet', { timeout: 5000 });
+  await say('Smoke: said over a sheet');
+  await m.waitForTimeout(300);
+  if (await m.locator('.toast').last().evaluate((node) => !!node.closest('[aria-hidden=true]'))) throw new Error('what is said over an open sheet is hidden from a screen reader');
   await phone.close();
 });
 
