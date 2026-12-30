@@ -27,8 +27,8 @@ const ACROSS = 3;
  */
 const left = new Map<string, Set<string>>();
 
-/** `first`: the branches that stand open when the chart is first opened, and again after "close". */
-export function KnowledgeFlow({ id, root, first, days }: { id: string; root: FlowNode; first: string[]; days: number }) {
+/** `first`: the branches that stand open when the chart is first opened, and again after "close". `counts`: whether there is anything to count; a chart of 0× says that a hundred pages are useless. */
+export function KnowledgeFlow({ id, root, first, days, counts }: { id: string; root: FlowNode; first: string[]; days: number; counts: boolean }) {
   const t = useT();
   const chart = useRef<HTMLUListElement>(null);
   const [open, keep] = useState(() => left.get(id) ?? new Set(first));
@@ -46,7 +46,7 @@ export function KnowledgeFlow({ id, root, first, days }: { id: string; root: Flo
   return (
     <>
       <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <p className="m-0 min-w-[200px] flex-1 text-label text-muted">{t('page.flowUsed', { days })}</p>
+        <p className="m-0 min-w-[200px] flex-1 text-label text-muted">{counts && t('page.flowUsed', { days })}</p>
         {/* The rules come after the pages, and a hundred of those can stand open. */}
         <Button size="sm" variant="ghost" onClick={() => chart.current?.querySelector('[data-flow="rules"]')?.scrollIntoView({ block: 'start' })}>
           {t('page.flowToRules')}
@@ -56,13 +56,15 @@ export function KnowledgeFlow({ id, root, first, days }: { id: string; root: Flo
         </Button>
       </div>
       <ul className="flow" ref={chart}>
-        <Branch node={root} depth={0} open={open} toggle={toggle} />
+        <Branch node={root} depth={0} open={open} toggle={toggle} counts={counts} />
       </ul>
     </>
   );
 }
 
-function Branch({ node, depth, open, toggle }: { node: FlowNode; depth: number; open: Set<string>; toggle: (id: string) => void }) {
+function Branch({ node, depth, open, toggle, counts }: {
+  node: FlowNode; depth: number; open: Set<string>; toggle: (id: string) => void; counts: boolean;
+}) {
   const t = useT();
   const locale = currentLocale();
   const shown = node.kids.length > 0 && open.has(node.id);
@@ -78,7 +80,7 @@ function Branch({ node, depth, open, toggle }: { node: FlowNode; depth: number; 
               : <span className={cn('min-w-[60%] flex-1 break-words', depth < 2 && 'font-semibold')}>{node.label}</span>}
           {node.note && <span className="min-w-0 break-all text-caption text-muted">{node.note}</span>}
           {/* A page that is no longer read may have been a source until it was not. */}
-          {node.used !== undefined && (!node.faint || node.used > 0) && (
+          {counts && node.used !== undefined && (!node.faint || node.used > 0) && (
             <span className={cn('flex-none text-caption tabular-nums', node.used ? 'font-medium text-accent' : 'text-muted')}>{node.used}×</span>
           )}
         </div>
@@ -101,7 +103,7 @@ function Branch({ node, depth, open, toggle }: { node: FlowNode; depth: number; 
       </div>
       {shown && (
         <ul>
-          {node.kids.map((kid) => <Branch key={kid.id} node={kid} depth={depth + 1} open={open} toggle={toggle} />)}
+          {node.kids.map((kid) => <Branch key={kid.id} node={kid} depth={depth + 1} open={open} toggle={toggle} counts={counts} />)}
         </ul>
       )}
     </li>

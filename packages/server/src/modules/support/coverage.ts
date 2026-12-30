@@ -26,6 +26,7 @@ import { all, type Row } from '../../kernel/platform/db/index.ts';
 import { env } from '../../kernel/platform/env.ts';
 import { hasFeature } from '../../kernel/platform/features.ts';
 import { canSeeProject, pageIsVisible, parseIds } from '../../kernel/write-path/repo.ts';
+import { FIXED_LINES } from './said.ts';
 import { CHOSEN_PAGES, KNOWLEDGE_PAGES_MAX, knowledgeOf, type KnowledgeMode, type KnowledgeSkip } from './knowledge.ts';
 
 export interface Coverage {
@@ -104,9 +105,11 @@ function outcomes(workspaceId: string, since: number): Outcomes {
 /**
  * The model's lines that answer something: not the ones that only say a person
  * will reply, which the server writes in its name. One that answers a part and
- * hands over the rest names its pages, and is an answer.
+ * hands over the rest names its pages, and is an answer. A line from before
+ * `handover` was kept is told by its words, as `handsOver` tells it.
  */
-const ANSWERS = `m.author = 'bot' AND m.deleted_at IS NULL AND (m.handover IS NULL OR COALESCE(m.source_ids, '[]') <> '[]')`;
+const ANSWERS = `m.author = 'bot' AND m.deleted_at IS NULL AND (COALESCE(m.source_ids, '[]') <> '[]'
+  OR (m.handover IS NULL AND m.body NOT IN (${[...FIXED_LINES].map((line) => `'${line.replaceAll("'", "''")}'`).join(', ')})))`;
 
 export function knowledgeCoverage(workspaceId: string, days = 30, now = Date.now()): Coverage {
   const since = now - days * 86_400_000;

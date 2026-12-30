@@ -322,6 +322,8 @@ describe('which pages each widget reads', () => {
     await asks('What does it cost, once more?', answer({ sources: ['Preise'] }));
     await asks('Is there a balcony?', REFUSED);
     await asks('Hello', answer({ answer: 'Hello! What can I help with?', sources: [] }));
+    const early = await asks('Is there a sauna?', REFUSED);
+    run(`UPDATE conversation_messages SET handover = NULL, body = 'A person from the team will reply here.' WHERE conversation_id = ? AND author = 'bot'`, early.id);
     const old = await asks('What did it cost?', answer({ sources: ['Preise'] }));
     run(`UPDATE conversation_messages SET created_at = created_at - 31 * 86400000 WHERE conversation_id = ?`, old.id);
     const { one, widgets } = await reads(widget.id);

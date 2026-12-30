@@ -104,8 +104,10 @@ export function PagesKnowledge() {
   const [query, setQuery] = useState('');
   // How often each article carried a support answer, and what visitors asked
   // that none of them answered — the two things this screen could not say.
-  const coverage = useKnowledgeCoverage(workspaceId);
-  const { read, failed } = useWidgetKnowledge(workspaceId);
+  // Again with each new reading of the widgets, but for the first, which comes
+  // at the same time: else one widget's count could stand above everybody's.
+  const { read, failed, round } = useWidgetKnowledge(workspaceId);
+  const coverage = useKnowledgeCoverage(workspaceId, Math.max(1, round));
   // The widget the list is narrowed to, or `none` for the pages no widget reads. In the address, so that it is there on the way back from a page.
   const [params, setParams] = useSearchParams();
   const widgets = useQuery(
@@ -136,7 +138,10 @@ export function PagesKnowledge() {
     return by.map((widget) => widget.name || t('widgets.unnamed')).join(', ');
   };
   // Narrowed to one widget, the counts are that widget's too.
-  const chosen = reading.find(({ widget }) => widget.id === reader)?.reads;
+  const only = reading.find(({ widget }) => widget.id === reader);
+  const chosen = only?.reads;
+  // Nobody counts what is only suggested: a page without a number is not one without a use.
+  const counts = !(only && assistantOf(only.widget) === 'suggest');
   const answers = chosen?.answers ?? coverage?.answers ?? 0;
   const usedOf = (id: string): number => (chosen ? chosen.pages.find((page) => page.id === id)?.used ?? 0 : coverage?.sources[id] ?? 0);
   const drafting = useAction();
@@ -189,16 +194,16 @@ export function PagesKnowledge() {
         {coverage && <Outcomes coverage={coverage} />}
         {failed && <p className="text-label text-muted">{t('page.widgetsOffline')}</p>}
         {widgets.length > 0 && (
-          <section className="mb-6">
+          <section className="mb-4">
             <SectionHeading tight>{t('page.widgets')}</SectionHeading>
             <p className="mt-0 mb-2 text-label text-muted">{t('page.widgetsHint')}</p>
             {reading.length > 0 && read && !read.model && <p className="mt-0 mb-2 text-label text-warn">{t('widgets.assistantNeeds')}</p>}
             <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,300px),1fr))] gap-2.5">
               {widgets.map(({ widget, reads }) => <WidgetCard key={widget.id} widget={widget} reads={reads} />)}
             </div>
-            {!!read?.closed && <p className="mt-2 mb-0 text-label text-muted">{t('page.widgetsClosed', { count: read.closed })}</p>}
           </section>
         )}
+        {!!read?.closed && <p className="mt-0 mb-4 text-label text-muted">{t('page.widgetsClosed', { count: read.closed })}</p>}
         {!marked ? (
           <Empty
             icon="globe" title={t('page.knowledgeEmpty')} hint={t('page.knowledgeEmptyHint')}
@@ -222,7 +227,7 @@ export function PagesKnowledge() {
             </div>
             {coverage && (
               <p className="text-label text-muted" style={{ marginTop: 0 }}>
-                {t('page.knowledgeCoverage', { answers, days: coverage.days, never: articles.filter((page) => !usedOf(page.id)).length })}
+                {!counts ? t('page.widgetDrafts') : t('page.knowledgeCoverage', { answers, days: coverage.days, never: articles.filter((page) => !usedOf(page.id)).length })}
               </p>
             )}
             {!articles.length && <p className="text-muted text-label">{t('page.filterNone')}</p>}
@@ -239,7 +244,7 @@ export function PagesKnowledge() {
                       </span>
                       {/* On a phone under the title: there is no column for it, and it is what the list is read for. */}
                       {reading.length > 0 && (
-                        <span className={cn('only-sm block truncate text-caption', readers.has(page.id) ? 'text-muted' : 'text-warn')}>{readBy(page.id)}</span>
+                        <span className={cn('only-sm w-full text-caption', readers.has(page.id) ? 'text-muted' : 'text-warn')}><span className="min-w-0 truncate">{readBy(page.id)}</span></span>
                       )}
                     </span>
                     {replaced && <span className="sr-only">{t('page.replacedMark')}</span>}
@@ -251,7 +256,7 @@ export function PagesKnowledge() {
                         {readBy(page.id)}
                       </span>
                     )}
-                    {coverage && (
+                    {coverage && counts && (
                       <span className={`text-caption ${usedOf(page.id) ? 'text-muted' : 'text-warn'}`} title={t('library.assistant', { days: coverage.days })}>
                         {`${usedOf(page.id)}×`}
                       </span>

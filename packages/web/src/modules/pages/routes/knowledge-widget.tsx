@@ -142,7 +142,7 @@ function Known({ widget, read, name }: { widget: Widget; read: KnowledgeByWidget
           </ul>
         </section>
       )}
-      <KnowledgeFlow key={widget.id} id={widget.id} root={root} first={['widget', 'pages', 'rules', ...openAtFirst(pages)]} days={read.days} />
+      <KnowledgeFlow key={widget.id} id={widget.id} root={root} counts={mine.answers > 0} first={['widget', 'pages', 'rules', ...openAtFirst(pages)]} days={read.days} />
     </>
   );
 }
