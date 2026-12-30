@@ -4,6 +4,7 @@
  */
 process.env.NODE_ENV = 'test';
 process.env.KOLIBRI_DATA_DIR = `/tmp/kolibri-support-answers-${process.pid}`;
+process.env.KOLIBRI_SMTP_HOST = 'localhost';
 process.env.ANTHROPIC_API_KEY = 'test-key';
 
 import assert from 'node:assert/strict';
@@ -12,7 +13,7 @@ import { after, before, beforeEach, describe, it } from 'node:test';
 import type { AddressInfo } from 'node:net';
 
 const { server } = await import('../src/index.ts');
-const { all, get } = await import('../src/kernel/platform/db/index.ts');
+const { all, get, run } = await import('../src/kernel/platform/db/index.ts');
 const { resetRateLimits } = await import('../src/kernel/identity/ratelimit.ts');
 const { provideModel } = await import('../src/modules/ai-review/model.ts');
 const { appActionsText, cleanAppActions } = await import('@kolibri/shared');
@@ -362,5 +363,81 @@ describe('a chat that is closed', () => {
     assert.equal(rowOf(held).status, 'open', 'a member who asked something back closes it themselves');
     await says(answered, 'One more thing');
     assert.equal(rowOf(answered).status, 'open');
+  });
+});
+
+describe('pictures from the help pages', () => {
+  /** A stored file, as the page editor leaves it: its hash, and the image it writes into the page. */
+  const upload = async (name: string, mime = 'image/png') => {
+    const response = await fetch(`${base}/api/workspaces/${workspaceId}/files`, {
+      method: 'POST', headers: { cookie, 'content-type': mime, 'x-filename': encodeURIComponent(name) }, body: Buffer.from(`${name} ${mime}`),
+    });
+    const { hash, url } = await response.json() as { hash: string; url: string };
+    return { hash, url, address: `/files/${hash}` };
+  };
+  const page = (title: string, content: string, more: object = {}) =>
+    ok(`/api/workspaces/${workspaceId}/pages`, { title, content, public_knowledge: true, ...more });
+  const reads = (...pages: { id: string }[]) => ok(`/api/widgets/${widget.id}`, { knowledge: pages.map((one) => one.id) }, 'PATCH');
+  const shownIn = (chat: Chat) => JSON.parse(linesOf(chat).at(-1).files ?? '[]').map((file: any) => file.name);
+  let calendar: Awaited<ReturnType<typeof upload>>;
+  let help: { id: string };
+
+  before(async () => {
+    calendar = await upload('Screenshot 1.png');
+    help = await page('Calendar', `Open the calendar.\n\n![The calendar settings](${calendar.url})\n\nThen press **Save**.`);
+  });
+  beforeEach(() => reads(help));
+  after(() => reads({ id: get<any>(`SELECT id FROM pages WHERE title = 'Prices'`).id }));
+
+  it('come with the answer that names one, for the visitor, the team, a task and an email', async () => {
+    const chat = await opens();
+    // An address nobody but the host's site vouched for is emailed no answer of the model's.
+    run(`UPDATE conversations SET visitor_email = 'grace@example.com', verified = 1 WHERE id = ?`, chat.id);
+    replies = [answer({ answer: 'Open the calendar.', sources: ['Calendar'], pictures: [calendar.address, calendar.url] })];
+    await says(chat, 'Where are the settings?');
+    assert.match(asked.at(-1)!.user, new RegExp(`!\\[The calendar settings\\]\\(${calendar.address}\\)`), 'its words and its address, without the file name');
+    assert.match(asked.at(-1)!.system, /"pictures":\["an address"\]/);
+    const line = linesOf(chat).at(-1);
+    assert.deepEqual(JSON.parse(line.files).map((file: any) => [file.hash, file.name, file.type]), [[calendar.hash, 'The calendar settings', 'image/png']]);
+    const fetched = (session: string) => fetch(`${base}/w/${widget.id}${calendar.address}`, { headers: { 'x-widget-session': session } });
+    assert.equal((await fetched(chat.session)).status, 200);
+    assert.equal((await fetched((await opens()).session)).status, 404, 'and nobody who was not shown it reads it here');
+    const mail = get<any>(`SELECT body_text FROM email_queue WHERE to_email = 'grace@example.com'`);
+    assert.match(mail.body_text, /Open the calendar\.\n\nShown with it in the chat: The calendar settings\n/);
+    const { task } = await ok(`/api/conversations/${chat.id}/task`, {});
+    assert.match(task.description, new RegExp(`Open the calendar\\.\\n\\n!\\[The calendar settings\\]\\(${calendar.address}/The%20calendar%20settings\\)`));
+  });
+
+  it('are only the ones on a page it was given, three at most, and none with a hand-over', async () => {
+    const inside = await upload('inside.png');
+    const drawing = await upload('drawing.svg', 'image/svg+xml');
+    const more = await Promise.all(['a', 'b', 'c'].map((name) => upload(`${name}.png`)));
+    const steps = await page('Steps', [...more, drawing].map((one) => `![](${one.url})`).join('\n'));
+    const secret = await page('Secret', `![Inside](${inside.url})`, { public_knowledge: false });
+    await reads(help, steps, secret);
+    const chat = await opens();
+    replies = [answer({ pictures: [inside.address, `/files/${'0'.repeat(64)}`, drawing.address, 'https://evil.example/x.png', 7, more[0].address] })];
+    await says(chat, 'What does it look like?');
+    assert.deepEqual(shownIn(chat), ['a.png'], 'not a private page\'s, not one that is nowhere, not one no browser draws');
+    replies = [answer({ pictures: [...more, calendar].map((one) => one.address) })];
+    await says(chat, 'All of them?');
+    assert.deepEqual(shownIn(chat), ['a.png', 'b.png', 'c.png']);
+    replies = [answer({ answer: 'A person will reply here.', handover: true, pictures: [calendar.address] })];
+    await says(chat, 'Can I pay in Bitcoin?');
+    assert.deepEqual(shownIn(chat), []);
+  });
+
+  it('are said nothing of where no page has one, nor to a member who wants a draft', async () => {
+    const chat = await opens();
+    await says(chat, 'Where are the settings?');
+    const withOne = asked.at(-1)!.system;
+    await ok(`/api/conversations/${chat.id}/suggest`, {});
+    assert.doesNotMatch(asked.at(-1)!.system, /"pictures"/);
+    await reads({ id: get<any>(`SELECT id FROM pages WHERE title = 'Prices'`).id });
+    await says(chat, 'What does it cost?');
+    const without = asked.at(-1)!.system;
+    assert.doesNotMatch(without, /"pictures"|A picture in the knowledge/);
+    const rule = withOne.split('\n').find((line) => line.startsWith('- A picture in the knowledge'))!;
+    assert.equal(withOne.replace(`${rule}\n`, '').replace(',"pictures":["an address"]', ''), without, 'one rule and one field, and nothing else');
   });
 });

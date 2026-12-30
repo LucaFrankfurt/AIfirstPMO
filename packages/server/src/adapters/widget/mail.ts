@@ -30,7 +30,7 @@ import { defaultLocale, translate } from '../../kernel/i18n/i18n.ts';
 import { displayName, onCommitted } from '../../kernel/write-path/repo.ts';
 import { onMailArrival } from '../../modules/mail/poll.ts';
 import type { FetchedMessage } from '../../modules/mail/store.ts';
-import { liveWidget, postVisitorMessage } from '../../modules/support/support.ts';
+import { liveWidget, parseFiles, postVisitorMessage } from '../../modules/support/support.ts';
 import { onAnswered, respondTo } from '../../modules/support/assistant.ts';
 import { visitorLanguage } from '../../modules/support/language.ts';
 import { queueMail } from '../mail/mail.ts';
@@ -95,6 +95,9 @@ function queueReply(entity: string, row: Row, before: Row | undefined): void {
   const locale = visitorLanguage(said) ?? defaultLocale();
   const name = String(widget?.name ?? 'Kolibri');
   const replyTo = widget?.reply_to ? String(widget.reply_to) : undefined;
+  // Pictures stay behind the visitor's own session, so the email names them:
+  // an answer that points at one would else be read without knowing there is any.
+  const pictures = parseFiles(row.files).map((file) => file.name).join(', ');
   const id = queueMail({
     to: String(conversation.visitor_email),
     workspaceId: String(conversation.workspace_id),
@@ -111,6 +114,7 @@ function queueReply(entity: string, row: Row, before: Row | undefined): void {
       // link keeps its address, and a chart is its numbers.
       markdownAsText(String(row.body ?? ''), locale),
       '',
+      ...(pictures ? [translate(locale, 'mail.supportPictures', { names: pictures }), ''] : []),
       translate(locale, replyTo ? 'mail.supportAnswer' : 'mail.supportOpen'),
     ].join('\n'),
   });

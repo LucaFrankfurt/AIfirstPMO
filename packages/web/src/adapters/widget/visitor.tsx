@@ -945,7 +945,8 @@ export function VisitorChat() {
             {words.sendFailed} {words.retry}
           </button>
         ) : undefined,
-        files: line.files.map((file) => ({
+        // Under an answer, so once it is all there: like its sources.
+        files: unfinished ? [] : line.files.map((file) => ({
           key: file.hash, name: file.name, type: file.type, src: images[file.hash] || null, width: file.width, height: file.height,
         })),
       },
