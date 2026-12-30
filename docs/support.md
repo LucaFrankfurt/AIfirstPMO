@@ -462,6 +462,8 @@ Until 30 December 2026 a member's first line ended the model's part for good. On
 visitor who told a colleague "I want to talk to the AI" was left without an answer for two days.
 Only from a person who had it: one the model still has is left as it is, or two colleagues pressing
 at once would have one question answered twice, and one that waits for the team would stop waiting.
+What the model was still writing when a person answered is dropped, whoever has the conversation by the
+time it is done.
 
 **A refusal is not read back.** Every line that hands over says so and why, and so does every question
 it was the answer to (`conversation_messages.handover`: `unsure`, `asked`, `budget`, `failed`). The
@@ -470,11 +472,13 @@ and outside the fence it is told that the newest line is a question of its own. 
 instance on 23 December 2026, before: one question it could not answer, then six refusals in the same
 words, two of them to questions the same model answers from its pages when asked on their own. From
 the second refusal on it is also told not to promise a person again but to say what exactly the pages
-do not hold and what they do — the start page's questions, or the first pages by title. That offer is
-the one such line it does read back, while the visitor is answering it: "Yes please" means nothing
-without it. Somebody who asks for a person, or says thank you, is answered as ever. The mark is on the
-question and not read off its place in the conversation: a second one often comes in while the first is
-being refused, and is still answered. A question that went to the team because the day's answers were
+do not hold and what they do — the start page's questions they have not asked yet, or the first pages by
+title. That holds while the promise does: once a person has written, or the conversation was resolved,
+nothing is marked or left to the team any more, and the next hand-over promises a person again. An offer,
+or a question of the assistant's, is the one such line it does read back, while the visitor is answering
+it: "Yes please" means nothing without it. Somebody who asks for a person, or says thank you, is answered
+as ever. The mark is on the question and not read off its place in the conversation: a second one often
+comes in while the first is being refused; it is put last, and answered. A question that went to the team because the day's answers were
 spent or the model failed is not marked, since the model never had its turn at it. **Not measured with
 a real model yet**: `check:support-model` has four lines for it (*after-refusals*, *refused-again*,
 *person-after-refusals*, *thanks-after-refusals*), and the key this was built with had reached its
@@ -506,7 +510,8 @@ line of exactly these, and counting only the visitor's lines as news showed them
 somebody who writes "Hello?" every few hours would otherwise go to the end of the list each time — and
 begins anew when they ask for a person. A question the model is answering is not one of them for five
 minutes; past that it never took it up, because the server stopped or the assistant was switched on
-after the question. After four hours whoever looks after it is told once more (`modules/support/waiting.ts`) — between eight in the
+after the question. Resolved and opened again by a member, whoever still waits does so from then. After
+four hours whoever looks after it is told once more (`modules/support/waiting.ts`) — between eight in the
 morning and eight in the evening where they are, once a person and a wait, and not for a wait older
 than a week. Four hours is a choice, not a measurement.
 
@@ -707,8 +712,8 @@ one place. Every answer is one call, or two when the pages do not fit (*When the
 | | the terms those pages use, in the visitor's language (*Names on the screen in the visitor's language*) |
 | | signed widgets only: the customer data the host's token carries, kept to the fields the widget allows *now* — whatever the host writes into them, a long field up to 8,000 characters |
 | | the conversation's last 12 lines, each up to 1,500 characters — the team's replies among them — with the visitor called by the name the visitor or the host's token gave, else the email, else a short id |
-| the choosing call | the list of pages (title, first line, keywords, headings), the same conversation and the same pictures; no customer data |
 | | the newest three pictures the visitor sent among those lines, as they were uploaded — not one over 3.7 MB or 8,000 pixels a side |
+| the choosing call | the list of pages (title, first line, keywords, headings), the same conversation and the same pictures; no customer data |
 | never | a private page or one not marked public knowledge, another conversation, the widget's secret |
 
 A picture is a thousand tokens or more, paid with every question while it is among those lines, and a
@@ -716,9 +721,10 @@ screenshot may show more than its sender thought of; the window says before the 
 pictures go to the assistant too. They are sent because without them the model did not know there was
 one: a screenshot sent without a word was answered "What can I help you with?" (27 December 2026). A
 model that cannot see, or refuses the picture, is asked again without it and told that it is there, so
-it can say so and ask what it shows. Whatever a call with a picture failed of, the picture is left out
-of that conversation's calls for an hour: a gateway that falls over at one would otherwise fail every
-question after it. Which model can is on no list here; it is found out by asking.
+it can say so and ask what it shows. Whatever a call with a picture failed of, a picture that has not
+worked before is left out of that conversation's calls to that model for an hour: a gateway that falls
+over at one would otherwise fail every question after it. Which model can is on no list here; it is found
+out by asking, for the model that chooses the pages and the one that answers apart.
 
 What a customer data field holds is the host's to decide, and the most it can be is what the host
 puts there: a host that writes its own customers' names into a long field sends those names to the
@@ -983,9 +989,11 @@ handed over (`modules/support/coverage.ts`). The knowledge screen (*Pages → Pu
 shows the count beside each article, how many carried no answer, and *Asked, and handed over* — what
 visitors asked that no page answered, which is the list of pages the knowledge base is missing. The
 library's card says it for the chosen page. Every question handed over because no page answered it is
-one, however many a conversation holds; one that went to the team because the day's answers were spent
-or the model did not answer is not, since no page is missing there. Conversations from before the lines
-said so are counted as they were, once each.
+one, however many a conversation holds, and one written over several lines is one; one that went to the
+team because the day's answers were spent or the model did not answer is not, since no page is missing
+there. Nor is any after the visitor asked for a person: those go to the team because they did, and
+whether a page is missing too is not told apart. Conversations from before the lines said so are counted
+as they were, once each.
 
 A space's landing page says how many of its pages are public knowledge and offers to mark the rest
 — each page marked, after a confirmation that names them. A space does not make what is in it public
@@ -1029,11 +1037,11 @@ What leaves the instance, and when:
 | mode | sent | when |
 |---|---|---|
 | Suggests | the conversation, the newest three pictures the visitor sent, the widget's pages, the visitor's allowed facts | a member presses *Suggest a reply* — the draft goes into the member's box with the pages it rests on beside it, as links, until it is sent or emptied |
-| Answers first | the conversation, the newest three pictures the visitor sent, the widget's pages, the visitor's allowed facts | a visitor writes, until hand-over or the day's answers are spent |
+| Answers first | the conversation, the newest three pictures the visitor sent, the widget's pages, the visitor's allowed facts | a visitor writes, until a member writes or the day's answers are spent — after a hand-over too, whoever asked for it |
 
-The visitor's window says so before they write: *An AI assistant answers first. A person takes over
-whenever you ask.* — with customer data, *It sees from your account: Plan, Status.* — and *Pictures you
-send go to it as well.* Bot lines
+Where the assistant answers first, the visitor's window says so before they write: *An AI assistant
+answers first. A person takes over whenever you ask.* — with customer data, *It sees from your account: Plan, Status.* — and *Pictures you
+send go to it as well.* Where it only suggests, the window says nothing of a model. Bot lines
 are labelled *AI assistant*. (EU AI Act Art. 50(1), in force since 2 August 2026.)
 
 To try a real model:
