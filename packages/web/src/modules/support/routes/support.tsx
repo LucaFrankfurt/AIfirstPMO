@@ -10,7 +10,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  awaitsReply, isDoneGroup, matchesTerms, modelMayAnswer, parseTerms, unreadByTeam, visitorLabel,
+  awaitsReply, isDoneGroup, matchesTerms, modelMayAnswer, parseTerms, unreadByTeam, visitorLabel, waitingSince, waitsForTeam,
   type Conversation, type ConversationFile, type ConversationMessage, type Widget,
 } from '@kolibri/shared';
 import { Header } from '../../../kernel/design-system/chrome';
@@ -18,7 +18,7 @@ import { Composer, Thread, type ThreadLine } from '../../../kernel/design-system
 import { RichText } from '../../../kernel/design-system/rich-text';
 import { useThreadWords } from '../../../kernel/design-system/thread-words';
 import { cn } from '../../../kernel/design-system/cn';
-import { briefWhen } from '../../../kernel/design-system/format';
+import { briefWhen, relativeTime } from '../../../kernel/design-system/format';
 import { useMinute } from '../../../kernel/design-system/minute';
 import { useOpenTask } from '../../../kernel/design-system/navigation';
 import { Avatar } from '../../../kernel/design-system/ui/avatar';
@@ -39,7 +39,10 @@ import { create, update } from '../../../kernel/sync/mutations';
 import { byId, list, useQuery } from '../../../kernel/sync/store';
 import { fileSrc } from '../../../kernel/sync/server';
 
-type Filter = 'open' | 'resolved';
+/** `waiting` is part of `open`: the ones somebody of the team has to answer, the longest waiting first. */
+type Filter = 'open' | 'waiting' | 'resolved';
+const FILTERS = { open: 'support.open', waiting: 'support.waiting', resolved: 'support.resolved' } as const;
+const NONE = { open: 'support.noneOpen', waiting: 'support.noneWaiting', resolved: 'support.noneResolved' } as const;
 
 /** A file as the app fetches it: through `/files`, with this member's own session. */
 const fileUrl = (file: ConversationFile) => `/files/${file.hash}/${encodeURIComponent(file.name)}`;
@@ -64,18 +67,35 @@ export function SupportInbox() {
   const widgets = useQuery(() => list('widget').sort((a, b) => a.name.localeCompare(b.name)), []);
   const widgetName = useMemo(() => new Map(widgets.map((widget) => [widget.id, widget.name])), [widgets]);
   const terms = useMemo(() => parseTerms(hunt), [hunt]);
-  const conversations = useQuery(
+  const modelOn = useModelConfigured();
+  const aiSwitch = useFeature('ai');
+  // Read defensively: a widget synced before `assistant` existed has none.
+  const answering = useMemo(() => new Set(widgets.filter((widget) => widget.assistant === 'answer').map((widget) => widget.id)), [widgets]);
+  const waits = (row: Conversation) => waitsForTeam(row, answering.has(row.widget_id) && modelOn && aiSwitch && modelMayAnswer(row));
+  const mine = useQuery(
     // `last_message_at` first: the server no longer sends a conversation nobody
     // wrote in, but a device that pulled some before that still holds them.
-    () => list('conversation', (row) => !!row.last_message_at && row.status === filter && (!widgetId || row.widget_id === widgetId)
-      // Who it is and where they wrote from: what somebody types to find a conversation.
-      && (!terms.length || matchesTerms(`${visitorLabel(row)} ${row.visitor_email ?? ''} ${widgetName.get(row.widget_id) ?? ''}`, terms)))
-      .sort((a, b) => (b.last_message_at ?? b.created_at) - (a.last_message_at ?? a.created_at)),
-    [filter, widgetId, terms, widgetName],
+    () => list('conversation', (row) => !!row.last_message_at && (!widgetId || row.widget_id === widgetId)),
+    [widgetId],
   );
+  const waiting = mine.filter(waits);
+  const conversations = (filter === 'waiting' ? waiting : mine.filter((row) => row.status === filter))
+    // Who it is and where they wrote from: what somebody types to find a conversation.
+    .filter((row) => !terms.length || matchesTerms(`${visitorLabel(row)} ${row.visitor_email ?? ''} ${widgetName.get(row.widget_id) ?? ''}`, terms))
+    .sort((a, b) => (filter === 'waiting'
+      ? waitingSince(a) - waitingSince(b)
+      : (b.last_message_at ?? b.created_at) - (a.last_message_at ?? a.created_at)));
   const current = useQuery(() => (id ? list('conversation', (row) => row.id === id)[0] : undefined), [id]);
 
   if (!enabled) return <Empty icon="chat" title={t('support.off')} hint={t('support.offHint')} />;
+
+  /** Which widget: in the header where there is room, over the list on a phone, whose header the three buttons fill. */
+  const pick = (className: string) => widgets.length > 1 && (
+    <Select inputSize="sm" className={className} value={widgetId} aria-label={t('support.widget')} onChange={(event) => setWidgetId(event.target.value)}>
+      <option value="">{t('support.allWidgets')}</option>
+      {widgets.map((widget) => <option key={widget.id} value={widget.id}>{widget.name}</option>)}
+    </Select>
+  );
 
   return (
     <>
@@ -83,21 +103,17 @@ export function SupportInbox() {
           the filters are the header's, the list is a column of rows with a
           box to find one, and the conversation takes the rest. */}
       <Header title={t('support.title')}>
-        {/* Two buttons rather than a tab strip: it filters one list, it does
+        {/* Buttons rather than a tab strip: they filter one list, they do
             not switch between screens. */}
         <div className="flex gap-1" role="group" aria-label={t('support.title')}>
-          {(['open', 'resolved'] as const).map((name) => (
+          {(Object.keys(FILTERS) as Filter[]).map((name) => (
             <Button key={name} size="sm" variant={filter === name ? 'secondary' : 'ghost'} aria-pressed={filter === name} onClick={() => setFilter(name)}>
-              {t(name === 'open' ? 'support.open' : 'support.resolved')}
+              {t(FILTERS[name])}
+              {name === 'waiting' && waiting.length > 0 && <span className="text-warn tabular-nums">{waiting.length}</span>}
             </Button>
           ))}
         </div>
-        {widgets.length > 1 && (
-          <Select inputSize="sm" className="w-auto max-w-[180px]" value={widgetId} aria-label={t('support.widget')} onChange={(event) => setWidgetId(event.target.value)}>
-            <option value="">{t('support.allWidgets')}</option>
-            {widgets.map((widget) => <option key={widget.id} value={widget.id}>{widget.name}</option>)}
-          </Select>
-        )}
+        <span className="hide-sm">{pick('w-auto max-w-[180px]')}</span>
       </Header>
       {/* The chat's own layout classes: one column on a phone, list beside the
           conversation from 900px, and the page itself never scrolls. */}
@@ -112,6 +128,7 @@ export function SupportInbox() {
               onChange={(event) => setHunt(event.target.value)}
             />
           )}
+          {widgets.length > 1 && <span className="only-sm mb-1.5 w-full">{pick('w-full')}</span>}
           {!widgets.length && (
             <p className="text-label text-muted">
               {t('support.noWidgets')} <Link className="text-accent" to="/settings?tab=widgets">{t('support.setUp')}</Link>
@@ -119,7 +136,7 @@ export function SupportInbox() {
           )}
           {widgets.length > 0 && !conversations.length && (
             <p className="text-label text-muted">
-              {terms.length ? t('support.noneFound') : t(filter === 'open' ? 'support.noneOpen' : 'support.noneResolved')}
+              {terms.length ? t('support.noneFound') : t(NONE[filter])}
             </p>
           )}
           <ul className="m-0 flex list-none flex-col p-0">
@@ -129,6 +146,7 @@ export function SupportInbox() {
                   conversation={conversation}
                   widget={widgets.length > 1 ? widgetName.get(conversation.widget_id) ?? '' : ''}
                   active={conversation.id === id}
+                  waits={waits(conversation)}
                   onOpen={() => navigate(`/support/${conversation.id}`)}
                 />
               </li>
@@ -149,9 +167,13 @@ export function SupportInbox() {
  * One conversation in the list, drawn like a row of the team chat's list: who,
  * when, and what was said last — two lines, so a dozen fit without scrolling.
  * The widget is named only when there is more than one to tell apart.
+ *
+ * One that waits for the team says so. The last line of such a conversation is
+ * the assistant's "a person will reply here", so without the mark it looked
+ * like the ones that had been answered.
  */
-function ConversationRow({ conversation, widget, active, onOpen }: {
-  conversation: Conversation; widget: string; active: boolean; onOpen: () => void;
+function ConversationRow({ conversation, widget, active, waits, onOpen }: {
+  conversation: Conversation; widget: string; active: boolean; waits: boolean; onOpen: () => void;
 }) {
   const t = useT();
   const last = useQuery(
@@ -167,12 +189,14 @@ function ConversationRow({ conversation, widget, active, onOpen }: {
   const name = last?.author === 'bot' ? t('support.assistantLabel')
     : last?.author === 'agent' ? (people.get(last.author_id ?? '')?.name ?? t('common.someone')).split(/\s+/)[0] : '';
   const said = !name ? body : last?.author_id === me ? `${t('support.you')} ${body}` : t('chat.quoted', { name, said: body });
+  const since = waits ? t('support.waitingRow', { when: relativeTime(waitingSince(conversation)) }) : '';
   return (
     <button type="button" onClick={onOpen} aria-current={active ? 'true' : undefined} className={cn(navItem({ active }), 'chat-row', unread && 'unread')}>
       <Avatar card={false} user={{ id: conversation.visitor_id, name: visitorLabel(conversation) }} size={22} />
       <span className="chat-row-body">
         <span className="chat-row-line">
           <span className="chat-row-title truncate">{visitorLabel(conversation)}</span>
+          {waits && <span data-waits className="flex-none text-warn" role="img" aria-label={since} title={since}><Icon name="alert" size={13} /></span>}
           <span className="chat-row-when">{briefWhen(conversation.last_message_at ?? conversation.created_at)}</span>
         </span>
         {(said || widget) && (
@@ -241,6 +265,8 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
   // one handed over then is as quiet as it was (`modelMayAnswer`).
   const assistantAnswering = assistant === 'answer' && modelMayAnswer(conversation) && modelOn && aiSwitch;
   const canSuggest = canWrite && assistant !== 'off' && modelOn && aiSwitch;
+  // Taken by a person, in a widget whose assistant answers first: it can have it back.
+  const canGiveBack = canWrite && !!widget?.enabled && assistant === 'answer' && modelOn && aiSwitch && !modelMayAnswer(conversation) && conversation.status === 'open';
 
   const messages = useQuery(
     // Written order where the clock ties: a question and the model's answer
@@ -252,11 +278,14 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
 
   // Opening it is reading it, for the whole team: one person answering is
   // the team answering, so the inbox's dot goes for everybody.
+  // `unread` among what it goes by: asking for a person makes it news again
+  // without a line, in front of somebody who has it open.
+  const unread = unreadByTeam(conversation);
   useEffect(() => {
-    if (canWrite && unreadByTeam(conversation) && document.visibilityState === 'visible') {
+    if (canWrite && unread && document.visibilityState === 'visible') {
       update('conversation', conversation.id, { agent_read_at: now() });
     }
-  }, [conversation.id, conversation.last_message_at, canWrite]);
+  }, [conversation.id, conversation.last_message_at, unread, canWrite]);
 
   useEffect(() => {
     let alive = true;
@@ -356,6 +385,7 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
   });
 
   const resolved = conversation.status === 'resolved';
+  const waitsForPerson = !resolved && (conversation.handover_by === 'model' || conversation.handover_by === 'visitor');
   const assignee = conversation.assignee_id ? members.get(conversation.assignee_id) : undefined;
   // The task the conversation became — unless it has been deleted since, which
   // leaves nothing to open and the conversation free to become one again.
@@ -368,24 +398,18 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="chat-header flex items-center gap-2">
+      {/* It wraps, and what state the conversation is in has a line of its own:
+          beside the name, three such facts pushed it off the screen and ran under
+          the buttons on every window up to 1,440px — in exactly the
+          conversations that were waiting for somebody. */}
+      <header className="chat-header flex flex-wrap items-center gap-x-2 gap-y-1.5">
         <Button variant="ghost" size="iconSm" className="min-[900px]:hidden" aria-label={t('support.back')} onClick={onBack}>
           <Icon name="chevronLeft" size={16} />
         </Button>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-48">
           <span className="flex min-w-0 items-center gap-1.5">
             <strong className="truncate">{visitorLabel(conversation)}</strong>
-            {assistantAnswering && (
-              <Chip className="h-5 px-2 leading-5" tone="on" title={t('support.assistantAnsweringHint')}>{t('support.assistantAnswering')}</Chip>
-            )}
-            {/* A person was asked for — by the model or the visitor — and the
-                model answers on meanwhile: the question is still somebody's. */}
-            {(conversation.handover_by === 'model' || conversation.handover_by === 'visitor') && (
-              <Chip className="h-5 px-2 leading-5" title={t('support.waitsForPersonHint')}>
-                <Icon name="alert" size={12} className="text-warn" />{t('support.waitsForPerson')}
-              </Chip>
-            )}
-            <Chip className="h-5 px-2 leading-5" tone={conversation.verified ? 'on' : 'default'} title={t(conversation.verified ? 'support.verifiedHint' : 'support.unverifiedHint')}>
+            <Chip className="h-5 flex-none px-2 leading-5" tone={conversation.verified ? 'on' : 'default'} title={t(conversation.verified ? 'support.verifiedHint' : 'support.unverifiedHint')}>
               {t(conversation.verified ? 'support.verified' : 'support.unverified')}
             </Chip>
           </span>
@@ -445,6 +469,20 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
             </Button>
           </div>
         )}
+        {(assistantAnswering || waitsForPerson) && (
+          <div className="flex basis-full flex-wrap items-center gap-1.5">
+            {/* A person was asked for — by the model or the visitor — and the
+                model answers on meanwhile: the question is still somebody's. */}
+            {waitsForPerson && (
+              <Chip className="h-5 leading-5" title={t('support.waitsForPersonHint')}>
+                <Icon name="alert" size={12} className="text-warn" />{t('support.waitsForPerson')}
+              </Chip>
+            )}
+            {assistantAnswering && (
+              <Chip className="h-5 leading-5" tone="on" title={t('support.assistantAnsweringHint')}>{t('support.assistantAnswering')}</Chip>
+            )}
+          </div>
+        )}
       </header>
       <Thread
         words={words}
@@ -483,6 +521,14 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
               <Button size="sm" variant="ghost" disabled={action.busy} onClick={suggest}>
                 <Icon name="sparkle" size={13} /> {t('support.suggest')}
               </Button>
+              {canGiveBack && (
+                <Button
+                  size="sm" variant="ghost" disabled={action.busy} title={t('support.giveBackHint')}
+                  onClick={() => action.run(() => api.post(`/api/conversations/${conversation.id}/give-back`, {}))}
+                >
+                  <Icon name="undo" size={13} /> {t('support.giveBack')}
+                </Button>
+              )}
               {drafted.length > 0 && (
                 <span className="text-caption text-muted">
                   {t('support.draftSources')}{' '}

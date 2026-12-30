@@ -11,7 +11,7 @@
  * counterpart in the UI, and coupling the two would mean the server importing
  * a React module.
  */
-import { todayIn } from '@kolibri/shared';
+import { hourIn, todayIn } from '@kolibri/shared';
 import { get, type Row } from '../platform/db/index.ts';
 import { env } from '../platform/env.ts';
 
@@ -116,6 +116,7 @@ const en = {
   // The model in a support widget, as the window and the inbox already call it.
   'support.assistant': 'AI assistant',
   // What a visitor reads when the model hands over without a word of its own.
+  'notify.supportWaiting': '{name} has been waiting for {hours} hours · {widget}',
   'support.handoverLine': 'A person from the team will reply here.',
   'support.handoverAgain': 'Thanks — the team has this too and will reply here.',
   'notify.sharedNote': 'A note on the shared “{title}”',
@@ -442,6 +443,7 @@ const de: Catalogue = {
   'mail.supportAnswer': 'Du kannst auf diese E-Mail antworten: Deine Antwort landet bei uns im Chat.',
   'support.taskFrom': 'Aus dem Support-Chat mit {name} über {widget}',
   'support.assistant': 'KI-Assistent',
+  'notify.supportWaiting': '{name} wartet seit {hours} Stunden · {widget}',
   'support.handoverLine': 'Eine Person aus dem Team antwortet dir hier.',
   'support.handoverAgain': 'Danke – das Team hat auch das und antwortet dir hier.',
   'notify.sharedNote': 'Eine Notiz zur geteilten Seite „{title}“',
@@ -757,6 +759,7 @@ const fr: Catalogue = {
   'mail.supportAnswer': 'Vous pouvez répondre à cet e-mail : votre réponse nous parvient dans le chat.',
   'support.taskFrom': 'Depuis le chat d’assistance avec {name} via {widget}',
   'support.assistant': 'Assistant IA',
+  'notify.supportWaiting': '{name} attend depuis {hours} heures · {widget}',
   'support.handoverLine': 'Une personne de l’équipe vous répondra ici.',
   'support.handoverAgain': 'Merci — l’équipe l’a aussi et vous répondra ici.',
   'notify.sharedNote': 'Une note sur la page partagée « {title} »',
@@ -1006,6 +1009,12 @@ export function localeOf(userId: string | null | undefined): Locale {
 export function todayFor(userId: string | null | undefined, at: number = Date.now()): string {
   const zone = userId ? get<Row>(`SELECT timezone FROM users WHERE id = ?`, userId)?.timezone : null;
   return todayIn(typeof zone === 'string' ? zone : null, at);
+}
+
+/** The hour of the day where the user is, or on the server when they have not said where that is. */
+export function hourFor(userId: string, at: number = Date.now()): number {
+  const zone = get<Row>(`SELECT timezone FROM users WHERE id = ?`, userId)?.timezone;
+  return hourIn(typeof zone === 'string' ? zone : null, at);
 }
 
 /** Bound translator for one recipient, so call sites stay readable. */

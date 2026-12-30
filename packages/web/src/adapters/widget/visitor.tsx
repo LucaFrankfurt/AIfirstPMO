@@ -578,8 +578,10 @@ export function VisitorChat() {
   useEffect(() => { tell({ type: 'kolibri-chat:view', talk: view !== 'home' }); }, [view]);
 
   // Pictures come through this session, so they are fetched with it and shown from memory.
+  // Once their line is stored: until then the server knows of no such picture in
+  // the conversation, and a visitor's own was its file name until they reloaded.
   useEffect(() => {
-    for (const file of lines.flatMap((line) => line.files)) {
+    for (const file of lines.filter((line) => !line.pending && !line.failed).flatMap((line) => line.files)) {
       if (!file.type.startsWith('image/') || file.hash in images) continue;
       setImages((now) => ({ ...now, [file.hash]: '' }));
       fetch(`${base}/files/${file.hash}`, { headers: { 'x-widget-session': session } })
@@ -874,7 +876,7 @@ export function VisitorChat() {
 
   const person = answered?.author === 'agent' ? answered.agent ?? words.team : null;
   const notice1 = assistant.answers
-    ? [words.aiNotice, assistant.sees.length ? words.aiSees.replace('{fields}', assistant.sees.join(', ')) : ''].filter(Boolean).join(' ')
+    ? [words.aiNotice, assistant.sees.length ? words.aiSees.replace('{fields}', assistant.sees.join(', ')) : '', words.aiPictures].filter(Boolean).join(' ')
     : words.replyByEmail;
   const closer = framed && <Tool icon="chevronDown" label={words.close} onClick={() => tell({ type: 'kolibri-chat:close' })} />;
   const more: MenuRow[] = [

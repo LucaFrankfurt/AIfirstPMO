@@ -638,9 +638,9 @@ describe('reading the model', () => {
 
   it('takes JSON in a fence, and treats anything else as a hand-over', () => {
     assert.deepEqual(parseAnswer('```json\n{"answer":"Yes.","sources":["A"],"handover":false}\n```', ['A']), { answer: 'Yes.', sources: ['A'], handover: false, person: false });
-    assert.deepEqual(parseAnswer('Sure! The answer is yes.', ['A']), { answer: '', sources: [], handover: true, person: false });
+    assert.deepEqual(parseAnswer('Sure! The answer is yes.', ['A']), { answer: '', sources: [], handover: true, person: false, why: 'failed' });
     assert.deepEqual(parseAnswer('{"answer":"A person will reply.","sources":[],"handover":false,"person":true}', []),
-      { answer: 'A person will reply.', sources: [], handover: true, person: true }, 'a visitor who wants a person is handed over, whatever the other flag says');
+      { answer: 'A person will reply.', sources: [], handover: true, person: true, why: 'asked' }, 'a visitor who wants a person is handed over, whatever the other flag says');
     assert.equal(parseAnswer('{"answer":"","handover":false}', []).handover, true, 'an empty answer is not an answer');
   });
 
@@ -1211,6 +1211,16 @@ describe('the assistant over MCP', () => {
       { conversations: all(`SELECT id FROM conversations`).length, lines: all(`SELECT id FROM conversation_messages`).length },
       before, 'no conversation, no line',
     );
+  });
+
+  it('takes what was said before the question, and marks what had been handed over', async () => {
+    reply = () => '{"answer":"29 EUR.","sources":["Prices"],"handover":false,"person":false}';
+    await tool('try_assistant', { widget: 'Prospects', question: 'What does it cost?', earlier: [
+      { from: 'visitor', text: 'Do you take shells?' }, { from: 'assistant', text: 'I do not know. A person will reply.', handed_over: true },
+      { from: 'visitor', text: 'Hello?' }, { from: 'team', text: 'Ada here.' },
+    ] });
+    assert.match(asked.at(-1)!.user, /\[\{"from":"visitor","text":"Do you take shells\?","passed_on":true\},\{"from":"visitor","text":"Hello\?"\},\{"from":"team","text":"Ada here\."\},\{"from":"visitor","text":"What does it cost\?"\}\]/);
+    await assert.rejects(tool('try_assistant', { widget: 'Prospects', question: 'And?', earlier: [{ from: 'boss', text: 'Yes' }] }), /Each line of `earlier`/);
   });
 
   it('counts what each call used, by what it was asked for, and says it of a test question', async () => {

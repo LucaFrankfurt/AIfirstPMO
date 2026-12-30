@@ -25,6 +25,12 @@ export function sayDay(iso: string, locale: string): string {
 
 const pad = (n: number): string => String(n).padStart(2, '0');
 
+/** The hour of the day, 0 to 23, at `at` in an IANA zone; the runtime's own zone when none is given or it is unknown. */
+export function hourIn(zone?: string | null, at: number = Date.now()): number {
+  if (!zone || !formatFor(zone)) return new Date(at).getHours();
+  return Number(new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', hourCycle: 'h23' }).format(at));
+}
+
 /** `YYYY-MM-DD` at `at` in an IANA zone; the runtime's own zone when none is given or it is unknown. */
 export function todayIn(zone?: string | null, at: number = Date.now()): string {
   const format = zone ? formatFor(zone) : null;

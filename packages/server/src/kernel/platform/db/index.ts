@@ -381,6 +381,14 @@ for (const [table, column, definition] of [
   // Whether a ballot was open when last looked at. Null on every one before it,
   // which the first sweep fills in without a word, as with `kpis.standing`.
   ['decisions', 'standing', 'TEXT'],
+  // Why a line of the support assistant's handed over, and which questions went
+  // to the team with it. Null on every line before it: one Kolibri wrote is
+  // still known by its words, and one the model wrote then reads as the
+  // ordinary line it was stored as.
+  ['conversation_messages', 'handover', 'TEXT'],
+  // Since when a visitor waits for the team. Null on every conversation before
+  // it, which is read by the times it does have (`waitingSince`).
+  ['conversations', 'waiting_since', 'INTEGER'],
 ] as const) {
   const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
   if (!columns.some((c) => c.name === column)) {

@@ -1,10 +1,10 @@
 /**
  * The team's side of support, beyond the rows sync already carries.
  *
- * Three things that are not a patch on a row: the widget's secret, which is
+ * Four things that are not a patch on a row: the widget's secret, which is
  * handed over on request and never synced; making a task out of a
- * conversation, which creates and numbers one; and "typing", which is not
- * stored at all.
+ * conversation, which creates and numbers one; giving a conversation back to
+ * the model, which may answer at once; and "typing", which is not stored at all.
  */
 import { currentSeq, get, run, type Row } from '../../../kernel/platform/db/index.ts';
 import { publish } from '../../../kernel/platform/bus.ts';
@@ -17,7 +17,7 @@ import { canSeeProject, serialize, writtenTask } from '../../../kernel/write-pat
 import { env } from '../../../kernel/platform/env.ts';
 import { byValue, enforce } from '../../../kernel/identity/ratelimit.ts';
 import { AiError } from '../../ai-review/model.ts';
-import { answersToday, draftReply, usageOf } from '../assistant.ts';
+import { answersToday, draftReply, giveBack, usageOf } from '../assistant.ts';
 import { knowledgeCoverage } from '../coverage.ts';
 import { conversationAsTask, sealWidgetSecret, setTyping, typingIn, widgetSecret } from '../support.ts';
 
@@ -144,6 +144,18 @@ export function registerSupportRoutes(router: Router): void {
       if (!(error instanceof AiError)) throw error;
       throw new HttpError(error.permanent ? 400 : 502, error.message, 'ai_failed');
     }
+  });
+
+  /**
+   * A conversation somebody of the team took, given back to the widget's model:
+   * it answers the visitor's next line, and the last one if nobody has.
+   */
+  router.post('/api/conversations/:id/give-back', (ctx: Ctx) => {
+    const conversation = conversationForMember(ctx);
+    const auth = ctx.auth!;
+    if (!auth.scopes.has('write')) throw forbidden('Token is read-only');
+    const opts = { workspaceId: String(conversation.workspace_id), actorId: auth.userId, hlc: serverClock.now(), ...doorOf(auth) };
+    return { conversation: serialize('conversation', giveBack(conversation, opts)) };
   });
 
   /** Whether the visitor is typing — asked by the open conversation every few seconds. */

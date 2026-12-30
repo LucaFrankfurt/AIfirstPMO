@@ -2747,9 +2747,13 @@ CREATE TABLE IF NOT EXISTS conversations (
   handover_at     INTEGER,
   -- Who asked for a person: 'model' (it was unsure, and keeps answering what
   -- its pages cover until a person writes), 'visitor' (they asked, or were
-  -- upset: the model is quiet) or 'member' (a person answered: quiet). Null
+  -- upset: it keeps answering too) or 'member' (a person answered: quiet,
+  -- until the conversation is given back or reopened by its visitor). Null
   -- on a conversation handed over before it, which stays as quiet as it was.
   handover_by     TEXT,
+  -- Since when somebody of the team is waited for: the visitor's first line
+  -- nobody has answered, or their asking for a person. Null while nobody is.
+  waiting_since   INTEGER,
   -- The queued email a reply is waiting behind, withdrawn if the visitor reads
   -- the reply first. Server-only.
   pending_mail    TEXT,
@@ -2785,6 +2789,10 @@ CREATE TABLE IF NOT EXISTS conversation_messages (
   -- The addresses a model's line may link to, checked by the server against
   -- the pages it was given. A link to any other is drawn as its words.
   links           TEXT NOT NULL DEFAULT '[]',
+  -- Why this went to the team: 'unsure' | 'asked' | 'budget' | 'failed'. On the
+  -- model's line that handed over, and on each line of the visitor's it was
+  -- the answer to. Null on everything else.
+  handover        TEXT,
   created_at      INTEGER NOT NULL,
   updated_at      INTEGER NOT NULL,
   deleted_at      INTEGER,
