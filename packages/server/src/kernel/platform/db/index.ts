@@ -400,6 +400,7 @@ for (const [table, column, definition] of [
   ['conversations', 'handover_note', 'TEXT'],
   ['conversations', 'notes', `TEXT NOT NULL DEFAULT '[]'`],
   ['widgets', 'app_actions', `TEXT NOT NULL DEFAULT '[]'`],
+  ['widgets', 'test_questions', `TEXT NOT NULL DEFAULT '[]'`],
 ] as const) {
   const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
   if (!columns.some((c) => c.name === column)) {

@@ -1006,9 +1006,10 @@ export const ENTITIES = {
       'workspace_id', 'project_id', 'name', 'origins', 'identity', 'greeting', 'color', 'agents', 'enabled', 'reply_to',
       'assistant', 'knowledge', 'knowledge_subpages', 'assistant_budget', 'context_fields', 'assistant_style', 'app_screens', 'app_actions',
       'terms', 'questions', 'show_team', 'hours', 'created_by',
+      'test_questions',
     ],
     secret: ['secret'],
-    json: ['origins', 'agents', 'knowledge', 'context_fields', 'app_screens', 'app_actions', 'terms', 'questions'],
+    json: ['origins', 'agents', 'knowledge', 'context_fields', 'app_screens', 'app_actions', 'terms', 'questions', 'test_questions'],
   },
   /**
    * Opened by a visitor, never by a client: the public routes create it as a

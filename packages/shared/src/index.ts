@@ -49,6 +49,7 @@ export { fitBoard, fitCss, fitInPlace, fitScript, intoHead, stripFitScript, with
 export * from './adapters/webhooks/foreign.ts';
 export * from './modules/chat/chat.ts';
 export * from './modules/support/support.ts';
+export * from './modules/support/checks.ts';
 export * from './modules/mail/mailbox.ts';
 export * from './modules/mail/query.ts';
 export * from './modules/mail/documents.ts';

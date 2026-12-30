@@ -2718,6 +2718,9 @@ CREATE TABLE IF NOT EXISTS widgets (
   show_team    INTEGER NOT NULL DEFAULT 0,
   -- When the team is there, in the admin's words.
   hours        TEXT,
+  -- JSON list of lines, "How much is the Team plan? = 49": what the assistant
+  -- is asked to see whether its answers still hold. No visitor sees them.
+  test_questions TEXT NOT NULL DEFAULT '[]',
   created_by   TEXT,
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL,
