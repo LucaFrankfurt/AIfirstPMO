@@ -366,7 +366,7 @@ export function parseAnswer(
       answer, sources: handover && parsed.partly !== true ? [] : sources, handover, person, suggestions: suggestionsOf(parsed.suggestions),
       ...(handover ? { why } : {}), ...(parsed.repeated === true ? { repeated: true as const } : {}), ...(action ? { action } : {}),
       ...(shown.length ? { pictures: shown } : {}),
-      ...(Array.isArray(parsed.answered) ? { answered: parsed.answered.filter((one): one is number => Number.isInteger(one)) } : {}),
+      ...(Array.isArray(parsed.answered) ? { answered: parsed.answered.map(Number).filter(Number.isInteger) } : {}),
     };
   } catch {
     // Unreadable is not "the visitor wants a person": the model may answer the next line.
@@ -1215,11 +1215,13 @@ export async function answerWithFact(conversation: Row, fact: string, opts: Writ
   const answered = answer.answered?.flatMap((number) => transcript.open[number - 1] ?? []) ?? (transcript.open.length === 1 ? transcript.open : []);
   for (const line of answered) run(`UPDATE conversation_messages SET answered_at = ? WHERE id = ?`, Date.now(), line);
   const waiting = waitingLines(id);
+  // One from before lines were marked is known only by having been shown and not named.
+  const unnamed = !answeringNow.has(id) && transcript.open.some((line) => !answered.includes(line));
   // A question refused, or a person asked for, while this was being written has not been read by anybody.
   const news = waiting.some((line) => !before.has(line)) || (now.handover_by === 'visitor' && conversation.handover_by !== 'visitor');
   if (!news) {
     writeEntity('conversation', id, {
-      ...(waiting.length ? {} : { handover_at: null, handover_by: null }), agent_read_at: Date.now(),
+      ...(waiting.length || unnamed ? {} : { handover_at: null, handover_by: null }), agent_read_at: Date.now(),
     }, { ...opts, system: true });
   }
   return writeAnswer(widget, id, uid(), answer, { confirmed_by: opts.actorId, suggestions: fresh(id, answer, transcript.asked) });

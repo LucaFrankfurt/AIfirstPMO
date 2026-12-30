@@ -419,6 +419,18 @@ describe('a question that went to the team', () => {
     replies = [REFUSED];
     await says(alone, 'Is there a branch in Kiel?');
     assert.equal(await waitsAfter(alone), false);
+    const quoted = await opens();
+    replies = [REFUSED];
+    await says(quoted, 'Is there a branch in Kiel?');
+    assert.equal(await waitsAfter(quoted, ['1'] as unknown as number[]), false, 'a number in quotes is one');
+    // Asked before a visitor's line was marked as the team's.
+    const old = await opens();
+    replies = [answer({ answer: '', handover: true }), answer({ answer: '', handover: true })];
+    await says(old, 'Is there a branch in Kiel?');
+    await says(old, 'Do you move our customers?');
+    run(`UPDATE conversation_messages SET handover = NULL WHERE conversation_id = ?`, old.id);
+    assert.equal(await waitsAfter(old, [2]), true);
+    assert.equal(await waitsAfter(old, [1]), false);
     const two = await opens();
     replies = [REFUSED];
     await says(two, 'Is there a branch in Kiel, and do you move our customers?');
@@ -463,6 +475,7 @@ describe('a question that went to the team', () => {
     await ok(`/api/conversations/${chat.id}`, { status: 'resolved' }, 'PATCH');
     replies = [REFUSED];
     await says(chat, 'Do you move our customers?');
+    assert.match(asked.at(-1)!.user, /"text":"Is there a branch in Kiel\?","passed_on":true/, 'over is not answered: nothing to take up again');
     assert.equal(await waitsAfter(chat, [1]), false);
     assert.match(asked.at(-1)!.user, /"text":"Do you move our customers\?","open":1/);
   });

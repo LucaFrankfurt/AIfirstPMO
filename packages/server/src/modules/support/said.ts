@@ -244,7 +244,8 @@ export async function transcriptOf(conversation: Row, { unread, ...how }: { aske
        SELECT id, author, body, files, sources, handover, page, action, confirmed_by, answered_at, created_at, rowid AS written FROM conversation_messages
         WHERE conversation_id = ? AND deleted_at IS NULL ORDER BY created_at DESC, rowid DESC LIMIT ?
      ) ORDER BY created_at ASC, written ASC`,
-    conversation.id, how.forTeam ? HISTORY * 3 : HISTORY,
+    // For a fact as good as all of it: a line that waits and is not shown is one no fact can end.
+    conversation.id, how.every ? 200 : how.forTeam ? HISTORY * 3 : HISTORY,
   );
   const open = (row: Row) => unread !== undefined && row.author === 'visitor' && Number(row.written) > unread;
   return transcript(visitorLabel(conversation as Conversation), [...rows.filter((row) => !open(row)), ...rows.filter(open)], {
@@ -299,6 +300,8 @@ function transcript(visitor: string, rows: Row[], { asked = false, forTeam = fal
   // is noted on (`answerWithFact`).
   const member = rows.map((row) => row.author === 'agent').lastIndexOf(true);
   const answered = (row: Row, at: number) => at < member || !!row.answered_at;
+  // Over with the chat it was asked in is not answered: still nothing for the model to take up again.
+  const factAfter = (at: number) => rows.slice(at + 1).some((later) => later.confirmed_by);
   // It went to the team, or nobody has answered since: where the assistant only
   // suggests, or a member has the chat, nothing is ever handed over. One the
   // model never had its turn at may be answered since, which only `every` leaves
@@ -317,7 +320,7 @@ function transcript(visitor: string, rows: Row[], { asked = false, forTeam = fal
         // provider that was down: that is still a question, and it may answer it.
         ...(row.page ? { page: String(row.page) } : {}),
         ...offered(row),
-        ...(row.author === 'visitor' && !forTeam && !answered(row, at) && (row.handover === 'unsure' || row.handover === 'asked')
+        ...(row.author === 'visitor' && !forTeam && at > member && !(row.answered_at && factAfter(at)) && (row.handover === 'unsure' || row.handover === 'asked')
           ? { passed_on: true as const } : {}),
         ...(row.author === 'visitor' && forTeam && waitsAt(row, at) ? { open: open.push(String(row.id)) } : {}),
       },
