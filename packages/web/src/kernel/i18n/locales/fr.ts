@@ -5178,7 +5178,7 @@ export const fr: Catalogue = {
   'widgets.testMiss_failed': 'La réponse du modèle était illisible',
   'support.suggest': 'Proposer une réponse',
   'support.suggestNothing': 'Les pages de connaissance n’en disent rien.',
-  'support.suggestDone': 'Rien n’est en attente : la dernière question a reçu sa réponse.',
+  'support.suggestDone': 'Aucune question n’attend l’équipe.',
   'support.draftSources': 'D’après',
   'support.assistantLabel': 'Assistant IA',
   'support.assistantAnswering': 'L’assistant répond',

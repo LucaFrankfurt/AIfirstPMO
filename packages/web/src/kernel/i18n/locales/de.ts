@@ -5181,7 +5181,7 @@ export const de: Catalogue = {
   'widgets.testMiss_failed': 'Die Antwort des Modells war nicht lesbar',
   'support.suggest': 'Antwort vorschlagen',
   'support.suggestNothing': 'Die Wissensseiten sagen dazu nichts.',
-  'support.suggestDone': 'Es ist nichts offen: Die letzte Frage ist beantwortet.',
+  'support.suggestDone': 'Keine Frage wartet auf das Team.',
   'support.draftSources': 'Beruht auf',
   'support.assistantLabel': 'KI-Assistent',
   'support.assistantAnswering': 'Assistent antwortet',

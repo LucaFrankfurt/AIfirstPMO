@@ -90,6 +90,8 @@ export interface Transcript {
   picturesFor(model: string): Picture[];
   /** The conversation alone, fenced: what was said and nothing of what to do about it. */
   words: string;
+  /** Whether a line of the visitor's waits for the team, in one read for the team. */
+  open: boolean;
   /** The newest line in it, as the database numbers them: what comes after was not read. */
   upTo: number;
   /**
@@ -179,7 +181,7 @@ function passedOnText({ marked, promised, asked }: { marked: boolean; promised: 
     : '\nThe visitor has read that a person will reply here. Their newest line is answered from the knowledge where the knowledge answers it all the same.';
   if (asked || !topics || !promised) return past;
   const offer = topics.length ? ` — for example ${topics.map((topic) => JSON.stringify(topic)).join(', ')}` : '';
-  return `${past} Where it asks something the knowledge does not answer, this takes the place of the rule for a hand-over's answer: "handover" is true, and "answer" says in one or two sentences what exactly the knowledge says nothing about and what near it you can help with instead${offer} — up to three such questions in "suggestions". Do not say again that somebody will reply, and never write a sentence you have written before. A visitor who asks for a person or is upset is still told that one will reply here, with "person" true, and a greeting or a thank-you is still answered as one.`;
+  return `${past} Where it asks something the knowledge does not answer, this takes the place of the rule for a hand-over's answer: "handover" is true, and "answer" says in one or two sentences what exactly you have no details on and what near it you can help with instead${offer} — up to three such questions in "suggestions". Do not say again that somebody will reply, and never write a sentence you have written before. A visitor who asks for a person or is upset is still told that one will reply here, with "person" true, and a greeting or a thank-you is still answered as one.`;
 }
 
 /**
@@ -228,8 +230,9 @@ export function oneQuestion(question: string, earlier: Earlier[] = []): Transcri
 /**
  * The end of a conversation, for an answer to the visitor or — `forTeam` — for
  * a member's draft. A draft is asked for exactly where a question has gone to
- * the team, so there the marks would tell the model to leave alone what the
- * member wants drafted: nothing is marked in it.
+ * the team, so there "passed on" would tell the model to leave alone what the
+ * member wants drafted: what waits is marked "open" instead. Read back further,
+ * too: the question that waits may stand before many the assistant has answered.
  *
  * `unread`: the visitor's lines after this one have not been in front of the
  * model yet. They go last. One that came in while the last answer was being
@@ -241,7 +244,7 @@ export async function transcriptOf(conversation: Row, { unread, ...how }: { aske
        SELECT author, body, files, sources, handover, page, action, confirmed_by, created_at, rowid AS written FROM conversation_messages
         WHERE conversation_id = ? AND deleted_at IS NULL ORDER BY created_at DESC, rowid DESC LIMIT ?
      ) ORDER BY created_at ASC, written ASC`,
-    conversation.id, HISTORY,
+    conversation.id, how.forTeam ? HISTORY * 3 : HISTORY,
   );
   const open = (row: Row) => unread !== undefined && row.author === 'visitor' && Number(row.written) > unread;
   return transcript(visitorLabel(conversation as Conversation), [...rows.filter((row) => !open(row)), ...rows.filter(open)], {
@@ -293,6 +296,10 @@ function transcript(visitor: string, rows: Row[], { asked = false, forTeam = fal
   asked?: boolean; forTeam?: boolean; waits?: boolean; pictures?: Map<Row, (Picture | null)[]>;
 }): Transcript {
   const answered = afterTeam(rows);
+  // It went to the team, or nobody has answered since: where the assistant only
+  // suggests, or a member has the chat, nothing is ever handed over.
+  const waitsAt = (row: Row, at: number) => at >= answered && (row.handover === 'unsure' || row.handover === 'asked'
+    || !rows.slice(at + 1).some((later) => later.author === 'bot' && !handsOver(later)));
   const lines = rows.flatMap((row, at): { said: Said; pictures?: (Picture | null)[] }[] => {
     if (handsOver(row) && !offers(rows, at)) return [];
     return [{
@@ -306,7 +313,7 @@ function transcript(visitor: string, rows: Row[], { asked = false, forTeam = fal
         ...offered(row),
         ...(row.author === 'visitor' && !forTeam && at >= answered && (row.handover === 'unsure' || row.handover === 'asked')
           ? { passed_on: true as const } : {}),
-        ...(row.author === 'visitor' && forTeam && at >= answered && row.handover ? { open: true as const } : {}),
+        ...(row.author === 'visitor' && forTeam && waitsAt(row, at) ? { open: true as const } : {}),
       },
       pictures: pictures.get(row),
     }];
@@ -322,6 +329,7 @@ function transcript(visitor: string, rows: Row[], { asked = false, forTeam = fal
     language: languageOf(said),
     asked: new Set(said.filter((line) => line.from === 'visitor').map((line) => line.text.trim().toLowerCase())),
     words: fenced({ visitor, lines: said }),
+    open: said.some((line) => line.open),
     picturesFor: (model) => all.filter((one) => tried(model, one)?.worked !== false),
     upTo: Math.max(0, ...rows.map((row) => Number(row.written ?? 0))),
     text(shown, topics) {

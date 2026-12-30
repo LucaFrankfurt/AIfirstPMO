@@ -5190,7 +5190,7 @@ export const en = {
   'widgets.testMiss_failed': 'The model’s answer could not be read',
   'support.suggest': 'Suggest a reply',
   'support.suggestNothing': 'The knowledge pages say nothing about this.',
-  'support.suggestDone': 'Nothing is open: the last question has been answered.',
+  'support.suggestDone': 'No question is waiting for the team.',
   'support.draftSources': 'Based on',
   'support.assistantLabel': 'AI assistant',
   'support.assistantAnswering': 'Assistant answering',

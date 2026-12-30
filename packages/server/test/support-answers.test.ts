@@ -135,6 +135,31 @@ describe('what can be tapped under an answer', () => {
     assert.doesNotMatch(asked.at(-1)!.system, /ask back|may want to ask next/);
     assert.match(asked.at(-1)!.user, /"text":"Can I pay in Bitcoin\?","open":true/, 'the one that waits, and not the one answered since');
     assert.doesNotMatch(asked.at(-1)!.user, /"text":"And what does it cost\?","open"/);
+    // Far back, behind more answers than a visitor's prompt reads, it still waits.
+    for (let at = 0; at < 7; at++) await says(chat, `And for ${at + 2} shops?`);
+    await ok(`/api/conversations/${chat.id}/suggest`, {});
+    assert.match(asked.at(-1)!.user, /"text":"Can I pay in Bitcoin\?","open":true/);
+  });
+
+  it('is drafted for every line nobody has answered, whoever has the chat', async () => {
+    const opened = async () => (asked.at(-1)!.user.match(/"text":"[^"]*","open":true/g) ?? []).map((line) => line.slice(8, -13));
+    const held = await opens();
+    await says(held, 'What does it cost?');
+    await member(held, 'I will look.');
+    for (const line of ['And by invoice?', 'Thank you already']) await says(held, line);
+    await ok(`/api/conversations/${held.id}/suggest`, {});
+    assert.deepEqual(await opened(), ['And by invoice?', 'Thank you already'], 'a member has it, so nothing was handed over');
+    await ok(`/api/conversations/${held.id}`, { status: 'resolved' }, 'PATCH');
+    assert.equal((await ok(`/api/conversations/${held.id}/suggest`, {})).nothing_open, undefined, 'closed is not answered');
+    // The provider was down for a line, and the next answer covered it; a person asked for by the button leaves no question.
+    const chat = await opens();
+    replies = [() => { throw new Error('down'); }, () => { throw new Error('down'); }];
+    await says(chat, 'What does it cost?');
+    replies = [];
+    await says(chat, 'Hello?');
+    await visit('/handover', {}, chat.session);
+    await settled();
+    assert.equal((await ok(`/api/conversations/${chat.id}/suggest`, {})).nothing_open, true);
   });
 });
 

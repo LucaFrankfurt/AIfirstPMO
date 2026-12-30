@@ -258,20 +258,20 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
   // the member sends it under their own name, so they can read the page first.
   const [drafted, setDrafted] = useState<{ title: string; id: string }[]>([]);
   /**
-   * Who what is written goes to. A note stays a note until the member says
-   * otherwise: it used to end with the one that was sent, once the server had
-   * it, and somebody already typing the second one sent that to the visitor.
+   * Who what is written goes to: changed by the member and by nothing else.
    *
-   * And a fact for the assistant is said to be one before it is written. It was
-   * a grey button beside a field whose Enter goes to the visitor: the first
-   * person to use it sent them the bare fact.
+   * A note used to end with the one that was sent, once the server had it, and
+   * somebody already typing the second one sent that to the visitor. A fact for
+   * the assistant was a grey button beside a field whose Enter goes to the
+   * visitor: the first person to use it sent them the bare fact. And a field
+   * that went back to the visitor once the assistant had answered did both.
    */
   const [to, setTo] = useState<'visitor' | 'team' | 'assistant'>('visitor');
   const toNow = useRef(to);
   toNow.current = to;
   const noting = to === 'team';
   const briefing = to === 'assistant';
-  /** The assistant is making its answer of the fact. The field waits with it, so nothing typed meanwhile goes to anybody. */
+  /** The assistant is making its answer of the fact. */
   const [giving, setGiving] = useState(false);
   const modelOn = useModelConfigured();
   const aiSwitch = useFeature('ai');
@@ -388,28 +388,29 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
       await api.post(`/api/conversations/${conversation.id}/notes`, { body });
     } catch (error) {
       // Not lost with the request: it is long gone from the field by now.
+      // And into a field that is for the team, whoever it was for by then.
       setDraft((now) => (now ? `${body}\n${now}` : body));
+      setTo('team');
       toast(failure(error, t));
     }
   };
   /** What is in the field is the one fact that was missing; the assistant makes the answer of it. */
   const giveFact = async (fact: string) => {
     setTo('assistant');
+    setDraft('');
+    setDrafted([]);
     setGiving(true);
-    setDraft(fact);
     try {
       await api.post(`/api/conversations/${conversation.id}/fact`, { fact });
-      setDraft('');
-      setDrafted([]);
-      setTo('visitor');
     } catch (error) {
+      setDraft((now) => (now ? `${fact}\n${now}` : fact));
+      setTo((now) => (now === 'team' ? now : 'assistant'));
       toast(failure(error, t));
     } finally {
       setGiving(false);
-      toField();
     }
   };
-  /** Back to the field a button was pressed for. Not on a phone, where that opens the keyboard. */
+  /** To the field the button is for. Not on a phone, where that opens the keyboard. */
   const toField = () => { if (SEND_ON_ENTER) requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.chat-main textarea')?.focus()); };
 
   const suggest = () => action.run(async () => {
@@ -595,13 +596,17 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
           words={words}
           value={draft}
           onValueChange={write}
-          disabled={giving}
           className={noting ? '[&_textarea]:border-dashed [&_textarea]:border-warn' : briefing ? '[&_textarea]:border-dashed [&_textarea]:border-accent' : undefined}
           onSend={noting ? note : briefing ? giveFact : send}
           onAttach={to === 'visitor' ? attach : undefined}
           status={(
             <div className="mb-1.5 flex flex-wrap items-center gap-x-2">
-              <Button size="sm" variant={noting ? 'secondary' : 'ghost'} aria-pressed={noting} disabled={giving} onClick={() => setTo(noting ? 'visitor' : 'team')}>
+              <Button
+                size="sm" variant={noting ? 'secondary' : 'ghost'} aria-pressed={noting}
+                // Pressed again with a note in the field, it sends the note: the field would be the visitor's with the note still in it.
+                // The second half of a double click says nothing of its own, here and below.
+                onClick={(event) => { if (event.detail > 1) return; if (noting && draft.trim()) { setDraft(''); void note(draft.trim()); } else setTo(noting ? 'visitor' : 'team'); }}
+              >
                 <Icon name="note" size={13} /> {t('support.note')}
               </Button>
               {noting && (
@@ -615,12 +620,12 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
                   <Icon name="users" size={13} /> {t('support.mention')}
                 </MenuButton>
               )}
-              {/* While it is on it stays, whatever became of the chat: a field that went back to the visitor by itself is how a line reaches the wrong one. */}
+              {/* While it is on it stays, whatever became of the chat. */}
               {(briefing || (canSuggest && !noting && waitsForPerson && assistantAnswering)) && (
                 <Button
-                  size="sm" variant={briefing ? 'secondary' : 'ghost'} aria-pressed={briefing} disabled={giving} title={t('support.giveFactHint')}
+                  size="sm" variant={briefing ? 'secondary' : 'ghost'} aria-pressed={briefing} title={t('support.giveFactHint')}
                   // With something in the field, "with this" is that.
-                  onClick={() => { if (!briefing && draft.trim()) void giveFact(draft.trim()); else { setTo(briefing ? 'visitor' : 'assistant'); toField(); } }}
+                  onClick={(event) => { if (event.detail > 1) return; if (draft.trim()) void giveFact(draft.trim()); else { setTo(briefing ? 'visitor' : 'assistant'); toField(); } }}
                 >
                   <Icon name="check" size={13} /> {t('support.giveFact')}
                 </Button>

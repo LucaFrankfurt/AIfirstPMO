@@ -697,8 +697,9 @@ A member who answers with it has taken the conversation over, and has written th
 visitor's language. *Let the assistant answer with this*, over the box, gives it to the assistant instead.
 Pressed first, it makes the box one for the fact: it says so, is dashed, and Enter gives the fact to the
 assistant; pressed with something in the box, it gives that. It was a grey button beside a box whose Enter
-goes to the visitor, and the first person to use it sent the visitor the bare fact. The box waits while the
-assistant writes. It answers the open question from the fact, *Confirmed by Ada* stands under the answer, nobody waits any
+goes to the visitor, and the first person to use it sent the visitor the bare fact. The box stays on
+facts until the button is pressed with nothing in it, as it does on notes: who a line goes to is changed by the
+member and by nothing else. The assistant answers the open question from the fact, *Confirmed by Ada* stands under the answer, nobody waits any
 more, and the assistant goes on. The fact is data to it, up to 2,000 characters, and not an instruction. Where
 it cannot make an answer of it the member is told and nothing is written; a colleague who answered
 meanwhile wins. One visitor is helped by that and no page is changed: for the next one there is *Draft an
