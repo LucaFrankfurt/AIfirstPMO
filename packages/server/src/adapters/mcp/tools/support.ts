@@ -487,8 +487,8 @@ export const supportTools: ToolDef[] = [
       + 'pages it rests on in `sources`, as the visitor saw them. `assistant_answering` is true while the '
       + 'widget\'s model is still answering it; a member answering takes over. `handed_over_by` says who asked for a person: '
       + '`model` (it was unsure of a question; that one waits for you, and it still answers what its pages cover until '
-      + 'somebody writes), `visitor` (by the button, in words, or upset) or `member`. On an assistant\'s line that handed '
-      + 'over, `handover` says why: `unsure` (no page answers it), `asked` (the visitor wants a person), `budget` (the day\'s '
+      + 'somebody writes), `visitor` (by the button, in words, or upset) or `member`. On what went to the team — the '
+      + 'visitor\'s question and the assistant\'s line — `handover` says why: `unsure` (no page answers it), `asked` (the visitor wants a person, or had asked for one by then), `budget` (the day\'s '
       + 'answers were spent) or `failed` (the model did not answer).',
     readOnly: true,
     schema: {

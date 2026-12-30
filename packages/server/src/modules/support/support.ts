@@ -427,13 +427,15 @@ export function usualReplyMinutes(widgetId: string, now = Date.now()): number | 
     .map((row) => {
       const before = (at: unknown) => !!at && Number(at) < Number(row.answered);
       if (before(row.handover_at)) return Number(row.answered) - Number(row.handover_at);
-      // Given back or reopened since, which takes `handover_at` away: the line
-      // that handed over still says when. Where a person was asked for by the
-      // button there is none, and a wait counted from the first question would
-      // be hours with the model told to every visitor as hours without an answer.
-      if (!row.handover_at && before(row.handed)) return Number(row.answered) - Number(row.handed);
-      if (!row.handover_at && before(row.model)) return -1;
       // A member who steps in unasked is the takeover itself: the wait before it began with the question.
+      if (Number(row.handover_at) === Number(row.answered) && !before(row.handed)) return Number(row.answered) - Number(row.asked);
+      // Given back or reopened since, which takes `handover_at` away or puts a
+      // later one there: the line that handed over still says when. Where a
+      // person was asked for by the button there is none, and a wait counted
+      // from the first question would be hours with the model told to every
+      // visitor as hours without an answer.
+      if (before(row.handed)) return Number(row.answered) - Number(row.handed);
+      if (before(row.model)) return -1;
       return Number(row.answered) - Number(row.asked);
     })
     .filter((wait) => wait >= 0)

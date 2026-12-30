@@ -83,7 +83,7 @@ const CATALOGUE = {
     assistant: 'KI-Assistent',
     aiNotice: 'Zuerst antwortet ein KI-Assistent. Ein Mensch übernimmt, sobald du es möchtest.',
     aiSees: 'Er sieht aus deinem Konto: {fields}.',
-    aiPictures: 'Bilder, die du schickst, bekommt er auch.',
+    aiPictures: 'Bilder, die du schickst, gehen auch an den KI-Assistenten.',
     sources: 'Aus',
     person: 'Mit einem Menschen sprechen',
     personComing: 'Ein Mensch aus dem Team antwortet hier.',

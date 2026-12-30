@@ -129,7 +129,7 @@ export function PagesKnowledge() {
             <SectionHeading tight>{t('page.knowledgeUnanswered')}</SectionHeading>
             <p className="text-label text-muted" style={{ marginTop: 0 }}>{t('page.knowledgeUnansweredHint')}</p>
             {coverage.unanswered.slice(0, 15).map((one) => (
-              <Link key={one.conversation_id} to={`/support/${one.conversation_id}`} className="task-row" style={{ width: '100%' }}>
+              <Link key={`${one.conversation_id}:${one.at}`} to={`/support/${one.conversation_id}`} className="task-row" style={{ width: '100%' }}>
                 <Icon name="chat" size={14} />
                 <span className="flex-1 min-w-0 truncate">{one.question}</span>
                 <span className="text-caption text-muted">{relativeTime(one.at)}</span>

@@ -28,6 +28,7 @@ import { Face, SiteMark } from './faces';
 import { ChatRows, Home, type Summary, type Team } from './home';
 import { More, Offer, Peek, Reach, Sources, TalkBar, Tool, type MenuRow } from './talk';
 import { siteColours } from './site';
+import { hear, merge, type Line } from './lines';
 import { soFar } from './so-far';
 import { widgetLocale, widgetWords } from './words';
 import { Written } from './written';
@@ -57,24 +58,6 @@ interface Thereof {
   handover_by?: string | null;
   status: string;
   reachable?: boolean;
-}
-
-interface Line {
-  id: string;
-  author: 'visitor' | 'agent' | 'bot';
-  agent: string | null;
-  body: string;
-  files: ConversationFile[];
-  /** The knowledge pages a model's answer rests on, by title. */
-  sources?: string[];
-  /** The same pages, each with where the visitor can read it — none where it has no public address. */
-  source_links?: { title: string; url: string | null }[];
-  /** The addresses a model's line may link to, checked by the server; nothing else in it is a link. */
-  links?: string[];
-  created_at: number;
-  seq: number;
-  pending?: boolean;
-  failed?: boolean;
 }
 
 type Stage = 'loading' | 'unavailable' | 'signin' | 'ready' | 'ended';
@@ -181,20 +164,6 @@ const NOBODY_MS = 2500;
 
 /** Somebody who asked for less motion gets the answer when it is there, and still dots until then. */
 const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-const merge = (lines: Line[], line: Line): Line[] =>
-  [...lines.filter((one) => one.id !== line.id), line].sort((a, b) => a.created_at - b.created_at || a.seq - b.seq);
-
-/**
- * A line the server knows, into what the window shows. The visitor's own can
- * arrive before the post that sent it has answered — on the stream, or in the
- * first reading of a conversation that line has just opened. It replaces the
- * pending copy, or the window shows it twice until the answer arrives.
- */
-const hear = (lines: Line[], line: Line): Line[] => merge(
-  line.author === 'visitor' ? lines.filter((one) => !(one.pending && one.body === line.body)) : lines,
-  line,
-);
 
 /** What the loader said in the address, before it could say anything else: the page this window stands on is dark, or is not. */
 const askedTheme = new URLSearchParams(window.location.search).get('theme');
@@ -979,7 +948,7 @@ export function VisitorChat() {
       {stage === 'ready' && settled && view === 'talk' && (
         <>
           <TalkBar
-            site={site} person={person} assistant={!waiting && (modelAnswers || answered?.author === 'bot')} team={team} hours={config?.hours ?? null} words={words}
+            site={site} person={modelAnswers ? null : person} assistant={!waiting && (modelAnswers || answered?.author === 'bot')} team={team} hours={config?.hours ?? null} words={words}
             onBack={() => { listChats(); setView('home'); }}
           >
             <More rows={more} label={words.more} />

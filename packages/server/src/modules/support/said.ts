@@ -54,6 +54,13 @@ export const FIXED_LINES = new Set((Object.keys(LOCALES) as Locale[]).flatMap((l
 const handsOver = (line: Row): boolean =>
   line.author === 'bot' && (!!line.handover || FIXED_LINES.has(String(line.body ?? '')));
 
+/** One Kolibri wrote, for a model that said nothing: it answers nobody, and nobody answers it. */
+const byKolibri = (line: Row): boolean =>
+  line.author === 'bot' && (FIXED_LINES.has(String(line.body ?? '')) || line.handover === 'failed' || line.handover === 'budget');
+
+/** One of the visitor's pictures, ready to be sent, and which it is. */
+export interface Picture { image: AiImage; key: string }
+
 /** One line as the model reads it: who wrote it is a field nobody but this file fills. */
 interface Said {
   from: 'visitor' | 'team' | 'assistant';
@@ -68,19 +75,19 @@ interface Said {
 export interface Transcript {
   /** The language of the visitor's own lines, where their words decide it. */
   language: WrittenLanguage | null;
-  /** The pictures that go with it, in the order the lines name them. */
-  pictures: AiImage[];
-  /** A call with them failed: they are not sent with this conversation's next questions. */
-  unseen(): void;
+  /** What the visitor has asked in it already, lower case: nothing to offer them. */
+  asked: Set<string>;
+  /** The pictures a call to this model may be given: all, less those one to it failed with. */
+  picturesFor(model: string): Picture[];
   /** The newest line in it, as the database numbers them: what comes after was not read. */
   upTo: number;
   /**
-   * The text. `seen` says whether the pictures go with it, since a model that
-   * cannot see is asked again without them. `topics` are what the assistant can
+   * The text. `shown` are the pictures that go with it, each called by its
+   * place among them; the others are said to be there and not shown. `topics` are what the assistant can
    * offer instead of a page it does not have; null for the call that only
    * chooses pages, which answers nothing and offers nothing.
    */
-  text(seen: boolean, topics: string[] | null): string;
+  text(shown: Picture[], topics: string[] | null): string;
 }
 
 const NOT_SHOWN = 'not shown';
@@ -146,14 +153,20 @@ function picturesText(lines: Said[], forTeam: boolean): string {
  * and the model is told what the mark means and that it says nothing about the
  * next question.
  *
- * And told not to promise again. Somebody who has read once that a person will
- * reply learns nothing from reading it a second time; what helps is what the
- * pages do not hold, by name, and what they do. Of a question, and nothing
- * else: somebody who now asks for a person is to hear that one will come.
+ * And told not to promise again, while the promise stands (`promised`):
+ * somebody who has read that a person will reply learns nothing from reading
+ * it a second time; what helps is what the pages do not hold, by name, and
+ * what they do. Once a person has answered, or the conversation was resolved,
+ * the promise is kept and over, and the next question that goes to the team is
+ * one the visitor has to be told of again. Of a question, and nothing else:
+ * somebody who now asks for a person is to hear that one will come.
  */
-function passedOnText(topics: string[] | null, asked: boolean): string {
-  const past = '\nLines marked "passed_on" have gone to the team, and the visitor has read that a person will reply here: leave them to the team. The newest line is a question of its own: answer it from the knowledge where the knowledge answers it, however the earlier ones went.';
-  if (asked || !topics) return past;
+function passedOnText({ marked, promised, asked }: { marked: boolean; promised: boolean; asked: boolean }, topics: string[] | null): string {
+  if (!marked && !promised) return '';
+  const past = marked
+    ? `\nLines marked "passed_on" have gone to the team${promised ? ', and the visitor has read that a person will reply here' : ''}: leave them to the team. The newest line is a question of its own: answer it from the knowledge where the knowledge answers it, however the earlier ones went.`
+    : '\nThe visitor has read that a person will reply here. Their newest line is answered from the knowledge where the knowledge answers it all the same.';
+  if (asked || !topics || !promised) return past;
   const offer = topics.length ? ` — for example ${topics.map((topic) => JSON.stringify(topic)).join(', ')}` : '';
   return `${past} Where it asks something the knowledge does not answer, this takes the place of the rule for a hand-over's answer: "handover" is true, and "answer" says in one or two sentences what exactly the knowledge says nothing about and what near it you can help with instead${offer}. Do not say again that somebody will reply, and never write a sentence you have written before. A visitor who asks for a person or is upset is still told that one will reply here, with "person" true, and a greeting or a thank-you is still answered as one.`;
 }
@@ -196,9 +209,9 @@ export function oneQuestion(question: string, earlier: Earlier[] = []): Transcri
     if (line.handed_over) {
       for (let at = rows.length - 1; at >= 0 && rows[at].author === 'visitor'; at -= 1) rows[at].handover = 'unsure';
     }
-    rows.push({ author: AUTHOR[line.from], body: line.text, handover: line.handed_over ? 'unsure' : null });
+    rows.push({ author: AUTHOR[line.from], body: line.text, handover: line.handed_over ? 'unsure' : null, written: rows.length });
   }
-  return transcript('a visitor', [...rows, { author: 'visitor', body: question, handover: null }], {});
+  return transcript('a visitor', [...rows, { author: 'visitor', body: question, handover: null, written: rows.length }], {});
 }
 
 /**
@@ -206,8 +219,12 @@ export function oneQuestion(question: string, earlier: Earlier[] = []): Transcri
  * a member's draft. A draft is asked for exactly where a question has gone to
  * the team, so there the marks would tell the model to leave alone what the
  * member wants drafted: nothing is marked in it.
+ *
+ * `unread`: the visitor's lines after this one have not been in front of the
+ * model yet. They go last. One that came in while the last answer was being
+ * written stands before that answer, and read in that order it looks answered.
  */
-export async function transcriptOf(conversation: Row, how: { asked?: boolean; forTeam?: boolean } = {}): Promise<Transcript> {
+export async function transcriptOf(conversation: Row, { unread, ...how }: { asked?: boolean; forTeam?: boolean; unread?: number } = {}): Promise<Transcript> {
   const rows = all<Row>(
     `SELECT author, body, files, handover, written FROM (
        SELECT author, body, files, handover, created_at, rowid AS written FROM conversation_messages
@@ -215,7 +232,13 @@ export async function transcriptOf(conversation: Row, how: { asked?: boolean; fo
      ) ORDER BY created_at ASC, written ASC`,
     conversation.id, HISTORY,
   );
-  return transcript(visitorLabel(conversation as Conversation), rows, { ...how, ...await picturesOf(conversation, rows) });
+  const open = (row: Row) => unread !== undefined && row.author === 'visitor' && Number(row.written) > unread;
+  return transcript(visitorLabel(conversation as Conversation), [...rows.filter((row) => !open(row)), ...rows.filter(open)], {
+    ...how,
+    // A promise stands while a person is asked for, and not after one has come.
+    waits: conversation.handover_by === 'model' || conversation.handover_by === 'visitor',
+    ...await picturesOf(conversation, rows),
+  });
 }
 
 const FROM = { visitor: 'visitor', agent: 'team', bot: 'assistant' } as Record<string, Said['from']>;
@@ -223,43 +246,67 @@ const FROM = { visitor: 'visitor', agent: 'team', bot: 'assistant' } as Record<s
 /** Longer than the sentence that says a person will reply: such a line said something besides. */
 const ONLY_A_PROMISE = 200;
 
+/** Where the team last wrote, one further: what is after it is what no person has answered. */
+const afterTeam = (rows: Row[]): number => rows.map((row) => row.author).lastIndexOf('agent') + 1;
+
 /**
  * Whether a line that handed over is worth reading back: the one the visitor is
  * answering now, where it said more than that a person will reply.
  *
- * From the second refusal on the assistant offers what it can help with, and
- * "Yes please" means nothing without the offer. Only the newest, and never the
- * first promise: those are what taught it to refuse.
+ * It asked them something, or it is one that was asked for an offer: from the
+ * second refusal on the assistant says what it can help with, and "Yes please"
+ * means nothing without that. Only the newest — a line of Kolibri's own after
+ * it takes nothing away — only where they wrote after it, and never a promise
+ * alone: those are what taught it to refuse.
  */
 function offers(rows: Row[], at: number): boolean {
-  if (rows.slice(at + 1).some((row) => row.author !== 'visitor') || FIXED_LINES.has(String(rows[at].body ?? ''))) return false;
-  return String(rows[at].body ?? '').length > ONLY_A_PROMISE || rows.slice(0, at).some(handsOver);
+  const line = rows[at];
+  if (byKolibri(line)) return false;
+  const since = rows.slice(at + 1);
+  if (since.some((row) => row.author !== 'visitor' && !byKolibri(row))) return false;
+  if (!since.some((row) => row.author === 'visitor' && Number(row.written) > Number(line.written))) return false;
+  const body = String(line.body ?? '');
+  if (body.includes('?') || body.length > ONLY_A_PROMISE) return true;
+  const before = rows.slice(0, at);
+  return line.handover === 'unsure' && before.slice(afterTeam(before)).some(handsOver);
 }
 
-function transcript(visitor: string, rows: Row[], { asked = false, forTeam = false, pictures = [], named, unseen = () => {} }: {
-  asked?: boolean; forTeam?: boolean; pictures?: AiImage[]; named?: Map<Row, string[]>; unseen?: () => void;
+function transcript(visitor: string, rows: Row[], { asked = false, forTeam = false, waits = true, pictures = new Map() }: {
+  asked?: boolean; forTeam?: boolean; waits?: boolean; pictures?: Map<Row, (Picture | null)[]>;
 }): Transcript {
-  const lines = rows.flatMap((row, at): Said[] => {
+  const answered = afterTeam(rows);
+  const lines = rows.flatMap((row, at): { said: Said; pictures?: (Picture | null)[] }[] => {
     if (handsOver(row) && !offers(rows, at)) return [];
-    const names = named?.get(row);
     return [{
-      from: FROM[String(row.author)] ?? 'visitor',
-      text: String(row.body ?? '').slice(0, 1500),
-      ...(names ? { pictures: names } : {}),
-      // Not one the model never had its turn at: a day's answers spent, or a
-      // provider that was down. That is still a question, and it may answer it.
-      ...(row.author === 'visitor' && !forTeam && (row.handover === 'unsure' || row.handover === 'asked') ? { passed_on: true as const } : {}),
+      said: {
+        from: FROM[String(row.author)] ?? 'visitor',
+        text: String(row.body ?? '').slice(0, 1500),
+        // Not one a person has written since, who has it or has answered it. And
+        // not one the model never had its turn at — a day's answers spent, a
+        // provider that was down: that is still a question, and it may answer it.
+        ...(row.author === 'visitor' && !forTeam && at >= answered && (row.handover === 'unsure' || row.handover === 'asked')
+          ? { passed_on: true as const } : {}),
+      },
+      pictures: pictures.get(row),
     }];
   });
-  const handed = lines.some((line) => line.passed_on);
+  const said = lines.map((line) => line.said);
+  const past = {
+    marked: said.some((line) => line.passed_on),
+    promised: !forTeam && waits && rows.slice(answered).some(handsOver),
+    asked,
+  };
+  const all = lines.flatMap((line) => line.pictures ?? []).filter((one): one is Picture => !!one);
   return {
-    language: languageOf(lines),
-    pictures,
-    unseen,
+    language: languageOf(said),
+    asked: new Set(said.filter((line) => line.from === 'visitor').map((line) => line.text.trim().toLowerCase())),
+    picturesFor: (model) => all.filter((one) => tried(model, one)?.worked !== false),
     upTo: Math.max(0, ...rows.map((row) => Number(row.written ?? 0))),
-    text(seen, topics) {
-      const shown = seen ? lines : lines.map((line) => (line.pictures ? { ...line, pictures: line.pictures.map(() => NOT_SHOWN) } : line));
-      return `${conversationText(visitor, shown)}${picturesText(shown, forTeam)}${handed ? passedOnText(topics, asked) : ''}${asked ? ASKED : ''}`;
+    text(shown, topics) {
+      const given = lines.map((line): Said => (line.pictures
+        ? { ...line.said, pictures: line.pictures.map((one) => (one && shown.includes(one) ? `Picture ${shown.indexOf(one) + 1}` : NOT_SHOWN)) }
+        : line.said));
+      return `${conversationText(visitor, given)}${picturesText(given, forTeam)}${passedOnText(past, topics)}${asked ? ASKED : ''}`;
     },
   };
 }
@@ -283,42 +330,52 @@ const PICTURE_SIDE = 8000;
 const PICTURE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
 
 /**
- * Pictures a call failed with, by conversation, and when.
+ * What came of the calls a picture went with, by the model that was asked, and
+ * when.
  *
  * A model that cannot see refuses them, and a gateway in front of one may
  * simply fall over: then every question after the picture would fail with it
- * while it is among the lines, plain ones included. So they are left out of the
- * next ones. In memory and for an hour, since the reason may have been the
- * moment, or the model may be another one by then.
+ * while it is among the lines, plain ones included. So one a call failed with
+ * is left out of the next ones — to that model, since the one that chooses the
+ * pages may be another than the one that answers — unless a call with it has
+ * worked before: then it was the moment, or the picture beside it. In memory
+ * and for an hour, since the model may be another one by then.
  */
-const failedWith = new Map<string, number>();
-const FAILED_MS = 3_600_000;
+const outcomes = new Map<string, { worked: boolean; at: number }>();
+const REMEMBERED_MS = 3_600_000;
+
+const tried = (model: string, picture: Picture) => outcomes.get(`${model} ${picture.key}`);
+
+/** A call to this model with these pictures was answered: it can see them. */
+export function picturesWorked(model: string, pictures: Picture[]): void {
+  for (const picture of pictures) outcomes.set(`${model} ${picture.key}`, { worked: true, at: Date.now() });
+}
+
+/** A call to this model with these pictures failed. What comes back are the ones known to work, to try it with. */
+export function picturesFailed(model: string, pictures: Picture[]): Picture[] {
+  const good = pictures.filter((picture) => tried(model, picture)?.worked);
+  for (const picture of pictures) if (!good.includes(picture)) outcomes.set(`${model} ${picture.key}`, { worked: false, at: Date.now() });
+  return good;
+}
 
 /**
- * The pictures among a conversation's lines that a model can be given, and
- * what each line calls its own.
+ * The pictures among a conversation's lines that a model can be given, by the
+ * line they came with; null for one that cannot be sent.
  *
  * Only the visitor's: the model was given their words and not told that a
  * picture came with them, so a screenshot sent without a word reached it as an
  * empty line, answered with "What can I help you with?" (27 December 2026).
  */
-async function picturesOf(conversation: Row, rows: Row[]): Promise<{ pictures: AiImage[]; named: Map<Row, string[]>; unseen: () => void }> {
+async function picturesOf(conversation: Row, rows: Row[]): Promise<{ pictures: Map<Row, (Picture | null)[]> }> {
   const sent = rows.filter((row) => row.author === 'visitor')
     .flatMap((row) => parseFiles(row.files).map((file) => ({ row, file })));
-  const pictures: AiImage[] = [];
-  const named = new Map<Row, string[]>();
-  const keys: string[] = [];
-  for (const [key, at] of failedWith) if (Date.now() - at > FAILED_MS) failedWith.delete(key);
+  const pictures = new Map<Row, (Picture | null)[]>();
+  for (const [key, { at }] of outcomes) if (Date.now() - at > REMEMBERED_MS) outcomes.delete(key);
   for (const [at, { row, file }] of sent.entries()) {
-    const key = `${conversation.id}:${file.hash}`;
-    const picture = at >= sent.length - PICTURES_MAX && !failedWith.has(key) ? await pictureOf(conversation, file) : null;
-    if (picture) {
-      pictures.push(picture);
-      keys.push(key);
-    }
-    named.set(row, [...(named.get(row) ?? []), picture ? `Picture ${pictures.length}` : NOT_SHOWN]);
+    const image = at >= sent.length - PICTURES_MAX ? await pictureOf(conversation, file) : null;
+    pictures.set(row, [...(pictures.get(row) ?? []), image && { image, key: `${conversation.id}:${file.hash}` }]);
   }
-  return { pictures, named, unseen: () => { for (const key of keys) failedWith.set(key, Date.now()); } };
+  return { pictures };
 }
 
 /** One picture's bytes, or null where it is too big, of a kind no model reads, or gone. */

@@ -71,7 +71,7 @@ export function SupportInbox() {
   const aiSwitch = useFeature('ai');
   // Read defensively: a widget synced before `assistant` existed has none.
   const answering = useMemo(() => new Set(widgets.filter((widget) => widget.assistant === 'answer').map((widget) => widget.id)), [widgets]);
-  const waits = (row: Conversation) => waitsForTeam(row, answering.has(row.widget_id) && modelOn && aiSwitch && modelMayAnswer(row));
+  const waits = (row: Conversation) => waitsForTeam(row, answering.has(row.widget_id) && modelOn && aiSwitch && modelMayAnswer(row), now());
   const mine = useQuery(
     // `last_message_at` first: the server no longer sends a conversation nobody
     // wrote in, but a device that pulled some before that still holds them.

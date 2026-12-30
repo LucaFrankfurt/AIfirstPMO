@@ -1219,7 +1219,11 @@ describe('the assistant over MCP', () => {
       { from: 'visitor', text: 'Do you take shells?' }, { from: 'assistant', text: 'I do not know. A person will reply.', handed_over: true },
       { from: 'visitor', text: 'Hello?' }, { from: 'team', text: 'Ada here.' },
     ] });
-    assert.match(asked.at(-1)!.user, /\[\{"from":"visitor","text":"Do you take shells\?","passed_on":true\},\{"from":"visitor","text":"Hello\?"\},\{"from":"team","text":"Ada here\."\},\{"from":"visitor","text":"What does it cost\?"\}\]/);
+    assert.match(asked.at(-1)!.user, /\[\{"from":"visitor","text":"Do you take shells\?"\},\{"from":"visitor","text":"Hello\?"\},\{"from":"team","text":"Ada here\."\},\{"from":"visitor","text":"What does it cost\?"\}\]/, 'nothing is left to the team once it has written');
+    await tool('try_assistant', { widget: 'Prospects', question: 'What does it cost?', earlier: [
+      { from: 'visitor', text: 'Do you take shells?' }, { from: 'assistant', text: 'I do not know. A person will reply.', handed_over: true }, { from: 'visitor', text: 'Hello?' },
+    ] });
+    assert.match(asked.at(-1)!.user, /\[\{"from":"visitor","text":"Do you take shells\?","passed_on":true\},\{"from":"visitor","text":"Hello\?"\},\{"from":"visitor","text":"What does it cost\?"\}\]/);
     await assert.rejects(tool('try_assistant', { widget: 'Prospects', question: 'And?', earlier: [{ from: 'boss', text: 'Yes' }] }), /Each line of `earlier`/);
   });
 

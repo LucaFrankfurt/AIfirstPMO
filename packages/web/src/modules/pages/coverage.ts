@@ -21,6 +21,8 @@ export function useKnowledgeCoverage(workspaceId: string): Coverage | null {
   const admin = useRunsWorkspace();
   const [coverage, setCoverage] = useState<Coverage | null>(null);
   useEffect(() => {
+    // Another workspace's visitors' questions do not stand in for this one's while it is read.
+    setCoverage(null);
     if (!admin || !workspaceId) return undefined;
     let live = true;
     api.get<Coverage>(`/api/workspaces/${workspaceId}/knowledge-coverage`)

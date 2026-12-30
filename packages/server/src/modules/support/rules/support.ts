@@ -8,8 +8,8 @@
  * row, and who wrote it is the server's to say.
  */
 import {
-  ASSISTANT_STYLE_MAX, SUPPORT_MESSAGE_MAX, WAIT_FORGOTTEN_MS, WIDGET_HOURS_CHARS, cleanAppScreens, cleanContextFields, cleanTerms, cleanOrigins, cleanQuestions, isWidgetAssistant, isWidgetColor, isWidgetIdentity,
-  visitorLabel, type Conversation, type ConversationFile, type RuleMoment,
+  ASSISTANT_STYLE_MAX, SUPPORT_MESSAGE_MAX, WAIT_FORGOTTEN_MS, WIDGET_HOURS_CHARS, awaitsReply, cleanAppScreens, cleanContextFields, cleanTerms, cleanOrigins, cleanQuestions, isWidgetAssistant, isWidgetColor, isWidgetIdentity,
+  visitorLabel, waitingSince, type Conversation, type ConversationFile, type RuleMoment,
 } from '@kolibri/shared';
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
 import { hasFeature } from '../../../kernel/platform/features.ts';
@@ -188,10 +188,14 @@ function momentOf(conversation: Row, details: string | null, { cause, actorId }:
  * for. A line in between moves nothing: a visitor who writes "Hello?" every few
  * hours has waited since the first of them. One that nobody ended in a week was
  * forgotten, and what the visitor writes after it is a new question.
+ *
+ * A conversation from before the column waits since the times it has, as the
+ * inbox reads it (`waitingSince`): "Hello?" does not start that one again either.
  */
 function waitAfter(line: Row, conversation: Row): number | null {
   const at = Number(line.created_at);
-  const since = conversation.status === 'open' && conversation.waiting_since != null ? Number(conversation.waiting_since) : null;
+  const before = conversation as unknown as Conversation;
+  const since = awaitsReply(before) ? waitingSince(before) : null;
   if (line.author === 'agent') return null;
   if (line.author === 'visitor') return since !== null && at - since < WAIT_FORGOTTEN_MS ? since : at;
   const asked = conversation.handover_by === 'model' || conversation.handover_by === 'visitor';
@@ -241,10 +245,15 @@ export const supportRules = {
         values.status = 'open';
         forced.status = 'open';
       }
-      // Resolved, nobody is waited for; opened again, a wait begins when somebody writes.
-      if (values.status === 'resolved' && existing?.waiting_since != null) {
-        values.waiting_since = null;
-        forced.waiting_since = null;
+      // Resolved, nobody is waited for. Opened again by a member, whoever still
+      // waits does so from now: the days it lay resolved were no wait, and the
+      // old one would be told of as if they had been.
+      if (existing && values.status !== undefined && values.status !== existing.status && values.waiting_since === undefined) {
+        const waits = awaitsReply({ ...existing, ...values } as unknown as Conversation) ? Date.now() : null;
+        if (waits !== (existing.waiting_since ?? null)) {
+          values.waiting_since = waits;
+          forced.waiting_since = waits;
+        }
       }
     }
     if (entity === 'conversationMessage') {

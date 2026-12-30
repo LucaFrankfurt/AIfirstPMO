@@ -40,7 +40,7 @@ import { USAGE_DAYS, dayOf, firstDayOf, totalsByKind, usageColumns, type UsageTo
 import { badRequest } from '../../kernel/platform/http.ts';
 import { defaultLocale, translate } from '../../kernel/i18n/i18n.ts';
 import { LANGUAGE_NAMES, visitorLanguage, type WrittenLanguage } from './language.ts';
-import { FIXED_LINES, fenced, oneQuestion, transcriptOf, type Earlier, type Transcript } from './said.ts';
+import { FIXED_LINES, fenced, oneQuestion, picturesFailed, picturesWorked, transcriptOf, type Earlier, type Picture, type Transcript } from './said.ts';
 import { contextFieldsOf, contextOf, liveWidget, setDraft, setTyping, tellTeam } from './support.ts';
 import {
   CHOSEN_PAGES, addressesOf, checkLinks, given, indexText, knowledgeOf, knowledgeText, listed,
@@ -445,14 +445,14 @@ async function choose(
     : '';
   // The list first, the same for every visitor, so the part a provider caches.
   const index = `${indexText(knowledge)}\n\n`;
-  const reply = await ask((seen) => ({
+  const reply = await ask((shown) => ({
     system: CHOOSE(String(widget.name)),
-    user: `${index}${transcript.text(seen, null)}${said}`,
+    user: `${index}${transcript.text(shown, null)}${said}`,
     cachePrefix: index.length,
     maxTokens: CHOICE_TOKENS,
     shape: CHOICE_SHAPE,
     ...settings,
-  }));
+  }), settings.model);
   const numbers = parseChoice(reply, pages.length) ?? before.map((at) => at + 1);
   return new Set(numbers.map((number) => pages[number - 1].id));
 }
@@ -485,8 +485,8 @@ function termsBlock(pages: KnowledgePage[], terms: WidgetTerms, language: Writte
     `In ${LANGUAGE_NAMES[list.one] ?? list.one}:\n${list.found.map(([from, to]) => `- ${from} → ${to}`).join('\n')}`).join('\n\n')}`;
 }
 
-/** Asks the model for what `make` says, told whether the conversation's pictures go with it. */
-type Asker = (make: (seen: boolean) => AiRequest) => Promise<string>;
+/** Asks `model` for what `make` says, given the conversation's pictures that go with it. */
+type Asker = (make: (shown: Picture[]) => AiRequest, model?: string) => Promise<string>;
 
 /**
  * A call with the conversation's pictures — and once more without them where
@@ -494,29 +494,38 @@ type Asker = (make: (seen: boolean) => AiRequest) => Promise<string>;
  *
  * Which models can see is not on any list this file could keep: the operator
  * may name one of hundreds. One that cannot, or a picture it cannot open, is a
- * request refused for good, so it is asked again in words, with the pictures
- * said to be there and not shown. A call that failed for the moment is left to
- * the caller, as ever. Either way the pictures are not tried again with the
- * conversation's next question: if they were the reason, that one is answered.
+ * request refused for good, so it is asked again: with the pictures it has
+ * taken before, if there are any, and else in words, with the others said to be
+ * there and not shown. A call that failed for the moment is left to the caller,
+ * as ever. Either way a picture that never worked is not tried again with the
+ * conversation's next question (`picturesFailed`): if it was the reason, that
+ * one is answered.
  */
-function withPictures(model: Model, transcript: Transcript): Asker {
-  let images = transcript.pictures;
-  return async (make) => {
-    if (!images.length) return model.ask(make(false));
-    try {
-      return await model.ask({ ...make(true), images });
-    } catch (error) {
-      transcript.unseen();
-      images = [];
-      if (!(error instanceof AiError) || !error.permanent) throw error;
-      return model.ask(make(false));
+function withPictures(asked: Model, transcript: Transcript): Asker {
+  return async (make, model = '') => {
+    let shown = transcript.picturesFor(model);
+    for (;;) {
+      try {
+        const reply = await asked.ask({ ...make(shown), ...(shown.length ? { images: shown.map((one) => one.image) } : {}) });
+        picturesWorked(model, shown);
+        return reply;
+      } catch (error) {
+        if (!shown.length) throw error;
+        const good = picturesFailed(model, shown);
+        if (!(error instanceof AiError) || !error.permanent) throw error;
+        shown = good.length < shown.length ? good : [];
+      }
     }
   };
 }
 
-/** What a visitor who was refused twice is offered: what the admin put on the start page, else what the pages are about. */
-const topicsOf = (widget: Row, knowledge: Knowledge): string[] => {
-  const questions = cleanQuestions(parseJson(widget.questions));
+/**
+ * What a visitor who was refused before is offered: what the admin put on the
+ * start page, less what they have asked already — it may be the very question
+ * no page answers — and else what the pages are about.
+ */
+const topicsOf = (widget: Row, knowledge: Knowledge, asked: Set<string>): string[] => {
+  const questions = cleanQuestions(parseJson(widget.questions)).filter((one) => !asked.has(one.trim().toLowerCase()));
   return questions.length ? questions : listed(knowledge).slice(0, 8).map((page) => page.title);
 };
 
@@ -570,18 +579,18 @@ async function ask(
   const terms = termsBlock(pages, cleanTerms(parseJson(widget.terms)), transcript.language, screens);
   const read = `${knowledgeText(pages)}\n\n${terms ? `${terms}\n\n` : ''}`;
   const customer = facts.length ? `${customerText(facts)}\n\n` : '';
-  const topics = topicsOf(widget, knowledge);
+  const topics = topicsOf(widget, knowledge, transcript.asked);
   const titles = pages.map((page) => page.title);
-  const write = async (more: string, soFar = onSoFar) => parseAnswer(await call((seen) => ({
+  const write = async (more: string, soFar = onSoFar) => parseAnswer(await call((shown) => ({
     system: SYSTEM(String(widget.name), forTeam, facts.length > 0, String(widget.assistant_style ?? '').trim(), chosen, screens, !!terms),
-    user: `${read}${customer}${transcript.text(seen, topics)}${more}`,
+    user: `${read}${customer}${transcript.text(shown, topics)}${more}`,
     cachePrefix: read.length + customer.length,
     cacheBreaks: [read.length],
     maxTokens: MAX_TOKENS,
     shape: ANSWER_SHAPE,
     ...(soFar ? { onText: (raw) => soFar(plainLabels(answerSoFar(raw))) } : {}),
     ...settings,
-  })), titles, asked);
+  }), settings.model), titles, asked);
   let parsed = await write('');
   if (!parsed.handover && brokenOff(parsed.answer)) {
     // Once more, and the visitor goes on seeing the half they have until there
@@ -987,6 +996,20 @@ const lastOther = (conversationId: string): number => Number(get<Row>(
   `SELECT MAX(rowid) AS at FROM conversation_messages WHERE conversation_id = ? AND author <> 'visitor' AND deleted_at IS NULL`, conversationId,
 )?.at ?? 0);
 
+/** The newest of one side's lines, numbered the same way. */
+const newestOf = (author: 'visitor' | 'agent', conversationId: string): number => Number(get<Row>(
+  `SELECT MAX(rowid) AS at FROM conversation_messages WHERE conversation_id = ? AND author = ? AND deleted_at IS NULL`, conversationId, author,
+)?.at ?? 0);
+
+/**
+ * Whether somebody of the team has written since the model read: then what it
+ * was asked is answered, and whatever it makes of it comes too late. Not read
+ * off who has the conversation, which a member who answers and gives it back
+ * at once, or resolves it, has changed twice by the time the model is done.
+ */
+const overtaken = (conversationId: string, { from, readTo }: Answering): boolean =>
+  newestOf('agent', conversationId) > (readTo ?? from);
+
 /**
  * The questions a hand-over was the answer to, marked with why they went to the
  * team. On the questions and not read off their place: a second one can come in
@@ -1048,15 +1071,27 @@ export function respondTo(conversation: Row, message: Row): void {
           if (!first && latest && now && !now.deleted_at && now.handover_by !== 'visitor') tellAboutNewest(latest, now);
           break;
         }
-        if (!first) slot.from = slot.readTo ?? slot.from;
+        if (!first) {
+          // From here on: what it has not read, and nobody of the team has
+          // answered meanwhile. There may be nothing left.
+          slot.from = Math.max(slot.readTo ?? slot.from, newestOf('agent', id));
+          if (newestOf('visitor', id) <= slot.from) break;
+        }
         slot.readTo = undefined;
         first = false;
-        await answerFirst(latest, now, slot);
+        try {
+          await answerFirst(latest, now, slot);
+        } catch (error) {
+          // This round's lines and no more: one that came in meanwhile has its
+          // own turn, without the picture the call may have failed of.
+          console.error('[support] the assistant failed; handing over', error);
+          if (overtaken(id, slot)) continue;
+          passOn(latest, id, slot, 'failed');
+          handOverAloud(now, latest, 'failed');
+        }
       } while (slot.again);
     })().catch((error) => {
-      console.error('[support] the assistant failed; handing over', error);
-      if (widget) passOn(widget, id, slot, 'failed');
-      handOverAloud(current, widget, 'failed');
+      console.error('[support] could not answer a visitor', error);
     }).finally(() => answeringNow.delete(id));
     pending.add(work);
     void work.finally(() => pending.delete(work));
@@ -1110,7 +1145,7 @@ async function answerFirst(widget: Row, conversation: Row, slot: Answering): Pro
 async function answerAs(lineId: string, widget: Row, conversation: Row, slot: Answering): Promise<void> {
   const id = String(conversation.id);
   const asked = conversation.handover_by === 'visitor';
-  const transcript = await transcriptOf(conversation, { asked });
+  const transcript = await transcriptOf(conversation, { asked, unread: slot.from });
   slot.readTo = transcript.upTo;
   const answer = await ask(
     widget, transcript, false, 'answer', contextOf(widget, conversation), undefined, lastSources(id), asked,
@@ -1119,7 +1154,7 @@ async function answerAs(lineId: string, widget: Row, conversation: Row, slot: An
   // A person may have taken it while the model was thinking: they win. A
   // person asked for, by the model or the visitor, is no such thing — not yet.
   const now = get<Row>(`SELECT handover_at, handover_by, deleted_at FROM conversations WHERE id = ?`, id);
-  if (!now || now.deleted_at || !modelMayAnswer(now)) return;
+  if (!now || now.deleted_at || !modelMayAnswer(now) || overtaken(id, slot)) return;
   // A visitor who asked for a person, or is upset, gets one, and only one.
   const by: HandingOver = answer.person ? 'visitor' : 'model';
   // Handed over first, then the line that says so. The order is what lets the

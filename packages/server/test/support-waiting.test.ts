@@ -18,6 +18,7 @@ import type { AddressInfo } from 'node:net';
 
 const { server } = await import('../src/index.ts');
 const { all, get, run } = await import('../src/kernel/platform/db/index.ts');
+const { env } = await import('../src/kernel/platform/env.ts');
 const { resetRateLimits } = await import('../src/kernel/identity/ratelimit.ts');
 const { provideModel, AiError } = await import('../src/modules/ai-review/model.ts');
 const { brokenOff, parseAnswer, settled } = await import('../src/modules/support/assistant.ts');
@@ -82,6 +83,12 @@ const says = async (chat: Chat, body: string, files: unknown[] = []) => {
 const member = (chat: Chat, body: string) => ok(`/api/workspaces/${workspaceId}/conversation-messages`, { conversation_id: chat.id, body });
 const rowOf = (chat: Chat) => get<any>(`SELECT * FROM conversations WHERE id = ?`, chat.id);
 const linesOf = (chat: Chat) => all<any>(`SELECT * FROM conversation_messages WHERE conversation_id = ? ORDER BY created_at, rowid`, chat.id);
+/** A reply the model is still at until `release`, for what happens meanwhile. */
+const holds = (reply: Reply): { reply: Reply; release: () => void } => {
+  let release = () => {};
+  const held = new Promise<void>((done) => { release = done; });
+  return { release: () => release(), reply: async () => { await held; return typeof reply === 'string' ? reply : reply(); } };
+};
 /** The lines the model was given last, as it was given them. */
 const given = (at = -1) => JSON.parse(/\n(\{"visitor".*\})\n/.exec(asked.at(at)!.user)![1]).lines as { from: string; text: string; pictures?: string[]; passed_on?: true }[];
 const later = (chat: Chat, ms: number) => {
@@ -204,6 +211,94 @@ describe('a question after one that was refused', () => {
     assert.deepEqual(given().map((line) => !!line.passed_on), [true, false, false, false], 'and once answered it is not left to the team later either');
   });
 
+  it('is promised a person again once the last promise was kept', async () => {
+    const chat = await opens();
+    replies = [REFUSED];
+    await says(chat, 'Can I pay in Bitcoin?');
+    await member(chat, 'Yes, you can.');
+    await ok(`/api/conversations/${chat.id}`, { status: 'resolved' }, 'PATCH');
+    replies = [REFUSED];
+    await says(chat, 'Is there a branch in Kiel?');
+    assert.ok(!given().some((line) => line.passed_on), 'answered by a person: nothing is left to the team');
+    assert.doesNotMatch(asked.at(-1)!.user, /passed_on|Do not say again/);
+    assert.equal(rowOf(chat).handover_by, 'model');
+    // Resolved without a word from anybody, the promise is over as well.
+    const other = await opens();
+    replies = [REFUSED, REFUSED];
+    await says(other, 'Can I pay in Bitcoin?');
+    await ok(`/api/conversations/${other.id}`, { status: 'resolved' }, 'PATCH');
+    await says(other, 'Is there a branch in Kiel?');
+    assert.doesNotMatch(asked.at(-1)!.user, /Do not say again|has read that a person will reply/);
+  });
+
+  it('is told of a promise Kolibri made, too', async () => {
+    const chat = await opens();
+    replies = [() => { throw new AiError('overloaded', false); }, REFUSED];
+    await says(chat, 'What does the shop plan cost?');
+    await says(chat, 'Can I pay in Bitcoin?');
+    assert.match(asked.at(-1)!.user, /The visitor has read that a person will reply here\. .*Do not say again that somebody will reply/);
+    assert.doesNotMatch(asked.at(-1)!.user, /passed_on/, 'and the question the model never had is no matter for the team alone');
+  });
+
+  it('has in front of it what it is the answer to: a question of the assistant\'s, or an offer a failed call came after', async () => {
+    const chat = await opens();
+    const which = 'A colleague will look at your invoice. Which number does it have?';
+    replies = [JSON.stringify({ answer: which, sources: [], handover: true, person: false })];
+    await says(chat, 'My invoice is wrong.');
+    await says(chat, '4711');
+    assert.deepEqual(given().map((line) => line.text), ['My invoice is wrong.', which, '4711']);
+
+    const other = await opens();
+    const offer = 'The pages say nothing about Dogecoin. I can tell you what the shop plan costs.';
+    replies = [REFUSED, JSON.stringify({ answer: offer, sources: [], handover: true, person: false }), () => { throw new AiError('overloaded', false); }];
+    for (const text of ['Can I pay in Bitcoin?', 'And in Dogecoin?', 'Yes please', 'Yes, please do']) await says(other, text);
+    assert.deepEqual(given().map((line) => line.text), ['Can I pay in Bitcoin?', 'And in Dogecoin?', offer, 'Yes please', 'Yes, please do']);
+  });
+
+  it('never has a bare promise in front of it, where a person was asked for', async () => {
+    const chat = await opens();
+    await visit('/messages', { body: 'Hello' }, chat.session);
+    await settled();
+    await visit('/handover', {}, chat.session);
+    const promise = JSON.stringify({ answer: 'The team has your message and will reply here.', sources: [], handover: true, person: false });
+    replies = [promise, promise];
+    for (const text of ['Can I pay in Bitcoin?', 'In Dogecoin?', 'What does the shop plan cost?']) await says(chat, text);
+    assert.ok(!given().some((line) => /has your message/.test(line.text)));
+  });
+
+  it('comes last when it was written while the one before it was being refused', async () => {
+    const chat = await opens();
+    replies = [REFUSED];
+    await says(chat, 'Can I pay in Bitcoin?');
+    const { reply, release } = holds(JSON.stringify({ answer: 'The pages say nothing about Dogecoin. I can help with Prices.', sources: [], handover: true, person: false }));
+    replies = [reply];
+    await visit('/messages', { body: 'And in Dogecoin?' }, chat.session);
+    await visit('/messages', { body: 'What does the shop plan cost?' }, chat.session);
+    release();
+    await settled();
+    assert.deepEqual(given().map((line) => line.text), ['Can I pay in Bitcoin?', 'And in Dogecoin?', 'What does the shop plan cost?'], 'not answered by a refusal it was not the question to');
+    const greeted = await opens();
+    const hello = holds(JSON.stringify({ answer: 'Hello!', sources: [], handover: false, person: false }));
+    replies = [hello.reply];
+    await visit('/messages', { body: 'Hi' }, greeted.session);
+    await visit('/messages', { body: 'What does the shop plan cost?' }, greeted.session);
+    hello.release();
+    await settled();
+    assert.deepEqual(given().map((line) => line.text), ['Hi', 'Hello!', 'What does the shop plan cost?']);
+  });
+
+  it('is not offered as something the assistant can help with', async () => {
+    await ok(`/api/widgets/${widget.id}`, { questions: ['Can I pay in Bitcoin?', 'What does it cost?'] }, 'PATCH');
+    const chat = await opens();
+    replies = [REFUSED];
+    await says(chat, 'Can I pay in Bitcoin?');
+    await says(chat, 'And in Dogecoin?');
+    assert.match(asked.at(-1)!.user, /for example "What does it cost\?"\./);
+    await says(chat, 'What does it cost?');
+    assert.match(asked.at(-1)!.user, /for example "Prices"\./, 'and once all of them were asked, what the pages are about');
+    await ok(`/api/widgets/${widget.id}`, { questions: [] }, 'PATCH');
+  });
+
   it('is drafted for a member like any other: the refusal left out, and nothing marked', async () => {
     const chat = await opens();
     replies = [REFUSED];
@@ -267,6 +362,60 @@ describe('a picture', () => {
     assert.equal(asked.at(-1)!.images, undefined, 'not sent again: it may have been the reason');
     assert.deepEqual(given()[0].pictures, ['not shown']);
     assert.equal(linesOf(chat).at(-1).body, 'It costs 29 EUR.');
+  });
+
+  it('takes no question with it that came in while its call was failing', async () => {
+    const chat = await opens();
+    const { reply, release } = holds(() => { throw new AiError('HTTP 500', false); });
+    replies = [reply];
+    await visit('/messages', { body: '', files: [await uploads(chat, Buffer.concat([PNG, Buffer.from('held')]))] }, chat.session);
+    await visit('/messages', { body: 'What does the shop plan cost?' }, chat.session);
+    release();
+    await settled();
+    assert.deepEqual(linesOf(chat).map((line) => [line.author, line.handover]), [
+      ['visitor', 'failed'], ['visitor', null], ['bot', 'failed'], ['bot', null],
+    ]);
+    assert.equal(linesOf(chat).at(-1).body, 'It costs 29 EUR.');
+  });
+
+  it('that a call has worked with goes on being sent, whatever fails after it', async () => {
+    const chat = await opens();
+    const good = await uploads(chat, Buffer.concat([PNG, Buffer.from('good')]));
+    const bad = await uploads(chat, Buffer.concat([PNG, Buffer.from('bad')]));
+    await says(chat, 'What is wrong here?', [good]);
+    replies = [() => { throw new AiError('overloaded', false); }];
+    await says(chat, 'And the red button?');
+    await says(chat, 'Hello?');
+    assert.equal(asked.at(-1)!.images?.length, 1, 'it was the moment, not the picture');
+    replies = [() => { throw new AiError('Could not process image', true); }];
+    await says(chat, 'And here?', [bad]);
+    assert.equal(asked.at(-1)!.images?.length, 1);
+    assert.deepEqual(given().flatMap((line) => line.pictures ?? []), ['Picture 1', 'not shown'], 'the one it can see is still there beside the one it cannot');
+  });
+
+  it('is kept from the model that chooses the pages, where only that one cannot see', async () => {
+    const pages = [];
+    for (let at = 0; at < 5; at += 1) {
+      pages.push((await ok(`/api/workspaces/${workspaceId}/pages`, { title: `Long ${at}`, content: `${at} `.repeat(3400), public_knowledge: true })).id);
+    }
+    const before = { widget, chooser: env.ai.chooserModel };
+    widget = await ok(`/api/workspaces/${workspaceId}/widgets`, {
+      project_id: projectId, name: 'Long', identity: 'anonymous', origins: ['example.com'], assistant: 'answer', knowledge: pages, assistant_budget: 1000,
+    });
+    env.ai.chooserModel = 'small-and-blind';
+    try {
+      const chat = await opens();
+      const calls = asked.length;
+      replies = [() => { throw new AiError('no images here', true); }, '{"pages":[1]}'];
+      await says(chat, 'What is wrong here?', [await uploads(chat, Buffer.concat([PNG, Buffer.from('chosen')]))]);
+      assert.deepEqual(asked.slice(calls).map((call) => call.images?.length ?? 0), [1, 0, 1]);
+      replies = ['{"pages":[1]}'];
+      await says(chat, 'And there?');
+      assert.deepEqual(asked.slice(calls + 3).map((call) => call.images?.length ?? 0), [0, 1], 'and it is not tried on that one again');
+    } finally {
+      widget = before.widget;
+      env.ai.chooserModel = before.chooser;
+    }
   });
 
   it('is the member\'s to see in a draft, not "the team\'s"', async () => {
@@ -375,6 +524,35 @@ describe('a conversation a person took', () => {
     await says(chat, 'Can I pay in Bitcoin?');
     await ok(`/api/conversations/${chat.id}/give-back`, {});
     assert.equal(rowOf(chat).handover_by, 'model', 'one that waits for the team goes on waiting for it');
+  });
+
+  it('is not answered by what the assistant was still writing when the person answered', async () => {
+    for (const late of [REFUSED, ANSWER, () => { throw new AiError('overloaded', false); }]) {
+      const chat = await opens();
+      const { reply, release } = holds(late);
+      replies = [reply];
+      await visit('/messages', { body: 'Can I pay in Bitcoin?' }, chat.session);
+      await member(chat, 'Yes, since Monday.');
+      await ok(`/api/conversations/${chat.id}/give-back`, {});
+      release();
+      await settled();
+      assert.deepEqual(linesOf(chat).map((line) => [line.author, line.handover]), [['visitor', null], ['agent', null]]);
+      assert.ok(!waitsForTeam(rowOf(chat), true));
+    }
+  });
+
+  it('is answered for what the visitor wrote after the person, and for that alone', async () => {
+    const chat = await opens();
+    const { reply, release } = holds(REFUSED);
+    replies = [reply];
+    await visit('/messages', { body: 'Can I pay in Bitcoin?' }, chat.session);
+    await member(chat, 'Yes, since Monday.');
+    await ok(`/api/conversations/${chat.id}`, { status: 'resolved' }, 'PATCH');
+    await visit('/messages', { body: 'Great, and what does it cost?' }, chat.session);
+    release();
+    await settled();
+    assert.deepEqual(linesOf(chat).map((line) => line.body), ['Can I pay in Bitcoin?', 'Yes, since Monday.', 'Great, and what does it cost?', 'It costs 29 EUR.']);
+    assert.equal(rowOf(chat).handover_by, null);
   });
 
   it('is not given back through a widget that is switched off', async () => {
@@ -492,6 +670,41 @@ describe('a visitor who waits for a person', () => {
     await ok(`/api/widgets/${widget.id}`, { assistant: 'answer' }, 'PATCH');
   });
 
+  it('waits on through an upgrade, and from now when a member opens it again', async () => {
+    const chat = await opens();
+    replies = [REFUSED, REFUSED];
+    await says(chat, 'Can I pay in Bitcoin?');
+    later(chat, 48 * 3600_000);
+    run(`UPDATE conversations SET waiting_since = NULL WHERE id = ?`, chat.id);
+    const since = waitingSince(rowOf(chat));
+    assert.ok(Date.now() - since > 47 * 3600_000);
+    await says(chat, 'Hello?');
+    assert.equal(waitingSince(rowOf(chat)), since, 'one from before the column is not started again by "Hello?"');
+    await ok(`/api/conversations/${chat.id}`, { status: 'resolved' }, 'PATCH');
+    await ok(`/api/conversations/${chat.id}`, { status: 'open' }, 'PATCH');
+    assert.ok(waitsForTeam(rowOf(chat), true));
+    assert.ok(Date.now() - waitingSince(rowOf(chat)) < 60_000, 'the days it lay resolved were no wait');
+    const done = await opens();
+    await says(done, 'What does the shop plan cost?');
+    await ok(`/api/conversations/${done.id}`, { status: 'resolved' }, 'PATCH');
+    await ok(`/api/conversations/${done.id}`, { status: 'open' }, 'PATCH');
+    assert.equal(rowOf(done).waiting_since, null, 'and one nobody waits in waits for nobody');
+  });
+
+  it('is brought up again where they came back after a week and only pressed the button', async () => {
+    const chat = await opens();
+    await says(chat, 'What does the shop plan cost?');
+    later(chat, 8 * 86_400_000);
+    await visit('/handover', {}, chat.session);
+    const about = () => all<any>(`SELECT id FROM notifications WHERE conversation_id = ?`, chat.id).length;
+    const before = about();
+    const noon = new Date();
+    noon.setHours(12, 0, 0, 0);
+    const now = noon.getTime() + (noon.getTime() - Date.now() < REMIND_AFTER_MS ? 86_400_000 : 0);
+    remindOfWaiting(now);
+    assert.equal(about(), before + 1);
+  });
+
   it('waits anew from asking for a person, whatever was refused before', async () => {
     const chat = await opens();
     replies = [REFUSED];
@@ -528,6 +741,13 @@ describe('a visitor who waits for a person', () => {
     assert.equal(usualReplyMinutes(paced.id, Date.now()), 5);
     for (const chat of chats) await says(chat, 'Thank you!');
     assert.equal(usualReplyMinutes(paced.id, Date.now() + 11 * 60_000), 5);
+    // Nor by what comes after it: a second answer, a second refusal, giving it back.
+    for (const chat of chats) await member(chat, 'You are welcome.');
+    assert.equal(usualReplyMinutes(paced.id, Date.now() + 22 * 60_000), 5);
+    for (const chat of chats) await ok(`/api/conversations/${chat.id}/give-back`, {});
+    replies = chats.map(() => REFUSED);
+    for (const chat of chats) await says(chat, 'And in Dogecoin?');
+    assert.equal(usualReplyMinutes(paced.id, Date.now() + 33 * 60_000), 5);
     widget = before;
   });
 
@@ -598,6 +818,21 @@ describe('the questions no page answered', () => {
     await settled();
     const after = (await ok(`/api/workspaces/${workspaceId}/knowledge-coverage`)).unanswered.filter((one: any) => one.conversation_id === both.id);
     assert.deepEqual(after.map((one: any) => one.question), ['Is there parking?']);
+  });
+
+  it('are one for one hand-over, over however many lines it was asked', async () => {
+    const chat = await opens();
+    const { reply, release } = holds(JSON.stringify({ answer: 'Hello!', sources: [], handover: false, person: false }));
+    replies = [reply, REFUSED];
+    for (const body of ['hi', 'quick question', 'can I pay in Bitcoin?', 'thanks!']) await visit('/messages', { body }, chat.session);
+    release();
+    await settled();
+    replies = [REFUSED];
+    await says(chat, 'And in Dogecoin?');
+    const { unanswered } = await ok(`/api/workspaces/${workspaceId}/knowledge-coverage`);
+    assert.deepEqual(unanswered.filter((one: any) => one.conversation_id === chat.id).map((one: any) => one.question), [
+      'And in Dogecoin?', 'quick question can I pay in Bitcoin? thanks!',
+    ]);
   });
 
   it('are counted by the conversation where it is from before the column', async () => {

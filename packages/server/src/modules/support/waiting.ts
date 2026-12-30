@@ -34,8 +34,9 @@ export function remindOfWaiting(now = Date.now()): number {
     `SELECT * FROM conversations
       WHERE status = 'open' AND deleted_at IS NULL
         AND (last_author = 'visitor' OR handover_by IN ('model', 'visitor'))
-        AND last_message_at >= ?`,
-    now - WAIT_FORGOTTEN_MS,
+        AND (last_message_at >= ? OR waiting_since >= ?)`,
+    // The second for somebody who comes back after days and asks for a person without a word.
+    now - WAIT_FORGOTTEN_MS, now - WAIT_FORGOTTEN_MS,
   )) {
     const conversation = row as Conversation;
     const since = waitingSince(conversation);
