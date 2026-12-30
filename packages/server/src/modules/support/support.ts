@@ -8,7 +8,7 @@
  */
 import {
   SUPPORT_MESSAGE_MAX, SUPPORT_TYPING_MS, cleanContextFields, excerpt, pickContext, visitorLabel,
-  type Conversation, type ConversationFile, type WidgetContextField,
+  type AnswerRating, type Conversation, type ConversationFile, type WidgetContextField,
 } from '@kolibri/shared';
 import { all, get, nextSeq, run, type Row } from '../../kernel/platform/db/index.ts';
 import { seal, unseal } from '../../kernel/platform/seal.ts';
@@ -17,7 +17,7 @@ import { badRequest } from '../../kernel/platform/http.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 import { translate, translatorFor, type Locale } from '../../kernel/i18n/i18n.ts';
 import { serverClock } from '../../kernel/write-path/bootstrap.ts';
-import { canSeeProject, displayName, parseIds, quote, writeEntity, type WriteOpts } from '../../kernel/write-path/repo.ts';
+import { canSeeProject, displayName, findMentions, parseIds, quote, writeEntity, type WriteOpts } from '../../kernel/write-path/repo.ts';
 import { createNotification } from '../notifications/notify.ts';
 
 /** The widget's maker acts for the visitor: a stranger is nobody's user id. */
@@ -298,10 +298,88 @@ export const unreadByVisitor = (conversation: Row): number =>
     conversation.id, Number(conversation.visitor_read_at ?? 0),
   )?.n ?? 0);
 
-/** The visitor says it is done. The team is not woken for it: nothing is waiting on them. */
-export function resolveByVisitor(widget: Row, conversation: Row): void {
+/**
+ * The visitor says it is done. The team is not woken for it: nothing is waiting
+ * on them. `left` where they only began another chat: that closes this one and
+ * says nothing of whether it was solved, as silence does not.
+ */
+export function resolveByVisitor(widget: Row, conversation: Row, { left = false } = {}): void {
   if (conversation.status === 'resolved') return;
-  writeEntity('conversation', String(conversation.id), { status: 'resolved' }, asWidget(widget));
+  writeEntity('conversation', String(conversation.id), { status: 'resolved', resolved_by: left ? 'silence' : 'visitor' }, asWidget(widget));
+}
+
+/** How much of a screen's name is kept: the name, not a sentence. */
+const PAGE_CHARS = 80;
+
+/** What came of an action the visitor pressed, as the host's page said. False where no line of theirs offered one. */
+export function actionCame(widget: Row, conversation: Row, messageId: string, outcome: 'done' | 'failed'): boolean {
+  const line = get<Row>(
+    `SELECT id, action FROM conversation_messages WHERE id = ? AND conversation_id = ? AND action IS NOT NULL AND deleted_at IS NULL`,
+    messageId, conversation.id,
+  );
+  if (line) writeEntity('conversationMessage', messageId, { action: { ...JSON.parse(String(line.action)), outcome } }, asWidget(widget));
+  return !!line;
+}
+
+/** How long nobody writes before a chat nobody waits in is closed. Chosen, not measured. */
+const SILENT_MS = 3 * 86_400_000;
+
+/**
+ * Chats that were answered and have been quiet since, closed without a word.
+ * Returns how many.
+ *
+ * They stayed open until somebody pressed: twenty-five of them on the live
+ * instance in December 2026, most answered weeks before. Only the assistant's:
+ * a member who asked something back, or promised to write, holds a chat until
+ * they close it, and one that went to the team waits. `resolved_by` says that it was silence: it is no "that helped".
+ * Whoever writes on opens it again.
+ */
+export function closeQuiet(now = Date.now()): number {
+  const quiet = all<Row>(
+    `SELECT c.id, c.widget_id FROM conversations c
+      WHERE c.status = 'open' AND c.deleted_at IS NULL AND c.last_author = 'bot' AND c.last_message_at < ? AND c.handover_at IS NULL`,
+    now - SILENT_MS,
+  );
+  for (const row of quiet) {
+    const widget = get<Row>(`SELECT * FROM widgets WHERE id = ?`, row.widget_id);
+    // Nobody did it, so nobody is told and no rule is started by it.
+    if (widget) writeEntity('conversation', String(row.id), { status: 'resolved', resolved_by: 'silence' }, { ...asWidget(widget), cause: undefined });
+  }
+  return quiet.length;
+}
+
+/** The longest thing the team says to itself at once. */
+const NOTE_CHARS = 4000;
+
+/**
+ * A word to the team about a conversation, which its visitor never sees.
+ * Whoever it names with an `@` hears of it, where they may see the project.
+ */
+export function addNote(conversation: Row, body: string, opts: WriteOpts): Row {
+  const text = body.trim().slice(0, NOTE_CHARS);
+  if (!text) throw badRequest('Write something first');
+  const now = get<Row>(`SELECT * FROM conversations WHERE id = ?`, conversation.id)!;
+  const notes = [...JSON.parse(String(now.notes ?? '[]')), { by: opts.actorId, at: Date.now(), body: text }];
+  const { row } = writeEntity('conversation', String(conversation.id), { notes }, { ...opts, system: true });
+  for (const userId of findMentions(opts.workspaceId, text)) {
+    if (userId === opts.actorId || !canSeeProject(userId, String(conversation.project_id))) continue;
+    createNotification({
+      workspaceId: opts.workspaceId, userId, kind: 'mention', actorId: opts.actorId,
+      title: translatorFor(userId)('notify.mentionedIn', { context: visitorLabel(conversation as Conversation) }),
+      body: excerpt(text, 280), projectId: String(conversation.project_id), conversationId: String(conversation.id),
+    });
+  }
+  return row;
+}
+
+/** What the visitor made of one of the model's answers in this conversation. False where there is no such line. */
+export function rateAnswer(widget: Row, conversation: Row, messageId: string, rating: AnswerRating): boolean {
+  const line = get<Row>(
+    `SELECT id FROM conversation_messages WHERE id = ? AND conversation_id = ? AND author = 'bot' AND deleted_at IS NULL`,
+    messageId, conversation.id,
+  );
+  if (line) writeEntity('conversationMessage', messageId, { rating }, asWidget(widget));
+  return !!line;
 }
 
 /** The thread, oldest first. Deleted messages are left out; the visitor never saw a tombstone. */
@@ -331,7 +409,9 @@ export const messagesOf = (conversationId: string, limit = 200): Row[] =>
  * first. Not by email (`byMail`): that answers what a person wrote to them, and
  * is that person's to read.
  */
-export function postVisitorMessage(conversation: Row, body: string, files: ConversationFile[] = [], { byMail = false } = {}): Row {
+export function postVisitorMessage(
+  conversation: Row, body: string, files: ConversationFile[] = [], { byMail = false, page = '' }: { byMail?: boolean; page?: string } = {},
+): Row {
   const text = String(body ?? '').trim().slice(0, SUPPORT_MESSAGE_MAX);
   if (!text && !files.length) throw badRequest('Write something first');
   const widget = get<Row>(`SELECT * FROM widgets WHERE id = ?`, conversation.widget_id)!;
@@ -345,6 +425,7 @@ export function postVisitorMessage(conversation: Row, body: string, files: Conve
     author_id: null,
     body: text,
     files,
+    page: page.replace(/\s+/g, ' ').trim().slice(0, PAGE_CHARS) || null,
   }, asWidget(widget));
   setTyping(String(conversation.id), 'visitor', false);
   return row;
@@ -536,6 +617,31 @@ export function onTyping(listener: (conversationId: string) => void): () => void
   typingListeners.add(listener);
   return () => typingListeners.delete(listener);
 }
+
+/** What the model is at while it is "typing": looking for the pages, or reading them. */
+export interface Doing { step: 'search' | 'read'; pages?: string[] }
+const doings = new Map<string, Doing>();
+
+/** Said with the next "typing", which is also what takes it back. */
+export function setDoing(conversationId: string, doing: Doing | null): void {
+  if (doing) doings.set(conversationId, doing);
+  else doings.delete(conversationId);
+  if (doing) for (const listener of typingListeners) listener(conversationId);
+}
+
+export const doingIn = (conversationId: string): Doing | null => doings.get(conversationId) ?? null;
+
+/**
+ * What the page a visitor is on has said it can do, by conversation: a form it
+ * did not register is a button the answer promises and nobody finds. As fleeting
+ * as the page, so in memory: a line by email says none, and a restart leaves none.
+ */
+const canDo = new Map<string, string[]>();
+export function setCanDo(conversationId: string, actions: string[]): void {
+  if (actions.length) canDo.set(conversationId, actions);
+  else canDo.delete(conversationId);
+}
+export const canDoIn = (conversationId: string): string[] => canDo.get(conversationId) ?? [];
 
 /**
  * What the model has written of an answer that is not out yet, by

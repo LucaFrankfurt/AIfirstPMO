@@ -3660,6 +3660,8 @@ mark.anchor.active { background: color-mix(in srgb, var(--accent) 18%, transpare
   color: var(--thread-mine-fg, inherit);
   border-color: transparent;
 }
+.thread-line.aside .thread-bubble { background: var(--bg); color: var(--fg); border: 1px dashed var(--line-strong); }
+.thread-line.aside .thread-bubble .thread-meta { color: var(--fg-muted); }
 .thread-line.mine .thread-bubble .thread-meta { color: var(--thread-mine-meta, var(--fg-muted)); }
 /* The corner nearest the speaker is squared off on the first bubble of a
    block: the cheap version of a tail, and it points the right way in both
@@ -3672,6 +3674,11 @@ mark.anchor.active { background: color-mix(in srgb, var(--accent) 18%, transpare
 /* A message can hold a code block or a table, and neither of those is going to
    fit. They scroll inside the bubble rather than stretching it past the edge
    of the screen. */
+.md-draft { margin: 4px 0 12px; padding: 11px 13px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--bg); }
+.md .md-draft p { margin: 0; white-space: pre-wrap; }
+.md-draft button { margin-top: 9px; padding: 5px 11px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--bg); color: var(--fg); font-size: var(--text-label); font-weight: 500; }
+.md-draft button:hover { background: var(--bg-hover); }
+@media (pointer: coarse) { .md-draft button { min-height: 44px; } }
 .thread-bubble .md pre, .thread-bubble .md table { max-width: 100%; overflow-x: auto; }
 
 /*

@@ -8,7 +8,7 @@
  * row, and who wrote it is the server's to say.
  */
 import {
-  ASSISTANT_STYLE_MAX, SUPPORT_MESSAGE_MAX, WAIT_FORGOTTEN_MS, WIDGET_HOURS_CHARS, awaitsReply, cleanAppScreens, cleanContextFields, cleanTerms, cleanOrigins, cleanQuestions, isWidgetAssistant, isWidgetColor, isWidgetIdentity,
+  ASSISTANT_STYLE_MAX, SUPPORT_MESSAGE_MAX, WAIT_FORGOTTEN_MS, WIDGET_HOURS_CHARS, awaitsReply, cleanAppActions, cleanAppScreens, cleanContextFields, cleanTerms, cleanOrigins, cleanQuestions, cleanTestQuestions, isWidgetAssistant, isWidgetColor, isWidgetIdentity,
   timestampOf, visitorLabel, waitingSince, type Conversation, type ConversationFile, type RuleMoment,
 } from '@kolibri/shared';
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
@@ -86,6 +86,10 @@ function applyWidgetInvariants(values: Record<string, unknown>, forced: Record<s
     const encoded = JSON.stringify(cleanAppScreens(parseList(values.app_screens)));
     if (encoded !== values.app_screens) settle('app_screens', encoded);
   }
+  if (values.app_actions !== undefined) {
+    const encoded = JSON.stringify(cleanAppActions(parseList(values.app_actions)));
+    if (encoded !== values.app_actions) settle('app_actions', encoded);
+  }
   if (values.terms !== undefined) {
     const encoded = JSON.stringify(cleanTerms(parseList(values.terms)));
     if (encoded !== values.terms) settle('terms', encoded);
@@ -102,6 +106,10 @@ function applyWidgetInvariants(values: Record<string, unknown>, forced: Record<s
   if (values.questions !== undefined) {
     const encoded = JSON.stringify(cleanQuestions(parseList(values.questions)));
     if (encoded !== values.questions) settle('questions', encoded);
+  }
+  if (values.test_questions !== undefined) {
+    const encoded = JSON.stringify(cleanTestQuestions(parseList(values.test_questions)));
+    if (encoded !== values.test_questions) settle('test_questions', encoded);
   }
   if (values.hours !== undefined) {
     const hours = typeof values.hours === 'string' ? values.hours.replace(/\s+/g, ' ').trim().slice(0, WIDGET_HOURS_CHARS) : '';
@@ -247,6 +255,11 @@ export const supportRules = {
       if (values.status !== undefined && values.status !== 'open' && values.status !== 'resolved') {
         values.status = 'open';
         forced.status = 'open';
+      }
+      if (existing && values.status !== undefined && values.status !== existing.status) {
+        const by = values.status === 'open' ? null : opts.system ? values.resolved_by ?? 'member' : 'member';
+        values.resolved_by = by;
+        forced.resolved_by = by;
       }
       // Opened again by a member, whoever still waits does so from now: the days
       // it lay resolved were no wait, and the old one would be told of as if they

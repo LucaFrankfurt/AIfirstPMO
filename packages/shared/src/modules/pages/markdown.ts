@@ -153,6 +153,8 @@ export interface MarkdownOptions {
   breaks?: boolean;
   /** What the table under a chart is called, in the reader's language. `Table` when left out. */
   chartTableLabel?: string;
+  /** What the button under a `draft` says, where whoever draws it copies the words when it is pressed. */
+  copyLabel?: string;
   /**
    * Who `{@richard}` names, for a caller that knows the people.
    *
@@ -634,12 +636,17 @@ const FENCE_END = /^\s*(`{3,}|~{3,})\s*$/;
  *
  * A `chart` fence is drawn here, as plain HTML (`chart.ts`), so it is a chart
  * everywhere this renders — a shared page and the support widget included —
- * and code when it is not one this understands.
+ * and code when it is not one this understands. A `draft` fence is a text
+ * somebody is to use elsewhere — a campaign's, a description — so it reads as
+ * words and not as code, with a button that copies it where the page has one.
  */
 function code(source: string, language: string, refs?: MarkdownOptions): string {
   if (language === 'chart') {
     const spec = parseChart(source);
     if (spec) return chartHtml(spec, { tableLabel: refs?.chartTableLabel, locale: refs?.locale });
+  }
+  if (language === 'draft') {
+    return `<div class="md-draft"><p>${escapeHtml(source.trim())}</p>${refs?.copyLabel ? `<button type="button" data-copy>${escapeHtml(refs.copyLabel)}</button>` : ''}</div>`;
   }
   return `<pre${language === 'mermaid' ? ' class="md-mermaid"' : ''}>`
     + `<code${language ? ` class="language-${escapeHtml(language)}"` : ''}>${escapeHtml(source)}</code></pre>`;
@@ -913,10 +920,12 @@ function blocks(lines: string[], refs: MarkdownOptions | undefined, state: Rende
  * screen in bold, most answers would have. Emphasis loses its markers, a link
  * keeps its address in brackets (the email is the one place it can be
  * clicked from), a table row says what each of its cells is, and a chart is
- * its numbers (`chartsAsText`). Lists and line breaks stay as they were.
+ * its numbers (`chartsAsText`). A draft is its words. Lists and line breaks stay
+ * as they were.
  */
 export function markdownAsText(source: string, locale?: string): string {
-  const lines = chartsAsText(String(source ?? ''), locale).replace(/\r\n?/g, '\n').split('\n');
+  const lines = chartsAsText(String(source ?? ''), locale).replace(/\r\n?/g, '\n')
+    .replace(/^```draft[^\n]*\n([\s\S]*?)\n```[ \t]*$/gm, '$1').split('\n');
   const out: string[] = [];
   let header: string[] | null = null;
   const cells = (row: string) => row.trim().replace(/^\||\|$/g, '').split('|').map((cell) => inlineAsText(cell.trim()));

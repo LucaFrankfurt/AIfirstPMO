@@ -637,10 +637,10 @@ describe('reading the model', () => {
   });
 
   it('takes JSON in a fence, and treats anything else as a hand-over', () => {
-    assert.deepEqual(parseAnswer('```json\n{"answer":"Yes.","sources":["A"],"handover":false}\n```', ['A']), { answer: 'Yes.', sources: ['A'], handover: false, person: false });
-    assert.deepEqual(parseAnswer('Sure! The answer is yes.', ['A']), { answer: '', sources: [], handover: true, person: false, why: 'failed' });
+    assert.deepEqual(parseAnswer('```json\n{"answer":"Yes.","sources":["A"],"handover":false}\n```', ['A']), { answer: 'Yes.', sources: ['A'], handover: false, person: false, suggestions: [] });
+    assert.deepEqual(parseAnswer('Sure! The answer is yes.', ['A']), { answer: '', sources: [], handover: true, person: false, suggestions: [], why: 'failed' });
     assert.deepEqual(parseAnswer('{"answer":"A person will reply.","sources":[],"handover":false,"person":true}', []),
-      { answer: 'A person will reply.', sources: [], handover: true, person: true, why: 'asked' }, 'a visitor who wants a person is handed over, whatever the other flag says');
+      { answer: 'A person will reply.', sources: [], handover: true, person: true, suggestions: [], why: 'asked' }, 'a visitor who wants a person is handed over, whatever the other flag says');
     assert.equal(parseAnswer('{"answer":"","handover":false}', []).handover, true, 'an empty answer is not an answer');
   });
 
@@ -649,7 +649,7 @@ describe('reading the model', () => {
     // conversation above still asked for a human: an answer, with its page.
     const reply = '{"answer":"Card, Apple Pay or SEPA.","sources":["Payment methods"],"handover":false,"person":true}';
     assert.deepEqual(parseAnswer(reply, ['Payment methods'], true),
-      { answer: 'Card, Apple Pay or SEPA.', sources: ['Payment methods'], handover: false, person: false });
+      { answer: 'Card, Apple Pay or SEPA.', sources: ['Payment methods'], handover: false, person: false, suggestions: [] });
     assert.equal(parseAnswer(reply, ['Payment methods']).handover, true, 'before they asked, it is one');
     assert.deepEqual(parseAnswer('{"answer":"The team has your message.","sources":[],"handover":true,"person":true}', [], true).handover, true,
       'the model\'s own hand-over still counts');
@@ -661,14 +661,14 @@ describe('reading the model', () => {
       + '{"answer":"Nur:\\n\\n- **Trash**\\n- **Legal Documents**","sources":["Staff"],"handover":false}\n```\n\n'
       + 'Correction: here is the reply in the required format only:\n\n'
       + '{"answer":"Nur **Trash** und **Legal Documents**.","sources":["Staff"],"handover":false}';
-    assert.deepEqual(parseAnswer(twice, ['Staff']), { answer: 'Nur **Trash** und **Legal Documents**.', sources: ['Staff'], handover: false, person: false });
+    assert.deepEqual(parseAnswer(twice, ['Staff']), { answer: 'Nur **Trash** und **Legal Documents**.', sources: ['Staff'], handover: false, person: false, suggestions: [] });
     // The two others that day: the list alone, and the list with an empty fence after it.
     assert.equal(parseAnswer('Nur:\n\n- **Trash**\n- **Legal Documents**', ['Staff']).handover, true);
     assert.equal(parseAnswer('Nur:\n\n- **Trash**\n\n```json\n```', ['Staff']).handover, true);
   });
 
   it('asks the provider for the answer\'s shape, where one can be held to it', () => {
-    assert.deepEqual(asked.at(-1)!.shape?.schema.required, ['answer', 'sources', 'handover', 'person']);
+    assert.deepEqual(asked.at(-1)!.shape?.schema.required, ['answer', 'sources', 'handover', 'person', 'suggestions', 'repeated', 'partly']);
   });
 });
 
@@ -1204,7 +1204,7 @@ describe('the assistant over MCP', () => {
     // `model` is the one that answered: the configured one, as none was named.
     // No count from the provider is said as none, rather than as a zero.
     assert.deepEqual(tried, {
-      answer: '29 EUR a month.', sources: ['Prices'], handover: false, person: false, links: [], pages_read: ['Prices'], knowledge_mode: 'whole', model: 'fake', usage: null,
+      answer: '29 EUR a month.', sources: ['Prices'], handover: false, person: false, suggestions: [], links: [], pages_read: ['Prices'], knowledge_mode: 'whole', model: 'fake', usage: null,
     });
     assert.match(asked.at(-1)!.user, /\{"from":"visitor","text":"How much is the shop plan\?"\}/);
     assert.deepEqual(
@@ -1914,7 +1914,7 @@ describe('while it writes', () => {
     const line = linesOf(conversation.id).at(-1);
     assert.equal(line.body, 'The plan:\nIt costs 29 EUR a month.');
     const order = heard.said.filter(([event, data]) => event !== 'message' || data.author === 'bot').map(([event, data]) => (event === 'typing' ? `typing ${data.agent}` : event));
-    assert.deepEqual(order, ['typing true', 'draft', 'draft', 'draft', 'message', 'draft', 'typing false'], 'nothing is taken away before the answer is there');
+    assert.deepEqual(order, ['typing true', 'typing true', 'draft', 'draft', 'draft', 'message', 'draft', 'typing false'], 'nothing is taken away before the answer is there');
     const ids = heard.said.filter(([event, data]) => event === 'draft' && data.id).map(([, data]) => data.id);
     assert.deepEqual([...new Set(ids)], [line.id], 'one line from its first word on');
     const sent = heard.said.filter(([event]) => event === 'draft').map(([, data]) => data.text ?? '').join('').length;
@@ -1931,7 +1931,7 @@ describe('while it writes', () => {
       const late = await listen(session);
       await settled();
       await late.stop();
-      assert.deepEqual(late.said.find(([event]) => event === 'typing')?.[1], { agent: true });
+      assert.deepEqual(late.said.find(([event]) => event === 'typing')?.[1], { agent: true, doing: { step: 'read' } });
       assert.equal(drawn(late.said)[0], 'It costs', 'from its beginning, though that was said before');
     } finally {
       pieces = [];

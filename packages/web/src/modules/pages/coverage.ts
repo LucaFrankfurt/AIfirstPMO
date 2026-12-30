@@ -15,6 +15,11 @@ export interface Coverage {
   answers: number;
   sources: Record<string, number>;
   unanswered: { conversation_id: string; at: number; question: string }[];
+  // An app newer than its server gets neither of these.
+  can_draft?: boolean;
+  outcomes?: {
+    conversations: number; solved: number; handed: number; given_up: number; no_signal: number; unrecorded: number;
+  };
 }
 
 export function useKnowledgeCoverage(workspaceId: string): Coverage | null {

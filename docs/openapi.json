@@ -2828,6 +2828,14 @@
             "description": "Who asked for a person: `model` — it was unsure, and keeps answering what its pages cover until a person writes; `visitor` — they asked, or were upset, and it keeps answering all the same; `member` — a person answered, and the model is quiet until somebody of the team gives the conversation back to it, or the visitor writes on after it was resolved. Read defensively: null on a conversation handed over before the column, which stays as quiet as it was.",
             "readOnly": true
           },
+          "handover_note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the visitor wants and what was tried, in the model's words, for whoever picks it up.",
+            "readOnly": true
+          },
           "id": {
             "type": "string",
             "readOnly": true
@@ -2852,8 +2860,44 @@
             ],
             "readOnly": true
           },
+          "notes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "by": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "number"
+                },
+                "body": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "What the team says to itself about it, oldest first. The visitor's side has no way to these.",
+            "readOnly": true
+          },
           "project_id": {
             "type": "string",
+            "readOnly": true
+          },
+          "resolved_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "member",
+              "visitor",
+              "silence",
+              null
+            ],
+            "description": "Who closed it; null while it is open, and on one closed before the column.",
             "readOnly": true
           },
           "seq": {
@@ -2931,6 +2975,53 @@
         "type": "object",
         "description": "A row of `conversation-messages` (table `conversation_messages`).",
         "properties": {
+          "action": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "saves": {
+                "type": "boolean"
+              },
+              "values": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "outcome": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "failed",
+                  "done",
+                  null
+                ]
+              }
+            },
+            "description": "What a model's line offers to do in the host's app.",
+            "readOnly": true
+          },
           "author": {
             "type": "string",
             "enum": [
@@ -2950,6 +3041,14 @@
           },
           "body": {
             "type": "string"
+          },
+          "confirmed_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The member who gave the model the fact this answer rests on.",
+            "readOnly": true
           },
           "conversation_id": {
             "type": "string"
@@ -3027,6 +3126,29 @@
             "description": "The addresses a model's line may link to, checked by the server against the pages it was given; a link to anything else is drawn as its words. Empty on every line but the model's, and on its lines written before the check.",
             "readOnly": true
           },
+          "page": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The screen of the site a visitor's line was written on, as the page called it.",
+            "readOnly": true
+          },
+          "rating": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "helped",
+              "wrong",
+              "incomplete",
+              "beside",
+              "again",
+              null
+            ],
+            "readOnly": true
+          },
           "seq": {
             "type": "number",
             "description": "Server-assigned, workspace-monotonic sync cursor.",
@@ -3049,6 +3171,17 @@
               "type": "string"
             },
             "description": "The knowledge pages a model's answer rests on, by title — as they were called when it answered.",
+            "readOnly": true
+          },
+          "suggestions": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "What the visitor can tap under a model's line: questions to go on with, or the answers to one it asked back.",
             "readOnly": true
           },
           "updated_at": {
@@ -5435,8 +5568,8 @@
             ],
             "enum": [
               "other",
-              "on_hold",
               "done",
+              "on_hold",
               "out_of_scope",
               null
             ],
@@ -8249,6 +8382,42 @@
             },
             "description": "Who is told about a new message. Empty means the workspace's owners and admins."
           },
+          "app_actions": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "The name the host page has registered it under."
+                },
+                "label": {
+                  "type": "string"
+                },
+                "saves": {
+                  "type": "boolean"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "description": "What the host's app can do when the visitor agrees. Optional, as above."
+          },
           "app_screens": {
             "type": [
               "array",
@@ -8434,6 +8603,16 @@
               }
             },
             "description": "What the host's app calls a name the knowledge writes, per language the visitor may write in: `{ de: { 'Add Staff': 'Mitarbeiter hinzufügen' } }`. Optional because a widget synced before the column existed has none."
+          },
+          "test_questions": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Questions with what their answer has to be, one string each: \"How much is the Team plan? = 49\" (`testOf`). Optional: older synced rows have none."
           },
           "updated_at": {
             "type": "number",
@@ -12288,10 +12467,115 @@
         }
       }
     },
+    "/api/conversations/{id}/article": {
+      "post": {
+        "operationId": "postConversationsArticle",
+        "summary": "POST /api/conversations/:id/article",
+        "description": "Defined in `packages/server/src/modules/support/routes/support.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/conversations/{id}/fact": {
+      "post": {
+        "operationId": "postConversationsFact",
+        "summary": "POST /api/conversations/:id/fact",
+        "description": "Defined in `packages/server/src/modules/support/routes/support.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/conversations/{id}/give-back": {
       "post": {
         "operationId": "postConversationsGiveBack",
         "summary": "POST /api/conversations/:id/give-back",
+        "description": "Defined in `packages/server/src/modules/support/routes/support.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/conversations/{id}/notes": {
+      "post": {
+        "operationId": "postConversationsNotes",
+        "summary": "POST /api/conversations/:id/notes",
         "description": "Defined in `packages/server/src/modules/support/routes/support.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
         "tags": [
           "hand-written"
@@ -25136,6 +25420,41 @@
           },
           "404": {
             "description": "No such row — or one this caller may not see, which answers the same on purpose.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/widgets/{id}/check": {
+      "post": {
+        "operationId": "postWidgetsCheck",
+        "summary": "POST /api/widgets/:id/check",
+        "description": "Defined in `packages/server/src/modules/support/routes/support.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
             "content": {
               "application/json": {
                 "schema": {
@@ -39098,6 +39417,41 @@
         }
       }
     },
+    "/w/{widget}/action": {
+      "post": {
+        "operationId": "postWAction",
+        "summary": "POST /w/:widget/action",
+        "description": "Defined in `packages/server/src/adapters/widget/routes/widget.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "widget",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/w/{widget}/config": {
       "get": {
         "operationId": "getWConfig",
@@ -39464,6 +39818,41 @@
       "post": {
         "operationId": "postWMessages",
         "summary": "POST /w/:widget/messages",
+        "description": "Defined in `packages/server/src/adapters/widget/routes/widget.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "widget",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/w/{widget}/rate": {
+      "post": {
+        "operationId": "postWRate",
+        "summary": "POST /w/:widget/rate",
         "description": "Defined in `packages/server/src/adapters/widget/routes/widget.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
         "tags": [
           "hand-written"

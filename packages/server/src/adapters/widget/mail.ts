@@ -30,7 +30,7 @@ import { defaultLocale, translate } from '../../kernel/i18n/i18n.ts';
 import { displayName, onCommitted } from '../../kernel/write-path/repo.ts';
 import { onMailArrival } from '../../modules/mail/poll.ts';
 import type { FetchedMessage } from '../../modules/mail/store.ts';
-import { liveWidget, postVisitorMessage } from '../../modules/support/support.ts';
+import { liveWidget, parseFiles, postVisitorMessage, setCanDo } from '../../modules/support/support.ts';
 import { onAnswered, respondTo } from '../../modules/support/assistant.ts';
 import { visitorLanguage } from '../../modules/support/language.ts';
 import { queueMail } from '../mail/mail.ts';
@@ -63,19 +63,21 @@ function queueReply(entity: string, row: Row, before: Row | undefined): void {
    * on — and which, written after the hand-over (see `answerFirst`), is a bot
    * line in a conversation already handed over: refused here as well. An
    * email about it would be the one pending email, holding the place of the
-   * person's actual reply.
+   * person's actual reply. One made of a member's fact is that reply, also where
+   * a later question still waits.
    */
-  if (row.author === 'bot' && conversation.handover_at) return;
+  if (row.author === 'bot' && conversation.handover_at && !row.confirmed_by) return;
   /*
    * And only to an address somebody vouched for. On an anonymous widget the
    * address is whatever was typed into the form, and with the model answering
    * no person stands between a stranger and the outbox: open a session as
    * `anyone@example.org`, ask one question, and an email goes to them, its
    * words steered by the question. Measured. A member's answer still goes to
-   * a typed address — a person chose to write it — and a signed visitor's
-   * address is their own site's word.
+   * a typed address — a person chose to write it — and so does one the model
+   * made of a fact a member gave it. A signed visitor's address is their own
+   * site's word.
    */
-  if (row.author === 'bot' && !Number(conversation.verified)) return;
+  if (row.author === 'bot' && !row.confirmed_by && !Number(conversation.verified)) return;
   if (conversation.pending_mail && get(
     `SELECT 1 FROM email_queue WHERE id = ? AND sent_at IS NULL`, conversation.pending_mail,
   )) return;
@@ -94,6 +96,9 @@ function queueReply(entity: string, row: Row, before: Row | undefined): void {
   const locale = visitorLanguage(said) ?? defaultLocale();
   const name = String(widget?.name ?? 'Kolibri');
   const replyTo = widget?.reply_to ? String(widget.reply_to) : undefined;
+  // Pictures stay behind the visitor's own session, so the email names them:
+  // an answer that points at one would else be read without knowing there is any.
+  const pictures = parseFiles(row.files).map((file) => file.name).join(', ');
   const id = queueMail({
     to: String(conversation.visitor_email),
     workspaceId: String(conversation.workspace_id),
@@ -110,6 +115,7 @@ function queueReply(entity: string, row: Row, before: Row | undefined): void {
       // link keeps its address, and a chart is its numbers.
       markdownAsText(String(row.body ?? ''), locale),
       '',
+      ...(pictures ? [translate(locale, 'mail.supportPictures', { names: pictures }), ''] : []),
       translate(locale, replyTo ? 'mail.supportAnswer' : 'mail.supportOpen'),
     ].join('\n'),
   });
@@ -173,7 +179,10 @@ export function takeReply(workspaceId: string, message: Pick<FetchedMessage, 'su
   if (!liveWidget(String(conversation.widget_id))) return false;
   const text = replyText(String(message.body ?? ''));
   if (!text) return false;
-  respondTo(conversation, postVisitorMessage(conversation, text, [], { byMail: true }));
+  const line = postVisitorMessage(conversation, text, [], { byMail: true });
+  // There is no button in an email.
+  setCanDo(String(conversation.id), []);
+  respondTo(conversation, line);
   return true;
 }
 

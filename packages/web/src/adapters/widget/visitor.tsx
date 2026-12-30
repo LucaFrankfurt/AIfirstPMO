@@ -20,17 +20,17 @@
  * of its own and of others, and this frame is what they cannot read.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { SUPPORT_TYPING_MS, modelMayAnswer, type ConversationFile, type WidgetIdentity } from '@kolibri/shared';
+import { SUPPORT_MESSAGE_MAX, SUPPORT_TYPING_MS, modelMayAnswer, type AnswerRating, type ConversationFile, type WidgetIdentity } from '@kolibri/shared';
 import { Composer, SEND_ON_ENTER, Thread, type ThreadLine } from '../../kernel/design-system/conversation';
 import { Icon } from '../../kernel/design-system/ui/icon';
 import { RichText } from '../../kernel/design-system/rich-text';
 import { Face, SiteMark } from './faces';
 import { ChatRows, Home, type Summary, type Team } from './home';
-import { More, Offer, Peek, Reach, Sources, TalkBar, Tool, type MenuRow } from './talk';
+import { ActionCard, More, Offer, PageMark, Peek, Reach, Sources, Suggestions, TalkBar, Tool, type MenuRow } from './talk';
 import { siteColours } from './site';
 import { hear, merge, type Line } from './lines';
 import { soFar } from './so-far';
-import { widgetLocale, widgetWords } from './words';
+import { widgetLocale, widgetWords, type Doing } from './words';
 import { Written } from './written';
 
 interface Config {
@@ -64,6 +64,14 @@ type Stage = 'loading' | 'unavailable' | 'signin' | 'ready' | 'ended';
 /** Where in the window they are: the start page, the conversation, or the list of all their chats. */
 type View = 'home' | 'talk' | 'chats';
 
+/** Something under the newest line gets taller: whoever read at the end of the thread still does. */
+function keepingDown(change: () => void): void {
+  const thread = document.querySelector('.thread');
+  const below = !!thread && thread.scrollHeight - thread.scrollTop - thread.clientHeight < 48;
+  change();
+  if (below) requestAnimationFrame(() => requestAnimationFrame(() => thread.scrollTo({ top: thread.scrollHeight })));
+}
+
 const widgetId = decodeURIComponent(window.location.pathname.split('/')[2] ?? '');
 const base = `/w/${encodeURIComponent(widgetId)}`;
 const STORE = `kolibri.chat.${widgetId}`;
@@ -76,6 +84,9 @@ const words = widgetWords(locale);
 const tell = (message: Record<string, unknown>) => {
   if (framed) window.parent.postMessage({ ...message, widget: widgetId }, '*');
 };
+
+/** What the site's page said came of an action. */
+interface ActionResult { id: string; ok: boolean; message?: string }
 
 /** Our session is over: expired, rotated away, or the conversation is gone. */
 class Ended extends Error {}
@@ -162,6 +173,9 @@ const ANSWER_MS = 120_000;
  */
 const NOBODY_MS = 2500;
 
+/** How long an answer stands before it is asked whether something is still open. Chosen: long enough to read it and try. */
+const QUIET_MS = 4 * 60_000;
+
 /** Somebody who asked for less motion gets the answer when it is there, and still dots until then. */
 const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -188,6 +202,24 @@ export function VisitorChat() {
   const [lines, setLines] = useState<Line[]>([]);
   const [agentRead, setAgentRead] = useState<number | null>(null);
   const [agentTyping, setAgentTyping] = useState(false);
+  /** What the model is at meanwhile, in a few words. */
+  const [doing, setDoing] = useState('');
+  /** What is written and not sent: here, so that the site can put a question in the field. */
+  const [typed, setTyped] = useState('');
+  /** The answer nothing has followed for a while: asked under it, once, whether something is open. */
+  const [quiet, setQuiet] = useState('');
+  /** The screen of the site they are on, as the site calls it, and what is often asked there. */
+  const [page, setPage] = useState<{ name: string; questions: string[] } | null>(null);
+  /** The one they took off the field. */
+  const [leftOut, setLeftOut] = useState('');
+  /** What the site has said it can do. An action it has not is not offered. */
+  const [canDo, setCanDo] = useState<string[]>([]);
+  /** How an action pressed here is going, by the line that offers it. */
+  const [acts, setActs] = useState<Record<string, { busy?: boolean; done?: boolean; failed?: string }>>({});
+  /** A question that came with being opened, until there is a chat to put it in. */
+  const [handed, setHanded] = useState<{ text: string; send: boolean } | null>(null);
+  /** The answer "not quite" was pressed under: what was not right about it is asked there. */
+  const [doubted, setDoubted] = useState('');
   /** When the model was asked something it has not answered: the dots are up from the moment of sending. */
   const [awaiting, setAwaiting] = useState(0);
   /** What the model has written of its answer so far, under the id the answer will have. */
@@ -285,6 +317,7 @@ export function VisitorChat() {
     if (config.identity === 'anonymous') {
       forget();
       setLines([]);
+      setAttached([]);
       setResolved(false);
       setHandedOver(null);
       setHandedBy(null);
@@ -314,7 +347,14 @@ export function VisitorChat() {
     // The host says whether the panel is showing; an answer that arrives while
     // it is not counts as unread there.
     const heard = (event: MessageEvent) => {
-      if (event.source !== window.parent || event.data?.type !== 'kolibri-chat:visibility') return;
+      if (event.source !== window.parent) return;
+      if (event.data?.type === 'kolibri-chat:ask' && typeof event.data.text === 'string') {
+        setHanded({ text: event.data.text.slice(0, SUPPORT_MESSAGE_MAX), send: !!event.data.send });
+      }
+      if (event.data?.type === 'kolibri-chat:action-done') actionCame.current(event.data as ActionResult);
+      if (event.data?.type !== 'kolibri-chat:visibility') return;
+      setPage(typeof event.data.page?.name === 'string' && event.data.page.name ? event.data.page : null);
+      setCanDo(Array.isArray(event.data.actions) ? event.data.actions : []);
       setOpen(!!event.data.open);
       setPeeking(!!event.data.peek);
       if (typeof event.data.dark === 'boolean') setDark(event.data.dark);
@@ -344,6 +384,23 @@ export function VisitorChat() {
     return () => { for (const name of Object.keys(colours)) root.style.removeProperty(name); };
   }, [config?.color, dark]);
 
+  // A question the site opened the chat with. Put in the field, unless they had
+  // written and sent it on the site itself — in place of the last one the site
+  // put there, and never of what they are writing.
+  const suggested = useRef('');
+  useEffect(() => {
+    if (!handed || stage !== 'ready' || !settled) return;
+    setHanded(null);
+    if (handed.send) void send(handed.text, []);
+    else {
+      const last = suggested.current;
+      suggested.current = handed.text;
+      setTyped((now) => (!now.trim() || now === last ? handed.text : now.includes(handed.text) ? now : `${now}\n${handed.text}`));
+      // The list of chats has no field for it to stand in.
+      setView((now) => (now === 'chats' ? 'home' : now));
+    }
+  }, [handed, stage, settled]);
+
   // Who is here may have changed since the panel was last open.
   const wasOpen = useRef(false);
   useEffect(() => {
@@ -372,6 +429,7 @@ export function VisitorChat() {
     setAgentTyping(false);
     setAwaiting(0);
     setDraft(null);
+    setDoing('');
   };
 
   // The thread, then the stream of what is said next.
@@ -381,12 +439,18 @@ export function VisitorChat() {
     let alive = true;
     let typingTimer = 0;
     let writing = { id: '', text: '' };
+    /** Heard before: said again because something about it changed — how it was rated — and nothing new to read. */
+    const known = new Set<string>();
     call<{ messages: Line[]; conversation: Thereof; assistant?: { answers: boolean; sees: string[] } }>('/messages', session)
       .then((history) => {
         if (!alive) return;
         // Kept: a line of theirs still on its way. The first one opens the
         // session this is the first reading of.
         setLines((now) => history.messages.reduce(hear, now.filter((line) => line.pending || line.failed)));
+        for (const line of history.messages) known.add(line.id);
+        // Answered before the thread was read for the first time: the stream has
+        // nothing left to say of it, and the dots stood under it for four seconds.
+        if (history.messages.length && history.messages.at(-1)?.author !== 'visitor') settle();
         setAssistant(history.assistant ?? { answers: false, sees: [] });
         thereof(history.conversation);
         readUpTo.current = history.conversation.visitor_read_at ?? 0;
@@ -406,7 +470,8 @@ export function VisitorChat() {
         source.addEventListener('message', (event) => {
           const line = JSON.parse((event as MessageEvent).data) as Line;
           setLines((now) => hear(now, line));
-          if (line.author === 'visitor') return;
+          if (line.author === 'visitor' || known.has(line.id)) return;
+          known.add(line.id);
           if (line.author === 'agent') dropped.current = writing.id;
           else if (!calm && watching.current && document.visibilityState === 'visible') setAppearing(line.id);
           writing = { id: '', text: '' };
@@ -432,8 +497,10 @@ export function VisitorChat() {
         // The team answered in another of their chats: the list is asked again, and the dot shows.
         source.addEventListener('elsewhere', () => listChats());
         source.addEventListener('typing', (event) => {
-          const typing = !!JSON.parse((event as MessageEvent).data).agent;
+          const said = JSON.parse((event as MessageEvent).data) as { agent: boolean; doing?: Doing | null };
+          const typing = !!said.agent;
           setAgentTyping(typing);
+          setDoing(words.doing(said.doing));
           if (typing) typedAt.current = Date.now();
           else setAwaiting(0);
           window.clearTimeout(typingTimer);
@@ -464,6 +531,24 @@ export function VisitorChat() {
       source?.close();
     };
   }, [stage, session, attempt]);
+
+  // Asked once, a few minutes after an answer nobody said anything to. The chat
+  // is closed days later without a word (`closeQuiet` on the server).
+  const newest = lines[lines.length - 1];
+  useEffect(() => {
+    if (newest?.author !== 'bot') return undefined;
+    const timer = window.setTimeout(() => {
+      keepingDown(() => setQuiet(newest.id));
+    }, QUIET_MS);
+    return () => window.clearTimeout(timer);
+  }, [newest?.id]);
+
+  // From the start page a finished chat is followed by a new one, and a picture
+  // is signed for the chat it was added in: the server would leave it out of the
+  // line without a word. Taken off where they can see it.
+  useEffect(() => {
+    if (view === 'home' && resolved) setAttached([]);
+  }, [view, resolved]);
 
   // Not for ever, whatever became of the question.
   useEffect(() => {
@@ -618,7 +703,8 @@ export function VisitorChat() {
   };
 
   const send = async (body: string, files = attached, replacing?: string, again = false): Promise<void> => {
-    setAttached([]);
+    // A tapped question goes without the picture that waits: it stays where it is, as typed words do.
+    if (files === attached) setAttached([]);
     setNotice('');
     const temp = replacing ?? `local-${Date.now()}`;
     const draw = () => setLines((now) => merge(now, {
@@ -649,7 +735,7 @@ export function VisitorChat() {
     try {
       // `keepalive`: sent, and on to the site's next page before it has arrived.
       // A page takes its requests with it when it goes; this one is finished.
-      const { message } = await call<{ message: Line }>('/messages', under, { method: 'POST', body: JSON.stringify({ body, files }), keepalive: true });
+      const { message } = await call<{ message: Line }>('/messages', under, { method: 'POST', body: JSON.stringify({ body, files, page: at, actions: canDo }), keepalive: true });
       setLines((now) => merge(now.filter((line) => line.id !== temp), message));
       window.setTimeout(() => { if (heardAt.current < sentAt) setStalled(true); }, STREAM_GRACE_MS);
       window.setTimeout(() => { if (heardAt.current >= sentAt && typedAt.current < sentAt) setAwaiting(0); }, NOBODY_MS);
@@ -661,6 +747,7 @@ export function VisitorChat() {
         // signed for the conversation that is gone.
         if (config?.identity === 'anonymous' && !again) {
           forget();
+          setAttached([]);
           setLines((now) => now.filter((line) => line.id === temp));
           return send(body, [], temp, true);
         }
@@ -715,6 +802,39 @@ export function VisitorChat() {
       if (error instanceof Ended) ended();
       else setResolved(false);
     });
+  };
+
+  /** What they made of an answer. Kept on the line; that it did not arrive is nothing to trouble them with. */
+  const rate = (line: Line, rating: AnswerRating) => {
+    setLines((now) => now.map((one) => (one.id === line.id ? { ...one, rating } : one)));
+    void call('/rate', session, { method: 'POST', body: JSON.stringify({ message: line.id, rating }) }).catch(() => undefined);
+  };
+  /** What was not right is said in the chat as well, in their name: that is what the assistant answers next. */
+  const doubt = (line: Line, rating: 'wrong' | 'incomplete' | 'beside', clicks: number) => {
+    // The second half of a double click on "not quite", which stood here a moment
+    // ago. Told by the click and not by a clock, which swallowed quick single ones.
+    if (clicks > 1) return;
+    setDoubted('');
+    rate(line, rating);
+    tap({ wrong: words.saidWrong, incomplete: words.saidIncomplete, beside: words.saidBeside }[rating]);
+  };
+  /** What was pressed is gone with the press: the keyboard goes on in the field. Not on a phone, where that opens one. */
+  const toField = () => { if (SEND_ON_ENTER) document.querySelector<HTMLTextAreaElement>('textarea')?.focus(); };
+  const tap = (said: string) => { void send(said, []); toField(); };
+
+  /** The site is asked to do what a line offers; how it went comes back by the same way. */
+  const run = (line: Line) => {
+    if (!line.action || acts[line.id]?.busy) return;
+    // A form is not waited for: its promise may last as long as it is open, or for ever.
+    setActs((now) => ({ ...now, [line.id]: { busy: line.action!.saves } }));
+    tell({ type: 'kolibri-chat:action', id: line.id, name: line.action.name, opens: !line.action.saves, values: Object.fromEntries(line.action.values.map((one) => [one.key, one.value])) });
+  };
+  const actionCame = useRef<(result: ActionResult) => void>(() => undefined);
+  actionCame.current = ({ id, ok, message }) => {
+    const outcome = ok ? 'done' : 'failed';
+    keepingDown(() => setActs((now) => ({ ...now, [id]: ok ? { done: true } : { failed: message ?? '' } })));
+    setLines((now) => now.map((line) => (line.id === id && line.action ? { ...line, action: { ...line.action, outcome } } : line)));
+    void call('/action', session, { method: 'POST', body: JSON.stringify({ message: id, outcome }) }).catch(() => undefined);
   };
 
   /**
@@ -778,11 +898,16 @@ export function VisitorChat() {
   };
 
   const site = config?.name ?? '';
+  /** Where they are, unless they took it off. */
+  const at = page && page.name !== leftOut ? page.name : '';
+  const mark = at ? <PageMark page={at} words={words} onDrop={() => { setLeftOut(at); toField(); }} /> : undefined;
   /** An answer drawn, or as much of one as has been written. */
-  const rich = (line: Line, source: string) => (
+  const rich = (line: Line, source: string, whole = false) => (
     <RichText
       source={source}
       tableLabel={words.chartTable}
+      copyLabel={whole ? words.copy : undefined}
+      copiedLabel={words.copied}
       locale={locale}
       teamLinks={line.author === 'agent'}
       linkAllow={line.author === 'bot' ? line.links ?? [] : undefined}
@@ -796,6 +921,10 @@ export function VisitorChat() {
     const arrives = !!person && !lines.slice(0, index).some((before) => before.author === 'agent' && before.agent === line.agent);
     // The assistant's newest answer, nobody asked for yet: did it help, or is it a person's question.
     const offers = line.author === 'bot' && line === last && !unfinished && !handedOver && !resolved;
+    // To tap, under the newest line only: what was offered under an older one was passed over.
+    const suggestions = line.author === 'bot' && line === last && !unfinished && !resolved ? line.suggestions ?? [] : [];
+    const action = !unfinished && line.action && (canDo.includes(line.action.name) || (line.action.saves && line.action.outcome === 'done')) ? line.action : null;
+    const asksBack = suggestions.length > 0 && /\?\s*$/.test(line.body);
     const sources = unfinished ? [] : line.source_links ?? (line.sources ?? []).map((title) => ({ title, url: null }));
     return [
       ...(arrives ? [{ id: `${line.id}-joined`, note: true, mine: false, at: line.created_at, body: words.joined.replace('{name}', person) }] : []),
@@ -804,7 +933,7 @@ export function VisitorChat() {
         mine: line.author === 'visitor',
         open: line.author === 'bot',
         author: line.author === 'bot' ? words.assistant : person ?? undefined,
-        avatar: person ? <Face name={person} /> : <SiteMark name={site} />,
+        avatar: person ? <Face name={person} /> : <SiteMark />,
         // The team's and the assistant's lines may hold a table or a chart, and
         // the team's a link; the visitor's own stay exactly the text they typed.
         body: line.author === 'visitor' || !line.body
@@ -816,17 +945,31 @@ export function VisitorChat() {
                 {(shown) => rich(line, line === growing ? shown.replace(/\[([^\]\n]*)\]\([^)\n]*\)/g, '$1') : shown)}
               </Written>
             )
-            : rich(line, line.body),
+            : rich(line, line.body, true),
         growing: unfinished,
         at: line.created_at,
         pending: line.pending,
-        below: sources.length || offers ? (
+        below: sources.length || offers || suggestions.length || action || line.confirmed_by ? (
           <>
-            {sources.length > 0 && <Sources sources={sources} label={words.sources} />}
-            {offers && (
+            {line.confirmed_by && <p className="m-0 mt-1.5 flex items-center gap-1 text-label text-muted"><Icon name="check" size={13} />{words.confirmedBy.replace('{name}', line.confirmed_by)}</p>}
+            {action && <ActionCard action={action} state={acts[line.id]} words={words} onRun={() => run(line)} />}
+            {sources.length > 0 && <Sources sources={sources} words={words} />}
+            {suggestions.length > 0 && doubted !== line.id && <Suggestions options={suggestions} label={words.goOn} onPick={tap} />}
+            {offers && quiet === line.id && doubted !== line.id && <p className="m-0 mt-3.5 text-body" role="status">{words.anythingOpen}</p>}
+            {offers && doubted !== line.id && (
               <div className="mt-2.5 flex flex-wrap gap-2">
-                <Offer onClick={resolve}>{words.helped}</Offer>
-                <Offer onClick={askPerson}>{words.person}</Offer>
+                {!asksBack && <Offer onClick={() => { rate(line, 'helped'); resolve(); toField(); }}>{words.helped}</Offer>}
+                {!asksBack && <Offer onClick={() => keepingDown(() => setDoubted(line.id))}>{words.notQuite}</Offer>}
+                <Offer onClick={() => { askPerson(); toField(); }}>{words.person}</Offer>
+              </div>
+            )}
+            {offers && doubted === line.id && (
+              <div role="group" aria-label={words.whatWasIt} className="mt-2.5 flex flex-wrap items-center gap-2">
+                <span className="w-full text-label text-muted">{words.whatWasIt}</span>
+                {(['wrong', 'incomplete', 'beside'] as const).map((rating) => (
+                  <Offer key={rating} autoFocus={rating === 'wrong'} onClick={(event) => doubt(line, rating, event.detail)}>{words[rating]}</Offer>
+                ))}
+                <Offer onClick={() => { setDoubted(''); askPerson(); toField(); }}>{words.person}</Offer>
               </div>
             )}
           </>
@@ -836,7 +979,8 @@ export function VisitorChat() {
             {words.sendFailed} {words.retry}
           </button>
         ) : undefined,
-        files: line.files.map((file) => ({
+        // Under an answer, so once it is all there: like its sources.
+        files: unfinished ? [] : line.files.map((file) => ({
           key: file.hash, name: file.name, type: file.type, src: images[file.hash] || null, width: file.width, height: file.height,
         })),
       },
@@ -880,7 +1024,7 @@ export function VisitorChat() {
     <>
     {peeking && answered && (
       <Peek
-        line={answered} site={site} words={words}
+        line={answered} words={words}
         onRead={() => { setView('talk'); tell({ type: 'kolibri-chat:open' }); }}
         onDismiss={() => { dismissed.current = answered.id; tell({ type: 'kolibri-chat:dismiss' }); }}
       />
@@ -904,7 +1048,7 @@ export function VisitorChat() {
           greeting={config.greeting}
           hours={config.hours ?? null}
           team={team}
-          questions={config.questions ?? []}
+          questions={page?.questions.length ? page.questions : config.questions ?? []}
           chats={earlier}
           notice={notice1}
           words={words}
@@ -920,6 +1064,9 @@ export function VisitorChat() {
                 inside="card"
                 className="border-t-0 bg-transparent px-4 pt-0 pb-0"
                 placeholder={words.askHere}
+                status={mark}
+                value={typed}
+                onValueChange={setTyped}
                 autoFocus={SEND_ON_ENTER}
                 onSend={(body) => send(body)}
                 onAttach={(file) => void attach(file)}
@@ -940,7 +1087,7 @@ export function VisitorChat() {
             </div>
           </header>
           <div className="mx-auto min-h-0 w-full max-w-[720px] flex-1 overflow-y-auto px-5 py-2">
-            <ChatRows chats={earlier} site={site} words={words} onOpen={openChat} />
+            <ChatRows chats={earlier} words={words} onOpen={openChat} />
           </div>
         </>
       )}
@@ -959,7 +1106,8 @@ export function VisitorChat() {
             quiet
             lines={threadLines}
             typing={isTyping && (modelAnswers ? words.assistant : person ?? words.team)}
-            typingFace={person && !modelAnswers ? <Face name={person} /> : <SiteMark name={site} />}
+            typingFace={person && !modelAnswers ? <Face name={person} /> : <SiteMark />}
+            typingSays={modelAnswers ? doing : undefined}
             typingOpen={modelAnswers}
             seenAt={agentRead}
             after={(waiting || resolved) && (
@@ -988,6 +1136,9 @@ export function VisitorChat() {
             inside="row"
             className="mx-auto w-full max-w-[720px] border-t-0 px-3.5 pt-1"
             autoFocus={SEND_ON_ENTER}
+            status={mark}
+            value={typed}
+            onValueChange={setTyped}
             onSend={(body) => send(body)}
             onAttach={(file) => void attach(file)}
             onTyping={typing}

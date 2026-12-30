@@ -2,8 +2,8 @@
  * The parts of a conversation that are not its lines: who you are talking to,
  * what an answer rests on, and what happens when nobody is there.
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { excerpt } from '@kolibri/shared';
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { excerpt, type ProposedAction } from '@kolibri/shared';
 import { Icon, type IconName } from '../../kernel/design-system/ui/icon';
 import { Input } from '../../kernel/design-system/ui/input';
 import { cn } from '../../kernel/design-system/cn';
@@ -110,7 +110,7 @@ export function TalkBar({ site, person, assistant, team, hours, words, onBack, c
     <header className="flex-none border-b border-line">
       <div className="mx-auto flex min-h-[60px] w-full max-w-[720px] items-center gap-2.5 py-2 pe-3 ps-1.5">
         <span className="-me-1.5"><Tool icon="chevronLeft" label={words.home} onClick={onBack} /></span>
-        {person ? <Face name={person} size={34} /> : <SiteMark name={site} size={34} />}
+        {person ? <Face name={person} size={34} /> : <SiteMark size={34} />}
         <div className="min-w-0 flex-1 leading-[1.3]">
           <h1 className="m-0 truncate text-title font-semibold">{title}</h1>
           <p className="m-0 truncate text-label text-muted">{under}</p>
@@ -122,14 +122,21 @@ export function TalkBar({ site, person, assistant, team, hours, words, onBack, c
 }
 
 /**
- * What a model's answer rests on: each page by the title it had then, opened
- * where it has a public address — a help centre's article the visitor can
- * read. A page with none is its title.
+ * What a model's answer rests on: how many pages, on one line, and which when
+ * it is pressed. A card for each stood as high under a short answer as the
+ * answer itself. Each page by the title it had then, opened where it has a
+ * public address — a help centre's article the visitor can read. A page with
+ * none is its title.
  */
-export function Sources({ sources, label }: { sources: { title: string; url: string | null }[]; label: string }) {
+export function Sources({ sources, words }: { sources: { title: string; url: string | null }[]; words: WidgetWords }) {
   const box = 'flex min-h-10 items-center gap-2.5 rounded-sm border border-line px-3 py-1.5 text-body text-fg';
   return (
-    <ul className="m-0 mt-2.5 flex w-full list-none flex-col gap-1.5 p-0" aria-label={label}>
+    <details className="group mt-1.5 w-full">
+      <summary className="-mx-1.5 inline-flex min-h-8 cursor-pointer list-none items-center gap-1 rounded-sm px-1.5 text-label text-muted hover:bg-hover hover:text-fg [&::-webkit-details-marker]:hidden [@media(pointer:coarse)]:min-h-11">
+        {words.pagesRead(sources.length)}
+        <Icon name="chevronRight" size={14} className="group-open:rotate-90" />
+      </summary>
+    <ul className="m-0 mt-1 flex w-full list-none flex-col gap-1.5 p-0" aria-label={words.sources}>
       {sources.map((source, at) => (
         <li key={`${source.title}-${at}`}>
           {source.url ? (
@@ -144,19 +151,106 @@ export function Sources({ sources, label }: { sources: { title: string; url: str
         </li>
       ))}
     </ul>
+    </details>
+  );
+}
+
+/** What can be said next, to tap: a question to go on with, or an answer to the one that was asked back. */
+export function Suggestions({ options, label, onPick }: { options: string[]; label: string; onPick: (said: string) => void }) {
+  return (
+    <div role="group" aria-label={label} className="mt-2.5 flex flex-wrap gap-2">
+      {options.map((option) => (
+        <button
+          key={option} type="button" onClick={() => onPick(option)}
+          className="inline-flex min-h-9 max-w-full items-center rounded-full bg-accent-soft px-3.5 py-1 text-start text-body text-accent [overflow-wrap:anywhere] hover:brightness-95 [@media(pointer:coarse)]:min-h-11"
+        >
+          {option}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Something the site can do, as the assistant offers it: what, with which
+ * values, and the button without which nothing happens. The site's own page
+ * does it, on the visitor's own login; one that changes something at once says
+ * so before it is pressed, the others open a form with the values in it — again
+ * as often as they like, since a form that was opened may have been closed.
+ */
+export function ActionCard({ action, state, words, onRun }: {
+  action: ProposedAction;
+  /** What came of a press in this window. */
+  state: { busy?: boolean; done?: boolean; failed?: string } | undefined;
+  words: WidgetWords;
+  onRun: () => void;
+}) {
+  const done = action.saves && action.outcome === 'done';
+  const said = useRef<HTMLParagraphElement>(null);
+  // The button is gone, and with it the place the keyboard was at. After a press
+  // on this card, and not whenever the chat is opened again.
+  const pressed = useRef(false);
+  useEffect(() => {
+    if (state?.done && pressed.current) said.current?.focus({ preventScroll: true });
+    if (state?.done) pressed.current = false;
+  }, [state?.done]);
+  return (
+    <div className="mt-2.5 rounded-sm border border-line-strong p-3.5">
+      <p className="m-0 text-body font-semibold">{action.label}</p>
+      {action.values.length > 0 && (
+        <dl className="m-0 mt-2 grid gap-1.5 text-body">
+          {action.values.map((one) => (
+            <div key={one.key}>
+              <dt className="text-label text-muted">{one.label}</dt>
+              <dd className="m-0 line-clamp-4 whitespace-pre-wrap">{one.value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {done ? (
+        <p ref={said} tabIndex={-1} className="m-0 mt-2.5 flex items-center gap-1.5 text-body text-accent" role="status"><Icon name="check" size={15} />{words.actionDone}</p>
+      ) : (
+        <>
+          {action.saves && <p className="m-0 mt-2 text-label text-muted">{words.actionSaves}</p>}
+          {state?.done && <p className="m-0 mt-2.5 flex items-center gap-1.5 text-body text-accent" role="status"><Icon name="check" size={15} />{words.actionOpened}</p>}
+          {(state?.failed !== undefined || (action.outcome === 'failed' && !state)) && (
+            <p className="m-0 mt-2 text-label text-danger" role="alert">{[words.actionFailed, state?.failed].filter(Boolean).join(' ')}</p>
+          )}
+          <button
+            type="button" aria-disabled={state?.busy} onClick={() => { pressed.current = true; onRun(); }}
+            className="mt-2.5 inline-flex min-h-9 items-center rounded-sm px-3.5 text-body font-semibold aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+            style={{ background: 'var(--thread-accent, var(--accent))', color: 'var(--thread-accent-fg, var(--accent-fg))' }}
+          >
+            {action.saves ? words.actionRun : words.actionOpen}
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** The screen of the site their next line will say it was written on, and a way to leave that out. */
+export function PageMark({ page, words, onDrop }: { page: string; words: WidgetWords; onDrop: () => void }) {
+  return (
+    <span className="mb-1.5 inline-flex max-w-full items-center gap-1 rounded-sm bg-accent-soft py-0.5 pe-0.5 ps-2.5 text-label text-accent">
+      <span className="truncate">{words.onPage(page)}</span>
+      <button type="button" aria-label={words.dropPage} title={words.dropPage} onClick={onDrop} className="inline-flex size-6 flex-none items-center justify-center rounded-sm hover:bg-hover [@media(pointer:coarse)]:size-9">
+        <Icon name="close" size={13} />
+      </button>
+    </span>
   );
 }
 
 /** An answer that arrived while the panel was shut: who, the first words, and a way to wave it off. */
-export function Peek({ line, site, words, onRead, onDismiss }: {
+export function Peek({ line, words, onRead, onDismiss }: {
   line: { author: string; agent: string | null; body: string; files: { name: string }[] };
-  site: string; words: WidgetWords; onRead: () => void; onDismiss: () => void;
+  words: WidgetWords; onRead: () => void; onDismiss: () => void;
 }) {
   const person = line.author === 'agent' ? line.agent ?? words.team : null;
   return (
     <div data-peek className="flex h-full items-center bg-raised text-fg" role="status">
       <button type="button" className="flex h-full min-w-0 flex-1 items-center gap-3 ps-3.5 text-start text-body leading-[1.35]" onClick={onRead}>
-        {person ? <Face name={person} size={36} /> : <SiteMark name={site} size={36} />}
+        {person ? <Face name={person} size={36} /> : <SiteMark size={36} />}
         <span className="min-w-0">
           <span className="block truncate font-semibold">{person ?? words.assistant}</span>
           <span className="line-clamp-2">{excerpt(line.body, 90) || line.files.map((file) => file.name).join(', ')}</span>
@@ -168,9 +262,9 @@ export function Peek({ line, site, words, onRead, onDismiss }: {
 }
 
 /** A quiet button under an answer. */
-export function Offer({ children, onClick }: { children: ReactNode; onClick: () => void }) {
+export function Offer({ children, onClick, autoFocus }: { children: ReactNode; onClick: (event: MouseEvent) => void; autoFocus?: boolean }) {
   return (
-    <button type="button" className="inline-flex min-h-9 items-center rounded-sm border border-line-strong bg-bg px-3 text-body font-medium hover:bg-hover [@media(pointer:coarse)]:min-h-11" onClick={onClick}>
+    <button type="button" autoFocus={autoFocus} className="inline-flex min-h-9 items-center rounded-sm border border-line-strong bg-bg px-3 text-body font-medium hover:bg-hover [@media(pointer:coarse)]:min-h-11" onClick={onClick}>
       {children}
     </button>
   );

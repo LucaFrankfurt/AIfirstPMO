@@ -7,11 +7,11 @@
  * chat makes. Only the things that are not rows go over the network directly:
  * making a task, and "typing".
  */
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  awaitsReply, isDoneGroup, matchesTerms, modelMayAnswer, parseTerms, unreadByTeam, visitorLabel, waitingSince, waitsForTeam,
-  type Conversation, type ConversationFile, type ConversationMessage, type Widget,
+  awaitsReply, handleFor, isDoneGroup, matchesTerms, modelMayAnswer, parseTerms, unreadByTeam, visitorLabel, waitingSince, waitsForTeam,
+  type Conversation, type ConversationFile, type ConversationMessage, type HandoverReason, type Widget,
 } from '@kolibri/shared';
 import { Header } from '../../../kernel/design-system/chrome';
 import { Composer, Thread, type ThreadLine } from '../../../kernel/design-system/conversation';
@@ -25,7 +25,7 @@ import { Avatar } from '../../../kernel/design-system/ui/avatar';
 import { Empty } from '../../../kernel/design-system/ui/empty';
 import { Icon } from '../../../kernel/design-system/ui/icon';
 import { MenuButton } from '../../../kernel/design-system/ui/menu-button';
-import { useAction, useToast } from '../../../kernel/design-system/ui/toast';
+import { failure, useAction, useToast } from '../../../kernel/design-system/ui/toast';
 import { Button } from '../../../kernel/design-system/ui/button';
 import { Chip } from '../../../kernel/design-system/ui/chip';
 import { Input, Select } from '../../../kernel/design-system/ui/field';
@@ -257,6 +257,14 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
   // The pages a suggested draft rests on, shown until it is sent or emptied:
   // the member sends it under their own name, so they can read the page first.
   const [drafted, setDrafted] = useState<{ title: string; id: string }[]>([]);
+  /**
+   * What is written goes to the team and not to the visitor — until the member
+   * says otherwise. It used to end with the note that was sent, once the server
+   * had it: somebody already typing the second one sent that to the visitor.
+   */
+  const [noting, setNoting] = useState(false);
+  const notingNow = useRef(false);
+  notingNow.current = noting;
   const modelOn = useModelConfigured();
   const aiSwitch = useFeature('ai');
   // Read defensively: rows synced before these columns existed have neither.
@@ -300,7 +308,7 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
     return () => { alive = false; window.clearInterval(timer); };
   }, [conversation.id]);
 
-  const lines: ThreadLine[] = messages.map((message) => {
+  const said: ThreadLine[] = messages.map((message) => {
     const bot = message.author === 'bot';
     const agent = message.author === 'agent' || (!message.author && !!message.author_id);
     const author = agent ? known.get(message.author_id ?? '') : undefined;
@@ -327,14 +335,19 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
       // Ours and the assistant's may hold a table or a chart; the visitor's
       // line stays exactly the text they typed.
       body: (agent || bot) && message.body
-        ? <RichText source={message.body} tableLabel={t('insights.tableView')} locale={locale} teamLinks={agent} linkAllow={bot ? links : undefined} />
+        ? <RichText source={message.body} tableLabel={t('insights.tableView')} copyLabel={t('action.copy')} copiedLabel={t('support.copied')} locale={locale} teamLinks={agent} linkAllow={bot ? links : undefined} />
         : message.body,
       at: message.created_at,
       // The pages an answer rests on, each a way to the page itself — by id,
       // so a page renamed since still opens.
-      below: sources.length ? (
+      below: sources.length || message.rating || message.page || message.action || message.confirmed_by ? (
         <span className="mt-0.5 px-1 text-caption text-muted">
-          {t('support.sources')}:{' '}
+          {message.confirmed_by && `${t('support.confirmedBy', { name: known.get(message.confirmed_by)?.name ?? t('common.someone') })}${message.rating || sources.length ? ' · ' : ''}`}
+          {message.page && t('support.onPage', { page: message.page })}
+          {message.action && `${t(message.action.outcome !== 'done' ? 'support.actionOffered' : message.action.saves ? 'support.actionDone' : 'support.actionOpened', { action: message.action.label })}${message.rating || sources.length ? ' · ' : ''}`}
+          {/* What the visitor made of the answer: the ones worth reading first. */}
+          {message.rating && <span className={message.rating === 'helped' ? 'text-ok' : 'text-warn'}>{t(`support.rated_${message.rating}`)}{sources.length > 0 && ' · '}</span>}
+          {sources.length > 0 && `${t('support.sources')}: `}
           {sources.map((title, at) => (
             <span key={`${title}-${at}`}>
               {at > 0 && ', '}
@@ -347,12 +360,47 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
     };
   });
 
+  // The team's own notes stand where they were written, told apart from every
+  // answer. They are on the conversation and not among its lines.
+  const notes = Array.isArray(conversation.notes) ? conversation.notes : [];
+  const lines = notes.length ? [...said, ...notes.map((note, at): ThreadLine => ({
+    id: `note-${at}`, mine: true, signed: true, aside: true, at: note.at, authorId: note.by,
+    author: `${known.get(note.by)?.name ?? t('common.someone')} · ${t('support.noteLabel')}`,
+    avatar: <Avatar user={known.get(note.by)} size={26} />,
+    body: note.body,
+  }))].sort((a, b) => a.at - b.at) : said;
+
+  /**
+   * Not through `action`, which does one thing at a time and drops the rest: a
+   * note sent while the last one, or the assistant's answer, was still on its
+   * way left the field and went nowhere, without a word.
+   */
+  const note = async (body: string) => {
+    try {
+      await api.post(`/api/conversations/${conversation.id}/notes`, { body });
+    } catch (error) {
+      // Not lost with the request: it is long gone from the field by now.
+      setDraft((now) => (now ? `${body}\n${now}` : body));
+      toast(failure(error, t));
+    }
+  };
+  /** What is in the field is the one fact that was missing; the assistant makes the answer of it. */
+  const giveFact = () => action.run(async () => {
+    await api.post(`/api/conversations/${conversation.id}/fact`, { fact: draft });
+    // It takes the model seconds, and what they have typed since is theirs.
+    setDraft((now) => (now === draft ? '' : now));
+    setDrafted([]);
+  });
+
   const suggest = () => action.run(async () => {
     const reply = await api.post<{ answer: string; handover: boolean; sources?: string[]; source_ids?: string[] }>(
       `/api/conversations/${conversation.id}/suggest`, {},
     );
+    // They are writing to the team by now, and this is for the visitor.
+    if (reply.answer && notingNow.current) return;
     if (reply.answer) {
-      setDraft(reply.answer);
+      // Under what they have typed since, and in place of what was there before.
+      setDraft((now) => (!now.trim() || now === draft ? reply.answer : `${now}\n\n${reply.answer}`));
       setDrafted((reply.sources ?? []).map((title, at) => ({ title, id: reply.source_ids?.[at] ?? '' })));
     } else toast(t('support.suggestNothing'));
   });
@@ -386,6 +434,9 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
 
   const resolved = conversation.status === 'resolved';
   const waitsForPerson = !resolved && (conversation.handover_by === 'model' || conversation.handover_by === 'visitor');
+  const [wants, tried] = (conversation.handover_note ?? '').split('\n');
+  const why = messages.reduce<HandoverReason | null>((last, message) => (message.author === 'bot' ? message.handover ?? last : last), null)
+    ?? (conversation.handover_by === 'visitor' ? 'asked' : null);
   const assignee = conversation.assignee_id ? members.get(conversation.assignee_id) : undefined;
   // The task the conversation became — unless it has been deleted since, which
   // leaves nothing to open and the conversation free to become one again.
@@ -469,6 +520,16 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
             </Button>
           </div>
         )}
+        {/* For whoever picks it up: what they want, what was tried, and why it is here. */}
+        {waitsForPerson && (conversation.handover_note || why) && (
+          <Handover
+            said={[
+              [t('support.wants'), wants],
+              [t('support.tried'), tried],
+              [t('support.why'), why && t(`support.why_${why}`)],
+            ].filter((one): one is [string, string] => !!one[1] && one[1] !== '—')}
+          />
+        )}
         {(assistantAnswering || waitsForPerson) && (
           <div className="flex basis-full flex-wrap items-center gap-1.5">
             {/* A person was asked for — by the model or the visitor — and the
@@ -502,7 +563,7 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
               {t(outcome === 'cancelled' ? 'support.taskDropped' : 'support.taskFinished', { task: task.identifier, name: visitorLabel(conversation) })}
             </span>
             {canWrite && !draft.trim() && (
-              <Button size="sm" onClick={() => write(t(outcome === 'cancelled' ? 'support.tellDropped' : 'support.tellFinished'))}>
+              <Button size="sm" onClick={() => { setNoting(false); write(t(outcome === 'cancelled' ? 'support.tellDropped' : 'support.tellFinished')); }}>
                 <Icon name="reply" size={13} /> {t('support.tell')}
               </Button>
             )}
@@ -514,13 +575,35 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
           words={words}
           value={draft}
           onValueChange={write}
-          onSend={send}
-          onAttach={attach}
-          status={canSuggest ? (
+          className={noting ? '[&_textarea]:border-dashed [&_textarea]:border-warn' : undefined}
+          onSend={noting ? note : send}
+          onAttach={noting ? undefined : attach}
+          status={(
             <div className="mb-1.5 flex flex-wrap items-center gap-x-2">
-              <Button size="sm" variant="ghost" disabled={action.busy} onClick={suggest}>
-                <Icon name="sparkle" size={13} /> {t('support.suggest')}
+              <Button size="sm" variant={noting ? 'secondary' : 'ghost'} aria-pressed={noting} onClick={() => setNoting(!noting)}>
+                <Icon name="note" size={13} /> {t('support.note')}
               </Button>
+              {noting && (
+                <MenuButton
+                  size="sm" label={t('support.mention')} title={t('support.mention')} search={people.length > 8}
+                  items={people.filter((person) => person.id !== me).flatMap((person) => {
+                    const handle = handleFor(person, [...members.values()], { mention: true });
+                    return handle ? [{ id: person.id, label: person.name, icon: <Avatar user={person} size={16} />, onSelect: () => write(`${draft}${draft && !/\s$/.test(draft) ? ' ' : ''}@${handle} `) }] : [];
+                  })}
+                >
+                  <Icon name="users" size={13} /> {t('support.mention')}
+                </MenuButton>
+              )}
+              {canSuggest && !noting && (
+                <Button size="sm" variant="ghost" disabled={action.busy} onClick={suggest}>
+                  <Icon name="sparkle" size={13} /> {t('support.suggest')}
+                </Button>
+              )}
+              {canSuggest && !noting && waitsForPerson && assistantAnswering && (
+                <Button size="sm" variant="ghost" disabled={action.busy || !draft.trim()} title={t('support.giveFactHint')} onClick={giveFact}>
+                  <Icon name="check" size={13} /> {t('support.giveFact')}
+                </Button>
+              )}
               {canGiveBack && (
                 <Button
                   size="sm" variant="ghost" disabled={action.busy} title={t('support.giveBackHint')}
@@ -541,8 +624,9 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
                 </span>
               )}
             </div>
-          ) : undefined}
-          attached={attached.length ? (
+          )}
+          // A note is words: the picture waits for the answer it was added to.
+          attached={attached.length && !noting ? (
             <div className="flex flex-wrap gap-1.5">
               {attached.map((file) => (
                 <Chip held key={file.hash} className="h-7 leading-7">
@@ -554,10 +638,34 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
               ))}
             </div>
           ) : undefined}
-          onTyping={(typingNow) => void api.post(`/api/conversations/${conversation.id}/typing`, { typing: typingNow }).catch(() => undefined)}
-          placeholder={t('support.answerPlaceholder', { name: visitorLabel(conversation) })}
+          onTyping={noting ? undefined : (typingNow) => void api.post(`/api/conversations/${conversation.id}/typing`, { typing: typingNow }).catch(() => undefined)}
+          placeholder={noting ? t('support.notePlaceholder') : t('support.answerPlaceholder', { name: visitorLabel(conversation) })}
         />
       )}
     </div>
+  );
+}
+
+/**
+ * What a question comes to the team with. One line that opens where there is no
+ * room for more: on a phone the whole of it left the conversation 21 of 253
+ * pixels, and pushed the field off the screen of one held sideways.
+ */
+function Handover({ said }: { said: [string, string][] }) {
+  const [first, ...rest] = said;
+  if (!first) return null;
+  return (
+    <details open={window.matchMedia('(min-width: 640px) and (min-height: 600px)').matches} className="group min-w-0 basis-full rounded border border-line bg-raised text-label">
+      <summary className="flex cursor-pointer list-none gap-2 px-3 py-2 [&::-webkit-details-marker]:hidden">
+        <span className="flex-none text-muted">{first[0]}</span>
+        <span className="min-w-0 flex-1 truncate group-open:whitespace-normal">{first[1]}</span>
+        <Icon name="chevronRight" size={14} className="mt-0.5 flex-none text-muted group-open:rotate-90" />
+      </summary>
+      {rest.length > 0 && (
+        <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 px-3 pb-2">
+          {rest.map(([name, value]) => <Fragment key={name}><dt className="text-muted">{name}</dt><dd className="m-0">{value}</dd></Fragment>)}
+        </dl>
+      )}
+    </details>
   );
 }

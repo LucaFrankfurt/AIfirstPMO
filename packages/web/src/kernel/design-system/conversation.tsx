@@ -20,7 +20,7 @@
  * `--thread-ring`, because a ring has to be seen on white and a yellow site's
  * yellow is not.
  */
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { cn } from './cn';
 import { Icon } from './ui/icon';
 
@@ -102,6 +102,8 @@ export interface ThreadLine {
   below?: ReactNode;
   /** On the page itself rather than in a bubble: an answer read like a page, with its sources under it. */
   open?: boolean;
+  /** Said among the team and not to the other side: drawn so that nobody takes it for an answer. */
+  aside?: boolean;
   /** Nobody's line: a sentence between them, "Grace joined". Its `body` is drawn, nothing else. */
   note?: boolean;
   /** What can be done to the line: shown on hover and focus, and behind a dot-button on a touch screen. */
@@ -138,7 +140,7 @@ const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Dat
  * question was reading four clocks around two sentences.
  */
 export function Thread({
-  words, lines, typing, typingFace, typingOpen, seenAt, empty, before, after, grouped = true, days = true, follow = true, quiet, boxRef, onScroll, className,
+  words, lines, typing, typingFace, typingOpen, typingSays, seenAt, empty, before, after, grouped = true, days = true, follow = true, quiet, boxRef, onScroll, className,
 }: {
   words: ThreadWords;
   lines: ThreadLine[];
@@ -148,6 +150,8 @@ export function Thread({
   typingFace?: ReactNode;
   /** What they are writing will be an `open` line. */
   typingOpen?: boolean;
+  /** What they are at meanwhile, where that is known: said beside the dots. */
+  typingSays?: string;
   /** The other side has read everything up to here. */
   seenAt?: number | null;
   /** Shown while there is nothing yet: a greeting, a hint. */
@@ -227,11 +231,11 @@ export function Thread({
   }, [follow, growing]);
 
   // The last line of yours the other side has read — the one place "seen" is said.
-  const newestMine = [...lines].reverse().find((line) => line.mine);
+  const newestMine = [...lines].reverse().find((line) => line.mine && !line.aside);
   const seen = seenAt && newestMine && !newestMine.pending && newestMine.at <= seenAt ? newestMine.id : undefined;
 
   const joins = (a?: ThreadLine, b?: ThreadLine) =>
-    grouped && !!a && !!b && !b.breaks && !a.note && !b.note && a.mine === b.mine && a.author === b.author && a.authorId === b.authorId
+    grouped && !!a && !!b && !b.breaks && !a.note && !b.note && !a.aside && !b.aside && a.mine === b.mine && a.author === b.author && a.authorId === b.authorId
     && Math.abs(b.at - a.at) < BLOCK_MS && sameDay(a.at, b.at);
 
   return (
@@ -273,14 +277,14 @@ export function Thread({
           <Fragment key={line.id}>
             {when}
             <div
-              className={cn('thread-line', !first && 'grouped', line.mine && 'mine', line.open && 'open', tapped === line.id && 'tapped')}
+              className={cn('thread-line', !first && 'grouped', line.mine && 'mine', line.open && 'open', line.aside && 'aside', tapped === line.id && 'tapped')}
               data-line={line.id}
             >
               {/* Your own face is not news to you, and on a phone it is a third
                   of the width of the line; a colleague's is. */}
               {named && (first && line.avatar ? line.avatar : <span className="thread-gutter" />)}
               <div className="thread-body">
-                {!!line.files?.length && <Files files={line.files} mine={line.mine} />}
+                {!!line.files?.length && !line.open && <Files files={line.files} mine={line.mine} />}
                 {said && (
                   <div className="thread-bubble" title={words.exact(line.at)} style={line.pending ? { opacity: 0.65 } : undefined}>
                     {first && named && line.author && (
@@ -293,6 +297,8 @@ export function Thread({
                     {!quiet && time}
                   </div>
                 )}
+                {/* A passage is read first, and then what it is about is seen. */}
+                {!!line.files?.length && line.open && <Files files={line.files} mine={line.mine} open />}
                 {/* A line that is only a picture still says when. */}
                 {!said && !quiet && <span className="mt-0.5 flex gap-1.5 px-1 text-caption text-muted">{first && line.signed && line.author}{line.meta}{line.pending ? words.sending : words.clock(line.at)}</span>}
                 {line.failed && <div className="mt-1 px-1 text-caption text-danger">{line.failed}</div>}
@@ -327,10 +333,10 @@ export function Thread({
           {quiet && typeof typing === 'string' ? (
             <div className="thread-body"><div className="thread-bubble">
               <span className="thread-who" aria-hidden="true">{typing}</span>
-              <TypingDots />
+              <span className="inline-flex max-w-full items-center gap-2"><TypingDots />{typingSays && <span className="truncate text-body text-muted" aria-hidden="true">{typingSays}</span>}</span>
             </div></div>
           ) : <TypingDots />}
-          <span className="sr-only">{typeof typing === 'string' ? words.typingNamed(typing) : words.typing}</span>
+          <span className="sr-only">{typeof typing === 'string' ? words.typingNamed(typing) : words.typing}{typingSays && ` ${typingSays}`}</span>
         </div>
       )}
       {after}
@@ -338,18 +344,26 @@ export function Thread({
   );
 }
 
-function Files({ files, mine }: { files: ThreadFile[]; mine: boolean }) {
+/**
+ * The box a picture will have, before it is there. One that took its height
+ * once it had loaded pushed everything under it out of the window: a chat with
+ * a picture opened somewhere above its newest line.
+ *
+ * In a passage it is as wide as the passage: a screenshot there is to be read.
+ */
+const boxOf = ({ width, height }: ThreadFile, open?: boolean): CSSProperties | undefined => {
+  const [wide, tall] = open ? [Infinity, 320] : [240, 240];
+  return width && height ? { width: Math.min(width, wide, (tall * width) / height), aspectRatio: `${width} / ${height}` } : undefined;
+};
+
+function Files({ files, mine, open }: { files: ThreadFile[]; mine: boolean; open?: boolean }) {
   return (
-    <div className={cn('mb-1 flex flex-wrap gap-1.5', mine ? 'justify-end' : 'justify-start')}>
-      {files.map((file) => (file.type.startsWith('image/') && file.src ? (
-        <a key={file.key} href={file.src} target="_blank" rel="noreferrer" className="block overflow-hidden rounded border border-line">
-          <img
-            src={file.src}
-            alt={file.name}
-            width={file.width ?? undefined}
-            height={file.height ?? undefined}
-            className="block h-auto max-h-60 w-auto max-w-[240px] object-cover"
-          />
+    <div className={cn('flex flex-wrap items-start gap-1.5', open ? 'mt-2' : 'mb-1', mine ? 'justify-end' : 'justify-start')}>
+      {files.map((file) => (file.type.startsWith('image/') && (file.src || boxOf(file)) ? (
+        <a key={file.key} href={file.src ?? undefined} target="_blank" rel="noreferrer" className="block overflow-hidden rounded border border-line">
+          {file.src
+            ? <img src={file.src} alt={file.name} style={boxOf(file, open)} className={cn('block h-auto max-w-full', !boxOf(file) && 'max-h-60')} />
+            : <span className="block max-w-full overflow-hidden bg-sunken p-2 text-label text-muted" style={boxOf(file, open)}>{file.name}</span>}
         </a>
       ) : (
         <a

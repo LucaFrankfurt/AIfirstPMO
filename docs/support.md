@@ -38,7 +38,7 @@ outside the workspace may write in:
 | colour | the button, a tint behind the greeting and the visitor's own messages |
 | who is told | members notified of a new message; nobody ticked means the workspace's owners and admins |
 | replies by email go to | an inbox connected under Mail; answering the support email then writes into the conversation |
-| the assistant | off, suggests replies to the team, or answers first — with the pages it may read and its answers a day |
+| the assistant | off, suggests replies to the team, or answers first — with the pages it may read, its answers a day, what the site's app can do and its test questions |
 | live | off hides the window on every site without deleting anything |
 
 ## Decisions
@@ -55,7 +55,9 @@ it).
 
 **Nothing before the click.** Measured in a browser: a host page that embeds a widget makes exactly
 one request to the instance before the click — `widget.js` itself. No cookie, no beacon, no frame.
-The walkthrough counts it on every run.
+The walkthrough counts it on every run. A field the site draws on its own page (*What the page can say to
+the chat*) keeps to that: the frame comes with the first question. What opens it without that click is
+the site's own code, or a link the site made for it.
 
 **A site that changes pages without reloading** keeps the loader, and the frame, from one screen to
 the next. When such a site names another widget — a public chat on its front page, a signed-in one
@@ -72,7 +74,9 @@ not finished, the next page now opens the frame without showing it, and an answe
 button: the same frame, small. It is drawn in there on purpose — a site has scripts of its own and of
 others, and not a word of a conversation is ever in the page they read. What says so is one entry in the *host's* storage, `kolibri-chat.<widget>`, holding a date
 and nothing about anybody; it goes when the chat is resolved, and is not believed after thirty days.
-Not on a signed widget: that would ask the host's server for a token on every page view.
+Not on a signed widget: that would ask the host's server for a token on every page view. A card the site
+shows beside the button (`KolibriChat.hint`) leaves an entry of its own there, `kolibri-chat.hint.<id>`,
+a date as well, so that it is shown once.
 
 **The window opens on a start page, and asks nothing first.** It used to open on a form — a name, an
 email, *Start chatting* — and then on an empty window. Now the field is first, beside who is here, what
@@ -81,10 +85,11 @@ first line, or the first picture. An address is asked for once somebody has to w
 (`Reach` in `talk.tsx`, `POST /w/:widget/contact`), which is the first moment it has a use.
 
 **Three speakers, three faces.** The site, the assistant and a colleague wore one mark, so a person
-taking over did not show. The site and its assistant speak from a square with the site's letter, a
-person from a round one with their initials; the bar over the conversation changes with them, and
-"Grace joined" stands where they came in. The assistant's answer has no bubble: it is a passage with
-its sources under it.
+taking over did not show. The site and its assistant speak from a square with the chat's own sign, a
+kolibri in a speech bubble as on the button; a person from a round one with their initials. The bar over
+the conversation changes with them, and "Grace joined" stands where they came in. Until 30 December 2026
+the square held the first letter of the widget's name, which says nothing to somebody who has never seen
+that name. The assistant's answer has no bubble: it is a passage with what it rests on under it.
 
 **Who is here is off until an admin says so.** The start page is read by anybody who opens the
 window, before a word is written, so a colleague's name on it is a decision and not a default. Then: a
@@ -163,6 +168,14 @@ and visitor id — with a dot where the team answered after they left, and opens
 comes live: the stream also says `elsewhere` (that something was answered in another of their chats,
 not what) and the window asks for its list again. There is no contacts table.
 
+**A chat nobody writes in any more closes itself.** Four minutes after an answer nobody said anything to,
+an open window asks under it, once, *Is anything still open?*. Where the last word is the assistant's and
+three days go by, the hourly sweep resolves the chat (`closeQuiet`): never one that waits for a person, nor
+one a member holds, who may have asked something back or promised to write — with no line to the visitor, no notice to the team and no rule started. Before, they stood open
+until somebody pressed: twenty-five on the live instance in December 2026, most answered weeks earlier. Who
+closed a chat is kept (`resolved_by`: `visitor`, `member` or `silence`), because silence is no "that
+helped". Writing on opens it again. The four minutes and the three days are choices, not measurements.
+
 **Deleting means gone.** Deleting a conversation lets go of its visitor — the same visitor writing
 again starts a new one rather than bringing the old one back — and makes every line in it a
 tombstone, so devices drop them and the trash takes them. Restoring it from the trash brings back
@@ -208,11 +221,19 @@ whoever answered in it, otherwise the widget's agents. The conversation says so 
 somebody has written, with a sentence to start from. Nothing goes to the visitor by itself: done on
 the board is often not done for them yet.
 
+**The team can talk about a chat in it.** *Note to the team* under the inbox's box writes a line only the
+team sees, drawn dashed where it was written. The field stays on notes, dashed as well, until the button is
+pressed again: ending with the note that was sent, it sent the second one, typed straight after, to the
+visitor. Whoever it names with an `@` hears of it, where they may see
+the project. Notes are kept on the conversation (`conversations.notes`) and not among its lines, so nothing
+that reads the lines — the visitor's window, the model, the task's transcript, an email — can meet one.
+
 **When nobody answers live, email does — both ways.** An answer the visitor has not read within five
 minutes is emailed to the address they have, through the ordinary mail queue — a member's, or the
 model's (`onAnswered`, since the model's line is a system write and reaches no write listener). The
 model's only to a **signed-in** visitor: an anonymous visitor's address is whatever was typed, and
-with no person in between that made the server write to any address a stranger chose. And never
+with no person in between that made the server write to any address a stranger chose. What it made of a
+member's fact goes to a typed one too: there a person was in between. And never
 the model's "a person will reply here", which would hold the place of that person's reply.
 Reading it in the window first withdraws the email. One pending email per conversation.
 
@@ -257,7 +278,8 @@ The snippet the settings screen shows, for a signed widget:
 
 `widget` and `token` are read on the first click, and `token` is called then — so a widget nobody
 opens costs the host's server nothing. Also accepted: `color`, `label` (a word on the button),
-`theme: 'light' | 'dark'`, `position: 'left'`, and `launcher: false` together with `window.KolibriChat.open()` for a button of the site's own.
+`theme: 'light' | 'dark'`, `position: 'left'`, and `launcher: false` together with `window.KolibriChat.open()` for a button of the site's own;
+`navigate`, `page`, `actions` and `field` are in the next two sections.
 
 ### Sending the visitor to a screen of the app
 
@@ -297,6 +319,114 @@ Measured in a browser on 30 November 2026 with `anthropic/claude-sonnet-5.5` thr
 host page with `navigate`, a widget with *Staff: /dashboard/staff* and a page on adding staff; asked
 "How do I add a new member of staff?", the answer linked **Staff**, and a click handed the host page
 `/dashboard/staff`. The same page without `navigate` showed **Staff** as bold text, no link.
+
+### What the page can say to the chat
+
+The page the button stands on knows what the chat does not: which screen this is, what the app can do,
+what has just gone wrong. It says so in the same options, and later in code. All of it together, for the
+signed-in part of a shop's dashboard:
+
+```html
+<!-- "Help with this" beside a field of your own: opens the chat with this question in it. -->
+<button data-kolibri-ask="How do I reach regulars who stopped coming?">Help with this</button>
+
+<script>
+  window.kolibriChat = {
+    widget: '<widget id>',
+    token: () => fetch('/api/support-chat-token').then((r) => r.text()),
+    navigate: (path) => router.push(path),
+
+    // Which screen this is, in the words its users know it by, and what is often asked there.
+    page: { name: 'Marketing', questions: ['How do I start a campaign?'] },
+
+    // What your app can do, each under the name it has in the widget's settings.
+    actions: {
+      // campaign: Create a campaign (text: Message, channel: Channel)
+      // Opens your own form with the values in it. Your form checks them, your user saves.
+      campaign: ({ text, channel }) => openCampaignForm({ text, channel }),
+
+      // rewards!: Switch on the reward card (points: Points per visit)
+      // The "!": this one saves. So the values are checked here, as a form's would be …
+      rewards: async ({ points }) => {
+        const each = Number(points);
+        if (!Number.isInteger(each) || each < 1 || each > 100) {
+          throw new Error('Points per visit go from 1 to 100.'); // … and your user reads this.
+        }
+        const saved = await fetch('/api/rewards', {
+          method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ points: each }),
+        });
+        return saved.ok; // false is "That did not work."
+      },
+    },
+  };
+</script>
+<script src="https://kolibri.example.com/widget.js" async></script>
+
+<script>
+  // A new screen without a page load: say so, from your router. `page('')` goes back to `page` above.
+  router.afterEach((to) => window.KolibriChat?.page(to.title, to.questions));
+
+  // A button of your own beside a figure.
+  const explain = () => window.KolibriChat?.open({ ask: 'Why did I have fewer bookings last week?' });
+
+  // Something has just gone wrong: one card beside the button, once.
+  const importFailed = (line) => window.KolibriChat?.hint({
+    id: 'import-failed', text: `The import stopped at line ${line}. Shall I help?`, ask: `My import stops at line ${line}`,
+  });
+</script>
+```
+
+And on a front page, where a visitor has a question before they look for a button:
+
+```html
+<div id="ask"></div>
+<script>
+  window.kolibriChat = {
+    widget: '<widget id>',
+    field: { into: '#ask', questions: ['What does it cost?', 'How long does it take to set up?'] },
+  };
+</script>
+```
+
+| said by the page | what comes of it |
+|---|---|
+| `page`, `KolibriChat.page(name, questions)` | `page` is a name, `{ name, questions }` or a function returning either; the call says it again when the screen has changed, and `page(null)` that this one has no name. Over the field stands *You are on: Marketing*, with a cross that leaves it out. It goes with each line (`conversation_messages.page`, 80 characters): the model is told that "here" means it, and the inbox says *Written on: Marketing*. Its questions, at most six, take the place of *often asked* on the start page |
+| `actions` | below |
+| `field` | a field on the page, and up to four questions to press. Either is sent as the chat opens. Under it stands that an AI assistant answers first; `assistant: false` in `field` leaves that out where none does. Its place has to be on the page when the loader runs. With `launcher: false` it stands instead of the button |
+| `KolibriChat.open({ ask })`, `data-kolibri-ask="…"`, a link ending in `#kolibri-ask=How%20do%20I%20cancel%3F` | the chat opens with the question in the field, and the visitor sends it, changes it or leaves it. The link, for an email or a help page, is read when a page of the site loads and not on a page that is open already |
+| `KolibriChat.hint({ id, text, ask })` | a card beside the button; pressing it opens the chat with `ask`. Once per `id` in a browser, never over an open chat or an answer that has just come; `false` where it was not shown. It is for something that has just happened. How long somebody has been on the page is not that |
+
+**An action is offered by the model, pressed by the visitor and carried out by the page.** The widget lists
+what there is (*What your app can do*, `app_actions` over MCP), one a line: `campaign: Create a campaign
+(text: Message, channel: Channel)`, at most 20 with at most 8 values each. A `!` after the name (`saves:
+true` over MCP) says that it changes something at once; without it, a form opens that the visitor saves. The
+model may name one of them and fill in what the visitor gave, what the customer data holds or a text it
+wrote; the server drops a name the widget does not list and a value the action does not take. The window
+draws what it is, every value, for one that saves *This is saved at once.*, and a button. Only the press
+calls the page's function, in the visitor's browser and on their own login: neither the model nor Kolibri
+ever has a way into the app.
+
+- **The values want the checks a form's get**, in the function or in the form it opens, and again on your
+  server. They are what a model and a visitor wrote: always strings, 2,000 characters at most, in no
+  promised format, and possibly naming somebody else's record.
+- **A form can be opened again.** It may have been closed unsaved, so its button stays.
+- **`false`, an error or a refused promise** is *That did not work.*, with the error's message after it (200
+  characters), so write that message for your users. The button stays, to try again. On a phone, where the chat
+  makes room for the form, it comes back if that happens at once; later the chat's button shows a number
+  instead, because somebody may be writing in the form.
+- **What came of it is kept** on the line (`action.outcome`: `done` or `failed`), said to the model with the
+  next question and to the team in the inbox. It is the page's word. For a form, `done` is that it opened, and
+  that is all either is told (*Form opened*): whether it was saved there, nobody here knows.
+- **Only what the page has is offered.** The window says with each line which functions the page has
+  registered, and the model is told of those the widget lists as well. The rest stays with the team. A line
+  that comes by email is offered none.
+- **Nothing is read this way.** An action says that it worked and gives nothing back, so the assistant can
+  change and open, and cannot look anything up. What it knows about a visitor is the token's `ctx`.
+
+Tried in Chromium on 30 December 2026 with a stand-in provider, a widget for anyone and a page made of
+these pieces without its `fetch`: `widget.js` was the only request before the first press, the form's
+function got its two values, 500 points were refused with the sentence above and 10 were taken, and the
+link and the button each left their question in the field. No real model has offered an action yet.
 
 ### Names on the screen in the visitor's language
 
@@ -398,9 +528,10 @@ in the box; a person sends it, edits it, or does not. Nothing the model writes r
 unread. Where the pages do not cover the question the draft is empty, rather than a "a colleague
 will answer you" line a colleague would then send.
 
-**Answer first.** The model answers a visitor's line itself, with "typing" while it writes, and names
-the pages it used under the answer. It answers one call at a time per conversation: lines that arrive
-while it is answering are answered together once it has, rather than one call a line.
+**Answer first.** The model answers a visitor's line itself, with "typing" while it writes, and the pages
+it used stand under the answer in one line, *3 help pages read*, which opens to name them. It answers one
+call at a time per conversation: lines that arrive while it is answering are answered together once it
+has, rather than one call a line.
 
 **The answer is seen being written.** Reported on 23 December 2026: after sending, nothing moved until
 the answer was there all at once. Three things were in the way. The dots came from the server, after
@@ -426,6 +557,42 @@ opens late. And the answer came whole: it is streamed now, provider to server to
 
 Measured with a stand-in provider that thinks for 2.5 s and then writes: dots after 61 ms, the first
 word after 2.6 s, the last after 4.6 s, in 57 steps, in Chromium, Firefox and WebKit alike.
+
+**Beside the dots stands what it is at** (`setDoing`, said with "typing"): *Looking through the help pages*
+while the pages are chosen, then *Reading: Prices, Billing* — or *Reading the help pages*, where they fit and
+are read whole.
+
+**What comes after an answer.** An answer used to end the matter or begin another search for words. Now:
+
+- **Up to three questions to go on with**, to tap (`suggestions`): ones these pages answer, written as the
+  visitor would, about 60 characters each. What they have asked is not among them, and what was offered once
+  and passed over is not offered again. They stand under the newest line only. What is background or a
+  special case belongs there and not in the answer, which is what was asked and no more.
+- **A question back** where one can mean several things the pages answer differently: one short question
+  with the two to four answers to tap, and not twice in a row.
+- **Several questions in one message** are each answered, and a person is named for the rest; the half that
+  was answered keeps its pages under it and stays in front of the model, which says that it is one
+  (`partly`): a page named with a plain refusal does not make it half an answer. A hand-over says what exactly the
+  pages do not hold. And the assistant claims no feelings: no "I understand", no "I am
+  sorry".
+- ***Not quite*** beside *That helped*. It asks what was not right — *It is wrong*, *Something is missing*,
+  *Not my question* — keeps that on the answer (`conversation_messages.rating`: `wrong`, `incomplete`,
+  `beside`, and `helped` for the other button) and says it in the chat in the visitor's name, so the assistant
+  tries again. Few press either, so an answer after which the visitor had to ask the same again is marked
+  `again`, which the model notices and the visitor's own word overrules. The inbox shows it under the
+  answer. Neither button stands in a chat that waits for a person, though the assistant still answers there.
+- **Pictures from the help pages**, at most three, under the answer: the screen or the button it describes.
+  The model names them by the address the page has them under, and the server takes only a picture this
+  instance keeps that stands on a page the answer was given (`picturesOn`): none from a page nobody marked,
+  none from an address elsewhere, no SVG. What a picture shows is what the page's `![words]` say, for the
+  model, which does not see it, as for a visitor who cannot. A hand-over and a member's draft have none, and
+  the email that follows names them.
+- **A text to use elsewhere** — a campaign, a description of the shop, a reply to a review — is written and
+  not handed over: a sentence that it is a suggestion to check, then the text in a ` ```draft ` block, which
+  the window and the inbox draw as words with a *Copy* button. A fact that is missing is
+  `[what belongs there]`.
+
+What the site's own app can do is offered in the same place (*What the page can say to the chat*, above).
 
 **Handing over is of a question, or of the conversation.** A person is asked for — the team is told
 at once, and only once however often — in two ways, recorded as who asked (`handover_by`):
@@ -514,6 +681,23 @@ after the question. Resolved and opened again by a member, whoever still waits d
 or, where that was within the hour and so a slip, goes on waiting. After four hours whoever looks after it is told once more (`modules/support/waiting.ts`) — between eight in the
 morning and eight in the evening where they are, once a person and a wait, and not for a wait older
 than a week. Four hours is a choice, not a measurement.
+
+**What goes to the team comes with what a colleague needs.** Over the thread stand *Why here* — no help
+page answers it, wants a person, the day's answers were spent, the assistant did not answer — and two lines
+in the instance's language: what the visitor wants, and what they were told or tried
+(`conversations.handover_note`). The model writes those in a call of its own once the team has been told, so
+nobody waits for them, and a call that fails costs nobody the hand-over. Not where the visitor has written
+fewer than 280 characters, which are read as fast — a choice, not a measurement — nor where the day's answers
+are spent. It takes none of them, and is counted with the drafts.
+
+**One fact instead of taking over** (`answerWithFact`). Mostly one thing is missing: "No. Always 14 days."
+A member who answers with it has taken the conversation over, and has written the sentence around it, in the
+visitor's language. *Let the assistant answer with this*, over the box, gives it to the assistant instead:
+it answers the open question from the fact, *Confirmed by Ada* stands under the answer, nobody waits any
+more, and the assistant goes on. The fact is data to it, up to 2,000 characters, and not an instruction. Where
+it cannot make an answer of it the member is told and nothing is written; a colleague who answered
+meanwhile wins. One visitor is helped by that and no page is changed: for the next one there is *Draft an
+article* (*Which pages the answers rest on*, below).
 
 Measured on 30 November 2026 with `anthropic/claude-sonnet-5.5` through OpenRouter: a question the
 studio's pages do not answer was handed over without `"person"` 2 of 2 times, an upset visitor and
@@ -625,7 +809,8 @@ campaign for me" were answered with the steps, as they should; "what will the we
 and "which of my hours are always empty" were handed over — the first is small talk, the second a
 question whose answer is a screen of the app. So the rules now say: asked to do something, say in a
 sentence that you cannot, and where the knowledge says how the visitor does it themselves, tell them
-how — that answers them; hand over what only the team can do. A question about one's own account is
+how — that answers them; hand over what only the team can do. What the widget lists as an action is
+offered instead, and a text they want to use is written. A question about one's own account is
 still handed over, unless the visitor only wants to see something of their own and the knowledge
 says where. A greeting, a thank-you, small talk or a question about something else entirely is
 answered in one short sentence saying what the chat can help with, and nothing about the question.
@@ -659,8 +844,8 @@ cached with them. It used to be a knowledge page, where the reading budget cut i
 a source.
 
 **The answer's shape is held, not only asked for.** The model answers in JSON — the reply, its
-sources, whether it hands over — and an answer that cannot be read is a hand-over. Asked in the
-prompt alone, a reply with a list in it sometimes came back as the list: Markdown and no JSON, or the
+sources, whether it hands over, what can be tapped next — and an answer that cannot be read is a
+hand-over. Asked in the prompt alone, a reply with a list in it sometimes came back as the list: Markdown and no JSON, or the
 JSON written twice with "Correction:" between. Measured on 30 November 2026 with
 `anthropic/claude-sonnet-5.5` through OpenRouter, one question whose answer is a list ("Was darf ein
 normaler Mitarbeiter in den Settings?"), against a real page: before these rules 2 of 10 replies
@@ -691,7 +876,8 @@ The fences, which are the point: it reads **only the pages the widget names, and
 ones in the public knowledge base** — never the workspace's search, never a private page, never a
 task — and about the visitor **only what the host's signed token said** (below) and the pictures they
 sent; it has no tools and writes one line of text
-as itself; it is asked for JSON and argued with (`parseAnswer`), so a source it names that is not one
+as itself — an action it names is a button for the visitor, carried out by the host's page and never by the
+server; it is asked for JSON and argued with (`parseAnswer`), so a source it names that is not one
 of the pages is dropped and an answer it cannot shape is a hand-over; and the conversation is given
 to it as data — fenced as the customer data is, as one JSON object whose lines each say who wrote
 them in a field of their own, so a visitor's own line breaks cannot write a line "from the team" — with the rule that
@@ -703,18 +889,22 @@ in `support-assistant.test.ts`, including that a private page ticked as knowledg
 ### What leaves the server, and what stays
 
 Whoever runs an instance answers for what its support chat sends a model's provider, so here it is in
-one place. Every answer is one call, or two when the pages do not fit (*When the pages do not fit*):
+one place. Every answer is one call, or two when the pages do not fit (*When the pages do not fit*), and a
+question that goes to the team may be one more, for its summary:
 
 | sent with | what |
 |---|---|
-| every answer | Kolibri's rules, the widget's name and its style; its app screens (names and paths) |
+| every answer | Kolibri's rules, the widget's name and its style; its app screens (names and paths) and actions (names, labels and the values they take) |
 | | the pages it answers from — only pages marked public knowledge, up to 8,000 characters each |
 | | the terms those pages use, in the visitor's language (*Names on the screen in the visitor's language*) |
 | | signed widgets only: the customer data the host's token carries, kept to the fields the widget allows *now* — whatever the host writes into them, a long field up to 8,000 characters |
-| | the conversation's last 12 lines, each up to 1,500 characters — the team's replies among them — with the visitor called by the name the visitor or the host's token gave, else the email, else a short id |
+| | the conversation's last 12 lines, each up to 1,500 characters — the team's replies among them — with the visitor called by the name the visitor or the host's token gave, else the email, else a short id; the screen a line was written on, where the page said one and the visitor left it in; what an answer offered to do in the app, and whether that was done |
 | | the newest three pictures the visitor sent among those lines, as they were uploaded — not one over 3.7 MB or 8,000 pixels a side |
 | the choosing call | the list of pages (title, first line, keywords, headings), the same conversation and the same pictures; no customer data |
-| never | a private page or one not marked public knowledge, another conversation, the widget's secret |
+| a hand-over's summary | the same conversation, where the visitor has written 280 characters or more; no pages, no pictures, no customer data. One of the day's answers, but never of the last fifth; made again once 40 characters more have come |
+| an answer from a member's fact | what every answer is sent with, and the fact |
+| an article from an open question | the question and what the team wrote after it, both without the visitor's name and address; the other open questions; the titles of the public knowledge base |
+| never | a private page or one not marked public knowledge, another conversation — but for the open questions an article is drafted beside — the team's notes, the widget's secret |
 
 A picture is a thousand tokens or more, paid with every question while it is among those lines, and a
 screenshot may show more than its sender thought of; the window says before the first word that
@@ -764,8 +954,8 @@ host signs, the server keeps, the model only words — it can never choose whose
 | Team | sees the answers, not the values |
 
 The rules change only when there is customer data: an account question is answered **from it and
-only from it**; one it does not answer, or a request to change anything, is handed over. Without
-customer data the prompt is word for word what it was.
+only from it**; one it does not answer, or a request to change anything the widget lists no action for, is
+handed over. Without customer data nothing in the prompt speaks of any.
 
 `try_assistant` takes a sample `ctx` as `customer_data`, kept to the widget's fields as a real
 token is.
@@ -990,16 +1180,44 @@ handed over (`modules/support/coverage.ts`). The knowledge screen (*Pages → Pu
 shows the count beside each article, how many carried no answer, and *Asked, and handed over* — what
 visitors asked that no page answered, which is the list of pages the knowledge base is missing. The
 library's card says it for the chosen page. Every question handed over because no page answered it is
-one, however many a conversation holds, and one written over several lines is one — or a line each, where a second was refused right after; one that went to the
+one, however many a conversation holds, and one written over several lines is one — or a line each, where a second was refused right after; "that is not right", or an answer
+tapped to a question asked back, stands with the question it goes on from; one that went to the
 team because the day's answers were spent or the model did not answer is not, since no page is missing
 there. Nor is any after the visitor asked for a person: those go to the team because they did, and
 whether a page is missing too is not told apart. Conversations from before the lines said so are counted
 as they were, once each.
 
+**Draft an article** stands beside each of those questions (`modules/support/article.ts`, admins). The answer
+is mostly there already: a colleague wrote it to the visitor, and there it stayed. The model makes a page of
+what the team wrote after the question, in the language of the pages there are, covers the other open
+questions that belong in it, and leaves what nobody has said in brackets, `[missing: how long this takes]`,
+rather than filling it in. Where nobody has answered yet it is an outline. The visitor's name and address are
+taken out before the model reads any of it — but for a name of one or two letters, which is as often a word. What comes is an ordinary page by whoever pressed, and **not
+public knowledge**: whether a visitor may be told it is a person's to say, with the mark, once they have read
+and finished it.
+
 A space's landing page says how many of its pages are public knowledge and offers to mark the rest
 — each page marked, after a confirmation that names them. A space does not make what is in it public
 by being one: the mark stays on the page, for the reason the mark exists (*the model's links are
 checked* and *What it may read*, above).
+
+### What became of the chats
+
+Four figures over the articles on the knowledge screen, for the last thirty days (`outcomes` in the same
+answer): the conversations in which the assistant's was the first word after the visitor's, each counted
+once, under the first of these it fits.
+
+| | |
+|---|---|
+| **solved** | the visitor closed it — not by beginning another chat —, whoever had answered; or, with no person needed, said that an answer helped |
+| **needed a person** | a question went to the team, the visitor asked for somebody, or a member wrote or gave the fact |
+| **given up** | the last answer was not right, or was the second try at one that was not |
+| **no signal** | everything else |
+
+Silence is *no signal* and never *solved*: nobody knows whether who said nothing was helped, and a chat closed
+by three days of it says so. A share of solved chats is easily made high by counting them in, which is why
+the fourth figure stands beside the other three. Chats closed before 30 December 2026 do not say who closed
+them; the screen says how many of those are among the ones without a signal.
 
 ### Setup
 
@@ -1016,6 +1234,8 @@ Per widget:
 | The assistant | *Off* · *Suggests replies to the team* · *Answers first, hands over when unsure* |
 | What it may read | up to 20 pages from the public knowledge base, in reading order; private pages are never sent |
 | Answers a day | default 50 calls to the model, hand-overs included; past it, every conversation goes to a person |
+| What your app can do | one a line, `name: Label (value: Label, …)` — *What the page can say to the chat*, above |
+| Test questions | one a line, `question = what its answer has to say` — *And a widget keeps questions of its own*, below |
 
 Environment, instead of step 1:
 
@@ -1038,12 +1258,12 @@ What leaves the instance, and when:
 | mode | sent | when |
 |---|---|---|
 | Suggests | the conversation, the newest three pictures the visitor sent, the widget's pages, the visitor's allowed facts | a member presses *Suggest a reply* — the draft goes into the member's box with the pages it rests on beside it, as links, until it is sent or emptied |
-| Answers first | the conversation, the newest three pictures the visitor sent, the widget's pages, the visitor's allowed facts | a visitor writes, until a member writes or the day's answers are spent — after a hand-over too, whoever asked for it |
+| Answers first | the conversation, the newest three pictures the visitor sent, the widget's pages, the visitor's allowed facts | a visitor writes, until a member writes or the day's answers are spent — after a hand-over too, whoever asked for it; and the conversation alone once more where a question goes to the team, for its summary |
 
 Where the assistant answers first, the visitor's window says so before they write: *An AI assistant
 answers first. A person takes over whenever you ask.* — with customer data, *It sees from your account: Plan, Status.* — and *Pictures you
-send go to it as well.* Where it only suggests, the window says nothing of a model. Bot lines
-are labelled *AI assistant*. (EU AI Act Art. 50(1), in force since 2 August 2026.)
+send go to it as well.* A field on the site's own page says the first of these under it. Where it only
+suggests, the window says nothing of a model. Bot lines are labelled *AI assistant*. (EU AI Act Art. 50(1), in force since 2 August 2026.)
 
 To try a real model:
 
@@ -1085,6 +1305,23 @@ the provider says one, its price are printed under it, and summed per model at t
 Naming a model other than the configured one is the instance administrator's alone: it spends the
 instance's key on a model nobody configured.
 
+**And a widget keeps questions of its own** (*Test questions*, `test_questions` over MCP): real ones, one a
+line with what its answer has to be, at most 60. A page is rewritten, the style changed, another model
+chosen, and nobody would know which answers that took along.
+
+| a line | holds where |
+|---|---|
+| `How much is the Team plan? = 49` | the answer says "49" — read without its markings, whatever the case |
+| `Is there parking? = ?` | it goes to the team |
+| `How do I cancel?` | it is answered, from a page |
+
+*Save and ask them all* asks each as a visitor would (`POST /api/widgets/:id/check`, one line a call) and says
+for each whether it held, and else what came instead. Nothing is written to the inbox and no day's answers are
+spent; each is one question to the model, counted as `try`. It saves first, because the answers come from the
+saved pages and style. A signed-in visitor's own data is not among what is asked: that is what
+`try_assistant` takes `customer_data` for. An answer that cannot be read holds for no line, not even for one
+that belongs to the team.
+
 Measured on 20 November 2026, through OpenRouter, the made-up studio, every line asked three times of
 five models — `anthropic/claude-opus-5.5`, `anthropic/claude-sonnet-5.5`, `anthropic/claude-haiku-5.5`,
 `google/gemini-3.8-flash`, `google/gemini-3.5-flash-lite`: every line held, 3 of 3, for all five, at
@@ -1114,13 +1351,16 @@ the wrong page as its source, twice. See `TODO.md`.
 
 | tool | |
 |---|---|
-| `list_conversations`, `get_conversation` | the inbox, or only who waits (`awaiting`); an assistant's line carries its `sources`, or why it handed over (`handover`) |
+| `list_conversations`, `get_conversation` | the inbox, or only who waits (`awaiting`); an assistant's line carries its `sources`, or why it handed over (`handover`), what the visitor made of it (`rating`) and the `action` it offered; a visitor's the `page` it was written on; the conversation its `handover_note`, the team's `notes` and `resolved_by` |
 | `reply_to_conversation`, `update_conversation`, `create_task_from_conversation` | the inbox's buttons, giving a conversation back to the assistant among them |
 | `list_widgets` | each widget's model setting and the `model` it asks, `include_subpages`, `knowledge_mode` (`whole` or `chosen`), and per knowledge page: `read`, `chars`, `chars_read`, `sub_page_of`, `skipped` (`deleted`, `private`, `not_public_knowledge`, `superseded`); `usage_today` and `usage_30_days` (below, *What it costs*) |
 | `create_widget` | a widget in a project: who may write, sites, and what `update_widget` takes; answers with its `snippet`, never the secret — owners and admins |
-| `update_widget` | name, who may write, sites, live, greeting, model setting, answers a day, knowledge pages in order, `include_subpages`, `customer_fields`, `style` — owners and admins; an unmarked page or an unreadable site is refused by name |
+| `update_widget` | name, who may write, sites, live, greeting, model setting, answers a day, knowledge pages in order, `include_subpages`, `customer_fields`, `style`, `app_screens`, `app_actions`, `terms`, `test_questions` — owners and admins; an unmarked page or an unreadable site is refused by name |
 | `try_assistant` | a test question, answered from the pages as a visitor would get it, with an optional sample `customer_data`, `earlier` for what was said before it, and `model` to ask another model of the same provider (an administrator of the instance only); nothing written, nothing counted against the day's answers, and the call's `usage` returned with it — owners and admins |
 | `create_page`, `update_page`, `list_pages` | `public_knowledge` marks, unmarks, filters; `public_url` sets where a visitor can read the page |
+
+A note to the team, a fact for the assistant, an article from an open question and a run of the test
+questions have no tool: they are buttons in the app.
 
 Writing knowledge pages with an assistant: `list_widgets` → write or fix a page → `update_page` with
 `public_knowledge: true` → `update_widget` → `try_assistant` with the questions visitors ask.
@@ -1132,12 +1372,25 @@ page.
 
 ## Not doing
 
-Other channels (WhatsApp, social, email as an inbox), SLA clocks, satisfaction ratings, routing
-rules, canned responses, reports, a contacts register — and **one tenant per shop**: if each shop
-owner were to answer their own end customers, that is a platform of its own, not a widget.
+Other channels (WhatsApp, social, email as an inbox), SLA clocks, routing rules, canned responses, a
+contacts register — and **one tenant per shop**: if each shop owner were to answer their own end
+customers, that is a platform of its own, not a widget.
+
+*Satisfaction ratings* and *reports* stood in this list until 30 December 2026, when the maintainer took both
+back. What there is of them is small: an answer can be said to have helped, or what was not right about it
+(*What comes after an answer*), and four figures count what became of thirty days of chats (*What became of
+the chats*). There are no stars, no survey after a chat, no figures per member and nothing to build a report
+with.
 
 ## Open
 
+- **Nothing built on 30 December 2026 has met a real model**: not the questions to go on with, the question
+  back, the drafts, the actions, the pictures, the summary, the answer from a fact or the drafted article.
+  All of it is held by fake providers, which say what a test tells them to; whether a model offers an action
+  at the right moment, asks back rarely enough and keeps to 60 characters is not known. `check:support-model`
+  has no line for any of it, and its lines have not been asked since the prompt grew. `TODO.md`, **P1**.
+- **An action changes and opens; it does not read.** The assistant cannot ask the site's app for an order or a
+  figure. What it knows is the token's `ctx`.
 - **The visitor's window costs 166 KB gzipped on the first click**, measured on 22 December 2026
   (`gzip -9` of the six files `widget.html` loads): 100 KB of it React and the app's shared chunk, 33 KB
   the app's stylesheet, 12 KB the window itself, 4 of which are the start page. It was 158 KB before the

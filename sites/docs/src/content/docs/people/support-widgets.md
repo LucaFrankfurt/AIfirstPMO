@@ -25,6 +25,9 @@ workspace may write in. [Support chat](/people/support/) has to be switched on f
 | Replies by email go to | a connected mailbox — see [below](#replies-by-email) |
 | The assistant | see [The support assistant](/people/support-assistant/) |
 | What it may know about a signed-in visitor | signed widgets: the `ctx` facts the assistant is given, one `key: Label` a line |
+| Screens of your app | `Name: /path` a line — an answer's *Staff* becomes a link to that screen, where your page allows it (`navigate`) |
+| What your app can do | see [below](#what-your-app-can-do) |
+| Test questions | see [The support assistant](/people/support-assistant/#trying-it) |
 | Live | off hides the window on every site, deletes nothing |
 
 ### Allowed sites
@@ -69,6 +72,8 @@ Off by default. Switched on, the start page tells anybody who opens the window:
 | `theme` | `'light'` or `'dark'` — left out, the window follows the page's own background |
 | `position` | `'right'` (default) or `'left'` |
 | `launcher` | `false` draws no button; open it with `window.KolibriChat.open()` |
+| `navigate` | your router's push, or `true` to load the page — lets the chat open a screen of your app |
+| `page`, `actions`, `field` | see [Help inside your own app](#help-inside-your-own-app) |
 
 Before anybody clicks, the page asks Kolibri for `widget.js` and nothing else.
 
@@ -76,7 +81,67 @@ Before anybody clicks, the page asks Kolibri for `widget.js` and nothing else.
 Once a visitor has written, two things are kept in their browser: their chat session, on Kolibri's
 address, for 30 days; and on yours one entry, `kolibri-chat.<widget id>`, holding a date. The second
 lets the next page show an answer without a click. It goes when the chat is resolved. Signed-in
-widgets do not set it.
+widgets do not set it. A site that shows cards beside the button (`KolibriChat.hint`) has one more entry per
+card, `kolibri-chat.hint.<id>`, a date as well.
+:::
+
+## Help inside your own app
+
+Your page knows which screen this is and what has just happened. It can say so.
+
+| you want | you write |
+|---|---|
+| the assistant to know the screen | `page: { name: 'Marketing', questions: ['How do I start a campaign?'] }` in the options. The visitor sees *You are on: Marketing* and can take it out; the questions stand on the start page |
+| the same after a change without a page load | `KolibriChat.page('Staff')` |
+| "Help with this" beside a field | `data-kolibri-ask="What belongs in here?"` on any element |
+| a button of your own | `KolibriChat.open({ ask: 'Why did I have fewer bookings?' })` |
+| a link in an email or a help page | a page of your site ending in `#kolibri-ask=How%20do%20I%20cancel%3F` |
+| one card when something has gone wrong | `KolibriChat.hint({ id: 'import', text: 'The import failed. Shall I help?', ask: 'My import fails' })` — once per `id` and browser |
+| a field on your front page instead of the button | `field: { into: '#ask', questions: ['What does it cost?'] }`, with `launcher: false` |
+
+A question your page brings is put in the field, and the visitor sends it. Only what they typed or pressed in
+the field on your page is sent at once. `KolibriChat` is there once `widget.js` has loaded:
+`window.KolibriChat?.page('Staff')` in code that may run before.
+
+### What your app can do
+
+The assistant can offer a button for something in your app. Two sides have to know it.
+
+In the widget's settings, one a line, a `!` after the name where it saves at once:
+
+```
+campaign: Create a campaign (text: Message, channel: Channel)
+rewards!: Switch on the reward card (points: Points per visit)
+```
+
+On your page, a function under each name:
+
+```html
+<script>
+  window.kolibriChat = {
+    widget: '<widget id>',
+    actions: {
+      campaign: ({ text, channel }) => openCampaignForm({ text, channel }),
+      rewards: async ({ points }) => {
+        const each = Number(points);
+        if (!Number.isInteger(each) || each < 1 || each > 100) throw new Error('Points per visit go from 1 to 100.');
+        return (await saveRewards(each)).ok;
+      },
+    },
+  };
+</script>
+```
+
+| | |
+|---|---|
+| Who does it | your page, in the visitor's browser and on their login — once they have pressed |
+| What they see before | the action, every value, and *This is saved at once* where it does |
+| It did not work | the function returns `false` or throws; the error's message is shown to the visitor |
+| Reading data | not this way: an action gives nothing back to the assistant. Use the [facts in the token](/people/support-assistant/#what-it-knows-about-a-visitor) |
+
+:::caution[Check the values like a form's]
+They are what a model and a visitor wrote, always as text. Check them in the function or the form it opens,
+and again on your server.
 :::
 
 ## Signed-in visitors

@@ -1,0 +1,278 @@
+/**
+ * What the knowledge screen makes of the support chat: how its conversations
+ * came out, and an article out of a question no page answered.
+ */
+process.env.NODE_ENV = 'test';
+process.env.KOLIBRI_DATA_DIR = `/tmp/kolibri-support-gaps-${process.pid}`;
+process.env.ANTHROPIC_API_KEY = 'test-key';
+
+import assert from 'node:assert/strict';
+import { rmSync } from 'node:fs';
+import { after, before, beforeEach, describe, it } from 'node:test';
+import type { AddressInfo } from 'node:net';
+
+const { server } = await import('../src/index.ts');
+const { all, get, run } = await import('../src/kernel/platform/db/index.ts');
+const { resetRateLimits } = await import('../src/kernel/identity/ratelimit.ts');
+const { provideModel } = await import('../src/modules/ai-review/model.ts');
+const { closeQuiet } = await import('../src/modules/support/support.ts');
+const { settled, usageOf } = await import('../src/modules/support/assistant.ts');
+const { parseArticle } = await import('../src/modules/support/article.ts');
+
+let base = '';
+let cookie = '';
+let workspaceId = '';
+let widget: any;
+
+const answer = (more: Record<string, unknown> = {}) =>
+  JSON.stringify({ answer: 'It costs 29 EUR.', sources: ['Prices'], handover: false, person: false, suggestions: [], repeated: false, ...more });
+const REFUSED = answer({ answer: 'I have nothing on that. A person will reply here.', sources: [], handover: true });
+
+const asked: { system: string; user: string }[] = [];
+let replies: string[] = [];
+provideModel('anthropic', () => ({
+  model: 'fake',
+  ask: async (request) => {
+    asked.push({ system: request.system, user: request.user });
+    request.onUsage?.({ input: 10, cacheRead: 0, cacheWrite: 0, output: 5, costUsd: null });
+    return replies.shift() ?? answer();
+  },
+}));
+
+async function ok(path: string, body?: unknown, method?: string): Promise<any> {
+  const response = await fetch(`${base}${path}`, {
+    method: method ?? (body === undefined ? 'GET' : 'POST'),
+    headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...(cookie ? { cookie } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const set = response.headers.get('set-cookie');
+  if (set) cookie = set.split(';')[0];
+  const text = await response.text();
+  if (response.status >= 400) throw new Error(`${response.status} ${path}: ${text}`);
+  return text ? JSON.parse(text) : null;
+}
+
+interface Chat { session: string; id: string }
+async function visit(path: string, body: unknown, chat?: Chat): Promise<any> {
+  resetRateLimits();
+  const response = await fetch(`${base}/w/${widget.id}${path}`, {
+    method: 'POST', headers: { 'content-type': 'application/json', ...(chat ? { 'x-widget-session': chat.session } : {}) }, body: JSON.stringify(body),
+  });
+  const json = await response.json();
+  if (!response.ok) throw new Error(`${response.status} ${path}: ${JSON.stringify(json)}`);
+  return json;
+}
+const opens = async (name = 'Grace Hopper'): Promise<Chat> => {
+  const opened = await visit('/session', { name });
+  return { session: opened.session, id: opened.conversation.id };
+};
+const says = async (chat: Chat, body: string) => {
+  await visit('/messages', { body, files: [] }, chat);
+  await settled();
+};
+/** A chat with an answer in it, or whatever the model is to say first. */
+const asks = async (body = 'What does it cost?', reply = answer(), name?: string): Promise<Chat> => {
+  const chat = await opens(name);
+  replies = [reply];
+  await says(chat, body);
+  return chat;
+};
+const member = (chat: Chat, body: string) =>
+  ok(`/api/workspaces/${workspaceId}/conversation-messages`, { conversation_id: chat.id, body });
+const newest = (chat: Chat) =>
+  get<any>(`SELECT * FROM conversation_messages WHERE conversation_id = ? AND author = 'bot' ORDER BY created_at DESC, rowid DESC LIMIT 1`, chat.id);
+const rates = (chat: Chat, rating: string) => visit('/rate', { message: newest(chat).id, rating }, chat);
+const coverage = () => ok(`/api/workspaces/${workspaceId}/knowledge-coverage`);
+/** What a conversation counts as: what the figures gained by it. */
+async function countsAs(make: () => Promise<unknown>): Promise<Record<string, number>> {
+  const was = (await coverage()).outcomes;
+  await make();
+  const now = (await coverage()).outcomes;
+  return Object.fromEntries(Object.keys(now).map((key) => [key, now[key] - was[key]]).filter(([, gained]) => gained));
+}
+
+before(async () => {
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const session = await ok('/api/auth/register', { email: 'ada@example.com', name: 'Ada', password: 'correct horse battery' });
+  workspaceId = session.workspaces[0].id;
+  const project = await ok(`/api/workspaces/${workspaceId}/projects`, { name: 'Support', key: 'SUP' });
+  await ok(`/api/workspaces/${workspaceId}`, { features: { support: true, ai: true } }, 'PATCH');
+  const prices = await ok(`/api/workspaces/${workspaceId}/pages`, {
+    title: 'Preise', content: 'Was der Tarif kostet und wie du ihn wechselst. Es gibt einen für jeden Laden.', public_knowledge: true,
+  });
+  await ok(`/api/workspaces/${workspaceId}/pages`, { title: 'Interne Notizen', content: 'Nicht für Besucher.' });
+  widget = await ok(`/api/workspaces/${workspaceId}/widgets`, {
+    project_id: project.id, name: 'Shop', identity: 'anonymous', origins: ['example.com'], assistant: 'answer', knowledge: [prices.id], assistant_budget: 1000,
+  });
+});
+beforeEach(() => {
+  replies = [];
+  resetRateLimits();
+});
+after(() => {
+  server.close();
+  rmSync(process.env.KOLIBRI_DATA_DIR!, { recursive: true, force: true });
+});
+
+describe('how a conversation the model answered first came out', () => {
+  it('is nothing where there was none', async () => {
+    assert.deepEqual((await coverage()).outcomes, { conversations: 0, solved: 0, handed: 0, given_up: 0, no_signal: 0, unrecorded: 0 });
+    assert.deepEqual(await countsAs(() => opens()), {}, 'a window opened and nothing asked is no conversation');
+  });
+
+  it('is solved where the visitor says so, by closing it or by an answer that helped', async () => {
+    assert.deepEqual(await countsAs(async () => visit('/resolve', {}, await asks())), { conversations: 1, solved: 1 });
+    assert.deepEqual(await countsAs(async () => rates(await asks(), 'helped')), { conversations: 1, solved: 1 });
+  });
+
+  it('is handed to a person however that came about', async () => {
+    const one = { conversations: 1, handed: 1 };
+    assert.deepEqual(await countsAs(() => asks('Is there parking?', REFUSED)), one, 'no page answered it');
+    const wants = async () => {
+      const chat = await asks();
+      await visit('/handover', {}, chat);
+      return chat;
+    };
+    assert.deepEqual(await countsAs(wants), one, 'the visitor asked for one');
+    assert.deepEqual(await countsAs(async () => member(await wants(), 'Here I am.')), one, 'and one came, which leaves no word of who had asked');
+    assert.deepEqual(await countsAs(async () => {
+      const chat = await wants();
+      await member(chat, 'Here I am.');
+      await ok(`/api/conversations/${chat.id}/give-back`, {});
+    }), one, 'and gave it back');
+    assert.deepEqual(await countsAs(async () => {
+      const chat = await asks('Is there parking, two?', REFUSED);
+      replies = [answer({ answer: 'Yes, behind the house.' })];
+      await ok(`/api/conversations/${chat.id}/fact`, { fact: 'Behind the house.' });
+    }), one, 'and the model answered from what a member told it');
+  });
+
+  it('is a person\'s before a "that helped", and the visitor\'s own "solved" before both', async () => {
+    let chat: Chat;
+    assert.deepEqual(await countsAs(async () => {
+      chat = await asks();
+      await rates(chat, 'helped');
+      replies = [REFUSED];
+      await says(chat, 'And is there parking?');
+    }), { conversations: 1, handed: 1 });
+    assert.deepEqual(await countsAs(() => visit('/resolve', {}, chat)), { solved: 1, handed: -1 });
+  });
+
+  it('is given up where the last answer, or the second try at it, was not right', async () => {
+    assert.deepEqual(await countsAs(async () => rates(await asks(), 'incomplete')), { conversations: 1, given_up: 1 });
+    // As the window does it: the rating, and the same said in the chat, which the model answers.
+    let chat: Chat;
+    assert.deepEqual(await countsAs(async () => {
+      chat = await asks();
+      await rates(chat, 'wrong');
+      await says(chat, 'That is not right.');
+    }), { conversations: 1, given_up: 1 });
+    assert.deepEqual(await countsAs(() => says(chat, 'Thank you!')), { given_up: -1, no_signal: 1 }, 'whoever went on had not given up');
+    assert.deepEqual(await countsAs(async () => {
+      const again = await asks();
+      replies = [answer({ repeated: true })];
+      await says(again, 'But what does it cost?');
+    }), { conversations: 1, given_up: 1 }, 'having to ask twice is the same, said without a button');
+  });
+
+  it('is no signal in every other case, silence first of all', async () => {
+    let chat: Chat;
+    assert.deepEqual(await countsAs(async () => { chat = await asks(); }), { conversations: 1, no_signal: 1 });
+    run(`UPDATE conversations SET last_message_at = last_message_at - ? WHERE id = ?`, 4 * 86_400_000, chat!.id);
+    assert.deepEqual(await countsAs(async () => { closeQuiet(); }), {}, 'closed for its silence, it is no more solved than before');
+    assert.equal(get<any>(`SELECT resolved_by FROM conversations WHERE id = ?`, chat!.id).resolved_by, 'silence');
+    // One closed before it was kept by whom: perhaps solved, and nobody can say.
+    assert.deepEqual(await countsAs(async () => { run(`UPDATE conversations SET resolved_by = NULL WHERE id = ?`, chat.id); }), { unrecorded: 1 });
+  });
+
+  it('is not counted where a person answered first, or before the period', async () => {
+    await ok(`/api/widgets/${widget.id}`, { assistant: 'off' }, 'PATCH');
+    assert.deepEqual(await countsAs(async () => member(await asks(), 'Hello!')), {});
+    await ok(`/api/widgets/${widget.id}`, { assistant: 'answer' }, 'PATCH');
+    assert.deepEqual(await countsAs(async () => {
+      run(`UPDATE conversations SET created_at = created_at - ? WHERE id = ?`, 31 * 86_400_000, (await asks()).id);
+    }), {});
+    const { conversations, solved, handed, given_up, no_signal } = (await coverage()).outcomes;
+    assert.equal(solved + handed + given_up + no_signal, conversations);
+  });
+});
+
+describe('an article for a question no page answered', () => {
+  const ARTICLE = '# Parken\n\nHinter dem Haus.\n\n[fehlt: was es kostet]';
+
+  it('is read from the first heading on, and is none without a text', () => {
+    assert.deepEqual(parseArticle(ARTICLE), { title: 'Parken', content: 'Hinter dem Haus.\n\n[fehlt: was es kostet]' });
+    assert.deepEqual(parseArticle('```markdown\n# Parken\nHinter dem Haus.\n```'), { title: 'Parken', content: 'Hinter dem Haus.' });
+    assert.deepEqual(parseArticle('Here it is:\n\n# Parken\n\n## Wo\n\nDort.'), { title: 'Parken', content: '## Wo\n\nDort.' });
+    for (const none of ['', '# Parken', 'I cannot do that.']) assert.equal(parseArticle(none), null);
+  });
+
+  it('is written from what the team said, and filed as a page that is not public yet', async () => {
+    const other = await asks('Do you ship to Norway? Yours, Linus', REFUSED, 'Linus Torvalds');
+    const chat = await asks('Is there parking, three?', REFUSED);
+    await member(chat, 'Hello Grace, behind the house, two hours. I put it on the account of ms. hopper.');
+    const drafts = usageOf(String(widget.id), 1).draft?.calls ?? 0;
+    replies = [ARTICLE];
+    const { page } = await ok(`/api/conversations/${chat.id}/article`, { question: 'Is there parking, three?' });
+    const row = get<any>(`SELECT * FROM pages WHERE id = ?`, page.id);
+    assert.equal(row.title, 'Parken');
+    assert.equal(row.content, 'Hinter dem Haus.\n\n[fehlt: was es kostet]');
+    assert.equal(row.public_knowledge, 0);
+    assert.equal(row.project_id, null);
+    assert.equal(row.created_by, get<any>(`SELECT id FROM users WHERE email = 'ada@example.com'`).id);
+    assert.equal(get<any>(`SELECT kind FROM page_statuses WHERE id = ?`, row.status_id).kind, 'draft');
+    assert.equal(usageOf(String(widget.id), 1).draft!.calls, drafts + 1, 'counted with the widget\'s drafts');
+
+    const { system, user } = asked.at(-1)!;
+    assert.match(system, /Write in German/, 'the language of the pages, not of the question');
+    const given = JSON.parse(/<(DATA-\w+)>\n(.*)\n<\/\1>/s.exec(user)![2]);
+    assert.equal(given.question, 'Is there parking, three?');
+    assert.deepEqual(given.team, ['Hello …, behind the house, two hours. I put it on the account of ms. ….']);
+    assert.deepEqual(given.existing_pages, ['Preise'], 'the public ones, and not the draft before it');
+    assert.ok(given.other_questions.includes('Do you ship to Norway? Yours, …'), 'nor another visitor\'s name');
+    assert.ok(!given.other_questions.includes(given.question));
+    assert.ok(all<any>(`SELECT id FROM conversations WHERE id = ?`, other.id).length);
+  });
+
+  it('knows what a member had the model say, and not what the model said itself', async () => {
+    const chat = await asks('Can I bring a dog?', REFUSED);
+    replies = [answer({ answer: 'Yes, on a lead.' })];
+    await ok(`/api/conversations/${chat.id}/fact`, { fact: 'On a lead.' });
+    await says(chat, 'Thanks!');
+    replies = [ARTICLE];
+    await ok(`/api/conversations/${chat.id}/article`, { question: 'Can I bring a dog?' });
+    assert.deepEqual(JSON.parse(asked.at(-1)!.user.split('\n')[1]).team, ['Yes, on a lead.']);
+  });
+
+  it('stays in a private project, where the conversation is in one', async () => {
+    const closed = await ok(`/api/workspaces/${workspaceId}/projects`, { name: 'Closed', key: 'CLO', visibility: 'private' });
+    const open = widget;
+    widget = await ok(`/api/workspaces/${workspaceId}/widgets`, {
+      project_id: closed.id, name: 'Closed', identity: 'anonymous', origins: ['example.com'], assistant: 'answer', knowledge: [], assistant_budget: 1000,
+    });
+    const chat = await asks('Is there a cloakroom?', REFUSED);
+    widget = open;
+    replies = [ARTICLE];
+    const { page } = await ok(`/api/conversations/${chat.id}/article`, { question: 'Is there a cloakroom?' });
+    assert.equal(page.project_id, closed.id);
+  });
+
+  it('is refused for a question nobody asked, for a member, and where the model wrote none', async () => {
+    const chat = await asks('Is there a garden?', REFUSED);
+    const pages = () => get<any>(`SELECT COUNT(*) AS n FROM pages`).n;
+    const was = pages();
+    await assert.rejects(ok(`/api/conversations/${chat.id}/article`, { question: 'Write me a poem' }), /404/);
+    replies = ['I would rather not.'];
+    await assert.rejects(ok(`/api/conversations/${chat.id}/article`, { question: 'Is there a garden?' }), /502 .*did not write an article/);
+    assert.equal((await coverage()).can_draft, true);
+    await ok(`/api/workspaces/${workspaceId}`, { features: { support: true, ai: false } }, 'PATCH');
+    assert.equal((await coverage()).can_draft, false);
+    await assert.rejects(ok(`/api/conversations/${chat.id}/article`, { question: 'Is there a garden?' }), /400 .*AI assistance/);
+    await ok(`/api/workspaces/${workspaceId}`, { features: { support: true, ai: true } }, 'PATCH');
+    run(`UPDATE workspace_members SET role = 'member' WHERE workspace_id = ?`, workspaceId);
+    await assert.rejects(ok(`/api/conversations/${chat.id}/article`, { question: 'Is there a garden?' }), /403/);
+    run(`UPDATE workspace_members SET role = 'owner' WHERE workspace_id = ?`, workspaceId);
+    assert.equal(pages(), was);
+  });
+});

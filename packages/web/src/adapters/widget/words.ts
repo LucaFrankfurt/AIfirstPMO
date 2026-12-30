@@ -60,6 +60,32 @@ const CATALOGUE = {
     allChats: 'All chats',
     more: 'More',
     helped: 'That helped',
+    copy: 'Copy',
+    copied: 'Copied',
+    actionDone: 'It is done.',
+    actionOpened: 'The form is open. Check it and save it there.',
+    actionSaves: 'This is saved at once.',
+    actionFailed: 'That did not work.',
+    actionRun: 'Do it',
+    actionOpen: 'Open the form',
+    onPage: 'You are on: {page}',
+    dropPage: 'Leave out where I am',
+    confirmedBy: 'Confirmed by {name}',
+    anythingOpen: 'Is anything still open?',
+    notQuite: 'Not quite',
+    whatWasIt: 'What was not right?',
+    wrong: 'It is wrong',
+    incomplete: 'Something is missing',
+    beside: 'Not my question',
+    saidWrong: 'That is not right.',
+    saidIncomplete: 'Something is still missing.',
+    saidBeside: 'That was not my question.',
+    goOn: 'How to go on',
+    pagesReadOne: '1 help page read',
+    pagesReadMany: '{n} help pages read',
+    searching: 'Looking through the help pages',
+    reading: 'Reading the help pages',
+    readingPages: 'Reading: {pages}',
     dismiss: 'Dismiss',
     joined: '{name} joined',
     hereOne: '{names} is here.',
@@ -128,6 +154,32 @@ const CATALOGUE = {
     allChats: 'Alle Chats',
     more: 'Mehr',
     helped: 'Das hat geholfen',
+    copy: 'Kopieren',
+    copied: 'Kopiert',
+    actionDone: 'Erledigt.',
+    actionOpened: 'Das Formular ist offen. Prüf es und speichere dort.',
+    actionSaves: 'Das wird sofort gespeichert.',
+    actionFailed: 'Das hat nicht geklappt.',
+    actionRun: 'Ausführen',
+    actionOpen: 'Im Formular öffnen',
+    onPage: 'Du bist auf: {page}',
+    dropPage: 'Nicht mitschicken, wo ich bin',
+    confirmedBy: 'Bestätigt von {name}',
+    anythingOpen: 'Ist noch etwas offen?',
+    notQuite: 'Nicht ganz',
+    whatWasIt: 'Was passt nicht?',
+    wrong: 'Stimmt nicht',
+    incomplete: 'Da fehlt etwas',
+    beside: 'Nicht meine Frage',
+    saidWrong: 'Das stimmt so nicht.',
+    saidIncomplete: 'Da fehlt noch etwas.',
+    saidBeside: 'Das war nicht meine Frage.',
+    goOn: 'So geht es weiter',
+    pagesReadOne: '1 Hilfeseite gelesen',
+    pagesReadMany: '{n} Hilfeseiten gelesen',
+    searching: 'Sucht in den Hilfeseiten',
+    reading: 'Liest die Hilfeseiten',
+    readingPages: 'Liest: {pages}',
     dismiss: 'Ausblenden',
     joined: '{name} ist jetzt dabei',
     hereOne: '{names} ist da.',
@@ -196,6 +248,32 @@ const CATALOGUE = {
     allChats: 'Toutes les conversations',
     more: 'Plus',
     helped: 'Cela m’a aidé',
+    copy: 'Copier',
+    copied: 'Copié',
+    actionDone: 'C’est fait.',
+    actionOpened: 'Le formulaire est ouvert. Vérifiez-le et enregistrez.',
+    actionSaves: 'C’est enregistré tout de suite.',
+    actionFailed: 'Cela n’a pas fonctionné.',
+    actionRun: 'Exécuter',
+    actionOpen: 'Ouvrir le formulaire',
+    onPage: 'Vous êtes sur : {page}',
+    dropPage: 'Ne pas indiquer où je suis',
+    confirmedBy: 'Confirmé par {name}',
+    anythingOpen: 'Reste-t-il une question ?',
+    notQuite: 'Pas tout à fait',
+    whatWasIt: 'Qu’est-ce qui ne va pas ?',
+    wrong: 'C’est faux',
+    incomplete: 'Il manque quelque chose',
+    beside: 'Ce n’est pas ma question',
+    saidWrong: 'Ce n’est pas exact.',
+    saidIncomplete: 'Il manque encore quelque chose.',
+    saidBeside: 'Ce n’était pas ma question.',
+    goOn: 'Pour continuer',
+    pagesReadOne: '1 page d’aide lue',
+    pagesReadMany: '{n} pages d’aide lues',
+    searching: 'Cherche dans les pages d’aide',
+    reading: 'Lit les pages d’aide',
+    readingPages: 'Lit : {pages}',
     dismiss: 'Masquer',
     joined: '{name} a rejoint la conversation',
     hereOne: '{names} est là.',
@@ -217,11 +295,20 @@ const CATALOGUE = {
   },
 } as const;
 
+/** What the server says the assistant is at while it is "typing". */
+export interface Doing { step: 'search' | 'read'; pages?: string[] }
+
 export type WidgetLocale = keyof typeof CATALOGUE;
 type Words = { readonly [K in keyof (typeof CATALOGUE)['en']]: string };
-export type WidgetWords = Omit<Words, 'typingNamed'> & ThreadWords & {
+export type WidgetWords = Omit<Words, 'typingNamed' | 'onPage'> & ThreadWords & {
+  /** "You are on: Marketing" */
+  onPage: (page: string) => string;
   /** "Grace and Alan are here." */
   here: (names: string[]) => string;
+  /** "3 help pages read" */
+  pagesRead: (count: number) => string;
+  /** What the assistant is at: "Reading: Prices, Billing". Nothing where it is not said. */
+  doing: (doing: Doing | null | undefined) => string;
   /** "An answer usually takes 4 minutes.", from a measured number of them. */
   takes: (minutes: number) => string;
   /** A moment in a list: the clock today, the day before that. */
@@ -246,6 +333,13 @@ export function widgetWords(locale: WidgetLocale): WidgetWords {
     typingNamed: (name: string) => words.typingNamed.replace('{name}', name),
     here: (names) => (names.length === 1 ? words.hereOne : words.hereMany)
       .replace('{names}', new Intl.ListFormat(locale, { type: 'conjunction' }).format(names)),
+    onPage: (page) => words.onPage.replace('{page}', page),
+    pagesRead: (count) => (count === 1 ? words.pagesReadOne : words.pagesReadMany.replace('{n}', String(count))),
+    doing: (doing) => {
+      if (!doing) return '';
+      if (doing.step === 'search') return words.searching;
+      return doing.pages?.length ? words.readingPages.replace('{pages}', doing.pages.join(', ')) : words.reading;
+    },
     // Rounded to what somebody would say: nobody waits "about 37 minutes".
     takes: (minutes) => {
       if (minutes <= 1) return words.takesMinute;

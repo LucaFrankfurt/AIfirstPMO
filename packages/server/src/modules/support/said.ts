@@ -8,7 +8,7 @@
  * words come in, and so where the fences are.
  */
 import { createHmac, randomBytes } from 'node:crypto';
-import { visitorLabel, type Conversation, type ConversationFile } from '@kolibri/shared';
+import { visitorLabel, type Conversation, type ConversationFile, type ProposedAction } from '@kolibri/shared';
 import * as storage from '../../kernel/files/storage.ts';
 import { LOCALES, translate, type Locale } from '../../kernel/i18n/i18n.ts';
 import { all, get, type Row } from '../../kernel/platform/db/index.ts';
@@ -69,6 +69,13 @@ interface Said {
   pictures?: string[];
   /** This went to the team: no page answered it, or it asked for a person. */
   passed_on?: true;
+  /** The screen of the host's site it was written on, as that page calls it. */
+  page?: string;
+  /** What this line offered to do in the host's app, and whether the visitor has had it done. */
+  action_offered?: string;
+  action_done?: true;
+  /** The form is open, which says nothing of whether they saved it. */
+  form_opened?: true;
 }
 
 /** The part of a conversation a model is given, and what is said about it beside the fence. */
@@ -79,6 +86,8 @@ export interface Transcript {
   asked: Set<string>;
   /** The pictures a call to this model may be given: all, less those one to it failed with. */
   picturesFor(model: string): Picture[];
+  /** The conversation alone, fenced: what was said and nothing of what to do about it. */
+  words: string;
   /** The newest line in it, as the database numbers them: what comes after was not read. */
   upTo: number;
   /**
@@ -168,7 +177,7 @@ function passedOnText({ marked, promised, asked }: { marked: boolean; promised: 
     : '\nThe visitor has read that a person will reply here. Their newest line is answered from the knowledge where the knowledge answers it all the same.';
   if (asked || !topics || !promised) return past;
   const offer = topics.length ? ` — for example ${topics.map((topic) => JSON.stringify(topic)).join(', ')}` : '';
-  return `${past} Where it asks something the knowledge does not answer, this takes the place of the rule for a hand-over's answer: "handover" is true, and "answer" says in one or two sentences what exactly the knowledge says nothing about and what near it you can help with instead${offer}. Do not say again that somebody will reply, and never write a sentence you have written before. A visitor who asks for a person or is upset is still told that one will reply here, with "person" true, and a greeting or a thank-you is still answered as one.`;
+  return `${past} Where it asks something the knowledge does not answer, this takes the place of the rule for a hand-over's answer: "handover" is true, and "answer" says in one or two sentences what exactly the knowledge says nothing about and what near it you can help with instead${offer} — up to three such questions in "suggestions". Do not say again that somebody will reply, and never write a sentence you have written before. A visitor who asks for a person or is upset is still told that one will reply here, with "person" true, and a greeting or a thank-you is still answered as one.`;
 }
 
 /**
@@ -226,8 +235,8 @@ export function oneQuestion(question: string, earlier: Earlier[] = []): Transcri
  */
 export async function transcriptOf(conversation: Row, { unread, ...how }: { asked?: boolean; forTeam?: boolean; unread?: number } = {}): Promise<Transcript> {
   const rows = all<Row>(
-    `SELECT author, body, files, handover, written FROM (
-       SELECT author, body, files, handover, created_at, rowid AS written FROM conversation_messages
+    `SELECT author, body, files, sources, handover, page, action, confirmed_by, written FROM (
+       SELECT author, body, files, sources, handover, page, action, confirmed_by, created_at, rowid AS written FROM conversation_messages
         WHERE conversation_id = ? AND deleted_at IS NULL ORDER BY created_at DESC, rowid DESC LIMIT ?
      ) ORDER BY created_at ASC, written ASC`,
     conversation.id, HISTORY,
@@ -246,8 +255,8 @@ const FROM = { visitor: 'visitor', agent: 'team', bot: 'assistant' } as Record<s
 /** Longer than the sentence that says a person will reply: such a line said something besides. */
 const ONLY_A_PROMISE = 200;
 
-/** Where the team last wrote, one further: what is after it is what no person has answered. */
-const afterTeam = (rows: Row[]): number => rows.map((row) => row.author).lastIndexOf('agent') + 1;
+/** Where the team last wrote, or gave the assistant what to write, one further: what is after it is what no person has answered. */
+const afterTeam = (rows: Row[]): number => rows.map((row) => row.author === 'agent' || !!row.confirmed_by).lastIndexOf(true) + 1;
 
 /**
  * Whether a line that handed over is worth reading back: the one the visitor is
@@ -262,6 +271,8 @@ const afterTeam = (rows: Row[]): number => rows.map((row) => row.author).lastInd
 function offers(rows: Row[], at: number): boolean {
   const line = rows[at];
   if (byKolibri(line)) return false;
+  // Half an answer, and a person for the rest: what it did answer is part of the conversation.
+  if (line.sources && String(line.sources) !== '[]') return true;
   const since = rows.slice(at + 1);
   if (since.some((row) => row.author !== 'visitor' && !byKolibri(row))) return false;
   if (!since.some((row) => row.author === 'visitor' && Number(row.written) > Number(line.written))) return false;
@@ -269,6 +280,11 @@ function offers(rows: Row[], at: number): boolean {
   if (body.includes('?') || body.length > ONLY_A_PROMISE) return true;
   const before = rows.slice(0, at);
   return line.handover === 'unsure' && before.slice(afterTeam(before)).some(handsOver);
+}
+
+function offered(row: Row): Pick<Said, 'action_offered' | 'action_done' | 'form_opened'> {
+  const action = row.action ? JSON.parse(String(row.action)) as ProposedAction : null;
+  return action ? { action_offered: action.label, ...(action.outcome !== 'done' ? {} : action.saves ? { action_done: true as const } : { form_opened: true as const }) } : {};
 }
 
 function transcript(visitor: string, rows: Row[], { asked = false, forTeam = false, waits = true, pictures = new Map() }: {
@@ -284,6 +300,8 @@ function transcript(visitor: string, rows: Row[], { asked = false, forTeam = fal
         // Not one a person has written since, who has it or has answered it. And
         // not one the model never had its turn at — a day's answers spent, a
         // provider that was down: that is still a question, and it may answer it.
+        ...(row.page ? { page: String(row.page) } : {}),
+        ...offered(row),
         ...(row.author === 'visitor' && !forTeam && at >= answered && (row.handover === 'unsure' || row.handover === 'asked')
           ? { passed_on: true as const } : {}),
       },
@@ -300,6 +318,7 @@ function transcript(visitor: string, rows: Row[], { asked = false, forTeam = fal
   return {
     language: languageOf(said),
     asked: new Set(said.filter((line) => line.from === 'visitor').map((line) => line.text.trim().toLowerCase())),
+    words: fenced({ visitor, lines: said }),
     picturesFor: (model) => all.filter((one) => tried(model, one)?.worked !== false),
     upTo: Math.max(0, ...rows.map((row) => Number(row.written ?? 0))),
     text(shown, topics) {

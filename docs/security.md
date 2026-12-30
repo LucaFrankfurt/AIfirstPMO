@@ -185,7 +185,8 @@ for the workspace by an admin:
 | task review (`docs/ai.md`) | project name, column, labels, title and description of one task | a person clicks |
 | board on a canvas | the description typed, the canvas's title, the board being changed, up to two other boards with *match the look* | a person clicks |
 | support assistant, *Suggests* (`docs/support.md`) | the conversation, the widget's public knowledge pages, the visitor's allowed facts | a member clicks *Suggest a reply* |
-| support assistant, *Answers first* | the same | **a visitor writes** — no member is involved, until hand-over or the widget's answers a day are spent |
+| support assistant, *Answers first* | the same | **a visitor writes** — no member is involved, until a member writes or the widget's answers a day are spent; and the conversation alone once more where a question goes to the team, for its summary |
+| support assistant, *Draft an article* | a question no page answered, what the team wrote after it, both without the visitor's name and address, the other open questions, the titles of the public knowledge base | an admin clicks *Draft an article* |
 
 The first two are refused for guests and read-only tokens and rate-limited per person. Assignees,
 dates, estimates, comments and attachments are not sent. Nothing about a review is stored; what

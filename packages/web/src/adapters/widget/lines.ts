@@ -6,7 +6,7 @@
  * pending line a stored one stands for is decided here, and a wrong pick takes
  * a visitor's words off the screen.
  */
-import type { ConversationFile } from '@kolibri/shared';
+import type { ConversationFile, ProposedAction } from '@kolibri/shared';
 
 export interface Line {
   id: string;
@@ -20,6 +20,14 @@ export interface Line {
   source_links?: { title: string; url: string | null }[];
   /** The addresses a model's line may link to, checked by the server; nothing else in it is a link. */
   links?: string[];
+  /** What can be tapped under a model's line: questions to go on with, or answers to the one it asked back. */
+  suggestions?: string[];
+  /** What the visitor made of it. */
+  rating?: string | null;
+  /** The first name of whoever of the team this answer rests on the word of. */
+  confirmed_by?: string | null;
+  /** What a model's line offers to do in the host's app. */
+  action?: ProposedAction | null;
   created_at: number;
   seq: number;
   pending?: boolean;

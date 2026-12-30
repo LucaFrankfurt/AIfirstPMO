@@ -137,10 +137,10 @@ describe('a question after one that was refused', () => {
     await says(chat, 'Can I pay in Bitcoin?');
     assert.doesNotMatch(asked.at(-1)!.user, /passed_on|Do not say again/, 'nothing of it before there was a first time');
     await says(chat, 'And in Dogecoin?');
-    assert.match(asked.at(-1)!.user, /you can help with instead — for example "Prices"\. Do not say again that somebody will reply/);
+    assert.match(asked.at(-1)!.user, /you can help with instead — for example "Prices" — up to three such questions in "suggestions"\. Do not say again that somebody will reply/);
     await ok(`/api/widgets/${widget.id}`, { questions: ['What does it cost?'] }, 'PATCH');
     await says(chat, 'In shells?');
-    assert.match(asked.at(-1)!.user, /for example "What does it cost\?"\./, 'the start page\'s questions first, where there are any');
+    assert.match(asked.at(-1)!.user, /for example "What does it cost\?" — up to three/, 'the start page\'s questions first, where there are any');
     assert.deepEqual(given().filter((line) => line.from === 'visitor').map((line) => !!line.passed_on), [true, true, false]);
     assert.match(asked.at(-1)!.user, /A visitor who asks for a person or is upset is still told that one will reply here, with "person" true, and a greeting or a thank-you is still answered as one\./);
     await ok(`/api/widgets/${widget.id}`, { questions: [] }, 'PATCH');
@@ -293,9 +293,9 @@ describe('a question after one that was refused', () => {
     replies = [REFUSED];
     await says(chat, 'Can I pay in Bitcoin?');
     await says(chat, 'And in Dogecoin?');
-    assert.match(asked.at(-1)!.user, /for example "What does it cost\?"\./);
+    assert.match(asked.at(-1)!.user, /for example "What does it cost\?" — up to three/);
     await says(chat, 'What does it cost?');
-    assert.match(asked.at(-1)!.user, /for example "Prices"\./, 'and once all of them were asked, what the pages are about');
+    assert.match(asked.at(-1)!.user, /for example "Prices" — up to three/, 'and once all of them were asked, what the pages are about');
     await ok(`/api/widgets/${widget.id}`, { questions: [] }, 'PATCH');
   });
 

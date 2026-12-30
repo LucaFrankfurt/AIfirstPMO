@@ -7,8 +7,8 @@
  */
 import { useEffect, useState } from 'react';
 import {
-  ASSISTANT_STYLE_MAX, TERMS_MAX, WIDGET_ASSISTANTS, WIDGET_HOURS_CHARS, WIDGET_IDENTITIES, WIDGET_QUESTIONS_MAX, appScreensText, cleanAppScreens, cleanContextFields, cleanOrigins,
-  cleanQuestions, cleanTerms, KNOWLEDGE_PAGE_CHARS, contextFieldsText, isWidgetColor, pathOf, termsText, widgetSnippet,
+  ASSISTANT_STYLE_MAX, TERMS_MAX, TEST_QUESTIONS_MAX, TEST_QUESTION_CHARS, WIDGET_ASSISTANTS, WIDGET_HOURS_CHARS, WIDGET_IDENTITIES, WIDGET_QUESTIONS_MAX, appActionsText, appScreensText, cleanAppActions, cleanAppScreens, cleanContextFields, cleanOrigins,
+  cleanQuestions, cleanTerms, cleanTestQuestions, KNOWLEDGE_PAGE_CHARS, contextFieldsText, isWidgetColor, pathOf, termsText, widgetSnippet,
   type Widget, type WidgetAssistant, type WidgetIdentity,
 } from '@kolibri/shared';
 import { Empty } from '../../kernel/design-system/ui/empty';
@@ -20,6 +20,7 @@ import { MenuButton } from '../../kernel/design-system/ui/menu-button';
 import { Chip } from '../../kernel/design-system/ui/chip';
 import { Input, Label, Select, Textarea, checkRow } from '../../kernel/design-system/ui/field';
 import { SectionHeading } from '../../kernel/design-system/ui/section';
+import { WidgetChecks } from './widget-checks';
 import { WidgetUsage } from './widget-usage';
 import { currentLocale, useT } from '../../kernel/i18n/i18n';
 import { useProjectPeople } from '../../kernel/identity/project-people';
@@ -149,7 +150,9 @@ function WidgetSheet({ widget, onClose }: { widget: Widget | null; onClose: () =
   const [customerFields, setCustomerFields] = useState(contextFieldsText(widget?.context_fields));
   const [style, setStyle] = useState(widget?.assistant_style ?? '');
   const [screens, setScreens] = useState(appScreensText(widget?.app_screens));
+  const [actions, setActions] = useState(appActionsText(widget?.app_actions));
   const [terms, setTerms] = useState(termsText(widget?.terms));
+  const [tests, setTests] = useState(listOf<string>(widget?.test_questions).join('\n'));
   const aiSwitch = useFeature('ai');
   const [modelOn, setModelOn] = useState(true);
   useEffect(() => { api.config().then((config) => setModelOn(!!config.ai)).catch(() => setModelOn(false)); }, []);
@@ -171,6 +174,8 @@ function WidgetSheet({ widget, onClose }: { widget: Widget | null; onClose: () =
   const typed = sites.split(/[\s,]+/).filter(Boolean);
   const dropped = typed.length - origins.length;
   const valid = !!name.trim() && !!projectId;
+  const testLines = cleanTestQuestions(tests);
+  const testsDropped = tests.split('\n').filter((line) => line.trim()).length - testLines.length;
 
   const save = () => {
     const values = {
@@ -182,11 +187,12 @@ function WidgetSheet({ widget, onClose }: { widget: Widget | null; onClose: () =
       context_fields: cleanContextFields(customerFields),
       assistant_style: style.trim().slice(0, ASSISTANT_STYLE_MAX) || null,
       app_screens: cleanAppScreens(screens),
+      app_actions: cleanAppActions(actions),
       terms: cleanTerms(terms),
+      test_questions: testLines,
     };
     if (widget) update('widget', widget.id, values);
     else create('widget', values);
-    onClose();
   };
 
   return (
@@ -203,7 +209,7 @@ function WidgetSheet({ widget, onClose }: { widget: Widget | null; onClose: () =
             }}>{t('action.delete')}</Button>
           )}
           <Button onClick={onClose}>{t('action.cancel')}</Button>
-          <Button variant="primary" disabled={!valid} onClick={save}>{t('action.save')}</Button>
+          <Button variant="primary" disabled={!valid} onClick={() => { save(); onClose(); }}>{t('action.save')}</Button>
         </>
       )}
     >
@@ -345,6 +351,11 @@ function WidgetSheet({ widget, onClose }: { widget: Widget | null; onClose: () =
             <Label label={t('widgets.screens')} hint={t('widgets.screensHint')}>
               <Textarea rows={3} value={screens} placeholder={'Staff: /dashboard/staff\nSettings → Billing: /dashboard/settings#billing'} onChange={(event) => setScreens(event.target.value)} />
             </Label>
+            {/* What the host's app can do: the host page registers a function for
+                each (`actions` in the snippet), and the visitor presses. */}
+            <Label label={t('widgets.actions')} hint={t('widgets.actionsHint')}>
+              <Textarea rows={3} value={actions} placeholder={'campaign: Create a campaign (text: Message, channel: Channel)\nrewards!: Switch on the reward card'} onChange={(event) => setActions(event.target.value)} />
+            </Label>
             {/* For knowledge written in another language than the app: what the
                 visitor's screen says for each name the pages write. */}
             <Label label={t('widgets.terms')} hint={t('widgets.termsHint', { max: TERMS_MAX.toLocaleString(currentLocale()) })}>
@@ -362,6 +373,14 @@ function WidgetSheet({ widget, onClose }: { widget: Widget | null; onClose: () =
                 <Input type="number" min={0} max={10000} value={budget} onChange={(event) => setBudget(event.target.value)} />
               </Label>
             )}
+            {/* What is asked again after a change to anything above. */}
+            <Label label={t('widgets.tests')} hint={t('widgets.testsHint', { max: TEST_QUESTIONS_MAX })}>
+              <Textarea rows={4} value={tests} placeholder={t('widgets.testsPlaceholder')} onChange={(event) => setTests(event.target.value)} />
+            </Label>
+            {testsDropped > 0 && <p className="m-0 text-label text-warn">{t('widgets.testsDropped', { count: testsDropped, max: TEST_QUESTIONS_MAX, chars: TEST_QUESTION_CHARS })}</p>}
+            {widget && (modelOn && aiSwitch
+              ? <WidgetChecks widgetId={widget.id} lines={testLines} disabled={!valid} save={save} />
+              : <p className="m-0 text-label text-warn">{t('widgets.assistantNeeds')}</p>)}
             {widget && <WidgetUsage widgetId={widget.id} />}
           </>
         )}

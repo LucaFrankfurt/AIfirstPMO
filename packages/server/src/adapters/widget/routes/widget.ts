@@ -12,7 +12,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { excerpt, pickContext, type ConversationFile } from '@kolibri/shared';
+import { ANSWER_RATINGS, excerpt, pickContext, type ConversationFile } from '@kolibri/shared';
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
 import { env } from '../../../kernel/platform/env.ts';
 import { buildCsp } from '../../../kernel/platform/csp.ts';
@@ -27,8 +27,8 @@ import * as storage from '../../../kernel/files/storage.ts';
 import { storeFile } from '../../../kernel/files/uploads.ts';
 import { displayName } from '../../../kernel/write-path/repo.ts';
 import {
-  contextFieldsOf, contextOf, conversationFor, conversationsOfVisitor, keepContext, leaveAddress, liveWidget, markVisitorRead, messagesOf,
-  draftIn, newConversation, onDraft, onTyping, parseFiles, postVisitorMessage, resolveByVisitor, setTyping, typingIn, unreadByVisitor,
+  actionCame, contextFieldsOf, contextOf, conversationFor, conversationsOfVisitor, keepContext, leaveAddress, liveWidget, markVisitorRead, messagesOf,
+  doingIn, draftIn, newConversation, onDraft, onTyping, parseFiles, postVisitorMessage, rateAnswer, resolveByVisitor, setCanDo, setTyping, typingIn, unreadByVisitor,
   teamOf, usualReplyMinutes, visitorsOwn, widgetSecret, type Visitor,
 } from '../../../modules/support/support.ts';
 import { assistantReady, handOver, respondTo } from '../../../modules/support/assistant.ts';
@@ -129,6 +129,8 @@ const conversationView = (conversation: Row) => ({
   handover_by: conversation.handover_by ?? null,
 });
 
+const isRating = (value: unknown): value is (typeof ANSWER_RATINGS)[number] => ANSWER_RATINGS.some((one) => one === value);
+
 const listOf = (value: unknown): string[] => {
   try {
     const parsed = typeof value === 'string' ? JSON.parse(value) : value;
@@ -185,7 +187,12 @@ const messageView = (message: Row) => ({
   sources: listOf(message.sources),
   // Only for the model's lines: the pages it rests on, linked where they can
   // be read, and the addresses its words may link to.
-  ...(message.author === 'bot' ? { source_links: sourceLinks(message), links: listOf(message.links).map(String) } : {}),
+  ...(message.author === 'bot' ? {
+    source_links: sourceLinks(message), links: listOf(message.links), suggestions: listOf(message.suggestions), rating: message.rating ?? null,
+    action: message.action ? JSON.parse(String(message.action)) : null,
+    // A first name, as the start page gives it: whose word the answer rests on.
+    confirmed_by: message.confirmed_by ? displayName(String(message.confirmed_by)).split(/\s+/)[0] : null,
+  } : {}),
   created_at: message.created_at,
   seq: message.seq,
 });
@@ -354,9 +361,14 @@ export function registerWidgetRoutes(router: Router): void {
 
   router.post('/w/:widget/messages', async (ctx: Ctx) => {
     enforce(ctx, byAddress(ctx, LIMITS.widgetMessage, 'widget-message'));
-    const { conversation } = visitorOf(ctx);
-    const body = await readJson<{ body?: string; files?: unknown }>(ctx, 64 * 1024);
-    const message = postVisitorMessage(conversation, String(body.body ?? ''), storedFiles(conversation, body.files));
+    const { widget, conversation } = visitorOf(ctx);
+    const body = await readJson<{ body?: string; files?: unknown; page?: unknown; actions?: unknown }>(ctx, 64 * 1024);
+    const message = postVisitorMessage(
+      conversation, String(body.body ?? ''), storedFiles(conversation, body.files), { page: typeof body.page === 'string' ? body.page : '' },
+    );
+    // Kept in memory, so only what the widget knows, and only with a line that was taken.
+    const listed = String(widget.app_actions ?? '');
+    setCanDo(String(conversation.id), [...new Set(listOf(body.actions))].filter((name) => name && listed.includes(JSON.stringify(name))));
     respondTo(conversation, message);
     return { message: messageView(message) };
   });
@@ -411,7 +423,7 @@ export function registerWidgetRoutes(router: Router): void {
   router.post('/w/:widget/conversations', (ctx: Ctx) => {
     enforce(ctx, byAddress(ctx, LIMITS.widgetSession, 'widget-session'));
     const { widget, conversation, expiresAt } = visitorOf(ctx);
-    resolveByVisitor(widget, conversation);
+    resolveByVisitor(widget, conversation, { left: true });
     const fresh = newConversation(widget, conversation);
     return {
       session: sessionFor(widget, String(fresh.id), expiresAt),
@@ -451,6 +463,26 @@ export function registerWidgetRoutes(router: Router): void {
     enforce(ctx, byAddress(ctx, LIMITS.widgetSignal, 'widget-signal'));
     const { widget, conversation } = visitorOf(ctx);
     resolveByVisitor(widget, conversation);
+    return { ok: true };
+  });
+
+  /** What the visitor made of an answer: it helped, or what was not right about it. */
+  router.post('/w/:widget/rate', async (ctx: Ctx) => {
+    enforce(ctx, byAddress(ctx, LIMITS.widgetSignal, 'widget-signal'));
+    const { widget, conversation } = visitorOf(ctx);
+    const body = await readJson<{ message?: string; rating?: string }>(ctx, 4096);
+    if (!isRating(body.rating)) throw badRequest(`"rating" is one of ${ANSWER_RATINGS.join(', ')}`);
+    if (!rateAnswer(widget, conversation, String(body.message ?? ''), body.rating)) throw notFound('No such answer');
+    return { ok: true };
+  });
+
+  /** An action the visitor pressed was carried out by their own page, or was not. It is that page's word. */
+  router.post('/w/:widget/action', async (ctx: Ctx) => {
+    enforce(ctx, byAddress(ctx, LIMITS.widgetSignal, 'widget-signal'));
+    const { widget, conversation } = visitorOf(ctx);
+    const body = await readJson<{ message?: string; outcome?: string }>(ctx, 4096);
+    if (body.outcome !== 'done' && body.outcome !== 'failed') throw badRequest('"outcome" is done or failed');
+    if (!actionCame(widget, conversation, String(body.message ?? ''), body.outcome)) throw notFound('No such action');
     return { ok: true };
   });
 
@@ -601,7 +633,7 @@ export function registerWidgetRoutes(router: Router): void {
       if (agentWas && !agent) catchUp();
       if (stopped || (!agent && !agentWas)) return;
       agentWas = agent;
-      send('typing', { agent });
+      send('typing', { agent, doing: agent ? doingIn(id) : null });
     };
     // Only what is new of it: `from` is how much of what was sent still stands.
     let drawn = { id: '', text: '' };

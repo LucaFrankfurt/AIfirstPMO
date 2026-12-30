@@ -15,9 +15,9 @@
  * stranger's conversation on the website to find out.
  */
 import {
-  APP_SCREENS_MAX, ASSISTANT_STYLE_MAX, CONTEXT_FIELDS_MAX, CONTEXT_LONG_FIELDS_MAX, CONTEXT_LONG_VALUE_MAX, CONTEXT_VALUE_MAX, SUPPORT_MESSAGE_MAX,
-  TERMS_MAX, TERM_CHARS, WIDGET_ASSISTANTS, WIDGET_HOURS_CHARS, WIDGET_IDENTITIES, WIDGET_QUESTIONS_MAX, WIDGET_QUESTION_CHARS, WRITTEN_LANGUAGES, cleanAppScreens, cleanContextFields, cleanOrigins,
-  cleanQuestions, cleanTerms, isAppPath, isWrittenLanguage, modelMayAnswer, termCounts,
+  APP_ACTIONS_MAX, APP_SCREENS_MAX, ASSISTANT_STYLE_MAX, CONTEXT_FIELDS_MAX, CONTEXT_LONG_FIELDS_MAX, CONTEXT_LONG_VALUE_MAX, CONTEXT_VALUE_MAX, SUPPORT_MESSAGE_MAX,
+  TERMS_MAX, TERM_CHARS, WIDGET_ASSISTANTS, WIDGET_HOURS_CHARS, WIDGET_IDENTITIES, WIDGET_QUESTIONS_MAX, WIDGET_QUESTION_CHARS, WRITTEN_LANGUAGES, cleanAppActions, cleanAppScreens, cleanContextFields, cleanOrigins,
+  TEST_QUESTIONS_MAX, TEST_QUESTION_CHARS, cleanQuestions, cleanTerms, cleanTestQuestions, isAppPath, isWrittenLanguage, modelMayAnswer, termCounts,
   excerpt, unreadByTeam, visitorLabel, waitingSince, waitsForTeam, widgetSnippet, type Conversation, type WidgetIdentity,
 } from '@kolibri/shared';
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
@@ -155,6 +155,8 @@ function widgetView(row: Row) {
     answers_a_day: Number(row.assistant_budget ?? 0),
     style: row.assistant_style ?? null,
     app_screens: widget.app_screens ?? [],
+    app_actions: widget.app_actions ?? [],
+    test_questions: widget.test_questions ?? [],
     // How many, not which: a widget may carry an app's every label, and a
     // listing of widgets is no place for two thousand of them.
     terms: termCounts(widget.terms),
@@ -247,6 +249,26 @@ const WIDGET_SETTINGS = {
       + 'site starting with /, e.g. {"name": "Staff", "path": "/dashboard/staff"}; each name once, several names may share a path; [] for none. The host page has to allow it too: '
       + '`navigate` in the snippet\'s options',
     items: { type: 'object', properties: { name: { type: 'string' }, path: { type: 'string' } }, required: ['name', 'path'] },
+  },
+  app_actions: {
+    type: 'array',
+    description: 'The whole list of what the host\'s app can do when the visitor presses the button the model offers — {name, label, saves, fields: [{key, label}]}: '
+      + '`saves` true where it changes something at once, false where it opens a form they save themselves; [] for none. The host page has to register a function '
+      + `under each name (\`actions\` in the snippet's options). At most ${APP_ACTIONS_MAX}`,
+    items: {
+      type: 'object', required: ['name', 'label'],
+      properties: {
+        name: { type: 'string' }, label: { type: 'string' }, saves: { type: 'boolean' },
+        fields: { type: 'array', items: { type: 'object', properties: { key: { type: 'string' }, label: { type: 'string' } }, required: ['key'] } },
+      },
+    },
+  },
+  test_questions: {
+    type: 'array',
+    items: { type: 'string' },
+    description: 'The whole list of questions that show whether the answers still hold, each with what its answer has to be: '
+      + '"How much is the Team plan? = 49" (it has to say 49), "Is there parking? = ?" (it has to go to the team), "How do I cancel?" (the pages have to answer it). '
+      + `No visitor sees them; an admin runs them in the widget's settings. At most ${TEST_QUESTIONS_MAX}, ${TEST_QUESTION_CHARS} characters each; [] for none`,
   },
   terms: {
     type: 'object',
@@ -353,6 +375,21 @@ function widgetPatch(args: Record<string, any>, workspaceId: string, ctx: McpCtx
     const twice = [...new Set(names.filter((name: string, at: number) => names.indexOf(name) !== at))];
     if (twice.length) throw new McpError(`A screen's name is given once — not ${twice.map((name) => JSON.stringify(name)).join(', ')} again`);
     patch.app_screens = cleanAppScreens(args.app_screens);
+  }
+  if (args.app_actions !== undefined) {
+    if (!Array.isArray(args.app_actions)) throw new McpError('app_actions is a list of {name, label, saves, fields}');
+    const actions = cleanAppActions(args.app_actions);
+    patch.app_actions = actions;
+    if (actions.length !== args.app_actions.length) {
+      throw new McpError(`Each action has a label and a name of its own, letters, digits, - and _ — and at most ${APP_ACTIONS_MAX} of them`);
+    }
+  }
+  if (args.test_questions !== undefined) {
+    const tests = cleanTestQuestions(args.test_questions);
+    if (tests.length !== args.test_questions.length) {
+      throw new McpError(`At most ${TEST_QUESTIONS_MAX} test questions of ${TEST_QUESTION_CHARS} characters, none empty and none twice`);
+    }
+    patch.test_questions = tests;
   }
   if (args.terms !== undefined) patch.terms = termsPatch(args.terms, current);
   if (args.style !== undefined) {
@@ -489,7 +526,11 @@ export const supportTools: ToolDef[] = [
       + '`model` (it was unsure of a question; that one waits for you, and it still answers what its pages cover until '
       + 'somebody writes), `visitor` (by the button, in words, or upset) or `member`. On what went to the team — the '
       + 'visitor\'s question and the assistant\'s line — `handover` says why: `unsure` (no page answers it), `asked` (the visitor wants a person, or had asked for one by then), `budget` (the day\'s '
-      + 'answers were spent) or `failed` (the model did not answer).',
+      + 'answers were spent) or `failed` (the model did not answer). `rating` is what became of an answer: `helped`, `wrong`, '
+      + '`incomplete` or `beside` (not what was asked) as the visitor said, `again` where they had to ask once more. '
+      + '`page` is the screen of the site a line was written on, `action` what an answer offered to do in the host\'s app. '
+      + '`resolved_by` says who closed it, `silence` where nobody wrote any more. `handover_note` is what the visitor wants and what was tried; '
+      + '`notes` are the team\'s own, which the visitor never sees.',
     readOnly: true,
     schema: {
       type: 'object',
@@ -512,12 +553,19 @@ export const supportTools: ToolDef[] = [
         // Who asked for a person: `model` (unsure; it still answers what its pages
         // cover until a person writes), `visitor`, `member`, or null for nobody.
         handed_over_by: row.handover_at ? (row.handover_by ?? 'member') : null,
+        ...(row.resolved_by ? { resolved_by: row.resolved_by } : {}),
+        ...(row.handover_note ? { handover_note: row.handover_note } : {}),
+        notes: (JSON.parse(String(row.notes ?? '[]')) as { by: string; at: number; body: string }[])
+          .map((note) => ({ by: displayName(note.by), at: new Date(note.at).toISOString(), body: note.body })),
         messages: messagesOf(String(row.id), limit).map((message) => ({
           ...speaker(message, visitor),
           body: message.body ?? '',
           pictures: parseFiles(message.files).map((file) => file.name),
           ...(message.author === 'bot' ? { sources: parseSources(message.sources) } : {}),
           ...(message.handover ? { handover: message.handover } : {}),
+          ...(message.rating ? { rating: message.rating } : {}),
+          ...(message.page ? { page: message.page } : {}),
+          ...(message.action ? { action: JSON.parse(String(message.action)) } : {}),
           at: new Date(Number(message.created_at)).toISOString(),
         })),
       };
@@ -709,6 +757,7 @@ export const supportTools: ToolDef[] = [
       + '`app_screens` are the screens of the host\'s app the model may link a visitor to ({name, path}, the whole list); '
       + 'a click moves the host page only where its snippet allows it (`navigate`). '
       + '`terms` say, per language, what the visitor\'s screen calls a name the knowledge writes — for knowledge written in another language than the app. '
+      + '`test_questions` are what an admin asks the assistant again after a change, each with what its answer has to be. '
       + `${NO_SECRET} Owners and admins only.`,
     schema: {
       type: 'object',
@@ -752,7 +801,8 @@ export const supportTools: ToolDef[] = [
       + 'and is added to the widget\'s `try` usage — both calls, where the pages were chosen. `pages_read` are the pages '
       + 'the answer was given: all of them while they fit (`knowledge_mode` `whole`), the ones chosen for this question '
       + 'once they do not (`chosen`). `links` are the addresses the answer links to: only ones the pages it was given '
-      + 'hold, or where a page can be read (its `public_url`); any other link the model wrote is shown as its words. One model call on the instance\'s key. Owners and admins only.',
+      + 'hold, or where a page can be read (its `public_url`); any other link the model wrote is shown as its words. '
+      + '`pictures`, where there are any, are the ones of those pages it would show under the answer. One model call on the instance\'s key. Owners and admins only.',
     readOnly: true,
     schema: {
       type: 'object',
@@ -792,10 +842,11 @@ export const supportTools: ToolDef[] = [
         throw new McpError('Only an administrator of this instance may ask another model', -32000);
       }
       try {
-        const { usage, mode, pages, sourceIds: _ids, why: _why, ...answer } = await tryAssistant(row, question, args.customer_data, model, earlierOf(args.earlier));
+        const { usage, mode, pages, pictures, sourceIds: _ids, why: _why, ...answer } = await tryAssistant(row, question, args.customer_data, model, earlierOf(args.earlier));
         return {
           // `links`: the addresses the answer keeps as links — every one held by a page it was given.
           ...answer,
+          ...(pictures ? { pictures: pictures.map((file) => file.name) } : {}),
           // What this question was given: every page while they fit, the chosen ones once they do not.
           pages_read: pages,
           knowledge_mode: mode,

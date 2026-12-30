@@ -1004,11 +1004,12 @@ export const ENTITIES = {
     table: 'widgets',
     fields: [
       'workspace_id', 'project_id', 'name', 'origins', 'identity', 'greeting', 'color', 'agents', 'enabled', 'reply_to',
-      'assistant', 'knowledge', 'knowledge_subpages', 'assistant_budget', 'context_fields', 'assistant_style', 'app_screens',
+      'assistant', 'knowledge', 'knowledge_subpages', 'assistant_budget', 'context_fields', 'assistant_style', 'app_screens', 'app_actions',
       'terms', 'questions', 'show_team', 'hours', 'created_by',
+      'test_questions',
     ],
     secret: ['secret'],
-    json: ['origins', 'agents', 'knowledge', 'context_fields', 'app_screens', 'terms', 'questions'],
+    json: ['origins', 'agents', 'knowledge', 'context_fields', 'app_screens', 'app_actions', 'terms', 'questions', 'test_questions'],
   },
   /**
    * Opened by a visitor, never by a client: the public routes create it as a
@@ -1023,16 +1024,18 @@ export const ENTITIES = {
     fields: ['workspace_id', 'status', 'assignee_id', 'agent_read_at'],
     serverOnly: [
       'project_id', 'widget_id', 'visitor_id', 'visitor_name', 'visitor_email', 'verified',
-      'task_id', 'last_message_at', 'last_author', 'visitor_read_at', 'handover_at', 'handover_by', 'waiting_since',
+      'task_id', 'last_message_at', 'last_author', 'visitor_read_at', 'handover_at', 'handover_by', 'waiting_since', 'resolved_by',
+      'handover_note', 'notes',
     ],
     secret: ['pending_mail', 'visitor_context'],
+    json: ['notes'],
   },
   /** Who wrote it is decided by the server: a member through sync, a visitor through the widget. */
   conversationMessage: {
     table: 'conversation_messages',
     fields: ['workspace_id', 'conversation_id', 'body', 'files'],
-    serverOnly: ['author', 'author_id', 'sources', 'source_ids', 'links', 'handover'],
-    json: ['files', 'sources', 'source_ids', 'links'],
+    serverOnly: ['author', 'author_id', 'sources', 'source_ids', 'links', 'handover', 'suggestions', 'rating', 'page', 'action', 'confirmed_by'],
+    json: ['files', 'sources', 'source_ids', 'links', 'suggestions', 'action'],
   },
 } as const satisfies Record<EntityName, EntityDef>;
 

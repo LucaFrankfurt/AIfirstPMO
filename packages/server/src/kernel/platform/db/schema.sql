@@ -2706,6 +2706,9 @@ CREATE TABLE IF NOT EXISTS widgets (
   -- JSON list of {name, path}: screens of the host's app the model may link a
   -- visitor to, on the host's own origin and only where the host lets it.
   app_screens  TEXT NOT NULL DEFAULT '[]',
+  -- What the host's app can do when a visitor agrees to it: JSON list of
+  -- { name, label, saves, fields: [{ key, label }] }.
+  app_actions     TEXT NOT NULL DEFAULT '[]',
   -- JSON object per language: what the host's app calls a name the knowledge
   -- writes, e.g. {"de": {"Add Staff": "Mitarbeiter hinzufügen"}}.
   terms        TEXT NOT NULL DEFAULT '{}',
@@ -2715,6 +2718,9 @@ CREATE TABLE IF NOT EXISTS widgets (
   show_team    INTEGER NOT NULL DEFAULT 0,
   -- When the team is there, in the admin's words.
   hours        TEXT,
+  -- JSON list of lines, "How much is the Team plan? = 49": what the assistant
+  -- is asked to see whether its answers still hold. No visitor sees them.
+  test_questions TEXT NOT NULL DEFAULT '[]',
   created_by   TEXT,
   created_at   INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL,
@@ -2755,6 +2761,15 @@ CREATE TABLE IF NOT EXISTS conversations (
   -- nobody has answered, or their asking for a person. Null while nobody is,
   -- but kept where it is resolved, in case that is taken back.
   waiting_since   INTEGER,
+  -- Who closed it: 'visitor' | 'member' | 'silence'. Null while it is open, and
+  -- on one closed before the column.
+  resolved_by     TEXT,
+  -- What the visitor wants and what was tried, in two lines for whoever picks
+  -- it up: the model's, written when it went to the team.
+  handover_note   TEXT,
+  -- JSON list of { by, at, body }: what the team says to itself about it. Never
+  -- a line of the conversation, so no query for the visitor can meet one.
+  notes           TEXT NOT NULL DEFAULT '[]',
   -- The queued email a reply is waiting behind, withdrawn if the visitor reads
   -- the reply first. Server-only.
   pending_mail    TEXT,
@@ -2794,6 +2809,19 @@ CREATE TABLE IF NOT EXISTS conversation_messages (
   -- model's line that handed over, and on each line of the visitor's it was
   -- the answer to. Null on everything else.
   handover        TEXT,
+  -- JSON list: what the visitor can tap under a model's line — questions to go
+  -- on with, or the answers to one it asked back.
+  suggestions     TEXT NOT NULL DEFAULT '[]',
+  -- What became of a model's answer: 'helped' | 'wrong' | 'incomplete' |
+  -- 'beside' as the visitor said, 'again' where they had to ask once more.
+  rating          TEXT,
+  -- The screen of the site a visitor's line was written on, as the page said.
+  page            TEXT,
+  -- JSON object: something the host's app can do that a model's line proposes,
+  -- with the values for it, and what came of it once the visitor pressed.
+  action          TEXT,
+  -- The member whose word an answer of the model's rests on, where one gave it a fact.
+  confirmed_by    TEXT,
   created_at      INTEGER NOT NULL,
   updated_at      INTEGER NOT NULL,
   deleted_at      INTEGER,
