@@ -2284,9 +2284,10 @@ Built the same day, in the order they were argued for:
 
 Open from it:
 
-- [ ] **None of it has met a real model**, neither the five repairs nor what was built after them: a
-      fake provider holds all of it, and says what a test tells it to. `check:support-model` has
-      lines for the refusals only. Whether a model offers an action at the right moment, asks back
+- [ ] **Little of it has met a real model.** The first repair has, through `try_assistant` on the live
+      instance on 30 December 2026: with earlier refusals in the conversation, three questions of three
+      were answered or handed over as they should be. The rest is held by a fake provider, which says
+      what a test tells it to, and `check:support-model` has lines for the refusals only. Whether a model offers an action at the right moment, asks back
       rarely enough, names a picture that fits and keeps to the length of a button is not known. **P1**
 - [ ] **Reading the host's data through an action.** An action changes or opens and gives nothing
       back; what the assistant knows about an account is the token's `ctx`. An answer from the app's
