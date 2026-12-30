@@ -222,7 +222,9 @@ somebody has written, with a sentence to start from. Nothing goes to the visitor
 the board is often not done for them yet.
 
 **The team can talk about a chat in it.** *Note to the team* under the inbox's box writes a line only the
-team sees, drawn dashed where it was written. Whoever it names with an `@` hears of it, where they may see
+team sees, drawn dashed where it was written. The field stays on notes, dashed as well, until the button is
+pressed again: ending with the note that was sent, it sent the second one, typed straight after, to the
+visitor. Whoever it names with an `@` hears of it, where they may see
 the project. Notes are kept on the conversation (`conversations.notes`) and not among its lines, so nothing
 that reads the lines — the visitor's window, the model, the task's transcript, an email — can meet one.
 
@@ -388,11 +390,11 @@ And on a front page, where a visitor has a question before they look for a butto
 
 | said by the page | what comes of it |
 |---|---|
-| `page`, `KolibriChat.page(name, questions)` | `page` is a name, `{ name, questions }` or a function returning either; the call says it again when the screen has changed. Over the field stands *You are on: Marketing*, with a cross that leaves it out. It goes with each line (`conversation_messages.page`, 80 characters): the model is told that "here" means it, and the inbox says *Written on: Marketing*. Its questions, at most six, take the place of *often asked* on the start page |
+| `page`, `KolibriChat.page(name, questions)` | `page` is a name, `{ name, questions }` or a function returning either; the call says it again when the screen has changed, and `page(null)` that this one has no name. Over the field stands *You are on: Marketing*, with a cross that leaves it out. It goes with each line (`conversation_messages.page`, 80 characters): the model is told that "here" means it, and the inbox says *Written on: Marketing*. Its questions, at most six, take the place of *often asked* on the start page |
 | `actions` | below |
 | `field` | a field on the page, and up to four questions to press. Either is sent as the chat opens. Under it stands that an AI assistant answers first; `assistant: false` in `field` leaves that out where none does. Its place has to be on the page when the loader runs. With `launcher: false` it stands instead of the button |
 | `KolibriChat.open({ ask })`, `data-kolibri-ask="…"`, a link ending in `#kolibri-ask=How%20do%20I%20cancel%3F` | the chat opens with the question in the field, and the visitor sends it, changes it or leaves it. The link, for an email or a help page, is read when a page of the site loads and not on a page that is open already |
-| `KolibriChat.hint({ id, text, ask })` | a card beside the button; pressing it opens the chat with `ask`. Once per `id` in a browser, never over an open chat; `false` where it was not shown. It is for something that has just happened. How long somebody has been on the page is not that |
+| `KolibriChat.hint({ id, text, ask })` | a card beside the button; pressing it opens the chat with `ask`. Once per `id` in a browser, never over an open chat or an answer that has just come; `false` where it was not shown. It is for something that has just happened. How long somebody has been on the page is not that |
 
 **An action is offered by the model, pressed by the visitor and carried out by the page.** The widget lists
 what there is (*What your app can do*, `app_actions` over MCP), one a line: `campaign: Create a campaign
@@ -407,6 +409,7 @@ ever has a way into the app.
 - **The values want the checks a form's get**, in the function or in the form it opens, and again on your
   server. They are what a model and a visitor wrote: always strings, 2,000 characters at most, in no
   promised format, and possibly naming somebody else's record.
+- **A form can be opened again.** It may have been closed unsaved, so its button stays.
 - **`false`, an error or a refused promise** is *That did not work.*, with the error's message after it (200
   characters), so write that message for your users. The button stays, to try again.
 - **What came of it is kept** on the line (`action.outcome`: `done` or `failed`), said to the model with the

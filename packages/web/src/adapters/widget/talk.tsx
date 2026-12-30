@@ -162,7 +162,7 @@ export function Suggestions({ options, label, onPick }: { options: string[]; lab
       {options.map((option) => (
         <button
           key={option} type="button" onClick={() => onPick(option)}
-          className="inline-flex min-h-9 items-center rounded-full bg-accent-soft px-3.5 py-1 text-start text-body text-accent hover:brightness-95 [@media(pointer:coarse)]:min-h-11"
+          className="inline-flex min-h-9 max-w-full items-center rounded-full bg-accent-soft px-3.5 py-1 text-start text-body text-accent [overflow-wrap:anywhere] hover:brightness-95 [@media(pointer:coarse)]:min-h-11"
         >
           {option}
         </button>
@@ -175,15 +175,20 @@ export function Suggestions({ options, label, onPick }: { options: string[]; lab
  * Something the site can do, as the assistant offers it: what, with which
  * values, and the button without which nothing happens. The site's own page
  * does it, on the visitor's own login; one that changes something at once says
- * so before it is pressed, the others open a form with the values in it.
+ * so before it is pressed, the others open a form with the values in it — again
+ * as often as they like, since a form that was opened may have been closed.
  */
 export function ActionCard({ action, state, words, onRun }: {
   action: ProposedAction;
-  state: { busy?: boolean; failed?: string } | undefined;
+  /** What came of a press in this window. */
+  state: { busy?: boolean; done?: boolean; failed?: string } | undefined;
   words: WidgetWords;
   onRun: () => void;
 }) {
-  const done = action.outcome === 'done';
+  const done = action.saves && action.outcome === 'done';
+  const said = useRef<HTMLParagraphElement>(null);
+  // The button is gone, and with it the place the keyboard was at.
+  useEffect(() => { if (state?.done) said.current?.focus(); }, [state?.done]);
   return (
     <div className="mt-2.5 rounded-sm border border-line-strong p-3.5">
       <p className="m-0 text-body font-semibold">{action.label}</p>
@@ -198,16 +203,17 @@ export function ActionCard({ action, state, words, onRun }: {
         </dl>
       )}
       {done ? (
-        <p className="m-0 mt-2.5 flex items-center gap-1.5 text-body text-accent" role="status"><Icon name="check" size={15} />{action.saves ? words.actionDone : words.actionOpened}</p>
+        <p ref={said} tabIndex={-1} className="m-0 mt-2.5 flex items-center gap-1.5 text-body text-accent" role="status"><Icon name="check" size={15} />{words.actionDone}</p>
       ) : (
         <>
           {action.saves && <p className="m-0 mt-2 text-label text-muted">{words.actionSaves}</p>}
-          {(state?.failed !== undefined || action.outcome === 'failed') && (
+          {state?.done && <p className="m-0 mt-2.5 flex items-center gap-1.5 text-body text-accent" role="status"><Icon name="check" size={15} />{words.actionOpened}</p>}
+          {(state?.failed !== undefined || (action.outcome === 'failed' && !state)) && (
             <p className="m-0 mt-2 text-label text-danger" role="alert">{[words.actionFailed, state?.failed].filter(Boolean).join(' ')}</p>
           )}
           <button
-            type="button" disabled={state?.busy} onClick={onRun}
-            className="mt-2.5 inline-flex min-h-9 items-center rounded-sm px-3.5 text-body font-semibold disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+            type="button" aria-disabled={state?.busy} onClick={onRun}
+            className="mt-2.5 inline-flex min-h-9 items-center rounded-sm px-3.5 text-body font-semibold aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
             style={{ background: 'var(--thread-accent, var(--accent))', color: 'var(--thread-accent-fg, var(--accent-fg))' }}
           >
             {action.saves ? words.actionRun : words.actionOpen}
@@ -251,9 +257,9 @@ export function Peek({ line, words, onRead, onDismiss }: {
 }
 
 /** A quiet button under an answer. */
-export function Offer({ children, onClick }: { children: ReactNode; onClick: () => void }) {
+export function Offer({ children, onClick, autoFocus }: { children: ReactNode; onClick: () => void; autoFocus?: boolean }) {
   return (
-    <button type="button" className="inline-flex min-h-9 items-center rounded-sm border border-line-strong bg-bg px-3 text-body font-medium hover:bg-hover [@media(pointer:coarse)]:min-h-11" onClick={onClick}>
+    <button type="button" autoFocus={autoFocus} className="inline-flex min-h-9 items-center rounded-sm border border-line-strong bg-bg px-3 text-body font-medium hover:bg-hover [@media(pointer:coarse)]:min-h-11" onClick={onClick}>
       {children}
     </button>
   );

@@ -63,7 +63,7 @@ the assistant adds in two lines what they want and what they were told so far.
 | Answer | the conversation is yours, and the assistant is quiet |
 | *Let the assistant answer with this* | write only the fact that was missing — "No. Always 14 days." The assistant answers with it, in the visitor's language, and goes on. *Confirmed by* and your first name stand under the answer |
 | *Suggest a reply* | a draft in your box, to send, change or empty |
-| *Note to the team* | only the team sees it; an `@name` in it tells that person |
+| *Note to the team* | only the team sees it; an `@name` in it tells that person. The field stays on notes until you press the button again |
 
 ### When the visitor has left
 

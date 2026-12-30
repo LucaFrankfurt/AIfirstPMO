@@ -64,6 +64,14 @@ type Stage = 'loading' | 'unavailable' | 'signin' | 'ready' | 'ended';
 /** Where in the window they are: the start page, the conversation, or the list of all their chats. */
 type View = 'home' | 'talk' | 'chats';
 
+/** Something under the newest line gets taller: whoever read at the end of the thread still does. */
+function keepingDown(change: () => void): void {
+  const thread = document.querySelector('.thread');
+  const below = !!thread && thread.scrollHeight - thread.scrollTop - thread.clientHeight < 48;
+  change();
+  if (below) requestAnimationFrame(() => requestAnimationFrame(() => thread.scrollTo({ top: thread.scrollHeight })));
+}
+
 const widgetId = decodeURIComponent(window.location.pathname.split('/')[2] ?? '');
 const base = `/w/${encodeURIComponent(widgetId)}`;
 const STORE = `kolibri.chat.${widgetId}`;
@@ -207,7 +215,7 @@ export function VisitorChat() {
   /** What the site has said it can do. An action it has not is not offered. */
   const [canDo, setCanDo] = useState<string[]>([]);
   /** How an action pressed here is going, by the line that offers it. */
-  const [acts, setActs] = useState<Record<string, { busy?: boolean; failed?: string }>>({});
+  const [acts, setActs] = useState<Record<string, { busy?: boolean; done?: boolean; failed?: string }>>({});
   /** A question that came with being opened, until there is a chat to put it in. */
   const [handed, setHanded] = useState<{ text: string; send: boolean } | null>(null);
   /** The answer "not quite" was pressed under: what was not right about it is asked there. */
@@ -376,12 +384,19 @@ export function VisitorChat() {
   }, [config?.color, dark]);
 
   // A question the site opened the chat with. Put in the field, unless they had
-  // written and sent it on the site itself.
+  // written and sent it on the site itself — in place of the last one the site
+  // put there, and never of what they are writing.
+  const suggested = useRef('');
   useEffect(() => {
     if (!handed || stage !== 'ready' || !settled) return;
     setHanded(null);
     if (handed.send) void send(handed.text, []);
-    else setTyped(handed.text);
+    else {
+      setTyped((now) => (!now.trim() || now === suggested.current ? handed.text : now.includes(handed.text) ? now : `${now}\n${handed.text}`));
+      suggested.current = handed.text;
+      // The list of chats has no field for it to stand in.
+      setView((now) => (now === 'chats' ? 'home' : now));
+    }
   }, [handed, stage, settled]);
 
   // Who is here may have changed since the panel was last open.
@@ -518,10 +533,7 @@ export function VisitorChat() {
   useEffect(() => {
     if (newest?.author !== 'bot') return undefined;
     const timer = window.setTimeout(() => {
-      const thread = document.querySelector('.thread');
-      const below = !!thread && thread.scrollHeight - thread.scrollTop - thread.clientHeight < 48;
-      setQuiet(newest.id);
-      if (below) requestAnimationFrame(() => thread.scrollTo({ top: thread.scrollHeight }));
+      keepingDown(() => setQuiet(newest.id));
     }, QUIET_MS);
     return () => window.clearTimeout(timer);
   }, [newest?.id]);
@@ -679,7 +691,8 @@ export function VisitorChat() {
   };
 
   const send = async (body: string, files = attached, replacing?: string, again = false): Promise<void> => {
-    setAttached([]);
+    // A tapped question goes without the picture that waits: it stays where it is, as typed words do.
+    if (files === attached) setAttached([]);
     setNotice('');
     const temp = replacing ?? `local-${Date.now()}`;
     const draw = () => setLines((now) => merge(now, {
@@ -722,6 +735,7 @@ export function VisitorChat() {
         // signed for the conversation that is gone.
         if (config?.identity === 'anonymous' && !again) {
           forget();
+          setAttached([]);
           setLines((now) => now.filter((line) => line.id === temp));
           return send(body, [], temp, true);
         }
@@ -785,21 +799,27 @@ export function VisitorChat() {
   };
   /** What was not right is said in the chat as well, in their name: that is what the assistant answers next. */
   const doubt = (line: Line, rating: 'wrong' | 'incomplete' | 'beside') => {
+    // The second half of a double click on "not quite", which stood here a moment ago.
+    if (Date.now() - doubtedAt.current < 400) return;
     setDoubted('');
     rate(line, rating);
-    void send({ wrong: words.saidWrong, incomplete: words.saidIncomplete, beside: words.saidBeside }[rating], []);
+    tap({ wrong: words.saidWrong, incomplete: words.saidIncomplete, beside: words.saidBeside }[rating]);
   };
+  const doubtedAt = useRef(0);
+  /** What was pressed is gone with the press: the keyboard goes on in the field. Not on a phone, where that opens one. */
+  const toField = () => { if (SEND_ON_ENTER) document.querySelector<HTMLTextAreaElement>('textarea')?.focus(); };
+  const tap = (said: string) => { void send(said, []); toField(); };
 
   /** The site is asked to do what a line offers; how it went comes back by the same way. */
   const run = (line: Line) => {
-    if (!line.action) return;
+    if (!line.action || acts[line.id]?.busy) return;
     setActs((now) => ({ ...now, [line.id]: { busy: true } }));
     tell({ type: 'kolibri-chat:action', id: line.id, name: line.action.name, opens: !line.action.saves, values: Object.fromEntries(line.action.values.map((one) => [one.key, one.value])) });
   };
   const actionCame = useRef<(result: ActionResult) => void>(() => undefined);
   actionCame.current = ({ id, ok, message }) => {
     const outcome = ok ? 'done' : 'failed';
-    setActs((now) => ({ ...now, [id]: ok ? {} : { failed: message ?? '' } }));
+    keepingDown(() => setActs((now) => ({ ...now, [id]: ok ? { done: true } : { failed: message ?? '' } })));
     setLines((now) => now.map((line) => (line.id === id && line.action ? { ...line, action: { ...line.action, outcome } } : line)));
     void call('/action', session, { method: 'POST', body: JSON.stringify({ message: id, outcome }) }).catch(() => undefined);
   };
@@ -867,13 +887,13 @@ export function VisitorChat() {
   const site = config?.name ?? '';
   /** Where they are, unless they took it off. */
   const at = page && page.name !== leftOut ? page.name : '';
-  const mark = at ? <PageMark page={at} words={words} onDrop={() => setLeftOut(at)} /> : undefined;
+  const mark = at ? <PageMark page={at} words={words} onDrop={() => { setLeftOut(at); toField(); }} /> : undefined;
   /** An answer drawn, or as much of one as has been written. */
-  const rich = (line: Line, source: string) => (
+  const rich = (line: Line, source: string, whole = false) => (
     <RichText
       source={source}
       tableLabel={words.chartTable}
-      copyLabel={words.copy}
+      copyLabel={whole ? words.copy : undefined}
       copiedLabel={words.copied}
       locale={locale}
       teamLinks={line.author === 'agent'}
@@ -890,7 +910,7 @@ export function VisitorChat() {
     const offers = line.author === 'bot' && line === last && !unfinished && !handedOver && !resolved;
     // To tap, under the newest line only: what was offered under an older one was passed over.
     const suggestions = line.author === 'bot' && line === last && !unfinished && !resolved ? line.suggestions ?? [] : [];
-    const action = !unfinished && line.action && (canDo.includes(line.action.name) || line.action.outcome === 'done') ? line.action : null;
+    const action = !unfinished && line.action && (canDo.includes(line.action.name) || (line.action.saves && line.action.outcome === 'done')) ? line.action : null;
     const asksBack = suggestions.length > 0 && /\?\s*$/.test(line.body);
     const sources = unfinished ? [] : line.source_links ?? (line.sources ?? []).map((title) => ({ title, url: null }));
     return [
@@ -912,7 +932,7 @@ export function VisitorChat() {
                 {(shown) => rich(line, line === growing ? shown.replace(/\[([^\]\n]*)\]\([^)\n]*\)/g, '$1') : shown)}
               </Written>
             )
-            : rich(line, line.body),
+            : rich(line, line.body, true),
         growing: unfinished,
         at: line.created_at,
         pending: line.pending,
@@ -921,12 +941,12 @@ export function VisitorChat() {
             {line.confirmed_by && <p className="m-0 mt-1.5 flex items-center gap-1 text-label text-muted"><Icon name="check" size={13} />{words.confirmedBy.replace('{name}', line.confirmed_by)}</p>}
             {action && <ActionCard action={action} state={acts[line.id]} words={words} onRun={() => run(line)} />}
             {sources.length > 0 && <Sources sources={sources} words={words} />}
-            {suggestions.length > 0 && doubted !== line.id && <Suggestions options={suggestions} label={words.goOn} onPick={(said) => void send(said, [])} />}
+            {suggestions.length > 0 && doubted !== line.id && <Suggestions options={suggestions} label={words.goOn} onPick={tap} />}
             {offers && quiet === line.id && doubted !== line.id && <p className="m-0 mt-3.5 text-body" role="status">{words.anythingOpen}</p>}
             {offers && doubted !== line.id && (
               <div className="mt-2.5 flex flex-wrap gap-2">
                 {!asksBack && <Offer onClick={() => { rate(line, 'helped'); resolve(); }}>{words.helped}</Offer>}
-                {!asksBack && <Offer onClick={() => setDoubted(line.id)}>{words.notQuite}</Offer>}
+                {!asksBack && <Offer onClick={() => { doubtedAt.current = Date.now(); keepingDown(() => setDoubted(line.id)); }}>{words.notQuite}</Offer>}
                 <Offer onClick={askPerson}>{words.person}</Offer>
               </div>
             )}
@@ -934,8 +954,9 @@ export function VisitorChat() {
               <div role="group" aria-label={words.whatWasIt} className="mt-2.5 flex flex-wrap items-center gap-2">
                 <span className="w-full text-label text-muted">{words.whatWasIt}</span>
                 {(['wrong', 'incomplete', 'beside'] as const).map((rating) => (
-                  <Offer key={rating} onClick={() => doubt(line, rating)}>{words[rating]}</Offer>
+                  <Offer key={rating} autoFocus={rating === 'wrong'} onClick={() => doubt(line, rating)}>{words[rating]}</Offer>
                 ))}
+                <Offer onClick={() => { setDoubted(''); askPerson(); toField(); }}>{words.person}</Offer>
               </div>
             )}
           </>

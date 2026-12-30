@@ -257,7 +257,11 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
   // The pages a suggested draft rests on, shown until it is sent or emptied:
   // the member sends it under their own name, so they can read the page first.
   const [drafted, setDrafted] = useState<{ title: string; id: string }[]>([]);
-  /** What is written goes to the team and not to the visitor. */
+  /**
+   * What is written goes to the team and not to the visitor — until the member
+   * says otherwise. It used to end with the note that was sent, once the server
+   * had it: somebody already typing the second one sent that to the visitor.
+   */
   const [noting, setNoting] = useState(false);
   const modelOn = useModelConfigured();
   const aiSwitch = useFeature('ai');
@@ -367,17 +371,18 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
   const note = (body: string) => action.run(async () => {
     try {
       await api.post(`/api/conversations/${conversation.id}/notes`, { body });
-      setNoting(false);
     } catch (error) {
       // Not lost with the request: it is long gone from the field by now.
-      setDraft(body);
+      setDraft((now) => (now ? `${body}\n${now}` : body));
       throw error;
     }
   });
   /** What is in the field is the one fact that was missing; the assistant makes the answer of it. */
   const giveFact = () => action.run(async () => {
     await api.post(`/api/conversations/${conversation.id}/fact`, { fact: draft });
-    write('');
+    // It takes the model seconds, and what they have typed since is theirs.
+    setDraft((now) => (now === draft ? '' : now));
+    setDrafted([]);
   });
 
   const suggest = () => action.run(async () => {
@@ -507,15 +512,13 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
         )}
         {/* For whoever picks it up: what they want, what was tried, and why it is here. */}
         {waitsForPerson && (conversation.handover_note || why) && (
-          <dl className="m-0 grid basis-full grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 rounded border border-line bg-raised px-3 py-2 text-label">
-            {[
+          <Handover
+            said={[
               [t('support.wants'), wants],
               [t('support.tried'), tried],
               [t('support.why'), why && t(`support.why_${why}`)],
-            ].filter(([, value]) => value && value !== '—').map(([name, value]) => (
-              <Fragment key={name}><dt className="text-muted">{name}</dt><dd className="m-0">{value}</dd></Fragment>
-            ))}
-          </dl>
+            ].filter((one): one is [string, string] => !!one[1] && one[1] !== '—')}
+          />
         )}
         {(assistantAnswering || waitsForPerson) && (
           <div className="flex basis-full flex-wrap items-center gap-1.5">
@@ -562,6 +565,7 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
           words={words}
           value={draft}
           onValueChange={write}
+          className={noting ? '[&_textarea]:border-dashed [&_textarea]:border-warn' : undefined}
           onSend={noting ? note : send}
           onAttach={noting ? undefined : attach}
           status={(
@@ -611,7 +615,8 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
               )}
             </div>
           )}
-          attached={attached.length ? (
+          // A note is words: the picture waits for the answer it was added to.
+          attached={attached.length && !noting ? (
             <div className="flex flex-wrap gap-1.5">
               {attached.map((file) => (
                 <Chip held key={file.hash} className="h-7 leading-7">
@@ -628,5 +633,29 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
         />
       )}
     </div>
+  );
+}
+
+/**
+ * What a question comes to the team with. One line that opens where there is no
+ * room for more: on a phone the whole of it left the conversation 21 of 253
+ * pixels, and pushed the field off the screen of one held sideways.
+ */
+function Handover({ said }: { said: [string, string][] }) {
+  const [first, ...rest] = said;
+  if (!first) return null;
+  return (
+    <details open={window.matchMedia('(min-width: 640px) and (min-height: 600px)').matches} className="group min-w-0 basis-full rounded border border-line bg-raised text-label">
+      <summary className="flex cursor-pointer list-none gap-2 px-3 py-2 [&::-webkit-details-marker]:hidden">
+        <span className="flex-none text-muted">{first[0]}</span>
+        <span className="min-w-0 flex-1 truncate group-open:whitespace-normal">{first[1]}</span>
+        <Icon name="chevronRight" size={14} className="mt-0.5 flex-none text-muted group-open:rotate-90" />
+      </summary>
+      {rest.length > 0 && (
+        <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 px-3 pb-2">
+          {rest.map(([name, value]) => <Fragment key={name}><dt className="text-muted">{name}</dt><dd className="m-0">{value}</dd></Fragment>)}
+        </dl>
+      )}
+    </details>
   );
 }

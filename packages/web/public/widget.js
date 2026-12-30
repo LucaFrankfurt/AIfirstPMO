@@ -88,11 +88,12 @@
   var full = false;
 
   // What the site said since: which screen this is. And a question to open
-  // with, until the frame is listening.
+  // with, until the frame is listening. `false` is a screen it has no name for.
   var place = null;
   var asking = null;
   var listening = false;
   var hinted = null;
+  var hints = {};
 
   function config() {
     return window.kolibriChat || {};
@@ -107,7 +108,7 @@
 
   // The screen the visitor is on, as the site calls it.
   function where() {
-    var said = place || config().page;
+    var said = place === null ? config().page : place;
     try { if (typeof said === 'function') said = said(); } catch (error) { said = null; }
     if (typeof said === 'string') said = { name: said };
     if (!said || typeof said.name !== 'string') return null;
@@ -124,12 +125,18 @@
     if (!Object.prototype.hasOwnProperty.call(actions, data.name) || typeof actions[data.name] !== 'function') return finish(false);
     // Out of the way of what it opens, as for a screen the visitor is sent to.
     if (full) setFull(false);
-    if (data.opens && window.innerWidth <= 480) close();
+    var away = data.opens && window.innerWidth <= 480;
+    if (away) close();
+    var came = function (ok, message) {
+      finish(ok, message);
+      // Nothing opened, so back to the chat, which says so.
+      if (away && !ok) open();
+    };
     var values = {};
     Object.keys(data.values || {}).forEach(function (key) { values[key] = String(data.values[key]); });
     new Promise(function (resolve) { resolve(actions[data.name](values)); }).then(
-      function (said) { finish(said !== false); },
-      function (error) { finish(false, error && error.message); }
+      function (said) { came(said !== false); },
+      function (error) { came(false, error && error.message); }
     );
   }
 
@@ -184,6 +191,8 @@
     var show = on && config().launcher !== false;
     if (show === peeking) return;
     peeking = show;
+    // The answer they wait for, in the place of whatever the site had to say.
+    if (show) unhint();
     panel.classList.toggle('peek', show);
     panel.hidden = !show;
     tellState();
@@ -271,12 +280,13 @@
 
   // A card beside the button about something that has just happened, once.
   function hint(options) {
-    if (!options || !options.text || !options.id || !launcher || opened || hinted || !config().widget) return false;
+    if (!options || !options.text || !options.id || !launcher || opened || peeking || hinted || hints[options.id] || !config().widget) return false;
     var key = 'kolibri-chat.hint.' + options.id;
     try {
       if (window.localStorage.getItem(key)) return false;
       window.localStorage.setItem(key, String(Date.now()));
     } catch (error) { /* storage refused: shown, and again on another page */ }
+    hints[options.id] = true;
     hinted = document.createElement('div');
     hinted.className = 'hint';
     hinted.setAttribute('role', 'status');
@@ -289,7 +299,7 @@
     off.className = 'off';
     off.setAttribute('aria-label', words.dismiss);
     off.textContent = '×';
-    off.addEventListener('click', unhint);
+    off.addEventListener('click', function () { unhint(); launcher.focus(); });
     hinted.appendChild(text);
     hinted.appendChild(off);
     launcher.parentNode.insertBefore(hinted, launcher);
@@ -522,7 +532,11 @@
       open({ ask: from.getAttribute('data-kolibri-ask') });
     });
     var linked = /^#kolibri-ask=(.+)$/.exec(window.location.hash);
-    if (linked) try { open({ ask: decodeURIComponent(linked[1]) }); } catch (error) { /* not one of ours */ }
+    if (linked) try {
+      open({ ask: decodeURIComponent(linked[1]) });
+      // Once: a reload is not asking again.
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+    } catch (error) { /* not one of ours */ }
     // Somebody of theirs has written and is not done: listen, and show nothing.
     if (options.widget && !options.token && kept()) load();
   }
@@ -531,7 +545,7 @@
     open: open,
     close: close,
     toggle: function () { if (opened) close(); else open(); },
-    page: function (name, questions) { place = name ? { name: name, questions: questions } : null; tellState(); },
+    page: function (name, questions) { place = name ? { name: name, questions: questions } : false; tellState(); },
     hint: hint,
   };
 

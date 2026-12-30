@@ -231,7 +231,7 @@ export function Thread({
   }, [follow, growing]);
 
   // The last line of yours the other side has read — the one place "seen" is said.
-  const newestMine = [...lines].reverse().find((line) => line.mine);
+  const newestMine = [...lines].reverse().find((line) => line.mine && !line.aside);
   const seen = seenAt && newestMine && !newestMine.pending && newestMine.at <= seenAt ? newestMine.id : undefined;
 
   const joins = (a?: ThreadLine, b?: ThreadLine) =>

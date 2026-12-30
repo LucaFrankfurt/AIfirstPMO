@@ -18,8 +18,8 @@ import { renderMarkdown } from '@kolibri/shared';
 export function RichText({ source, tableLabel, copyLabel, copiedLabel, locale, teamLinks = false, linkAllow, onAppLink }: {
   source: string;
   tableLabel: string;
-  /** The button under a text to be used elsewhere, before and after it was pressed. */
-  copyLabel: string;
+  /** The button under a text to be used elsewhere, before and after it was pressed. Left out while the text is still being written. */
+  copyLabel?: string;
   copiedLabel: string;
   locale: string;
   /** A member of the team wrote it: web and email links are drawn. Never for the model's lines. */
