@@ -8,8 +8,8 @@
  * row, and who wrote it is the server's to say.
  */
 import {
-  ASSISTANT_STYLE_MAX, SUPPORT_MESSAGE_MAX, WIDGET_HOURS_CHARS, cleanAppScreens, cleanContextFields, cleanTerms, cleanOrigins, cleanQuestions, isWidgetAssistant, isWidgetColor, isWidgetIdentity,
-  visitorLabel, type Conversation, type ConversationFile, type RuleMoment,
+  ASSISTANT_STYLE_MAX, SUPPORT_MESSAGE_MAX, WAIT_FORGOTTEN_MS, WIDGET_HOURS_CHARS, awaitsReply, cleanAppScreens, cleanContextFields, cleanTerms, cleanOrigins, cleanQuestions, isWidgetAssistant, isWidgetColor, isWidgetIdentity,
+  timestampOf, visitorLabel, waitingSince, type Conversation, type ConversationFile, type RuleMoment,
 } from '@kolibri/shared';
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
 import { hasFeature } from '../../../kernel/platform/features.ts';
@@ -180,6 +180,31 @@ function momentOf(conversation: Row, details: string | null, { cause, actorId }:
   };
 }
 
+/** How soon after resolving a conversation opening it again is taking that back. Chosen, not measured. */
+const UNDONE_MS = 3_600_000;
+
+/**
+ * Since when the team is waited for, once this line is written.
+ *
+ * It begins with a visitor's first line nobody has answered and ends with a
+ * person's, or with an answer of the assistant's where no person had been asked
+ * for. A line in between moves nothing: a visitor who writes "Hello?" every few
+ * hours has waited since the first of them. One that nobody ended in a week was
+ * forgotten, and what the visitor writes after it is a new question.
+ *
+ * A conversation from before the column waits since the times it has, as the
+ * inbox reads it (`waitingSince`): "Hello?" does not start that one again either.
+ */
+function waitAfter(line: Row, conversation: Row): number | null {
+  const at = Number(line.created_at);
+  const before = conversation as unknown as Conversation;
+  const since = awaitsReply(before) ? waitingSince(before) : null;
+  if (line.author === 'agent') return null;
+  if (line.author === 'visitor') return since !== null && at - since < WAIT_FORGOTTEN_MS ? since : at;
+  const asked = conversation.handover_by === 'model' || conversation.handover_by === 'visitor';
+  return line.handover || asked ? since ?? at : null;
+}
+
 /** For a rule that could not take them all at once. One that is over by then was not opened as far as anybody waiting is concerned. */
 export const installSupportRecall = (): void => onRecall('support_opened', (id) => {
   const conversation = get<Row>(`SELECT * FROM conversations WHERE id = ? AND status <> 'resolved' AND deleted_at IS NULL`, id);
@@ -222,6 +247,17 @@ export const supportRules = {
       if (values.status !== undefined && values.status !== 'open' && values.status !== 'resolved') {
         values.status = 'open';
         forced.status = 'open';
+      }
+      // Opened again by a member, whoever still waits does so from now: the days
+      // it lay resolved were no wait, and the old one would be told of as if they
+      // had been. Undone within the hour it was a slip, and the wait goes on.
+      if (existing?.status === 'resolved' && values.status === 'open' && values.waiting_since === undefined) {
+        const waits = awaitsReply({ ...existing, ...values } as unknown as Conversation);
+        const resolvedAt = timestampOf(String((JSON.parse(String(existing.clocks ?? '{}')) as Record<string, string>).status ?? ''));
+        if (!waits || Date.now() - resolvedAt > UNDONE_MS) {
+          values.waiting_since = waits ? Date.now() : null;
+          forced.waiting_since = values.waiting_since;
+        }
       }
     }
     if (entity === 'conversationMessage') {
@@ -286,6 +322,7 @@ export const supportRules = {
     const at = Number(row.created_at);
     const patch: Record<string, unknown> = { last_message_at: at, last_author: row.author };
     if ((row.author === 'visitor' || row.author === 'agent') && conversation.status === 'resolved') patch.status = 'open';
+    patch.waiting_since = waitAfter(row, conversation);
     // A person answering takes the conversation over: the model goes quiet —
     // including where a person had been asked for and it had gone on answering.
     if (row.author === 'agent') {

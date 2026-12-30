@@ -70,26 +70,28 @@ person. It never fetches anything itself, so it cannot read another customer's d
 
 ## When it hands over
 
-It goes quiet and the team is told at once when:
+A question goes to a person, and the team is told at once, when:
 
 - the pages do not answer the question;
 - the visitor is upset, or asks about their own account and the facts above do not answer it, or wants something changed;
 - the visitor presses **Talk to a person**;
-- a member answers in the conversation — answering is taking over;
 - the day's answers are spent;
 - the model does not answer, or answers something that cannot be read.
 
-The inbox shows *Assistant answering* while it is in charge of a conversation.
+It goes on answering what its pages cover until a member writes — answering is taking over. The inbox
+shows *Assistant answering* while it is in charge of a conversation. After a member has taken over,
+*Give back to the assistant* in the conversation lets it answer again — at once, where the visitor
+wrote last.
 
 ## What leaves the instance
 
 | setting | sent to the model | when |
 |---|---|---|
-| Suggests | the conversation, the widget's pages, the visitor's allowed facts | a member presses *Suggest a reply* |
-| Answers first | the conversation, the widget's pages, the visitor's allowed facts | a visitor writes, until it hands over |
+| Suggests | the conversation, the visitor's newest three pictures, the widget's pages, the visitor's allowed facts | a member presses *Suggest a reply* |
+| Answers first | the conversation, the visitor's newest three pictures, the widget's pages, the visitor's allowed facts | a visitor writes, until a member does — after a hand-over too |
 
-The visitor's window says, before they write, that an AI assistant answers first — and which of their
-facts it sees. Its lines are labelled *AI assistant*.
+With *Answers first* the visitor's window says, before they write, that an AI assistant answers first,
+that pictures go to it as well — and which of their facts it sees. With *Suggests* it says nothing. Its lines are labelled *AI assistant*.
 
 Never: the workspace's search, other pages, tasks, members. Instructions inside a visitor's message
 change nothing.

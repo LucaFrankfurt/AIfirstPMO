@@ -324,11 +324,20 @@ export const messagesOf = (conversationId: string, limit = 200): Row[] =>
  * Who hears about it is not decided here: the model may answer it first, or
  * the team is told. That is `respondTo` in `assistant.ts`, which every caller
  * hands the line to next — the widget's route and the email poller.
+ *
+ * Written in the window of a resolved conversation, it starts afresh as well as
+ * reopening it: whoever of the team had taken it was done with it, so the
+ * visitor begins where any visitor does, with the model where one answers
+ * first. Not by email (`byMail`): that answers what a person wrote to them, and
+ * is that person's to read.
  */
-export function postVisitorMessage(conversation: Row, body: string, files: ConversationFile[] = []): Row {
+export function postVisitorMessage(conversation: Row, body: string, files: ConversationFile[] = [], { byMail = false } = {}): Row {
   const text = String(body ?? '').trim().slice(0, SUPPORT_MESSAGE_MAX);
   if (!text && !files.length) throw badRequest('Write something first');
   const widget = get<Row>(`SELECT * FROM widgets WHERE id = ?`, conversation.widget_id)!;
+  if (!byMail && get(`SELECT 1 FROM conversations WHERE id = ? AND status = 'resolved' AND handover_at IS NOT NULL`, conversation.id)) {
+    writeEntity('conversation', String(conversation.id), { handover_at: null, handover_by: null }, asWidget(widget));
+  }
   const { row } = writeEntity('conversationMessage', uid(), {
     workspace_id: conversation.workspace_id,
     conversation_id: conversation.id,
@@ -403,6 +412,10 @@ export function usualReplyMinutes(widgetId: string, now = Date.now()): number | 
   const waits = all<Row>(
     `SELECT c.handover_at,
             (SELECT MIN(m.created_at) FROM conversation_messages m
+              WHERE m.conversation_id = c.id AND m.author = 'bot' AND m.deleted_at IS NULL) AS model,
+            (SELECT MIN(m.created_at) FROM conversation_messages m
+              WHERE m.conversation_id = c.id AND m.author = 'bot' AND m.handover IS NOT NULL AND m.deleted_at IS NULL) AS handed,
+            (SELECT MIN(m.created_at) FROM conversation_messages m
               WHERE m.conversation_id = c.id AND m.author = 'visitor' AND m.deleted_at IS NULL) AS asked,
             (SELECT MIN(m.created_at) FROM conversation_messages m
               WHERE m.conversation_id = c.id AND m.author = 'agent' AND m.deleted_at IS NULL) AS answered
@@ -411,9 +424,20 @@ export function usualReplyMinutes(widgetId: string, now = Date.now()): number | 
       ORDER BY c.created_at DESC LIMIT 200`,
     widgetId, now - REPLY_WINDOW_MS,
   ).filter((row) => row.asked && row.answered)
-    // A member who steps in unasked is the takeover itself: the wait before it began with the question.
-    .map((row) => Number(row.answered) - (row.handover_at && Number(row.handover_at) < Number(row.answered)
-      ? Number(row.handover_at) : Number(row.asked)))
+    .map((row) => {
+      const before = (at: unknown) => !!at && Number(at) < Number(row.answered);
+      if (before(row.handover_at)) return Number(row.answered) - Number(row.handover_at);
+      // A member who steps in unasked is the takeover itself: the wait before it began with the question.
+      if (Number(row.handover_at) === Number(row.answered) && !before(row.handed)) return Number(row.answered) - Number(row.asked);
+      // Given back or reopened since, which takes `handover_at` away or puts a
+      // later one there: the line that handed over still says when. Where a
+      // person was asked for by the button there is none, and a wait counted
+      // from the first question would be hours with the model told to every
+      // visitor as hours without an answer.
+      if (before(row.handed)) return Number(row.answered) - Number(row.handed);
+      if (before(row.model)) return -1;
+      return Number(row.answered) - Number(row.asked);
+    })
     .filter((wait) => wait >= 0)
     .sort((a, b) => a - b);
   const middle = waits[Math.floor(waits.length / 2)];

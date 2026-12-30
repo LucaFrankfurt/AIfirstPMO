@@ -82,7 +82,7 @@ const LABELS = {
     edit: 'Edit', deleteTask: 'Delete task', confirmDelete: 'Delete',
     assigneeDrawer: 'Assignee', unassigned: 'Unassigned', clearFilters: 'Clear all filters',
     useTemplate: 'Use', fromTemplate: 'From template', withSubtask: /and its sub-task/, copyProject: 'Copy this project', copyName: / \(copy\)$/,
-    supportResolve: 'Resolve', supportMakeTask: 'Make a task', visitorDone: 'Mark as resolved',
+    supportResolve: 'Resolve', supportWaiting: 'Waiting', supportMakeTask: 'Make a task', visitorDone: 'Mark as resolved',
   },
   de: {
     invite: 'Jemanden einladen', takeOut: /^Herausnehmen/, peopleTitle: 'Personen',
@@ -121,7 +121,7 @@ const LABELS = {
     edit: 'Bearbeiten', deleteTask: 'Aufgabe löschen', confirmDelete: 'Löschen',
     assigneeDrawer: 'Zuständigkeit', unassigned: 'Niemand zuständig', clearFilters: 'Alle Filter zurücksetzen',
     useTemplate: 'Nutzen', fromTemplate: 'Aus Vorlage', withSubtask: /mit der Teilaufgabe|mit Teilaufgabe/, copyProject: 'Dieses Projekt kopieren', copyName: / \(Kopie\)$/,
-    supportResolve: 'Erledigen', supportMakeTask: 'Aufgabe erstellen', visitorDone: 'Als erledigt markieren',
+    supportResolve: 'Erledigen', supportWaiting: 'Wartet', supportMakeTask: 'Aufgabe erstellen', visitorDone: 'Als erledigt markieren',
   },
   fr: {
     invite: 'Inviter quelqu’un', takeOut: /^Retirer/, peopleTitle: 'Personnes',
@@ -160,7 +160,7 @@ const LABELS = {
     edit: 'Modifier', deleteTask: 'Supprimer la tâche', confirmDelete: 'Supprimer',
     assigneeDrawer: 'Assigné', unassigned: 'Non assignée', clearFilters: 'Effacer tous les filtres',
     useTemplate: 'Utiliser', fromTemplate: 'Depuis un modèle', withSubtask: /et sa sous-tâche/, copyProject: 'Copier ce projet', copyName: / \(copie\)$/,
-    supportResolve: 'Résoudre', supportMakeTask: 'Créer une tâche', visitorDone: 'Marquer comme résolu',
+    supportResolve: 'Résoudre', supportWaiting: 'En attente', supportMakeTask: 'Créer une tâche', visitorDone: 'Marquer comme résolu',
   },
 }[locale];
 
@@ -3006,6 +3006,56 @@ await step('support: resolved is heard, a new chat keeps the old one, a task lin
   await page.evaluate((id) => fetch(`/api/tasks/${id}`, { method: 'DELETE' }), task);
   await page.locator('.chat-header button', { hasText: LABELS.supportMakeTask }).waitFor({ timeout: 10000 });
   console.log('     resolved heard, done by the visitor, new chat, earlier chat with its answer, task links back and comes again');
+});
+
+/**
+ * Who is waiting for the team.
+ *
+ * A conversation in which a person had been asked for looked like an answered
+ * one in the list, and opened, its header ran over itself: at 1,440 pixels and
+ * less the facts about it lay under the buttons and the visitor's name was
+ * gone — in exactly the conversations somebody had to answer (30 December 2026).
+ */
+await step('support: who waits is marked in the list, listed alone, and named in the header', async () => {
+  await closeSheets(page);
+  const { widgetId } = await switchOnSupport(page);
+  const conversation = await page.evaluate(async (widget) => {
+    const json = { 'content-type': 'application/json' };
+    const session = await (await fetch(`/w/${widget}/session`, { method: 'POST', headers: json, body: JSON.stringify({ name: 'Waits for you' }) })).json();
+    const headers = { ...json, 'x-widget-session': session.session };
+    await fetch(`/w/${widget}/messages`, { method: 'POST', headers, body: JSON.stringify({ body: 'Can I talk to somebody?' }) });
+    await fetch(`/w/${widget}/handover`, { method: 'POST', headers, body: '{}' });
+    return session.conversation.id;
+  }, widgetId);
+  const size = page.viewportSize();
+  await page.goto(`${base}/support/${conversation}`, { waitUntil: 'networkidle' });
+  await page.locator('.chat-row[aria-current=true] [data-waits]').waitFor({ timeout: 10000 });
+  try {
+    for (const width of [1024, 1280, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.waitForTimeout(150);
+      const { name, over } = await page.locator('.chat-header').evaluate((header) => {
+        const parts = [...header.querySelectorAll('strong, .fact, button')].filter((part) => part.offsetWidth)
+          .map((part) => ({ said: part.textContent.trim(), box: part.getBoundingClientRect() }));
+        const over = parts.flatMap((one, at) => parts.slice(at + 1)
+          .filter(({ box }) => one.box.left < box.right - 1 && box.left < one.box.right - 1 && one.box.top < box.bottom - 1 && box.top < one.box.bottom - 1)
+          .map((other) => `"${one.said}" and "${other.said}"`));
+        return { name: header.querySelector('strong').getBoundingClientRect().width, over };
+      });
+      if (over.length) throw new Error(`at ${width}px the header draws ${over.join(', ')} on top of each other`);
+      if (name < 40) throw new Error(`at ${width}px the header leaves the visitor's name ${Math.round(name)}px`);
+    }
+  } finally {
+    await page.setViewportSize(size);
+  }
+  const filter = page.locator('.header button[aria-pressed]', { hasText: LABELS.supportWaiting });
+  await filter.click();
+  // The inbox's rows are buttons; the team's own chats beside them are links that look the same.
+  const rows = await page.locator('button.chat-row').count();
+  const marked = await page.locator('button.chat-row [data-waits]').count();
+  const counted = Number((await filter.innerText()).replace(/\D/g, ''));
+  if (!rows || rows !== marked || rows !== counted) throw new Error(`${counted} said to wait, ${rows} listed, ${marked} of them marked`);
+  console.log(`     ${counted} waiting, listed and marked · the header clear at 1024, 1280 and 1440px`);
 });
 
 /**

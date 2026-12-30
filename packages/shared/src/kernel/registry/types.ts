@@ -3028,15 +3028,31 @@ export interface Conversation extends Base {
   /**
    * Who asked for a person: `model` — it was unsure, and keeps answering what
    * its pages cover until a person writes; `visitor` — they asked, or were
-   * upset; `member` — a person answered. The model is quiet after the last two.
+   * upset, and it keeps answering all the same; `member` — a person answered,
+   * and the model is quiet until somebody of the team gives the conversation
+   * back to it, or the visitor writes on after it was resolved.
    * Read defensively: null on a conversation handed over before the column,
    * which stays as quiet as it was.
    */
   handover_by?: HandoverBy | null;
+  /**
+   * Since when somebody of the team is waited for; null while nobody is. Read
+   * through `waitingSince`, where `waitsForTeam`: a conversation from before
+   * the column has none, and a resolved one keeps its last.
+   */
+  waiting_since?: number | null;
 }
 
 /** Who asked for a person in a support conversation. See `Conversation.handover_by`. */
 export type HandoverBy = 'model' | 'visitor' | 'member';
+
+/**
+ * Why a question went to the team: `unsure` — no page the assistant was given
+ * answers it; `asked` — the visitor wants a person, or is upset; `budget` — the
+ * day's answers are spent; `failed` — the model did not answer, or not in a way
+ * that could be read.
+ */
+export type HandoverReason = 'unsure' | 'asked' | 'budget' | 'failed';
 
 /** A picture or file sent in a conversation. */
 export interface ConversationFile {
@@ -3066,6 +3082,12 @@ export interface ConversationMessage extends Base {
    * on every line but the model's, and on its lines written before the check.
    */
   links?: string[];
+  /**
+   * Why this went to the team: on the assistant's line that handed over, and on
+   * the visitor's lines it was the answer to. Null on everything else. Read
+   * defensively: a line synced before the column has none, whatever it said.
+   */
+  handover?: HandoverReason | null;
 }
 
 export interface EntityMap {

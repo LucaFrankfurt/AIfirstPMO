@@ -228,6 +228,40 @@ describe('the Anthropic adapter, for a support widget', () => {
   });
 });
 
+describe('pictures', () => {
+  const list = 'KNOWLEDGE: a page.\n\n';
+  const shown = { ...ask, user: `${list}CONVERSATION`, cachePrefix: list.length, images: [{ type: 'image/png', data: 'QUJD' }, { type: 'image/jpeg', data: 'REVG' }] };
+  const said = { json: { content: [{ type: 'text', text: '{}' }], choices: [{ message: { content: '{}' } }], candidates: [{ content: { parts: [{ text: '{}' }] } }] } };
+
+  it('go after the text, each under its name, so what is cached stays the start of the prompt', async () => {
+    const fake = await fakeProvider(() => said);
+    await withProvider(fake, {}, async () => {
+      await reviewWithAnthropic({ ...shown, model: 'claude-haiku-5-5' });
+      await reviewWithOpenRouter({ ...shown, model: 'anthropic/claude-haiku-5.5' });
+      await reviewWithOpenRouter({ ...shown, model: 'mistralai/pixtral' });
+      await reviewWithGemini({ ...shown, model: 'gemini-3.8-flash' });
+    });
+    const [claude, router, other, gemini] = fake.seen.map((one) => one.body);
+    const text = [{ type: 'text', text: list, cache_control: { type: 'ephemeral' } }, { type: 'text', text: 'CONVERSATION' }];
+    assert.deepEqual(claude.messages[0].content, [
+      ...text,
+      { type: 'text', text: 'Picture 1:' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'QUJD' } },
+      { type: 'text', text: 'Picture 2:' }, { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'REVG' } },
+    ]);
+    const urls = [
+      { type: 'text', text: 'Picture 1:' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,QUJD' } },
+      { type: 'text', text: 'Picture 2:' }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,REVG' } },
+    ];
+    assert.deepEqual(router.messages[1].content, [...text, ...urls]);
+    assert.deepEqual(other.messages[1].content, [{ type: 'text', text: `${list}CONVERSATION` }, ...urls], 'no mark for a model that is not told what to cache');
+    assert.deepEqual(gemini.contents[0].parts, [
+      { text: `${list}CONVERSATION` },
+      { text: 'Picture 1:' }, { inlineData: { mimeType: 'image/png', data: 'QUJD' } },
+      { text: 'Picture 2:' }, { inlineData: { mimeType: 'image/jpeg', data: 'REVG' } },
+    ]);
+  });
+});
+
 describe('a model the caller names', () => {
   const reply = () => ({ json: { content: [{ type: 'text', text: '{"answer":"ok"}' }] } });
 
@@ -455,8 +489,13 @@ describe('the OpenRouter adapter', () => {
     await withProvider(fake, {}, async () => {
       await assert.rejects(reviewWithOpenRouter(ask), (error: AiError) => {
         assert.match(error.message, /no credits/);
+        assert.equal(error.permanent, false, 'no word on why is a bad moment');
         return true;
       });
+    });
+    const refused = await fakeProvider(() => ({ json: { error: { message: 'Could not process image', code: 400 } } }));
+    await withProvider(refused, {}, async () => {
+      await assert.rejects(reviewWithOpenRouter(ask), (error: AiError) => error.permanent, 'the code inside says what the status did not');
     });
   });
 });

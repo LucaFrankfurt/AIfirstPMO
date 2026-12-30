@@ -624,6 +624,7 @@ GET  /api/workspaces/:id/ai-usage         admin; what the workspace's own asking
 GET  /api/workspaces/:id/knowledge-coverage admin; how many support answers named each page over 30 days, and the questions the model handed over
 POST /api/conversations/:id/task          a task in the widget's project, the transcript as its description
 POST /api/conversations/:id/suggest       a draft from the widget's assistant: { answer, sources, source_ids, handover }
+POST /api/conversations/:id/give-back     back to the widget's assistant, which answers the visitor's last line if nobody has
 GET  /api/conversations/:id/typing        { visitor: boolean }
 POST /api/conversations/:id/typing        { typing: boolean }, from a member
 ```

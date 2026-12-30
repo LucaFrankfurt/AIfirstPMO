@@ -16,9 +16,9 @@
  */
 import {
   APP_SCREENS_MAX, ASSISTANT_STYLE_MAX, CONTEXT_FIELDS_MAX, CONTEXT_LONG_FIELDS_MAX, CONTEXT_LONG_VALUE_MAX, CONTEXT_VALUE_MAX, SUPPORT_MESSAGE_MAX,
-  TERMS_MAX, TERM_CHARS, WIDGET_ASSISTANTS, WIDGET_HOURS_CHARS, WIDGET_IDENTITIES, WIDGET_QUESTIONS_MAX, WIDGET_QUESTION_CHARS, WRITTEN_LANGUAGES, awaitsReply, cleanAppScreens, cleanContextFields, cleanOrigins,
+  TERMS_MAX, TERM_CHARS, WIDGET_ASSISTANTS, WIDGET_HOURS_CHARS, WIDGET_IDENTITIES, WIDGET_QUESTIONS_MAX, WIDGET_QUESTION_CHARS, WRITTEN_LANGUAGES, cleanAppScreens, cleanContextFields, cleanOrigins,
   cleanQuestions, cleanTerms, isAppPath, isWrittenLanguage, modelMayAnswer, termCounts,
-  excerpt, unreadByTeam, visitorLabel, widgetSnippet, type Conversation, type WidgetIdentity,
+  excerpt, unreadByTeam, visitorLabel, waitingSince, waitsForTeam, widgetSnippet, type Conversation, type WidgetIdentity,
 } from '@kolibri/shared';
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
 import { env } from '../../../kernel/platform/env.ts';
@@ -26,7 +26,8 @@ import { hasFeature } from '../../../kernel/platform/features.ts';
 import { uid } from '../../../kernel/platform/ids.ts';
 import { isLocale, localeOf } from '../../../kernel/i18n/i18n.ts';
 import { canSeeProject, displayName, parseIds, serialize, writeEntity } from '../../../kernel/write-path/repo.ts';
-import { answersToday, tryAssistant, usageOf } from '../../../modules/support/assistant.ts';
+import { answersFirst, answersToday, canGiveBack, giveBack, tryAssistant, usageOf } from '../../../modules/support/assistant.ts';
+import type { Earlier } from '../../../modules/support/said.ts';
 import { knowledgeOf, type KnowledgePage } from '../../../modules/support/knowledge.ts';
 import { modelFor } from '../../../modules/ai-review/model.ts';
 import { contextFieldsOf, conversationAsTask, messagesOf, parseFiles } from '../../../modules/support/support.ts';
@@ -76,6 +77,9 @@ function summary(row: Row, widgets: Map<string, string>) {
     row.id,
   );
   const said = last ? String(last.body ?? '') || parseFiles(last.files).map((file) => file.name).join(', ') : '';
+  // The inbox's own rule, so that *Waiting* there and here are one list: a
+  // question the model is answering this moment is nobody's to pick up.
+  const waits = waitsForTeam(conversation, answersFirst(get<Row>(`SELECT * FROM widgets WHERE id = ? AND deleted_at IS NULL`, row.widget_id), row));
   return {
     id: row.id,
     visitor: visitorLabel(conversation),
@@ -85,7 +89,8 @@ function summary(row: Row, widgets: Map<string, string>) {
     status: row.status,
     assignee: row.assignee_id ? displayName(String(row.assignee_id)) : null,
     unread: unreadByTeam(conversation),
-    awaiting_reply: awaitsReply(conversation),
+    awaiting_reply: waits,
+    ...(waits ? { waiting_since: new Date(waitingSince(conversation)).toISOString() } : {}),
     last_message_at: row.last_message_at ? new Date(Number(row.last_message_at)).toISOString() : null,
     last_from: last?.author ?? null,
     last: said ? excerpt(said, 140) : '',
@@ -404,6 +409,19 @@ const speaker = (message: Row, visitor: string): { from: string; name: string } 
   return { from: 'member', name: displayName(String(message.author_id ?? '')) };
 };
 
+/** The lines before a test question, as given: one that says nothing, or not who said it, is refused rather than guessed. */
+function earlierOf(value: unknown): Earlier[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw new McpError('`earlier` is a list of { from, text }');
+  return value.map((line) => {
+    const text = str(line?.text);
+    if (!text || !['visitor', 'assistant', 'team'].includes(line.from)) {
+      throw new McpError('Each line of `earlier` has `from` (visitor, assistant or team) and `text`');
+    }
+    return { from: line.from, text, handed_over: line.from === 'assistant' && line.handed_over === true };
+  });
+}
+
 /** The page titles an answer rests on, stored as JSON. */
 function parseSources(value: unknown): string[] {
   try {
@@ -421,7 +439,9 @@ export const supportTools: ToolDef[] = [
     description:
       'The support inbox: conversations visitors opened through a chat widget, newest first. '
       + '`unread` means the team has not seen the newest line; `awaiting_reply` that the visitor '
-      + 'wrote last and nobody has answered. Only conversations in projects you can see.',
+      + 'wrote last and nobody has answered, the assistant included, or that a person was asked for and none has written since — '
+      + '`waiting_since` says from when. `awaiting: true` lists only those, the longest waiting first. '
+      + 'Only conversations in projects you can see.',
     readOnly: true,
     schema: {
       type: 'object',
@@ -429,6 +449,7 @@ export const supportTools: ToolDef[] = [
         status: { type: 'string', enum: [...STATUS], description: 'Default open' },
         widget: { type: 'string', description: 'A widget\'s id or name' },
         unread: { type: 'boolean', description: 'Only conversations the team has not read' },
+        awaiting: { type: 'boolean', description: 'Only conversations that wait for somebody of the team, the longest waiting first' },
         limit: { type: 'number', description: 'Default 50, at most 200' },
         workspace_id: { type: 'string' },
       },
@@ -451,7 +472,9 @@ export const supportTools: ToolDef[] = [
           ORDER BY COALESCE(last_message_at, created_at) DESC`,
         ...[workspaceId, status, ...(widgetId ? [widgetId] : [])],
       ).filter((row) => canSeeProject(ctx.auth.userId, String(row.project_id)));
-      const listed = rows.map((row) => summary(row, widgets)).filter((row) => !args.unread || row.unread);
+      const listed = rows.map((row) => summary(row, widgets))
+        .filter((row) => (!args.unread || row.unread) && (!args.awaiting || row.awaiting_reply));
+      if (args.awaiting) listed.sort((a, b) => String(a.waiting_since).localeCompare(String(b.waiting_since)));
       return { conversations: listed.slice(0, limit), total: listed.length };
     },
   },
@@ -464,7 +487,9 @@ export const supportTools: ToolDef[] = [
       + 'pages it rests on in `sources`, as the visitor saw them. `assistant_answering` is true while the '
       + 'widget\'s model is still answering it; a member answering takes over. `handed_over_by` says who asked for a person: '
       + '`model` (it was unsure of a question; that one waits for you, and it still answers what its pages cover until '
-      + 'somebody writes), `visitor` (by the button, in words, or upset) or `member`.',
+      + 'somebody writes), `visitor` (by the button, in words, or upset) or `member`. On what went to the team — the '
+      + 'visitor\'s question and the assistant\'s line — `handover` says why: `unsure` (no page answers it), `asked` (the visitor wants a person, or had asked for one by then), `budget` (the day\'s '
+      + 'answers were spent) or `failed` (the model did not answer).',
     readOnly: true,
     schema: {
       type: 'object',
@@ -492,6 +517,7 @@ export const supportTools: ToolDef[] = [
           body: message.body ?? '',
           pictures: parseFiles(message.files).map((file) => file.name),
           ...(message.author === 'bot' ? { sources: parseSources(message.sources) } : {}),
+          ...(message.handover ? { handover: message.handover } : {}),
           at: new Date(Number(message.created_at)).toISOString(),
         })),
       };
@@ -536,13 +562,15 @@ export const supportTools: ToolDef[] = [
     description:
       'Resolve or reopen a conversation, or give it to somebody. The visitor\'s window says so at '
       + 'once when it is resolved. `assignee` is an id, an email or a name of a member; an empty '
-      + 'string unassigns.',
+      + 'string unassigns. `assistant_answering: true` gives a conversation somebody of the team took back to '
+      + 'the widget\'s model, which answers the visitor\'s last line at once if nobody has.',
     schema: {
       type: 'object',
       properties: {
         conversation: { type: 'string', description: 'Its id' },
         status: { type: 'string', enum: [...STATUS] },
         assignee: { type: 'string', description: 'A member, or "" to unassign' },
+        assistant_answering: { type: 'boolean', description: 'true gives it back to the assistant; writing in it is what takes it over' },
         workspace_id: { type: 'string' },
       },
       required: ['conversation'],
@@ -567,8 +595,14 @@ export const supportTools: ToolDef[] = [
           patch.assignee_id = null;
         }
       }
-      if (!Object.keys(patch).length) throw new McpError('Nothing to change: give a status or an assignee');
-      const { row: updated } = writeEntity('conversation', String(row.id), patch, writeOpts(workspaceId, ctx));
+      if (args.assistant_answering === false) throw new McpError('A conversation is taken over by writing in it (reply_to_conversation)');
+      const back = args.assistant_answering === true;
+      if (!Object.keys(patch).length && !back) throw new McpError('Nothing to change: give a status, an assignee or assistant_answering');
+      let updated = row;
+      // Asked before anything is written: a call that fails has changed nothing.
+      if (back) canGiveBack(row);
+      if (Object.keys(patch).length) updated = writeEntity('conversation', String(row.id), patch, writeOpts(workspaceId, ctx)).row;
+      if (back) updated = giveBack(updated, writeOpts(workspaceId, ctx));
       return summary(updated, widgetNames(workspaceId));
     },
   },
@@ -711,7 +745,8 @@ export const supportTools: ToolDef[] = [
       + 'Works whatever the widget\'s own setting, so pages can be tried before visitors meet the model. '
       + '`handover: true` means it would hand the visitor to a person, and `answer` is then the line it would '
       + 'say. `customer_data` is a sample `ctx` claim for a signed-in visitor, kept to the widget\'s '
-      + '`customer_fields` as a real token is. `model` asks another model of the same provider instead of the '
+      + '`customer_fields` as a real token is. `earlier` are the lines said before the question, oldest first, for a follow-up '
+      + 'or a question after one the assistant handed over. `model` asks another model of the same provider instead of the '
       + 'configured one, to compare them before choosing — an administrator of the instance only, since it spends '
       + 'the instance\'s key on a model nobody configured. `usage` is what the call used, as the provider counted it, '
       + 'and is added to the widget\'s `try` usage — both calls, where the pages were chosen. `pages_read` are the pages '
@@ -725,6 +760,20 @@ export const supportTools: ToolDef[] = [
       properties: {
         widget: { type: 'string', description: 'Its id or name' },
         question: { type: 'string', description: 'As a visitor would write it' },
+        earlier: {
+          type: 'array',
+          maxItems: 11,
+          description: 'What was said before the question, oldest first',
+          items: {
+            type: 'object',
+            required: ['from', 'text'],
+            properties: {
+              from: { type: 'string', enum: ['visitor', 'assistant', 'team'] },
+              text: { type: 'string' },
+              handed_over: { type: 'boolean', description: 'The assistant\'s line handed over instead of answering' },
+            },
+          },
+        },
         customer_data: { type: 'object', description: 'A sample `ctx` claim, e.g. {"plan": "Pro"}' },
         model: { type: 'string', description: 'Another model of the same provider, e.g. claude-haiku-5-5; the instance\'s administrators only' },
         workspace_id: { type: 'string' },
@@ -743,7 +792,7 @@ export const supportTools: ToolDef[] = [
         throw new McpError('Only an administrator of this instance may ask another model', -32000);
       }
       try {
-        const { usage, mode, pages, sourceIds: _ids, ...answer } = await tryAssistant(row, question, args.customer_data, model);
+        const { usage, mode, pages, sourceIds: _ids, why: _why, ...answer } = await tryAssistant(row, question, args.customer_data, model, earlierOf(args.earlier));
         return {
           // `links`: the addresses the answer keeps as links — every one held by a page it was given.
           ...answer,

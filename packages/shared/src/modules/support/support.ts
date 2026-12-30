@@ -391,6 +391,43 @@ export const awaitsReply = (conversation: Pick<Conversation, 'status' | 'last_au
   && (conversation.last_author === 'visitor' || conversation.handover_by === 'model' || conversation.handover_by === 'visitor');
 
 /**
+ * How long a question may be on its way to a model's answer. A choice of pages
+ * and an answer, each asked again once at most, are over well before this; a
+ * question older than it is one the model never took up — the server stopped
+ * while it was thinking, or the assistant was switched on after it was asked.
+ */
+const ANSWERING_MS = 5 * 60_000;
+
+/**
+ * Whether a conversation is one of the team's to answer, for the inbox's list
+ * and for the reminder: `awaitsReply`, less a question the model is answering
+ * this moment. `modelAnswers` is whether a model answers first in it now.
+ */
+export const waitsForTeam = (
+  conversation: Pick<Conversation, 'status' | 'last_author' | 'last_message_at'> & { handover_by?: string | null }, modelAnswers: boolean, now = Date.now(),
+): boolean =>
+  awaitsReply(conversation) && (
+    conversation.handover_by === 'model' || conversation.handover_by === 'visitor'
+    || !modelAnswers || now - (conversation.last_message_at ?? 0) > ANSWERING_MS
+  );
+
+/**
+ * Since when it has waited: the visitor's first line nobody has answered, or
+ * the moment they asked for a person. Not their newest line, or every "Hello?"
+ * would start the wait again. A conversation from before `waiting_since` is
+ * read by the times it has.
+ */
+export const waitingSince = (
+  conversation: Pick<Conversation, 'last_message_at' | 'created_at' | 'handover_at' | 'waiting_since'> & { handover_by?: string | null },
+): number =>
+  conversation.waiting_since
+    ?? (conversation.handover_by === 'model' || conversation.handover_by === 'visitor' ? conversation.handover_at : null)
+    ?? conversation.last_message_at ?? conversation.created_at;
+
+/** Past this a wait nobody ended is a matter for the inbox's list, and the visitor's next line begins a new one. */
+export const WAIT_FORGOTTEN_MS = 7 * 86_400_000;
+
+/**
  * Whether the model may still answer in a conversation: until somebody from
  * the team has written in it.
  *
@@ -408,9 +445,18 @@ export const awaitsReply = (conversation: Pick<Conversation, 'status' | 'last_au
 export const modelMayAnswer = (conversation: { handover_at?: unknown; handover_by?: unknown }): boolean =>
   !conversation.handover_at || conversation.handover_by === 'model' || conversation.handover_by === 'visitor';
 
-/** Whether the team has not yet seen the newest message. */
-export const unreadByTeam = (conversation: Pick<Conversation, 'last_message_at' | 'last_author' | 'agent_read_at'>): boolean =>
-  conversation.last_author === 'visitor'
+/**
+ * Whether the team has not yet seen the newest message.
+ *
+ * The visitor's — or anything in an open one since a person was asked for. The model says that
+ * one will come, so the last line of exactly the conversations that need
+ * somebody was the assistant's, and the inbox showed them as read.
+ */
+export const unreadByTeam = (
+  conversation: Pick<Conversation, 'status' | 'last_message_at' | 'last_author' | 'agent_read_at'> & { handover_by?: string | null },
+): boolean =>
+  (conversation.last_author === 'visitor'
+    || (conversation.status === 'open' && (conversation.handover_by === 'model' || conversation.handover_by === 'visitor')))
   && !!conversation.last_message_at
   && (conversation.agent_read_at ?? 0) < conversation.last_message_at;
 

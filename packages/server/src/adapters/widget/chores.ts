@@ -10,9 +10,11 @@
 import { onSweep } from '../../modules/automation/scheduler.ts';
 import { forgetOldCalls } from '../../modules/support/assistant.ts';
 import { pruneEmptyConversations } from '../../modules/support/support.ts';
+import { remindOfWaiting } from '../../modules/support/waiting.ts';
 
 /** Hung off the sweep by `wiring.ts`. */
 export function installSupportChores(): void {
   onSweep({ name: 'empty conversations', run: (now) => pruneEmptyConversations(now) });
   onSweep({ name: 'assistant days', run: (now) => forgetOldCalls(now) });
+  onSweep({ name: 'visitors still waiting', run: (now) => remindOfWaiting(now) });
 }

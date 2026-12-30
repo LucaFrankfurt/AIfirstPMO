@@ -173,7 +173,7 @@ export function takeReply(workspaceId: string, message: Pick<FetchedMessage, 'su
   if (!liveWidget(String(conversation.widget_id))) return false;
   const text = replyText(String(message.body ?? ''));
   if (!text) return false;
-  respondTo(conversation, postVisitorMessage(conversation, text));
+  respondTo(conversation, postVisitorMessage(conversation, text, [], { byMail: true }));
   return true;
 }
 

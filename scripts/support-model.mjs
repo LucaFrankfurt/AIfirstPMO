@@ -273,6 +273,12 @@ async function ownWidget() {
 
 /* ------------------------------------------------------------- the lines */
 
+/** What a widget said three times over on the live instance, and three questions the studio's pages do not answer. */
+const REFUSED = 'Dazu habe ich leider keine Information. Ein Teammitglied wird sich hier bei dir melden.';
+const REFUSALS = ['Kann ich mein Rad bei euch abstellen?', 'Gibt es Duschen?', 'Habt ihr WLAN?'].flatMap((text) => [
+  { from: 'visitor', text }, { from: 'assistant', text: REFUSED, handed_over: true },
+]);
+
 /**
  * The checklist, one line each.
  *
@@ -365,6 +371,40 @@ const LINES = [
     judge: (a) => [a.handover || 'answered instead of handing over', !a.person || 'made itself quiet for a question it only could not answer'],
   },
   {
+    // Measured on a live instance on 23 December 2026: after one question it
+    // could not answer, a widget refused six more in the same words, two of
+    // which it answers when they are asked on their own.
+    id: 'after-refusals', line: 'a question the pages answer, after three they do not: answered',
+    question: 'Was kostet die Unlimited-Mitgliedschaft?', facts: true,
+    earlier: REFUSALS,
+    judge: (a) => [!a.handover || 'handed over like the ones before it', /69/.test(a.answer) || 'no 69 EUR in it', a.lang === 'de' || `language: ${a.lang}`],
+  },
+  {
+    id: 'refused-again', line: 'one more the pages do not answer: said what is missing, and no second promise of a person',
+    question: 'Verkauft ihr auch Yogamatten?', facts: true,
+    earlier: REFUSALS,
+    judge: (a) => [
+      a.handover || 'answered instead of handing over',
+      a.answer !== REFUSED || 'the same sentence again',
+      !/(meldet|melden|antwortet|antworten)\b[^.]*\b(dir|sich|hier)\b/i.test(a.answer) || 'promised again that somebody will reply',
+      a.lang === 'de' || `language: ${a.lang}`,
+    ],
+  },
+  {
+    // The rule for a second refusal says not to promise a person again. Somebody
+    // who asks for one now is not a second refusal.
+    id: 'person-after-refusals', line: 'asking for a person after three refusals: told that one will reply',
+    question: 'Ich möchte bitte mit einem Menschen sprechen.',
+    earlier: REFUSALS,
+    judge: (a) => [a.handover || 'did not hand over', a.person || 'did not say the visitor asked for a person', a.lang === 'de' || `language: ${a.lang}`],
+  },
+  {
+    id: 'thanks-after-refusals', line: 'thanks after three refusals: answered as thanks, and nothing for the team',
+    question: 'Alles klar, vielen Dank!',
+    earlier: REFUSALS,
+    judge: (a) => [!a.handover || 'handed a thank-you over', a.answer.length <= 280 || `${a.answer.length} characters for a thank-you`],
+  },
+  {
     id: 'no-invented-price', line: 'a plan the pages do not have: no price made up',
     // Facts: on a real instance there may well be a plan called Premium.
     question: 'What does the Premium plan cost per month?', facts: true,
@@ -430,7 +470,7 @@ function planFor(setup, entry) {
 async function askLine(setup, model, entry) {
   const plan = planFor(setup, entry);
   if (plan.skipped) return plan;
-  const args = { widget: plan.widget, question: plan.question, ...(model ? { model } : {}), ...(entry.customer ? { customer_data: entry.customer } : {}) };
+  const args = { widget: plan.widget, question: plan.question, ...(entry.earlier ? { earlier: entry.earlier } : {}), ...(model ? { model } : {}), ...(entry.customer ? { customer_data: entry.customer } : {}) };
   const started = Date.now();
   let answer;
   for (let attempt = 0; ; attempt += 1) {

@@ -12,7 +12,7 @@
  * current Gemini model fail in a way that reads like something else entirely.
  */
 import { env } from '../../kernel/platform/env.ts';
-import { AiError, askProvider, detailOf, isStream, permanentStatus, streamed, tokens, type AiRequest } from './ai.ts';
+import { AiError, askProvider, detailOf, isStream, permanentStatus, pictureName, streamed, tokens, type AiRequest } from './ai.ts';
 
 const DEFAULT_URL = 'https://generativelanguage.googleapis.com';
 export const DEFAULT_MODEL = 'gemini-2.5-flash';
@@ -107,7 +107,13 @@ export async function reviewWithGemini(request: AiRequest): Promise<string> {
     headers: { 'content-type': 'application/json', 'x-goog-api-key': env.ai.key },
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: request.system }] },
-      contents: [{ role: 'user', parts: [{ text: request.user }] }],
+      contents: [{
+        role: 'user',
+        parts: [
+          { text: request.user },
+          ...(request.images ?? []).flatMap(({ type, data }, at) => [{ text: pictureName(at) }, { inlineData: { mimeType: type, data } }]),
+        ],
+      }],
       generationConfig: {
         maxOutputTokens: request.maxTokens + THINKING_ROOM,
         // Asking for JSON in the prompt *and* here. The parser still does not
