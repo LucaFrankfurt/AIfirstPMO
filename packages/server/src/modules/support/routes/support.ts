@@ -4,8 +4,10 @@
  * What is not a patch on a row: the widget's secret, which is handed over on
  * request and never synced; making a task out of a conversation, which creates
  * and numbers one; giving a conversation back to the model, or a fact to answer
- * from; a note to the team; and "typing", which is not stored at all.
+ * from; a note to the team; one of a widget's test questions, asked and judged;
+ * and "typing", which is not stored at all.
  */
+import { TEST_QUESTIONS_MAX, cleanTestQuestions, missOf, testOf, type TestResult } from '@kolibri/shared';
 import { currentSeq, get, run, type Row } from '../../../kernel/platform/db/index.ts';
 import { publish } from '../../../kernel/platform/bus.ts';
 import { HttpError, badRequest, forbidden, notFound, readJson, type Ctx, type Router } from '../../../kernel/platform/http.ts';
@@ -18,12 +20,19 @@ import { env } from '../../../kernel/platform/env.ts';
 import { byValue, enforce } from '../../../kernel/identity/ratelimit.ts';
 import { AiError } from '../../ai-review/model.ts';
 import { draftArticle } from '../article.ts';
-import { answerWithFact, answersToday, draftReply, giveBack, usageOf } from '../assistant.ts';
+import { answerWithFact, answersToday, draftReply, giveBack, tryAssistant, usageOf } from '../assistant.ts';
 import { knowledgeCoverage } from '../coverage.ts';
 import { addNote, conversationAsTask, sealWidgetSecret, setTyping, typingIn, widgetSecret } from '../support.ts';
 
 /** The same allowance a task review has: a person clicking, paced like one. */
 const SUGGEST_LIMIT = { burst: env.ai.burst, everySeconds: env.ai.everySeconds, deepens: false };
+
+/**
+ * A widget's test questions, each a request of its own: room for the longest
+ * list twice — the run that finds an answer gone wrong, and the one after the
+ * page is repaired — and the usual pace from there on.
+ */
+const CHECK_LIMIT = { ...SUGGEST_LIMIT, burst: 2 * TEST_QUESTIONS_MAX };
 
 function widgetForAdmin(ctx: Ctx): Row {
   requireAuth(ctx);
@@ -110,6 +119,29 @@ export function registerSupportRoutes(router: Router): void {
     // until something else in the workspace happened to be written.
     publish({ workspaceId: String(widget.workspace_id), seq: currentSeq(), kind: 'widget' });
     return { secret };
+  });
+
+  /**
+   * One of the widget's test questions, by its line: asked as a visitor would,
+   * with nothing written, and judged by what the line wants. Only a line that
+   * is saved, because the pages, the style and the model it is asked with are
+   * the saved ones too.
+   */
+  router.post('/api/widgets/:id/check', async (ctx: Ctx): Promise<TestResult> => {
+    const widget = widgetForWriter(ctx);
+    const { line } = await readJson<{ line?: string }>(ctx, 16 * 1024);
+    const saved = cleanTestQuestions(serialize('widget', widget)!.test_questions);
+    if (typeof line !== 'string' || !saved.includes(line)) throw notFound('That is not one of the widget\'s saved test questions');
+    enforce(ctx, [byValue(CHECK_LIMIT, 'support-check', ctx.auth!.userId)]);
+    const { question, wanted } = testOf(line);
+    try {
+      const said = await tryAssistant(widget, question);
+      const why = missOf(wanted, said);
+      return { ok: !why, why, answer: said.answer, sources: said.sources, handover: said.handover };
+    } catch (error) {
+      if (!(error instanceof AiError)) throw error;
+      throw new HttpError(error.permanent ? 400 : 502, error.message, 'ai_failed');
+    }
   });
 
   /**

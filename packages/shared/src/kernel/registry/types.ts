@@ -3017,6 +3017,11 @@ export interface Widget extends Base {
   show_team?: number;
   /** When the team is there, in the admin's words: "Mon–Fri, 9:00–17:00". */
   hours?: string | null;
+  /**
+   * Questions with what their answer has to be, one string each: "How much is
+   * the Team plan? = 49" (`testOf`). Optional: older synced rows have none.
+   */
+  test_questions?: string[];
   created_by: ID | null;
 }
 

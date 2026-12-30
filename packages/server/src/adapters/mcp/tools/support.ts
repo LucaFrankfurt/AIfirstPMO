@@ -17,7 +17,7 @@
 import {
   APP_ACTIONS_MAX, APP_SCREENS_MAX, ASSISTANT_STYLE_MAX, CONTEXT_FIELDS_MAX, CONTEXT_LONG_FIELDS_MAX, CONTEXT_LONG_VALUE_MAX, CONTEXT_VALUE_MAX, SUPPORT_MESSAGE_MAX,
   TERMS_MAX, TERM_CHARS, WIDGET_ASSISTANTS, WIDGET_HOURS_CHARS, WIDGET_IDENTITIES, WIDGET_QUESTIONS_MAX, WIDGET_QUESTION_CHARS, WRITTEN_LANGUAGES, cleanAppActions, cleanAppScreens, cleanContextFields, cleanOrigins,
-  cleanQuestions, cleanTerms, isAppPath, isWrittenLanguage, modelMayAnswer, termCounts,
+  TEST_QUESTIONS_MAX, TEST_QUESTION_CHARS, cleanQuestions, cleanTerms, cleanTestQuestions, isAppPath, isWrittenLanguage, modelMayAnswer, termCounts,
   excerpt, unreadByTeam, visitorLabel, waitingSince, waitsForTeam, widgetSnippet, type Conversation, type WidgetIdentity,
 } from '@kolibri/shared';
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
@@ -156,6 +156,7 @@ function widgetView(row: Row) {
     style: row.assistant_style ?? null,
     app_screens: widget.app_screens ?? [],
     app_actions: widget.app_actions ?? [],
+    test_questions: widget.test_questions ?? [],
     // How many, not which: a widget may carry an app's every label, and a
     // listing of widgets is no place for two thousand of them.
     terms: termCounts(widget.terms),
@@ -261,6 +262,13 @@ const WIDGET_SETTINGS = {
         fields: { type: 'array', items: { type: 'object', properties: { key: { type: 'string' }, label: { type: 'string' } }, required: ['key'] } },
       },
     },
+  },
+  test_questions: {
+    type: 'array',
+    items: { type: 'string' },
+    description: 'The whole list of questions that show whether the answers still hold, each with what its answer has to be: '
+      + '"How much is the Team plan? = 49" (it has to say 49), "Is there parking? = ?" (it has to go to the team), "How do I cancel?" (the pages have to answer it). '
+      + `No visitor sees them; an admin runs them in the widget's settings. At most ${TEST_QUESTIONS_MAX}, ${TEST_QUESTION_CHARS} characters each; [] for none`,
   },
   terms: {
     type: 'object',
@@ -375,6 +383,13 @@ function widgetPatch(args: Record<string, any>, workspaceId: string, ctx: McpCtx
     if (actions.length !== args.app_actions.length) {
       throw new McpError(`Each action has a label and a name of its own, letters, digits, - and _ — and at most ${APP_ACTIONS_MAX} of them`);
     }
+  }
+  if (args.test_questions !== undefined) {
+    const tests = cleanTestQuestions(args.test_questions);
+    if (tests.length !== args.test_questions.length) {
+      throw new McpError(`At most ${TEST_QUESTIONS_MAX} test questions of ${TEST_QUESTION_CHARS} characters, none empty and none twice`);
+    }
+    patch.test_questions = tests;
   }
   if (args.terms !== undefined) patch.terms = termsPatch(args.terms, current);
   if (args.style !== undefined) {
@@ -742,6 +757,7 @@ export const supportTools: ToolDef[] = [
       + '`app_screens` are the screens of the host\'s app the model may link a visitor to ({name, path}, the whole list); '
       + 'a click moves the host page only where its snippet allows it (`navigate`). '
       + '`terms` say, per language, what the visitor\'s screen calls a name the knowledge writes — for knowledge written in another language than the app. '
+      + '`test_questions` are what an admin asks the assistant again after a change, each with what its answer has to be. '
       + `${NO_SECRET} Owners and admins only.`,
     schema: {
       type: 'object',

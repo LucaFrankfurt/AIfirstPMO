@@ -8,7 +8,7 @@
  * row, and who wrote it is the server's to say.
  */
 import {
-  ASSISTANT_STYLE_MAX, SUPPORT_MESSAGE_MAX, WAIT_FORGOTTEN_MS, WIDGET_HOURS_CHARS, awaitsReply, cleanAppActions, cleanAppScreens, cleanContextFields, cleanTerms, cleanOrigins, cleanQuestions, isWidgetAssistant, isWidgetColor, isWidgetIdentity,
+  ASSISTANT_STYLE_MAX, SUPPORT_MESSAGE_MAX, WAIT_FORGOTTEN_MS, WIDGET_HOURS_CHARS, awaitsReply, cleanAppActions, cleanAppScreens, cleanContextFields, cleanTerms, cleanOrigins, cleanQuestions, cleanTestQuestions, isWidgetAssistant, isWidgetColor, isWidgetIdentity,
   timestampOf, visitorLabel, waitingSince, type Conversation, type ConversationFile, type RuleMoment,
 } from '@kolibri/shared';
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
@@ -106,6 +106,10 @@ function applyWidgetInvariants(values: Record<string, unknown>, forced: Record<s
   if (values.questions !== undefined) {
     const encoded = JSON.stringify(cleanQuestions(parseList(values.questions)));
     if (encoded !== values.questions) settle('questions', encoded);
+  }
+  if (values.test_questions !== undefined) {
+    const encoded = JSON.stringify(cleanTestQuestions(parseList(values.test_questions)));
+    if (encoded !== values.test_questions) settle('test_questions', encoded);
   }
   if (values.hours !== undefined) {
     const hours = typeof values.hours === 'string' ? values.hours.replace(/\s+/g, ' ').trim().slice(0, WIDGET_HOURS_CHARS) : '';
