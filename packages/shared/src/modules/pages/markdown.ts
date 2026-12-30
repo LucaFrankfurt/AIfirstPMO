@@ -153,6 +153,8 @@ export interface MarkdownOptions {
   breaks?: boolean;
   /** What the table under a chart is called, in the reader's language. `Table` when left out. */
   chartTableLabel?: string;
+  /** What the button under a `draft` says, where whoever draws it copies the words when it is pressed. */
+  copyLabel?: string;
   /**
    * Who `{@richard}` names, for a caller that knows the people.
    *
@@ -634,12 +636,17 @@ const FENCE_END = /^\s*(`{3,}|~{3,})\s*$/;
  *
  * A `chart` fence is drawn here, as plain HTML (`chart.ts`), so it is a chart
  * everywhere this renders — a shared page and the support widget included —
- * and code when it is not one this understands.
+ * and code when it is not one this understands. A `draft` fence is a text
+ * somebody is to use elsewhere — a campaign's, a description — so it reads as
+ * words and not as code, with a button that copies it where the page has one.
  */
 function code(source: string, language: string, refs?: MarkdownOptions): string {
   if (language === 'chart') {
     const spec = parseChart(source);
     if (spec) return chartHtml(spec, { tableLabel: refs?.chartTableLabel, locale: refs?.locale });
+  }
+  if (language === 'draft') {
+    return `<div class="md-draft"><p>${escapeHtml(source.trim())}</p>${refs?.copyLabel ? `<button type="button" data-copy>${escapeHtml(refs.copyLabel)}</button>` : ''}</div>`;
   }
   return `<pre${language === 'mermaid' ? ' class="md-mermaid"' : ''}>`
     + `<code${language ? ` class="language-${escapeHtml(language)}"` : ''}>${escapeHtml(source)}</code></pre>`;

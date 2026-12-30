@@ -393,6 +393,10 @@ for (const [table, column, definition] of [
   ['conversation_messages', 'suggestions', `TEXT NOT NULL DEFAULT '[]'`],
   ['conversation_messages', 'rating', 'TEXT'],
   ['conversations', 'resolved_by', 'TEXT'],
+  // Where a visitor's line was written, and what an answer offers to do.
+  ['conversation_messages', 'page', 'TEXT'],
+  ['conversation_messages', 'action', 'TEXT'],
+  ['widgets', 'app_actions', `TEXT NOT NULL DEFAULT '[]'`],
 ] as const) {
   const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
   if (!columns.some((c) => c.name === column)) {

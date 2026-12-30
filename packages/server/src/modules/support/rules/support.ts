@@ -8,7 +8,7 @@
  * row, and who wrote it is the server's to say.
  */
 import {
-  ASSISTANT_STYLE_MAX, SUPPORT_MESSAGE_MAX, WAIT_FORGOTTEN_MS, WIDGET_HOURS_CHARS, awaitsReply, cleanAppScreens, cleanContextFields, cleanTerms, cleanOrigins, cleanQuestions, isWidgetAssistant, isWidgetColor, isWidgetIdentity,
+  ASSISTANT_STYLE_MAX, SUPPORT_MESSAGE_MAX, WAIT_FORGOTTEN_MS, WIDGET_HOURS_CHARS, awaitsReply, cleanAppActions, cleanAppScreens, cleanContextFields, cleanTerms, cleanOrigins, cleanQuestions, isWidgetAssistant, isWidgetColor, isWidgetIdentity,
   timestampOf, visitorLabel, waitingSince, type Conversation, type ConversationFile, type RuleMoment,
 } from '@kolibri/shared';
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
@@ -85,6 +85,10 @@ function applyWidgetInvariants(values: Record<string, unknown>, forced: Record<s
   if (values.app_screens !== undefined) {
     const encoded = JSON.stringify(cleanAppScreens(parseList(values.app_screens)));
     if (encoded !== values.app_screens) settle('app_screens', encoded);
+  }
+  if (values.app_actions !== undefined) {
+    const encoded = JSON.stringify(cleanAppActions(parseList(values.app_actions)));
+    if (encoded !== values.app_actions) settle('app_actions', encoded);
   }
   if (values.terms !== undefined) {
     const encoded = JSON.stringify(cleanTerms(parseList(values.terms)));

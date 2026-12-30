@@ -327,13 +327,15 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
       // Ours and the assistant's may hold a table or a chart; the visitor's
       // line stays exactly the text they typed.
       body: (agent || bot) && message.body
-        ? <RichText source={message.body} tableLabel={t('insights.tableView')} locale={locale} teamLinks={agent} linkAllow={bot ? links : undefined} />
+        ? <RichText source={message.body} tableLabel={t('insights.tableView')} copyLabel={t('action.copy')} copiedLabel={t('support.copied')} locale={locale} teamLinks={agent} linkAllow={bot ? links : undefined} />
         : message.body,
       at: message.created_at,
       // The pages an answer rests on, each a way to the page itself — by id,
       // so a page renamed since still opens.
-      below: sources.length || message.rating ? (
+      below: sources.length || message.rating || message.page || message.action ? (
         <span className="mt-0.5 px-1 text-caption text-muted">
+          {message.page && t('support.onPage', { page: message.page })}
+          {message.action && `${t(message.action.outcome === 'done' ? 'support.actionDone' : 'support.actionOffered', { action: message.action.label })}${message.rating || sources.length ? ' · ' : ''}`}
           {/* What the visitor made of the answer: the ones worth reading first. */}
           {message.rating && <span className={message.rating === 'helped' ? 'text-ok' : 'text-warn'}>{t(`support.rated_${message.rating}`)}{sources.length > 0 && ' · '}</span>}
           {sources.length > 0 && `${t('support.sources')}: `}

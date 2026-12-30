@@ -304,6 +304,19 @@ export function resolveByVisitor(widget: Row, conversation: Row): void {
   writeEntity('conversation', String(conversation.id), { status: 'resolved', resolved_by: 'visitor' }, asWidget(widget));
 }
 
+/** How much of a screen's name is kept: the name, not a sentence. */
+const PAGE_CHARS = 80;
+
+/** What came of an action the visitor pressed, as the host's page said. False where no line of theirs offered one. */
+export function actionCame(widget: Row, conversation: Row, messageId: string, outcome: 'done' | 'failed'): boolean {
+  const line = get<Row>(
+    `SELECT id, action FROM conversation_messages WHERE id = ? AND conversation_id = ? AND action IS NOT NULL AND deleted_at IS NULL`,
+    messageId, conversation.id,
+  );
+  if (line) writeEntity('conversationMessage', messageId, { action: { ...JSON.parse(String(line.action)), outcome } }, asWidget(widget));
+  return !!line;
+}
+
 /** What the visitor made of one of the model's answers in this conversation. False where there is no such line. */
 export function rateAnswer(widget: Row, conversation: Row, messageId: string, rating: AnswerRating): boolean {
   const line = get<Row>(
@@ -341,7 +354,9 @@ export const messagesOf = (conversationId: string, limit = 200): Row[] =>
  * first. Not by email (`byMail`): that answers what a person wrote to them, and
  * is that person's to read.
  */
-export function postVisitorMessage(conversation: Row, body: string, files: ConversationFile[] = [], { byMail = false } = {}): Row {
+export function postVisitorMessage(
+  conversation: Row, body: string, files: ConversationFile[] = [], { byMail = false, page = '' }: { byMail?: boolean; page?: string } = {},
+): Row {
   const text = String(body ?? '').trim().slice(0, SUPPORT_MESSAGE_MAX);
   if (!text && !files.length) throw badRequest('Write something first');
   const widget = get<Row>(`SELECT * FROM widgets WHERE id = ?`, conversation.widget_id)!;
@@ -355,6 +370,7 @@ export function postVisitorMessage(conversation: Row, body: string, files: Conve
     author_id: null,
     body: text,
     files,
+    page: page.replace(/\s+/g, ' ').trim().slice(0, PAGE_CHARS) || null,
   }, asWidget(widget));
   setTyping(String(conversation.id), 'visitor', false);
   return row;

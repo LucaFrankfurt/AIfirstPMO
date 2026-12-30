@@ -8,6 +8,7 @@
  * notices.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { en } from '../src/kernel/i18n/locales/en.ts';
 import { de } from '../src/kernel/i18n/locales/de.ts';
@@ -33,6 +34,14 @@ describe('the widget\'s words', () => {
     const words = Object.keys(WIDGET_CATALOGUE.en).sort();
     for (const locale of Object.keys(WIDGET_CATALOGUE) as (keyof typeof WIDGET_CATALOGUE)[]) {
       assert.deepEqual(Object.keys(WIDGET_CATALOGUE[locale]).sort(), words, locale);
+    }
+  });
+
+  it('are the ones the loader says on the site itself', () => {
+    const loader = readFileSync(new URL('../public/widget.js', import.meta.url), 'utf8');
+    for (const locale of Object.keys(WIDGET_CATALOGUE) as (keyof typeof WIDGET_CATALOGUE)[]) {
+      const { askHere, send, aiNotice, dismiss } = WIDGET_CATALOGUE[locale];
+      assert.ok(loader.includes(`${locale}: { ask: '${askHere}', send: '${send}', first: '${aiNotice}', dismiss: '${dismiss}' }`), locale);
     }
   });
 

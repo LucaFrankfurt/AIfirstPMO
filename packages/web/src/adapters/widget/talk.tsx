@@ -3,7 +3,7 @@
  * what an answer rests on, and what happens when nobody is there.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { excerpt } from '@kolibri/shared';
+import { excerpt, type ProposedAction } from '@kolibri/shared';
 import { Icon, type IconName } from '../../kernel/design-system/ui/icon';
 import { Input } from '../../kernel/design-system/ui/input';
 import { cn } from '../../kernel/design-system/cn';
@@ -168,6 +168,65 @@ export function Suggestions({ options, label, onPick }: { options: string[]; lab
         </button>
       ))}
     </div>
+  );
+}
+
+/**
+ * Something the site can do, as the assistant offers it: what, with which
+ * values, and the button without which nothing happens. The site's own page
+ * does it, on the visitor's own login; one that changes something at once says
+ * so before it is pressed, the others open a form with the values in it.
+ */
+export function ActionCard({ action, state, words, onRun }: {
+  action: ProposedAction;
+  state: { busy?: boolean; failed?: string } | undefined;
+  words: WidgetWords;
+  onRun: () => void;
+}) {
+  const done = action.outcome === 'done';
+  return (
+    <div className="mt-2.5 rounded-sm border border-line-strong p-3.5">
+      <p className="m-0 text-body font-semibold">{action.label}</p>
+      {action.values.length > 0 && (
+        <dl className="m-0 mt-2 grid gap-1.5 text-body">
+          {action.values.map((one) => (
+            <div key={one.key}>
+              <dt className="text-label text-muted">{one.label}</dt>
+              <dd className="m-0 line-clamp-4 whitespace-pre-wrap">{one.value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {done ? (
+        <p className="m-0 mt-2.5 flex items-center gap-1.5 text-body text-accent" role="status"><Icon name="check" size={15} />{action.saves ? words.actionDone : words.actionOpened}</p>
+      ) : (
+        <>
+          {action.saves && <p className="m-0 mt-2 text-label text-muted">{words.actionSaves}</p>}
+          {(state?.failed !== undefined || action.outcome === 'failed') && (
+            <p className="m-0 mt-2 text-label text-danger" role="alert">{[words.actionFailed, state?.failed].filter(Boolean).join(' ')}</p>
+          )}
+          <button
+            type="button" disabled={state?.busy} onClick={onRun}
+            className="mt-2.5 inline-flex min-h-9 items-center rounded-sm px-3.5 text-body font-semibold disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+            style={{ background: 'var(--thread-accent, var(--accent))', color: 'var(--thread-accent-fg, var(--accent-fg))' }}
+          >
+            {action.saves ? words.actionRun : words.actionOpen}
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** The screen of the site their next line will say it was written on, and a way to leave that out. */
+export function PageMark({ page, words, onDrop }: { page: string; words: WidgetWords; onDrop: () => void }) {
+  return (
+    <span className="mb-1.5 inline-flex max-w-full items-center gap-1 rounded-sm bg-accent-soft py-0.5 pe-0.5 ps-2.5 text-label text-accent">
+      <span className="truncate">{words.onPage(page)}</span>
+      <button type="button" aria-label={words.dropPage} title={words.dropPage} onClick={onDrop} className="inline-flex size-6 flex-none items-center justify-center rounded-sm hover:bg-hover [@media(pointer:coarse)]:size-9">
+        <Icon name="close" size={13} />
+      </button>
+    </span>
   );
 }
 

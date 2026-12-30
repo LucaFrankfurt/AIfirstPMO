@@ -27,7 +27,7 @@ import * as storage from '../../../kernel/files/storage.ts';
 import { storeFile } from '../../../kernel/files/uploads.ts';
 import { displayName } from '../../../kernel/write-path/repo.ts';
 import {
-  contextFieldsOf, contextOf, conversationFor, conversationsOfVisitor, keepContext, leaveAddress, liveWidget, markVisitorRead, messagesOf,
+  actionCame, contextFieldsOf, contextOf, conversationFor, conversationsOfVisitor, keepContext, leaveAddress, liveWidget, markVisitorRead, messagesOf,
   doingIn, draftIn, newConversation, onDraft, onTyping, parseFiles, postVisitorMessage, rateAnswer, resolveByVisitor, setTyping, typingIn, unreadByVisitor,
   teamOf, usualReplyMinutes, visitorsOwn, widgetSecret, type Visitor,
 } from '../../../modules/support/support.ts';
@@ -189,6 +189,7 @@ const messageView = (message: Row) => ({
   // be read, and the addresses its words may link to.
   ...(message.author === 'bot' ? {
     source_links: sourceLinks(message), links: listOf(message.links), suggestions: listOf(message.suggestions), rating: message.rating ?? null,
+    action: message.action ? JSON.parse(String(message.action)) : null,
   } : {}),
   created_at: message.created_at,
   seq: message.seq,
@@ -359,8 +360,10 @@ export function registerWidgetRoutes(router: Router): void {
   router.post('/w/:widget/messages', async (ctx: Ctx) => {
     enforce(ctx, byAddress(ctx, LIMITS.widgetMessage, 'widget-message'));
     const { conversation } = visitorOf(ctx);
-    const body = await readJson<{ body?: string; files?: unknown }>(ctx, 64 * 1024);
-    const message = postVisitorMessage(conversation, String(body.body ?? ''), storedFiles(conversation, body.files));
+    const body = await readJson<{ body?: string; files?: unknown; page?: unknown }>(ctx, 64 * 1024);
+    const message = postVisitorMessage(
+      conversation, String(body.body ?? ''), storedFiles(conversation, body.files), { page: typeof body.page === 'string' ? body.page : '' },
+    );
     respondTo(conversation, message);
     return { message: messageView(message) };
   });
@@ -465,6 +468,16 @@ export function registerWidgetRoutes(router: Router): void {
     const body = await readJson<{ message?: string; rating?: string }>(ctx, 4096);
     if (!isRating(body.rating)) throw badRequest(`"rating" is one of ${ANSWER_RATINGS.join(', ')}`);
     if (!rateAnswer(widget, conversation, String(body.message ?? ''), body.rating)) throw notFound('No such answer');
+    return { ok: true };
+  });
+
+  /** An action the visitor pressed was carried out by their own page, or was not. It is that page's word. */
+  router.post('/w/:widget/action', async (ctx: Ctx) => {
+    enforce(ctx, byAddress(ctx, LIMITS.widgetSignal, 'widget-signal'));
+    const { widget, conversation } = visitorOf(ctx);
+    const body = await readJson<{ message?: string; outcome?: string }>(ctx, 4096);
+    if (body.outcome !== 'done' && body.outcome !== 'failed') throw badRequest('"outcome" is done or failed');
+    if (!actionCame(widget, conversation, String(body.message ?? ''), body.outcome)) throw notFound('No such action');
     return { ok: true };
   });
 

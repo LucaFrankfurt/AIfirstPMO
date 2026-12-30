@@ -60,6 +60,16 @@ const CATALOGUE = {
     allChats: 'All chats',
     more: 'More',
     helped: 'That helped',
+    copy: 'Copy',
+    copied: 'Copied',
+    actionDone: 'It is done.',
+    actionOpened: 'The form is open. Check it and save it there.',
+    actionSaves: 'This is saved at once.',
+    actionFailed: 'That did not work.',
+    actionRun: 'Do it',
+    actionOpen: 'Open the form',
+    onPage: 'You are on: {page}',
+    dropPage: 'Leave out where I am',
     notQuite: 'Not quite',
     whatWasIt: 'What was not right?',
     wrong: 'It is wrong',
@@ -142,6 +152,16 @@ const CATALOGUE = {
     allChats: 'Alle Chats',
     more: 'Mehr',
     helped: 'Das hat geholfen',
+    copy: 'Kopieren',
+    copied: 'Kopiert',
+    actionDone: 'Erledigt.',
+    actionOpened: 'Das Formular ist offen. Prüf es und speichere dort.',
+    actionSaves: 'Das wird sofort gespeichert.',
+    actionFailed: 'Das hat nicht geklappt.',
+    actionRun: 'Ausführen',
+    actionOpen: 'Im Formular öffnen',
+    onPage: 'Du bist auf: {page}',
+    dropPage: 'Nicht mitschicken, wo ich bin',
     notQuite: 'Nicht ganz',
     whatWasIt: 'Was passt nicht?',
     wrong: 'Stimmt nicht',
@@ -224,6 +244,16 @@ const CATALOGUE = {
     allChats: 'Toutes les conversations',
     more: 'Plus',
     helped: 'Cela m’a aidé',
+    copy: 'Copier',
+    copied: 'Copié',
+    actionDone: 'C’est fait.',
+    actionOpened: 'Le formulaire est ouvert. Vérifiez-le et enregistrez.',
+    actionSaves: 'C’est enregistré tout de suite.',
+    actionFailed: 'Cela n’a pas fonctionné.',
+    actionRun: 'Exécuter',
+    actionOpen: 'Ouvrir le formulaire',
+    onPage: 'Vous êtes sur : {page}',
+    dropPage: 'Ne pas indiquer où je suis',
     notQuite: 'Pas tout à fait',
     whatWasIt: 'Qu’est-ce qui ne va pas ?',
     wrong: 'C’est faux',
@@ -264,7 +294,9 @@ export interface Doing { step: 'search' | 'read'; pages?: string[] }
 
 export type WidgetLocale = keyof typeof CATALOGUE;
 type Words = { readonly [K in keyof (typeof CATALOGUE)['en']]: string };
-export type WidgetWords = Omit<Words, 'typingNamed'> & ThreadWords & {
+export type WidgetWords = Omit<Words, 'typingNamed' | 'onPage'> & ThreadWords & {
+  /** "You are on: Marketing" */
+  onPage: (page: string) => string;
   /** "Grace and Alan are here." */
   here: (names: string[]) => string;
   /** "3 help pages read" */
@@ -295,6 +327,7 @@ export function widgetWords(locale: WidgetLocale): WidgetWords {
     typingNamed: (name: string) => words.typingNamed.replace('{name}', name),
     here: (names) => (names.length === 1 ? words.hereOne : words.hereMany)
       .replace('{names}', new Intl.ListFormat(locale, { type: 'conjunction' }).format(names)),
+    onPage: (page) => words.onPage.replace('{page}', page),
     pagesRead: (count) => (count === 1 ? words.pagesReadOne : words.pagesReadMany.replace('{n}', String(count))),
     doing: (doing) => {
       if (!doing) return '';

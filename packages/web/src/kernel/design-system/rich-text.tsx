@@ -15,9 +15,12 @@
 import { useMemo } from 'react';
 import { renderMarkdown } from '@kolibri/shared';
 
-export function RichText({ source, tableLabel, locale, teamLinks = false, linkAllow, onAppLink }: {
+export function RichText({ source, tableLabel, copyLabel, copiedLabel, locale, teamLinks = false, linkAllow, onAppLink }: {
   source: string;
   tableLabel: string;
+  /** The button under a text to be used elsewhere, before and after it was pressed. */
+  copyLabel: string;
+  copiedLabel: string;
   locale: string;
   /** A member of the team wrote it: web and email links are drawn. Never for the model's lines. */
   teamLinks?: boolean;
@@ -34,18 +37,22 @@ export function RichText({ source, tableLabel, locale, teamLinks = false, linkAl
   const html = useMemo(
     () => ({
       __html: renderMarkdown(source, {
-        untrusted: true, teamLinks, linkAllow: allow ? allow.split('\n') : undefined, appLinks, breaks: true, chartTableLabel: tableLabel, locale,
+        untrusted: true, teamLinks, linkAllow: allow ? allow.split('\n') : undefined, appLinks, breaks: true, chartTableLabel: tableLabel, copyLabel, locale,
       }),
     }),
-    [source, tableLabel, locale, teamLinks, allow, appLinks],
+    [source, tableLabel, copyLabel, locale, teamLinks, allow, appLinks],
   );
   return (
     <div
       className="md"
-      onClick={onAppLink ? (event) => {
-        const button = (event.target as HTMLElement).closest<HTMLElement>('[data-app-path]');
-        if (button?.dataset.appPath) onAppLink(button.dataset.appPath);
-      } : undefined}
+      onClick={(event) => {
+        const button = (event.target as HTMLElement).closest<HTMLElement>('[data-app-path], [data-copy]');
+        if (button?.dataset.appPath) onAppLink?.(button.dataset.appPath);
+        else if (button?.previousElementSibling) {
+          void navigator.clipboard?.writeText(button.previousElementSibling.textContent ?? '')
+            .then(() => { button.textContent = copiedLabel; }).catch(() => undefined);
+        }
+      }}
       dangerouslySetInnerHTML={html}
     />
   );

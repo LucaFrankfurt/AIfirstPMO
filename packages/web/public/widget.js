@@ -35,6 +35,31 @@
  *             push — or true to load that path. Left out, it sends nobody
  *             anywhere and a screen it names is just its name.
  *
+ *   page      the screen the visitor is on, in the words they know it by, or
+ *             { name: 'Marketing', questions: ['…'] } with what is often asked
+ *             there; a function is asked each time. The window shows it, and the
+ *             visitor can take it off. A site that changes pages without
+ *             reloading says so with KolibriChat.page(name, questions).
+ *   actions   what this site can do for the visitor once they press the button
+ *             the assistant offers: { campaign: function (values) { … } }, under
+ *             the names the widget's settings list. Returning false, throwing or
+ *             a refused promise is "that did not work". Check the values as you
+ *             would a form's: they are what a model and a visitor wrote.
+ *   field     a field on the page to ask in, in place of the button or beside
+ *             it: { into: '#ask', questions: ['…'] }. Nothing is loaded before
+ *             something is asked. `assistant: false` in it where no assistant
+ *             answers first.
+ *
+ * And from the site's own code or markup:
+ *
+ *   KolibriChat.open({ ask: 'How do I …?' })   opens with the question in the
+ *             field; so does any element with data-kolibri-ask="…", and a link
+ *             to a page of this site ending in #kolibri-ask=How%20do%20I
+ *   KolibriChat.hint({ id: 'upload', text: 'The upload failed. Shall I help?',
+ *             ask: 'My upload fails' })   a card beside the button, once per
+ *             `id` and visitor: for something that has just happened, never for
+ *             the time they have been here
+ *
  * The chat's header has a full-screen button wherever the screen is wider than
  * a phone; Escape, the same button or closing the chat brings it back.
  *
@@ -62,8 +87,50 @@
   // that holds the panel can size it.
   var full = false;
 
+  // What the site said since: which screen this is. And a question to open
+  // with, until the frame is listening.
+  var place = null;
+  var asking = null;
+  var listening = false;
+  var hinted = null;
+
   function config() {
     return window.kolibriChat || {};
+  }
+
+  var WORDS = {
+    en: { ask: 'Ask your question', send: 'Send', first: 'An AI assistant answers first. A person takes over whenever you ask.', dismiss: 'Dismiss' },
+    de: { ask: 'Stell deine Frage', send: 'Senden', first: 'Zuerst antwortet ein KI-Assistent. Ein Mensch übernimmt, sobald du es möchtest.', dismiss: 'Ausblenden' },
+    fr: { ask: 'Posez votre question', send: 'Envoyer', first: 'Un assistant IA répond d’abord. Une personne prend le relais dès que vous le demandez.', dismiss: 'Masquer' },
+  };
+  var words = WORDS[String(window.navigator.language || 'en').slice(0, 2).toLowerCase()] || WORDS.en;
+
+  // The screen the visitor is on, as the site calls it.
+  function where() {
+    var said = place || config().page;
+    try { if (typeof said === 'function') said = said(); } catch (error) { said = null; }
+    if (typeof said === 'string') said = { name: said };
+    if (!said || typeof said.name !== 'string') return null;
+    return { name: said.name.slice(0, 80), questions: Array.isArray(said.questions) ? said.questions.map(String).slice(0, 6) : [] };
+  }
+
+  // Something this site can do, pressed for inside the frame. Only what the
+  // page registered itself, by its own name.
+  function act(data) {
+    var actions = config().actions || {};
+    var finish = function (ok, message) {
+      post({ type: 'kolibri-chat:action-done', id: data.id, ok: ok, message: typeof message === 'string' ? message.slice(0, 200) : '' });
+    };
+    if (!Object.prototype.hasOwnProperty.call(actions, data.name) || typeof actions[data.name] !== 'function') return finish(false);
+    // Out of the way of what it opens, as for a screen the visitor is sent to.
+    if (full) setFull(false);
+    if (data.opens && window.innerWidth <= 480) close();
+    var values = {};
+    Object.keys(data.values || {}).forEach(function (key) { values[key] = String(data.values[key]); });
+    new Promise(function (resolve) { resolve(actions[data.name](values)); }).then(
+      function (said) { finish(said !== false); },
+      function (error) { finish(false, error && error.message); }
+    );
   }
 
   function post(message) {
@@ -163,6 +230,7 @@
     if (frame && frameWidget !== widget) {
       if (frame.parentNode) frame.parentNode.removeChild(frame);
       frame = null;
+      listening = false;
       peeking = false;
       panel.classList.remove('peek', 'talk');
       setBadge(0);
@@ -176,8 +244,10 @@
     panel.appendChild(frame);
   }
 
-  function open() {
+  function open(options) {
     if (!config().widget || !panel) return;
+    if (options && typeof options.ask === 'string' && options.ask.trim()) asking = { type: 'kolibri-chat:ask', text: options.ask.trim(), send: options.send === true };
+    unhint();
     load();
     opened = true;
     peeking = false;
@@ -191,6 +261,85 @@
     // Firefox lets a frame do that only once the page has given it the focus.
     frame.focus();
     tellState();
+    if (listening) sayAsked();
+  }
+
+  function sayAsked() {
+    if (asking) post(asking);
+    asking = null;
+  }
+
+  // A card beside the button about something that has just happened, once.
+  function hint(options) {
+    if (!options || !options.text || !options.id || !launcher || opened || hinted || !config().widget) return false;
+    var key = 'kolibri-chat.hint.' + options.id;
+    try {
+      if (window.localStorage.getItem(key)) return false;
+      window.localStorage.setItem(key, String(Date.now()));
+    } catch (error) { /* storage refused: shown, and again on another page */ }
+    hinted = document.createElement('div');
+    hinted.className = 'hint';
+    hinted.setAttribute('role', 'status');
+    var text = document.createElement('button');
+    text.type = 'button';
+    text.textContent = String(options.text).slice(0, 160);
+    text.addEventListener('click', function () { open({ ask: options.ask }); });
+    var off = document.createElement('button');
+    off.type = 'button';
+    off.className = 'off';
+    off.setAttribute('aria-label', words.dismiss);
+    off.textContent = '×';
+    off.addEventListener('click', unhint);
+    hinted.appendChild(text);
+    hinted.appendChild(off);
+    launcher.parentNode.insertBefore(hinted, launcher);
+    return true;
+  }
+
+  function unhint() {
+    if (hinted && hinted.parentNode) hinted.parentNode.removeChild(hinted);
+    hinted = null;
+  }
+
+  // A field on the page itself. It loads nothing: the frame comes with the first question.
+  function drawField(options) {
+    var into = typeof options.into === 'string' ? document.querySelector(options.into) : options.into;
+    if (!into || !into.attachShadow || into.shadowRoot) return;
+    var root = into.attachShadow({ mode: 'open' });
+    var color = /^#[0-9a-f]{6}$/i.test(config().color || '') ? config().color : '#076171';
+    root.innerHTML =
+      '<style>:host{display:block;font:400 16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}*{box-sizing:border-box;font:inherit}' +
+      'form{display:flex;gap:8px;padding:6px;border:2px solid ' + color + ';border-radius:16px;background:#fff}' +
+      'form:focus-within{outline:3px solid ' + color + '55;outline-offset:1px}' +
+      'input{flex:1;min-width:0;height:44px;padding:0 12px;border:0;outline:0;background:none;color:#17191c}' +
+      '.go{width:44px;height:44px;border:0;border-radius:12px;background:' + color + ';color:' + inkOn(color) + ';cursor:pointer;font-size:20px}' +
+      '.often{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}' +
+      '.often button{min-height:40px;padding:6px 14px;border:1px solid currentColor;border-radius:20px;background:none;color:inherit;cursor:pointer;text-align:start}' +
+      'button:focus-visible{outline:3px solid ' + color + ';outline-offset:2px}p{margin:10px 2px 0;font-size:14px;opacity:.8}</style>' +
+      '<form><input type="text" autocomplete="off" maxlength="1000"><button class="go" type="submit">→</button></form><div class="often"></div>';
+    var input = root.querySelector('input');
+    input.placeholder = words.ask;
+    input.setAttribute('aria-label', words.ask);
+    root.querySelector('.go').setAttribute('aria-label', words.send);
+    root.querySelector('form').addEventListener('submit', function (event) {
+      event.preventDefault();
+      if (!input.value.trim()) return;
+      open({ ask: input.value, send: true });
+      input.value = '';
+    });
+    (options.questions || []).slice(0, 4).forEach(function (question) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = String(question);
+      button.addEventListener('click', function () { open({ ask: String(question), send: true }); });
+      root.querySelector('.often').appendChild(button);
+    });
+    // Said before the first word, as the window's own start page says it.
+    if (options.assistant !== false) {
+      var first = document.createElement('p');
+      first.textContent = words.first;
+      root.appendChild(first);
+    }
   }
 
   // Shut from inside, or by the page behind the sheet: back to the button that opened it.
@@ -213,7 +362,7 @@
   // and whether full screen means anything here — on a phone the panel already
   // is the whole screen, and a button that changed nothing would be noise.
   function tellState() {
-    post({ type: 'kolibri-chat:visibility', open: opened, peek: peeking, full: full, canExpand: window.innerWidth > 480, canNavigate: canNavigate(), dark: isDark() });
+    post({ type: 'kolibri-chat:visibility', open: opened, peek: peeking, full: full, canExpand: window.innerWidth > 480, canNavigate: canNavigate(), dark: isDark(), page: where(), actions: Object.keys(config().actions || {}) });
   }
 
   // Whether the page lets the chat move it: said by the site, never assumed.
@@ -257,7 +406,8 @@
     else if (data.type === 'kolibri-chat:fullscreen') setFull(data.on);
     // The frame asks once it is listening: what is posted before then is lost,
     // and it would never learn it may go full screen.
-    else if (data.type === 'kolibri-chat:hello') tellState();
+    else if (data.type === 'kolibri-chat:hello') { listening = true; tellState(); sayAsked(); }
+    else if (data.type === 'kolibri-chat:action') act(data);
     else if (data.type === 'kolibri-chat:unread') {
       setBadge(opened ? 0 : Number(data.count) || 0);
       peek(!!Number(data.count) && !!data.peek);
@@ -277,20 +427,24 @@
       (filled ? '<path fill="currentColor" stroke="none" d="' + filled + '"/>' : '') + '</svg>';
   }
 
+  // Black or white on a colour, whichever stands out more — the same choice the
+  // window makes, so a pale site colour does not hide the button's icon.
+  function inkOn(color) {
+    var light = 0.05;
+    [1, 3, 5].forEach(function (at, i) {
+      var c = parseInt(color.slice(at, at + 2), 16) / 255;
+      light += [0.2126, 0.7152, 0.0722][i] * (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+    });
+    return light / 0.05 > 1.05 / light ? '#000' : '#fff';
+  }
+
   function mount() {
     var options = config();
     // Its one word, in the three languages the window speaks.
     var name = /^fr/i.test(window.navigator.language || '') ? 'Discussion' : 'Chat';
     var left = options.position === 'left';
     var color = /^#[0-9a-f]{6}$/i.test(options.color || '') ? options.color : '#076171';
-    // The glyph in black or white, whichever stands out more — the same choice
-    // the window makes, so a pale site colour does not hide the button's icon.
-    var light = 0.05;
-    [1, 3, 5].forEach(function (at, i) {
-      var c = parseInt(color.slice(at, at + 2), 16) / 255;
-      light += [0.2126, 0.7152, 0.0722][i] * (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
-    });
-    var ink = light / 0.05 > 1.05 / light ? '#000' : '#fff';
+    var ink = inkOn(color);
     var host = document.createElement('div');
     host.setAttribute('data-kolibri-chat', '');
     var root = host.attachShadow ? host.attachShadow({ mode: 'open' }) : host;
@@ -317,6 +471,11 @@
       '.panel.full{inset:0;width:auto;height:auto;max-height:none;border-radius:0}' +
       '.panel.peek{z-index:2147483000;bottom:20px;' + side + ':90px;width:320px;max-width:calc(100vw - 110px);height:80px;border-radius:18px}' +
       '.shade{display:none}' +
+      '.hint{position:fixed;bottom:92px;' + side + ':20px;z-index:2147483000;display:flex;align-items:flex-start;width:300px;max-width:calc(100vw - 40px);border-radius:18px;background:#fff;color:#17191c;' +
+      'box-shadow:0 0 0 1px rgba(15,20,25,.1),0 16px 36px -14px rgba(15,20,25,.45);font:500 15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}' +
+      '.hint button{border:0;background:none;color:inherit;font:inherit;text-align:start;cursor:pointer;border-radius:18px;padding:14px 4px 14px 16px;flex:1}' +
+      '.hint .off{flex:none;width:44px;min-height:44px;padding:0;text-align:center;font-size:20px}' +
+      '.hint button:focus-visible{outline:3px solid ' + color + ';outline-offset:-3px}' +
       'iframe{border:0;width:100%;height:100%;display:block}' +
       // On a phone the panel comes up from the foot of the page: a sheet for the
       // start page, with the site still behind it, and the whole screen for a
@@ -354,6 +513,16 @@
       else open();
     });
     document.body.appendChild(host);
+    if (options.field) drawField(options.field);
+    // "Help with this" beside a field of the site's own, or a link in an email.
+    document.addEventListener('click', function (event) {
+      var from = event.target && event.target.closest && event.target.closest('[data-kolibri-ask]');
+      if (!from) return;
+      event.preventDefault();
+      open({ ask: from.getAttribute('data-kolibri-ask') });
+    });
+    var linked = /^#kolibri-ask=(.+)$/.exec(window.location.hash);
+    if (linked) try { open({ ask: decodeURIComponent(linked[1]) }); } catch (error) { /* not one of ours */ }
     // Somebody of theirs has written and is not done: listen, and show nothing.
     if (options.widget && !options.token && kept()) load();
   }
@@ -362,6 +531,8 @@
     open: open,
     close: close,
     toggle: function () { if (opened) close(); else open(); },
+    page: function (name, questions) { place = name ? { name: name, questions: questions } : null; tellState(); },
+    hint: hint,
   };
 
   if (document.body) mount();

@@ -2923,6 +2923,20 @@ export interface WidgetAppScreen {
   path: string;
 }
 
+/**
+ * Something the host's app can do for the visitor, and a widget's model may
+ * offer: open a form filled in, or change something at once (`saves`). The
+ * host page carries it out, in the visitor's browser and on their own login,
+ * after they have pressed the button — never the model and never this server.
+ */
+export interface WidgetAppAction {
+  /** The name the host page has registered it under. */
+  name: string;
+  label: string;
+  saves: boolean;
+  fields: { key: string; label: string }[];
+}
+
 export interface WidgetContextField {
   /** The name inside the token's `ctx` claim. */
   key: string;
@@ -2985,6 +2999,8 @@ export interface Widget extends Base {
    * because a widget synced before the column existed has none.
    */
   app_screens?: WidgetAppScreen[];
+  /** What the host's app can do when the visitor agrees. Optional, as above. */
+  app_actions?: WidgetAppAction[];
   /**
    * What the host's app calls a name the knowledge writes, per language the
    * visitor may write in: `{ de: { 'Add Staff': 'Mitarbeiter hinzufügen' } }`.
@@ -3093,6 +3109,19 @@ export interface ConversationMessage extends Base {
   /** What the visitor can tap under a model's line: questions to go on with, or the answers to one it asked back. */
   suggestions?: string[];
   rating?: AnswerRating | null;
+  /** The screen of the site a visitor's line was written on, as the page called it. */
+  page?: string | null;
+  /** What a model's line offers to do in the host's app. */
+  action?: ProposedAction | null;
+}
+
+/** An action as it was offered: with its values, and what came of it. The host's page said the last. */
+export interface ProposedAction {
+  name: string;
+  label: string;
+  saves: boolean;
+  values: { key: string; label: string; value: string }[];
+  outcome?: 'done' | 'failed';
 }
 
 /**

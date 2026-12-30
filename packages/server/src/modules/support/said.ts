@@ -8,7 +8,7 @@
  * words come in, and so where the fences are.
  */
 import { createHmac, randomBytes } from 'node:crypto';
-import { visitorLabel, type Conversation, type ConversationFile } from '@kolibri/shared';
+import { visitorLabel, type Conversation, type ConversationFile, type ProposedAction } from '@kolibri/shared';
 import * as storage from '../../kernel/files/storage.ts';
 import { LOCALES, translate, type Locale } from '../../kernel/i18n/i18n.ts';
 import { all, get, type Row } from '../../kernel/platform/db/index.ts';
@@ -69,6 +69,11 @@ interface Said {
   pictures?: string[];
   /** This went to the team: no page answered it, or it asked for a person. */
   passed_on?: true;
+  /** The screen of the host's site it was written on, as that page calls it. */
+  page?: string;
+  /** What this line offered to do in the host's app, and whether the visitor has had it done. */
+  action_offered?: string;
+  action_done?: true;
 }
 
 /** The part of a conversation a model is given, and what is said about it beside the fence. */
@@ -226,8 +231,8 @@ export function oneQuestion(question: string, earlier: Earlier[] = []): Transcri
  */
 export async function transcriptOf(conversation: Row, { unread, ...how }: { asked?: boolean; forTeam?: boolean; unread?: number } = {}): Promise<Transcript> {
   const rows = all<Row>(
-    `SELECT author, body, files, handover, written FROM (
-       SELECT author, body, files, handover, created_at, rowid AS written FROM conversation_messages
+    `SELECT author, body, files, handover, page, action, written FROM (
+       SELECT author, body, files, handover, page, action, created_at, rowid AS written FROM conversation_messages
         WHERE conversation_id = ? AND deleted_at IS NULL ORDER BY created_at DESC, rowid DESC LIMIT ?
      ) ORDER BY created_at ASC, written ASC`,
     conversation.id, HISTORY,
@@ -271,6 +276,11 @@ function offers(rows: Row[], at: number): boolean {
   return line.handover === 'unsure' && before.slice(afterTeam(before)).some(handsOver);
 }
 
+function offered(row: Row): Pick<Said, 'action_offered' | 'action_done'> {
+  const action = row.action ? JSON.parse(String(row.action)) as ProposedAction : null;
+  return action ? { action_offered: action.label, ...(action.outcome === 'done' ? { action_done: true as const } : {}) } : {};
+}
+
 function transcript(visitor: string, rows: Row[], { asked = false, forTeam = false, waits = true, pictures = new Map() }: {
   asked?: boolean; forTeam?: boolean; waits?: boolean; pictures?: Map<Row, (Picture | null)[]>;
 }): Transcript {
@@ -284,6 +294,8 @@ function transcript(visitor: string, rows: Row[], { asked = false, forTeam = fal
         // Not one a person has written since, who has it or has answered it. And
         // not one the model never had its turn at — a day's answers spent, a
         // provider that was down: that is still a question, and it may answer it.
+        ...(row.page ? { page: String(row.page) } : {}),
+        ...offered(row),
         ...(row.author === 'visitor' && !forTeam && at >= answered && (row.handover === 'unsure' || row.handover === 'asked')
           ? { passed_on: true as const } : {}),
       },

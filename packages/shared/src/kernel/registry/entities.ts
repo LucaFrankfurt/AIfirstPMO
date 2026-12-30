@@ -1004,11 +1004,11 @@ export const ENTITIES = {
     table: 'widgets',
     fields: [
       'workspace_id', 'project_id', 'name', 'origins', 'identity', 'greeting', 'color', 'agents', 'enabled', 'reply_to',
-      'assistant', 'knowledge', 'knowledge_subpages', 'assistant_budget', 'context_fields', 'assistant_style', 'app_screens',
+      'assistant', 'knowledge', 'knowledge_subpages', 'assistant_budget', 'context_fields', 'assistant_style', 'app_screens', 'app_actions',
       'terms', 'questions', 'show_team', 'hours', 'created_by',
     ],
     secret: ['secret'],
-    json: ['origins', 'agents', 'knowledge', 'context_fields', 'app_screens', 'terms', 'questions'],
+    json: ['origins', 'agents', 'knowledge', 'context_fields', 'app_screens', 'app_actions', 'terms', 'questions'],
   },
   /**
    * Opened by a visitor, never by a client: the public routes create it as a
@@ -1031,8 +1031,8 @@ export const ENTITIES = {
   conversationMessage: {
     table: 'conversation_messages',
     fields: ['workspace_id', 'conversation_id', 'body', 'files'],
-    serverOnly: ['author', 'author_id', 'sources', 'source_ids', 'links', 'handover', 'suggestions', 'rating'],
-    json: ['files', 'sources', 'source_ids', 'links', 'suggestions'],
+    serverOnly: ['author', 'author_id', 'sources', 'source_ids', 'links', 'handover', 'suggestions', 'rating', 'page', 'action'],
+    json: ['files', 'sources', 'source_ids', 'links', 'suggestions', 'action'],
   },
 } as const satisfies Record<EntityName, EntityDef>;
 

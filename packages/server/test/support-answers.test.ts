@@ -15,6 +15,7 @@ const { server } = await import('../src/index.ts');
 const { all, get } = await import('../src/kernel/platform/db/index.ts');
 const { resetRateLimits } = await import('../src/kernel/identity/ratelimit.ts');
 const { provideModel } = await import('../src/modules/ai-review/model.ts');
+const { appActionsText, cleanAppActions } = await import('@kolibri/shared');
 const { parseAnswer, settled } = await import('../src/modules/support/assistant.ts');
 
 let base = '';
@@ -148,6 +149,45 @@ describe('what the visitor makes of an answer', () => {
     replies = [answer({ repeated: true })];
     await says(chat, 'Once more?');
     assert.deepEqual(linesOf(chat).filter((line) => line.author === 'bot').map((line) => line.rating), ['again', 'helped', null]);
+  });
+});
+
+describe('something the site can do', () => {
+  const actions = [{ name: 'campaign', label: 'Create a campaign', saves: false, fields: [{ key: 'text', label: 'Message' }, { key: 'channel', label: 'Channel' }] }];
+
+  it('is offered with the values it takes, and what came of it is kept', async () => {
+    await ok(`/api/widgets/${widget.id}`, { app_actions: actions }, 'PATCH');
+    const chat = await opens();
+    replies = [answer({ answer: 'The button opens the form.', action: 'campaign', values: [{ field: 'text', value: 'Welcome!' }, { field: 'price', value: '1' }] })];
+    await says(chat, 'Set up a campaign for me');
+    assert.match(asked.at(-1)!.system, /- campaign: Create a campaign \(opens a form they check and save\); values: text \(Message\), channel \(Channel\)/);
+    const line = linesOf(chat).at(-1);
+    assert.deepEqual(JSON.parse(line.action), { name: 'campaign', label: 'Create a campaign', saves: false, values: [{ key: 'text', label: 'Message', value: 'Welcome!' }] });
+    await visit('/action', { message: line.id, outcome: 'done' }, chat.session);
+    await says(chat, 'And now?');
+    assert.match(asked.at(-1)!.user, /"action_offered":"Create a campaign","action_done":true/);
+    await assert.rejects(visit('/action', { message: linesOf(chat)[0].id, outcome: 'done' }, chat.session), /404/);
+    replies = [answer({ action: 'delete_everything', values: [] })];
+    await says(chat, 'Delete my account');
+    assert.equal(linesOf(chat).at(-1).action, null, 'only what the widget lists');
+    await ok(`/api/widgets/${widget.id}`, { app_actions: [] }, 'PATCH');
+    await says(chat, 'Hello');
+    assert.doesNotMatch(asked.at(-1)!.system, /ACTIONS the visitor|"field":/, 'and a widget with none says nothing of them');
+  });
+
+  it('is written one a line, and read back the same', () => {
+    const text = 'campaign: Create a campaign (text: Message, channel: Channel)\nrewards!: Switch on the reward card';
+    assert.deepEqual(cleanAppActions(text), [...actions, { name: 'rewards', label: 'Switch on the reward card', saves: true, fields: [] }]);
+    assert.equal(appActionsText(cleanAppActions(text)), text);
+    assert.deepEqual(cleanAppActions('no label\n: x\ncampaign: A\ncampaign: B'), [{ name: 'campaign', label: 'A', saves: false, fields: [] }]);
+  });
+
+  it('knows the screen a line was written on', async () => {
+    const chat = await opens();
+    await visit('/messages', { body: 'How does this work?', page: '  Marketing \n' }, chat.session);
+    await settled();
+    assert.equal(linesOf(chat)[0].page, 'Marketing');
+    assert.match(asked.at(-1)!.user, /"text":"How does this work\?","page":"Marketing"/);
   });
 });
 

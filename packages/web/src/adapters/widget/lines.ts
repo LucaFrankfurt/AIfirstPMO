@@ -6,7 +6,7 @@
  * pending line a stored one stands for is decided here, and a wrong pick takes
  * a visitor's words off the screen.
  */
-import type { ConversationFile } from '@kolibri/shared';
+import type { ConversationFile, ProposedAction } from '@kolibri/shared';
 
 export interface Line {
   id: string;
@@ -24,6 +24,8 @@ export interface Line {
   suggestions?: string[];
   /** What the visitor made of it. */
   rating?: string | null;
+  /** What a model's line offers to do in the host's app. */
+  action?: ProposedAction | null;
   created_at: number;
   seq: number;
   pending?: boolean;

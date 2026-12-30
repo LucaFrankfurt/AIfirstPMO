@@ -2706,6 +2706,9 @@ CREATE TABLE IF NOT EXISTS widgets (
   -- JSON list of {name, path}: screens of the host's app the model may link a
   -- visitor to, on the host's own origin and only where the host lets it.
   app_screens  TEXT NOT NULL DEFAULT '[]',
+  -- What the host's app can do when a visitor agrees to it: JSON list of
+  -- { name, label, saves, fields: [{ key, label }] }.
+  app_actions     TEXT NOT NULL DEFAULT '[]',
   -- JSON object per language: what the host's app calls a name the knowledge
   -- writes, e.g. {"de": {"Add Staff": "Mitarbeiter hinzufügen"}}.
   terms        TEXT NOT NULL DEFAULT '{}',
@@ -2803,6 +2806,11 @@ CREATE TABLE IF NOT EXISTS conversation_messages (
   -- What became of a model's answer: 'helped' | 'wrong' | 'incomplete' |
   -- 'beside' as the visitor said, 'again' where they had to ask once more.
   rating          TEXT,
+  -- The screen of the site a visitor's line was written on, as the page said.
+  page            TEXT,
+  -- JSON object: something the host's app can do that a model's line proposes,
+  -- with the values for it, and what came of it once the visitor pressed.
+  action          TEXT,
   created_at      INTEGER NOT NULL,
   updated_at      INTEGER NOT NULL,
   deleted_at      INTEGER,

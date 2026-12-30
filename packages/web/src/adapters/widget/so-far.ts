@@ -38,6 +38,8 @@ export function soFar(text: string): string {
   // A fence that is open: a chart is drawn when it is all there.
   let fence = -1;
   lines.forEach((line, at) => { if (/^\s*```/.test(line)) fence = fence < 0 ? at : -1; });
+  // A draft is words, and read as they come.
+  if (fence >= 0 && /```draft\s*$/.test(lines[fence])) return `${lines.join('\n').replace(/`+$/, '')}\n\`\`\``;
   if (fence >= 0) return lines.slice(0, fence).join('\n').trimEnd();
 
   // A table: by whole rows, from its first one under the rule on.

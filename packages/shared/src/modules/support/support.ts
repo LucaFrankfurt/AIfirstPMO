@@ -4,7 +4,7 @@
  * The server decides with these and the settings screen previews with them, so
  * a site the screen accepts is a site the server will let frame the widget.
  */
-import type { Conversation, WidgetAppScreen, WidgetAssistant, WidgetContextField, WidgetIdentity, WidgetTerms } from '../../kernel/registry/types.ts';
+import type { Conversation, WidgetAppAction, WidgetAppScreen, WidgetAssistant, WidgetContextField, WidgetIdentity, WidgetTerms } from '../../kernel/registry/types.ts';
 
 export const WIDGET_IDENTITIES = ['signed', 'anonymous'] as const satisfies readonly WidgetIdentity[];
 
@@ -124,6 +124,48 @@ export function cleanAppScreens(value: unknown): WidgetAppScreen[] {
   }
   return out;
 }
+
+/** How many actions a widget may offer, and how many values one may take: a handful, each chosen. */
+export const APP_ACTIONS_MAX = 20;
+const ACTION_FIELDS_MAX = 8;
+const ACTION_NAME = /^[a-z][\w-]{0,39}$/i;
+
+/**
+ * What the host's app can do, one a line: `campaign: Create a campaign (text:
+ * Message, channel: Channel)`. A `!` after the name says that it changes
+ * something at once, where the others open a form the visitor saves
+ * themselves. A list of objects comes the same way over MCP.
+ */
+export function cleanAppActions(value: unknown): WidgetAppAction[] {
+  const entries: unknown[] = typeof value === 'string' ? value.split('\n') : Array.isArray(value) ? value : [];
+  const out: WidgetAppAction[] = [];
+  for (const entry of entries) {
+    let one: Record<string, unknown> = {};
+    if (typeof entry === 'string') {
+      const match = /^([\w-]+)(!?)\s*:\s*([^()]+?)\s*(?:\(([^()]*)\)\s*)?$/.exec(entry.trim());
+      if (!match) continue;
+      one = {
+        name: match[1], saves: !!match[2], label: match[3],
+        fields: (match[4] ?? '').split(',').map((field) => field.split(':')).map(([key, ...label]) => ({ key, label: label.join(':') || key })),
+      };
+    } else if (entry && typeof entry === 'object') one = entry as Record<string, unknown>;
+    const name = String(one.name ?? '').trim();
+    const label = String(one.label ?? '').trim().slice(0, 80);
+    if (!ACTION_NAME.test(name) || !label || out.some((action) => action.name === name)) continue;
+    const fields = (Array.isArray(one.fields) ? one.fields : [])
+      .map((field) => ({ key: String(field?.key ?? '').trim(), label: String(field?.label ?? field?.key ?? '').trim().slice(0, 60) }))
+      .filter((field, at, all) => ACTION_NAME.test(field.key) && field.label && all.findIndex((other) => other.key === field.key) === at)
+      .slice(0, ACTION_FIELDS_MAX);
+    out.push({ name, label, saves: one.saves === true, fields });
+    if (out.length === APP_ACTIONS_MAX) break;
+  }
+  return out;
+}
+
+/** The actions as the settings form shows them. */
+export const appActionsText = (actions: WidgetAppAction[] | undefined): string =>
+  (actions ?? []).map((action) => `${action.name}${action.saves ? '!' : ''}: ${action.label}${
+    action.fields.length ? ` (${action.fields.map((field) => `${field.key}: ${field.label}`).join(', ')})` : ''}`).join('\n');
 
 /** The screens as the settings form shows them: one `Name: /path` a line. */
 export const appScreensText = (screens: WidgetAppScreen[] | undefined): string =>

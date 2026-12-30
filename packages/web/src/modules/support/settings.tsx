@@ -7,7 +7,7 @@
  */
 import { useEffect, useState } from 'react';
 import {
-  ASSISTANT_STYLE_MAX, TERMS_MAX, WIDGET_ASSISTANTS, WIDGET_HOURS_CHARS, WIDGET_IDENTITIES, WIDGET_QUESTIONS_MAX, appScreensText, cleanAppScreens, cleanContextFields, cleanOrigins,
+  ASSISTANT_STYLE_MAX, TERMS_MAX, WIDGET_ASSISTANTS, WIDGET_HOURS_CHARS, WIDGET_IDENTITIES, WIDGET_QUESTIONS_MAX, appActionsText, appScreensText, cleanAppActions, cleanAppScreens, cleanContextFields, cleanOrigins,
   cleanQuestions, cleanTerms, KNOWLEDGE_PAGE_CHARS, contextFieldsText, isWidgetColor, pathOf, termsText, widgetSnippet,
   type Widget, type WidgetAssistant, type WidgetIdentity,
 } from '@kolibri/shared';
@@ -149,6 +149,7 @@ function WidgetSheet({ widget, onClose }: { widget: Widget | null; onClose: () =
   const [customerFields, setCustomerFields] = useState(contextFieldsText(widget?.context_fields));
   const [style, setStyle] = useState(widget?.assistant_style ?? '');
   const [screens, setScreens] = useState(appScreensText(widget?.app_screens));
+  const [actions, setActions] = useState(appActionsText(widget?.app_actions));
   const [terms, setTerms] = useState(termsText(widget?.terms));
   const aiSwitch = useFeature('ai');
   const [modelOn, setModelOn] = useState(true);
@@ -182,6 +183,7 @@ function WidgetSheet({ widget, onClose }: { widget: Widget | null; onClose: () =
       context_fields: cleanContextFields(customerFields),
       assistant_style: style.trim().slice(0, ASSISTANT_STYLE_MAX) || null,
       app_screens: cleanAppScreens(screens),
+      app_actions: cleanAppActions(actions),
       terms: cleanTerms(terms),
     };
     if (widget) update('widget', widget.id, values);
@@ -344,6 +346,11 @@ function WidgetSheet({ widget, onClose }: { widget: Widget | null; onClose: () =
                 host page has to allow it too (`navigate` in the snippet). */}
             <Label label={t('widgets.screens')} hint={t('widgets.screensHint')}>
               <Textarea rows={3} value={screens} placeholder={'Staff: /dashboard/staff\nSettings → Billing: /dashboard/settings#billing'} onChange={(event) => setScreens(event.target.value)} />
+            </Label>
+            {/* What the host's app can do: the host page registers a function for
+                each (`actions` in the snippet), and the visitor presses. */}
+            <Label label={t('widgets.actions')} hint={t('widgets.actionsHint')}>
+              <Textarea rows={3} value={actions} placeholder={'campaign: Create a campaign (text: Message, channel: Channel)\nrewards!: Switch on the reward card'} onChange={(event) => setActions(event.target.value)} />
             </Label>
             {/* For knowledge written in another language than the app: what the
                 visitor's screen says for each name the pages write. */}
