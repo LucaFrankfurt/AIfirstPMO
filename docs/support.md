@@ -169,9 +169,9 @@ comes live: the stream also says `elsewhere` (that something was answered in ano
 not what) and the window asks for its list again. There is no contacts table.
 
 **A chat nobody writes in any more closes itself.** Four minutes after an answer nobody said anything to,
-an open window asks under it, once, *Is anything still open?*. Where the last word is the assistant's or a
-member's and three days go by, the hourly sweep resolves the chat (`closeQuiet`): never one that waits for
-a person, with no line to the visitor, no notice to the team and no rule started. Before, they stood open
+an open window asks under it, once, *Is anything still open?*. Where the last word is the assistant's and
+three days go by, the hourly sweep resolves the chat (`closeQuiet`): never one that waits for a person, nor
+one a member holds, who may have asked something back or promised to write — with no line to the visitor, no notice to the team and no rule started. Before, they stood open
 until somebody pressed: twenty-five on the live instance in December 2026, most answered weeks earlier. Who
 closed a chat is kept (`resolved_by`: `visitor`, `member` or `silence`), because silence is no "that
 helped". Writing on opens it again. The four minutes and the three days are choices, not measurements.
@@ -230,7 +230,8 @@ that reads the lines — the visitor's window, the model, the task's transcript,
 minutes is emailed to the address they have, through the ordinary mail queue — a member's, or the
 model's (`onAnswered`, since the model's line is a system write and reaches no write listener). The
 model's only to a **signed-in** visitor: an anonymous visitor's address is whatever was typed, and
-with no person in between that made the server write to any address a stranger chose. And never
+with no person in between that made the server write to any address a stranger chose. What it made of a
+member's fact goes to a typed one too: there a person was in between. And never
 the model's "a person will reply here", which would hold the place of that person's reply.
 Reading it in the window first withdraws the email. One pending email per conversation.
 
@@ -409,11 +410,10 @@ ever has a way into the app.
 - **`false`, an error or a refused promise** is *That did not work.*, with the error's message after it (200
   characters), so write that message for your users. The button stays, to try again.
 - **What came of it is kept** on the line (`action.outcome`: `done` or `failed`), said to the model with the
-  next question and to the team in the inbox. It is the page's word. For a form, `done` is that it opened;
-  whether it was saved there, nobody here knows.
-- **List only what your page has.** The model is told of everything the widget lists, and the window draws a
-  button only for what the page has registered: an action it has not is offered in words, with no button
-  under them.
+  next question and to the team in the inbox. It is the page's word. For a form, `done` is that it opened, and
+  that is all either is told (*Form opened*): whether it was saved there, nobody here knows.
+- **Only what the page has is offered.** The window says with each line which functions the page has
+  registered, and the model is told of those the widget lists as well. The rest stays with the team.
 - **Nothing is read this way.** An action says that it worked and gives nothing back, so the assistant can
   change and open, and cannot look anything up. What it knows about a visitor is the token's `ctx`.
 
@@ -564,8 +564,9 @@ are read whole.
   special case belongs there and not in the answer, which is what was asked and no more.
 - **A question back** where one can mean several things the pages answer differently: one short question
   with the two to four answers to tap, and not twice in a row.
-- **Several questions in one message** are each answered, and a person is named for the rest. A hand-over
-  says what exactly the pages do not hold. And the assistant claims no feelings: no "I understand", no "I am
+- **Several questions in one message** are each answered, and a person is named for the rest; the half that
+  was answered keeps its pages under it and stays in front of the model. A hand-over says what exactly the
+  pages do not hold. And the assistant claims no feelings: no "I understand", no "I am
   sorry".
 - ***Not quite*** beside *That helped*. It asks what was not right — *It is wrong*, *Something is missing*,
   *Not my question* — keeps that on the answer (`conversation_messages.rating`: `wrong`, `incomplete`,
@@ -893,7 +894,7 @@ question that goes to the team may be one more, for its summary:
 | | the conversation's last 12 lines, each up to 1,500 characters — the team's replies among them — with the visitor called by the name the visitor or the host's token gave, else the email, else a short id; the screen a line was written on, where the page said one and the visitor left it in; what an answer offered to do in the app, and whether that was done |
 | | the newest three pictures the visitor sent among those lines, as they were uploaded — not one over 3.7 MB or 8,000 pixels a side |
 | the choosing call | the list of pages (title, first line, keywords, headings), the same conversation and the same pictures; no customer data |
-| a hand-over's summary | the same conversation, where the visitor has written 280 characters or more; no pages, no pictures, no customer data |
+| a hand-over's summary | the same conversation, where the visitor has written 280 characters or more; no pages, no pictures, no customer data. One of the day's answers, and once for the same words |
 | an answer from a member's fact | what every answer is sent with, and the fact |
 | an article from an open question | the question and what the team wrote after it, both without the visitor's name and address; the other open questions; the titles of the public knowledge base |
 | never | a private page or one not marked public knowledge, another conversation — but for the open questions an article is drafted beside — the team's notes, the widget's secret |
@@ -1172,7 +1173,8 @@ handed over (`modules/support/coverage.ts`). The knowledge screen (*Pages → Pu
 shows the count beside each article, how many carried no answer, and *Asked, and handed over* — what
 visitors asked that no page answered, which is the list of pages the knowledge base is missing. The
 library's card says it for the chosen page. Every question handed over because no page answered it is
-one, however many a conversation holds, and one written over several lines is one — or a line each, where a second was refused right after; one that went to the
+one, however many a conversation holds, and one written over several lines is one — or a line each, where a second was refused right after; "that is not right", or an answer
+tapped to a question asked back, stands with the question it goes on from; one that went to the
 team because the day's answers were spent or the model did not answer is not, since no page is missing
 there. Nor is any after the visitor asked for a person: those go to the team because they did, and
 whether a page is missing too is not told apart. Conversations from before the lines said so are counted
@@ -1200,7 +1202,7 @@ once, under the first of these it fits.
 
 | | |
 |---|---|
-| **solved** | the visitor closed it, whoever had answered; or, with no person needed, said that an answer helped |
+| **solved** | the visitor closed it — not by beginning another chat —, whoever had answered; or, with no person needed, said that an answer helped |
 | **needed a person** | a question went to the team, the visitor asked for somebody, or a member wrote or gave the fact |
 | **given up** | the last answer was not right, or was the second try at one that was not |
 | **no signal** | everything else |

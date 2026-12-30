@@ -51,7 +51,7 @@ function Outcomes({ coverage: { days, outcomes } }: { coverage: Coverage }) {
   return (
     <div className="mb-4 text-label text-muted">
       <p className="m-0">{t('page.outcomes', { count: conversations, days })}</p>
-      <ul className="m-0 flex list-none flex-wrap gap-x-5 p-0">
+      <ul className="m-0 flex list-none flex-wrap gap-4 p-0">
         {([
           ['page.outcomeSolved', outcomes.solved], ['page.outcomeHanded', outcomes.handed],
           ['page.outcomeGivenUp', outcomes.given_up], ['page.outcomeNoSignal', outcomes.no_signal],
