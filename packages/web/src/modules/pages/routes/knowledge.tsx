@@ -13,19 +13,20 @@
  * it is still marked and takes the mark off.
  */
 import { useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { isSuperseded, matchesTerms, parseTerms, type Page } from '@kolibri/shared';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { isSuperseded, matchesTerms, parseTerms, type Page, type Widget } from '@kolibri/shared';
 import { Header, Trail } from '../../../kernel/design-system/chrome';
-import { useT } from '../../../kernel/i18n/i18n';
+import { currentLocale, useT } from '../../../kernel/i18n/i18n';
 import { cn } from '../../../kernel/design-system/cn';
 import { relativeTime } from '../../../kernel/design-system/format';
 import { api } from '../../../kernel/sync/api';
 import { createPage } from '../../../kernel/sync/mutations';
-import { list, useQuery } from '../../../kernel/sync/store';
+import { byId, list, useQuery } from '../../../kernel/sync/store';
 import { pull } from '../../../kernel/sync/sync';
 import { useCanWrite, useMe, useSession } from '../../../kernel/identity/session';
 import { Button } from '../../../kernel/design-system/ui/button';
-import { Input } from '../../../kernel/design-system/ui/field';
+import { Chip } from '../../../kernel/design-system/ui/chip';
+import { Input, Select } from '../../../kernel/design-system/ui/field';
 import { navItem } from '../../../kernel/design-system/ui/nav';
 import { Empty } from '../../../kernel/design-system/ui/empty';
 import { Icon } from '../../../kernel/design-system/ui/icon';
@@ -37,6 +38,32 @@ import { PageStatusChip, usePageStatuses } from '../status';
 import { pageBody } from '../../../kernel/design-system/ui/page';
 import { SectionHeading } from '../../../kernel/design-system/ui/section';
 import { useKnowledgeCoverage, type Coverage } from '../coverage';
+import { useWidgetKnowledge, type WidgetKnowledge } from '../widget-knowledge';
+import { assistantOf, rulesOf } from '../widget-rules';
+
+/** One widget that reads from here: how much, by which rules, and the way to the whole picture. */
+function WidgetCard({ widget, reads }: { widget: Widget; reads: WidgetKnowledge }) {
+  const t = useT();
+  const locale = currentLocale();
+  const unread = reads.pages.filter((page) => page.skipped).length;
+  const off = assistantOf(widget) === 'off';
+  const rules = rulesOf(widget, t, locale).filter((rule) => rule.id !== 'rule:kolibri' && !rule.faint)
+    .map((rule) => (rule.note ? `${rule.label} (${rule.note})` : rule.label));
+  return (
+    <Link to={`/pages/knowledge/${widget.id}`} className="block rounded border border-line bg-raised px-3.5 py-3 text-label text-soft no-underline hover:border-line-strong hover:bg-hover">
+      <span className="flex items-center gap-2">
+        <strong className="min-w-0 flex-1 truncate text-body text-fg">{widget.name || t('widgets.unnamed')}</strong>
+        <Chip tone={widget.enabled ? 'on' : 'default'}>{t(widget.enabled ? 'widgets.live' : 'widgets.paused')}</Chip>
+        <Icon name="chevronRight" size={14} className="flex-none text-muted" />
+      </span>
+      <span className="block">
+        {t(off ? 'page.widgetOff' : 'page.widgetPages', { count: reads.pages.length - unread })}
+        {!off && unread > 0 && <span className="text-warn">{` · ${t('page.widgetUnread', { count: unread })}`}</span>}
+      </span>
+      <span className="block text-muted">{t('page.widgetRules', { rules: rules.join(', ') || t('page.widgetNoRules') })}</span>
+    </Link>
+  );
+}
 
 /**
  * How the conversations the assistant answered first came out, each of them in
@@ -78,6 +105,40 @@ export function PagesKnowledge() {
   // How often each article carried a support answer, and what visitors asked
   // that none of them answered — the two things this screen could not say.
   const coverage = useKnowledgeCoverage(workspaceId);
+  const { read, failed } = useWidgetKnowledge(workspaceId);
+  // The widget the list is narrowed to, or `none` for the pages no widget reads. In the address, so that it is there on the way back from a page.
+  const [params, setParams] = useSearchParams();
+  const widgets = useQuery(
+    () => (read?.widgets ?? []).flatMap((reads) => {
+      const widget = byId('widget', reads.widget_id);
+      return widget ? [{ widget, reads }] : [];
+    }),
+    [read],
+  );
+  // An assistant that is off reads nothing, whatever it has been given.
+  const readers = useMemo(() => {
+    const by = new Map<string, Widget[]>();
+    for (const { widget, reads } of widgets) {
+      if (assistantOf(widget) === 'off') continue;
+      for (const page of reads.pages) if (!page.skipped) by.set(page.id, [...(by.get(page.id) ?? []), widget]);
+    }
+    return by;
+  }, [widgets]);
+  const reading = widgets.filter(({ widget }) => assistantOf(widget) !== 'off');
+  // One that is not to be chosen any more — switched off, deleted, another workspace's — narrows nothing.
+  const wanted = params.get('widget') ?? '';
+  const reader = reading.some(({ widget }) => widget.id === wanted) || (wanted === 'none' && reading.length > 0) ? wanted : '';
+  /** Which widgets read it, in as few words as say it; every one of them is one word. */
+  const readBy = (id: string): string => {
+    const by = readers.get(id) ?? [];
+    if (!by.length) return t('page.readNone');
+    if (by.length > 1 && by.length === reading.length) return t('page.readAll');
+    return by.map((widget) => widget.name || t('widgets.unnamed')).join(', ');
+  };
+  // Narrowed to one widget, the counts are that widget's too.
+  const chosen = reading.find(({ widget }) => widget.id === reader)?.reads;
+  const answers = chosen?.answers ?? coverage?.answers ?? 0;
+  const usedOf = (id: string): number => (chosen ? chosen.pages.find((page) => page.id === id)?.used ?? 0 : coverage?.sources[id] ?? 0);
   const drafting = useAction();
   /** Which question an article is being written for: that row says so, for as long as it takes. */
   const [writing, setWriting] = useState<Coverage['unanswered'][number] | null>(null);
@@ -92,8 +153,9 @@ export function PagesKnowledge() {
     const terms = parseTerms(query);
     return wiki
       .filter((page) => isPublicKnowledge(page) && (!terms.length || matchesTerms(page.title || '', terms)))
+      .filter((page) => !reader || (reader === 'none' ? !readers.has(page.id) : !!readers.get(page.id)?.some((widget) => widget.id === reader)))
       .sort((a, b) => (a.title || '').localeCompare(b.title || ''));
-  }, [wiki, query]);
+  }, [wiki, query, reader, readers]);
   const marked = useMemo(() => wiki.some(isPublicKnowledge), [wiki]);
 
   const write = () => navigate(`/pages/${createPage({ title: t('common.untitled'), public_knowledge: 1 }, me)}`);
@@ -125,6 +187,18 @@ export function PagesKnowledge() {
         <Trail parts={[{ to: '/pages', label: t('page.listTitle'), icon: <Icon name="page" size={13} /> }]} />
         <p className="text-muted text-body" style={{ marginTop: 0 }}>{t('page.knowledgeIntro')}</p>
         {coverage && <Outcomes coverage={coverage} />}
+        {failed && <p className="text-label text-muted">{t('page.widgetsOffline')}</p>}
+        {widgets.length > 0 && (
+          <section className="mb-6">
+            <SectionHeading tight>{t('page.widgets')}</SectionHeading>
+            <p className="mt-0 mb-2 text-label text-muted">{t('page.widgetsHint')}</p>
+            {reading.length > 0 && read && !read.model && <p className="mt-0 mb-2 text-label text-warn">{t('widgets.assistantNeeds')}</p>}
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,300px),1fr))] gap-2.5">
+              {widgets.map(({ widget, reads }) => <WidgetCard key={widget.id} widget={widget} reads={reads} />)}
+            </div>
+            {!!read?.closed && <p className="mt-2 mb-0 text-label text-muted">{t('page.widgetsClosed', { count: read.closed })}</p>}
+          </section>
+        )}
         {!marked ? (
           <Empty
             icon="globe" title={t('page.knowledgeEmpty')} hint={t('page.knowledgeEmptyHint')}
@@ -132,14 +206,23 @@ export function PagesKnowledge() {
           />
         ) : (
           <>
-            <Input
-              className="mb-3" style={{ maxWidth: 280 }}
-              placeholder={t('page.filterTree')} aria-label={t('page.filterTree')}
-              value={query} onChange={(event) => setQuery(event.target.value)}
-            />
+            <div className="mb-3 flex flex-wrap gap-2">
+              <Input
+                style={{ maxWidth: 280 }}
+                placeholder={t('page.filterTree')} aria-label={t('page.filterTree')}
+                value={query} onChange={(event) => setQuery(event.target.value)}
+              />
+              {reading.length > 0 && (
+                <Select className="w-auto max-w-full" aria-label={t('page.readFilter')} value={reader} onChange={(event) => setParams(event.target.value ? { widget: event.target.value } : {}, { replace: true })}>
+                  <option value="">{t('page.readAny')}</option>
+                  {reading.map(({ widget }) => <option key={widget.id} value={widget.id}>{widget.name || t('widgets.unnamed')}</option>)}
+                  <option value="none">{t('page.readNone')}</option>
+                </Select>
+              )}
+            </div>
             {coverage && (
               <p className="text-label text-muted" style={{ marginTop: 0 }}>
-                {t('page.knowledgeCoverage', { answers: coverage.answers, days: coverage.days, never: articles.filter((page) => !coverage.sources[page.id]).length })}
+                {t('page.knowledgeCoverage', { answers, days: coverage.days, never: articles.filter((page) => !usedOf(page.id)).length })}
               </p>
             )}
             {!articles.length && <p className="text-muted text-label">{t('page.filterNone')}</p>}
@@ -150,16 +233,27 @@ export function PagesKnowledge() {
                 <Link key={page.id} to={`/pages/${page.id}`} className="page-row" style={replaced ? { opacity: 0.55 } : undefined}>
                   <span className={cn(navItem(), 'page-row-main')}>
                     <span style={{ width: 16 }}>{page.icon ?? '📄'}</span>
-                    <span className="flex-1 min-w-0 truncate" style={replaced ? { textDecoration: 'line-through' } : undefined}>
-                      {page.title || t('common.untitled')}
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate" style={replaced ? { textDecoration: 'line-through' } : undefined}>
+                        {page.title || t('common.untitled')}
+                      </span>
+                      {/* On a phone under the title: there is no column for it, and it is what the list is read for. */}
+                      {reading.length > 0 && (
+                        <span className={cn('only-sm block truncate text-caption', readers.has(page.id) ? 'text-muted' : 'text-warn')}>{readBy(page.id)}</span>
+                      )}
                     </span>
                     {replaced && <span className="sr-only">{t('page.replacedMark')}</span>}
                     {trail.length > 0 && (
-                      <span className="tidy-where hide-sm">{trail.map((parent) => parent.title || t('common.untitled')).join(' › ')}</span>
+                      <span className={cn('tidy-where hide-sm', reading.length > 0 && 'knowledge-where')}>{trail.map((parent) => parent.title || t('common.untitled')).join(' › ')}</span>
+                    )}
+                    {reading.length > 0 && (
+                      <span className={cn('hide-sm max-w-[30%] flex-none truncate text-caption', readers.has(page.id) ? 'text-muted' : 'text-warn')} title={`${t('page.readFilter')}: ${readBy(page.id)}`}>
+                        {readBy(page.id)}
+                      </span>
                     )}
                     {coverage && (
-                      <span className={`text-caption ${coverage.sources[page.id] ? 'text-muted' : 'text-warn'}`} title={t('library.assistant', { days: coverage.days })}>
-                        {coverage.sources[page.id] ? `${coverage.sources[page.id]}×` : '0×'}
+                      <span className={`text-caption ${usedOf(page.id) ? 'text-muted' : 'text-warn'}`} title={t('library.assistant', { days: coverage.days })}>
+                        {`${usedOf(page.id)}×`}
                       </span>
                     )}
                     <PageStatusChip page={page} dot />

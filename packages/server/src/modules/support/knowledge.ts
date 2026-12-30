@@ -58,6 +58,8 @@ export interface KnowledgePage {
   skipped: KnowledgeSkip | null;
   /** The named page it was reached through, for a sub-page; null for a page the widget names itself. */
   via: string | null;
+  /** The page right above it on the way here, so that the way can be drawn; null for a named one that nothing before it had brought. */
+  under: string | null;
   /** Its first line of prose, for the list of pages. */
   summary: string;
   /** What the page says visitors call its subject (`Keywords:` and its kin), for the list of pages. */
@@ -152,16 +154,16 @@ const sectionsOf = (text: string): string[] =>
  * level in the tree's own order. A page reached twice is read once, where it
  * is reached first. Deleted, archived and template pages are not reached.
  */
-function reach(widget: Row, named: string[]): { id: string; via: string | null }[] {
-  const out: { id: string; via: string | null }[] = [];
+function reach(widget: Row, named: string[]): { id: string; via: string | null; under: string | null }[] {
+  const out: { id: string; via: string | null; under: string | null }[] = [];
   const seen = new Set<string>();
-  const add = (id: string, via: string | null) => {
+  const add = (id: string, via: string | null, under: string | null) => {
     if (seen.has(id) || out.length >= KNOWLEDGE_PAGES_MAX) return;
     seen.add(id);
-    out.push({ id, via });
+    out.push({ id, via, under });
   };
   if (!Number(widget.knowledge_subpages)) {
-    for (const id of named) add(id, null);
+    for (const id of named) add(id, null, null);
     return out;
   }
   // The tree under the named pages, a level at a time: one query a level
@@ -186,13 +188,13 @@ function reach(widget: Row, named: string[]): { id: string; via: string | null }
     // tree written by hand over years can hold a loop.
     level = [...new Set(rows.map((row) => String(row.id)))].filter((id) => !asked.has(id));
   }
-  const walk = (id: string, via: string | null) => {
-    add(id, via);
+  const walk = (id: string, via: string | null, over: string | null) => {
+    add(id, via, over);
     const under = (children.get(id) ?? [])
       .sort((a, b) => compareOrder(String(a.sort_order), String(b.sort_order)) || Number(a.created_at) - Number(b.created_at));
-    for (const row of under) if (!seen.has(String(row.id))) walk(String(row.id), via ?? id);
+    for (const row of under) if (!seen.has(String(row.id))) walk(String(row.id), via ?? id, id);
   };
-  for (const id of named) walk(id, null);
+  for (const id of named) walk(id, null, null);
   return out;
 }
 
@@ -219,11 +221,11 @@ export function knowledgeOf(widget: Row): Knowledge {
       WHERE p.id IN (${ids.map(() => '?').join(',')}) AND p.workspace_id = ?`,
     ...ids, widget.workspace_id,
   ).map((row) => [String(row.id), row]));
-  const pages: KnowledgePage[] = reached.map(({ id, via }) => {
+  const pages: KnowledgePage[] = reached.map(({ id, via, under }) => {
     const row = rows.get(id);
     const text = row ? textOf(row) : '';
     const page = {
-      id, title: String(row?.title ?? ''), text: '', chars: text.length, via,
+      id, title: String(row?.title ?? ''), text: '', chars: text.length, via, under,
       summary: summaryOf(text), keywords: excerpt(KEYWORDS.exec(text)?.[1] ?? '', 160), sections: sectionsOf(text),
       url: row?.public_url ? String(row.public_url) : null,
     };

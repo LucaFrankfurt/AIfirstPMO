@@ -64,6 +64,37 @@ export async function switchOnSupport(page) {
 }
 
 /**
+ * A widget with a small knowledge base under it, for the screen that draws
+ * one: a page that brings two, one of which brings a third, and one nobody
+ * marked for visitors. Signed, so that `switchOnSupport` goes on finding its
+ * own. Idempotent, by its name. Returns its id.
+ */
+export async function switchOnKnowledge(page) {
+  await switchOnSupport(page);
+  return page.evaluate(async () => {
+    const send = async (path, body) => {
+      const answer = await fetch(path, body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      if (!answer.ok) throw new Error(`${path} answered ${answer.status}`);
+      return answer.json();
+    };
+    const at = `/api/workspaces/${(await send('/api/session')).workspaces[0].id}`;
+    const there = (await send(`${at}/widgets`)).find((row) => row.name === 'Help centre');
+    if (there) return there.id;
+    const write = (title, more = {}) => send(`${at}/pages`, { title, content: `${title}, in a sentence.`, public_knowledge: true, ...more });
+    const top = await write('Help for customers');
+    const billing = await write('Paying and invoices', { parent_id: top.id });
+    await write('A refund step by step', { parent_id: billing.id });
+    await write('What we never tell a customer', { parent_id: top.id, public_knowledge: false });
+    const projects = await send(`${at}/projects`);
+    return (await send(`${at}/widgets`, {
+      project_id: (projects.projects ?? projects)[0].id, name: 'Help centre', identity: 'signed', origins: ['example.com'], assistant: 'suggest',
+      knowledge: [top.id], knowledge_subpages: 1, assistant_style: 'Say du in German.', app_screens: [{ name: 'Staff', path: '/staff' }],
+      terms: { de: { Staff: 'Mitarbeiter' } }, context_fields: [{ key: 'plan', label: 'Plan' }],
+    })).id;
+  });
+}
+
+/**
  * A widget whose assistant answers, and the model behind it.
  *
  * The model is a server of our own that the instance is told is Anthropic's,

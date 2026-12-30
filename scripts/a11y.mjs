@@ -30,7 +30,7 @@
  */
 import { chromium, devices } from 'playwright';
 import { switchOnMail, openMailboxEditor } from './mail-fixture.mjs';
-import { switchOnSupport } from './support-fixture.mjs';
+import { switchOnKnowledge, switchOnSupport } from './support-fixture.mjs';
 import { switchOnDecisions } from './ballot-fixture.mjs';
 import { switchOnMeetings } from './meeting-fixture.mjs';
 import { switchOnIncidents } from './incident-fixture.mjs';
@@ -374,6 +374,7 @@ for (const [label, options] of MODES) {
   // rather than merely unchecked. See `mail-fixture.mjs`.
   await switchOnMail(page);
   const { widgetId, conversationId } = await switchOnSupport(page);
+  const readerId = await switchOnKnowledge(page);
   await switchOnDecisions(page);
   const meetingId = await switchOnMeetings(page);
   const incidentId = await switchOnIncidents(page);
@@ -430,7 +431,7 @@ for (const [label, options] of MODES) {
   });
   if (!subtaskId) throw new Error('no sub-task to open — the seed built none');
 
-  const SCREENS = ['/', '/work', `/projects/${project}`, '/inbox', '/search', '/chat', '/pages', '/pages/tidy', '/pages/knowledge', '/pages/files', `/pages/${canvasId}`, `/pages/${boardPageId}`, '/teams', '/planner',
+  const SCREENS = ['/', '/work', `/projects/${project}`, '/inbox', '/search', '/chat', '/pages', '/pages/tidy', '/pages/knowledge', `/pages/knowledge/${readerId}`, '/pages/files', `/pages/${canvasId}`, `/pages/${boardPageId}`, '/teams', '/planner',
     '/portfolio', '/settings', '/settings?tab=members', '/settings?tab=data', '/settings?tab=instance',
     '/settings?tab=automation',
     '/mail', ['/settings?tab=mailboxes', openMailboxEditor],
