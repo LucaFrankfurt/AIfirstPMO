@@ -626,7 +626,7 @@ GET  /api/workspaces/:id/ai-usage         admin; what the workspace's own asking
 POST /api/widgets/:id/check               { line } admin, write scope; one of the widget's saved test questions, asked and judged: { ok, why, answer, sources, handover }
 GET  /api/workspaces/:id/knowledge-coverage admin; over 30 days: how many support answers named each page, the questions the model handed over, and outcomes: { conversations, solved, handed, given_up, no_signal, unrecorded }
 POST /api/conversations/:id/task          a task in the widget's project, the transcript as its description
-POST /api/conversations/:id/suggest       a draft from the widget's assistant: { answer, sources, source_ids, handover }
+POST /api/conversations/:id/suggest       a draft from the widget's assistant: { answer, sources, source_ids, handover }, with nothing_open where no question waits
 POST /api/conversations/:id/give-back     back to the widget's assistant, which answers the visitor's last line if nobody has
 POST /api/conversations/:id/fact          { fact } the assistant answers the open question from it and goes on; 502 and nothing written where it cannot
 POST /api/conversations/:id/notes         { body } a word to the team, which the visitor never sees; an @name in it is told

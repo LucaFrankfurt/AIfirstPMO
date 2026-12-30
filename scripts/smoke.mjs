@@ -84,7 +84,7 @@ const LABELS = {
     useTemplate: 'Use', fromTemplate: 'From template', withSubtask: /and its sub-task/, copyProject: 'Copy this project', copyName: / \(copy\)$/,
     supportResolve: 'Resolve', supportWaiting: 'Waiting', supportMakeTask: 'Make a task', visitorDone: 'Mark as resolved',
     notQuite: 'Not quite', somethingMissing: 'Something is missing', saidMissing: 'Something is still missing.', ratedMissing: 'Something was missing, says the visitor',
-    youAreOn: 'You are on: ', openForm: 'Open the form', formOpen: 'The form is open.', writtenOn: 'Written on: ', openedInApp: 'Form opened: ', noteToTeam: 'Note to the team',
+    youAreOn: 'You are on: ', openForm: 'Open the form', formOpen: 'The form is open.', writtenOn: 'Written on: ', openedInApp: 'Form opened: ', noteToTeam: 'Note to the team', giveFact: 'Let the assistant answer with this',
   },
   de: {
     invite: 'Jemanden einladen', takeOut: /^Herausnehmen/, peopleTitle: 'Personen',
@@ -125,7 +125,7 @@ const LABELS = {
     useTemplate: 'Nutzen', fromTemplate: 'Aus Vorlage', withSubtask: /mit der Teilaufgabe|mit Teilaufgabe/, copyProject: 'Dieses Projekt kopieren', copyName: / \(Kopie\)$/,
     supportResolve: 'Erledigen', supportWaiting: 'Wartet', supportMakeTask: 'Aufgabe erstellen', visitorDone: 'Als erledigt markieren',
     notQuite: 'Nicht ganz', somethingMissing: 'Da fehlt etwas', saidMissing: 'Da fehlt noch etwas.', ratedMissing: 'Da fehlte etwas, sagt der Besucher',
-    youAreOn: 'Du bist auf: ', openForm: 'Im Formular öffnen', formOpen: 'Das Formular ist offen.', writtenOn: 'Geschrieben auf: ', openedInApp: 'Formular geöffnet: ', noteToTeam: 'Notiz ans Team',
+    youAreOn: 'Du bist auf: ', openForm: 'Im Formular öffnen', formOpen: 'Das Formular ist offen.', writtenOn: 'Geschrieben auf: ', openedInApp: 'Formular geöffnet: ', noteToTeam: 'Notiz ans Team', giveFact: 'Assistent damit antworten lassen',
   },
   fr: {
     invite: 'Inviter quelqu’un', takeOut: /^Retirer/, peopleTitle: 'Personnes',
@@ -166,7 +166,7 @@ const LABELS = {
     useTemplate: 'Utiliser', fromTemplate: 'Depuis un modèle', withSubtask: /et sa sous-tâche/, copyProject: 'Copier ce projet', copyName: / \(copie\)$/,
     supportResolve: 'Résoudre', supportWaiting: 'En attente', supportMakeTask: 'Créer une tâche', visitorDone: 'Marquer comme résolu',
     notQuite: 'Pas tout à fait', somethingMissing: 'Il manque quelque chose', saidMissing: 'Il manque encore quelque chose.', ratedMissing: 'Incomplet, selon le visiteur',
-    youAreOn: 'Vous êtes sur : ', openForm: 'Ouvrir le formulaire', formOpen: 'Le formulaire est ouvert.', writtenOn: 'Écrit sur : ', openedInApp: 'Formulaire ouvert : ', noteToTeam: 'Note à l’équipe',
+    youAreOn: 'Vous êtes sur : ', openForm: 'Ouvrir le formulaire', formOpen: 'Le formulaire est ouvert.', writtenOn: 'Écrit sur : ', openedInApp: 'Formulaire ouvert : ', noteToTeam: 'Note à l’équipe', giveFact: 'Laisser l’assistant répondre avec cela',
   },
 }[locale];
 
@@ -3287,12 +3287,18 @@ const openInInbox = async (last) => {
  * quite". Both are pressed rather than typed, and both have to arrive like a
  * line that was: said in the visitor's name, and answered. What was not right
  * is read under that answer in the inbox, by whoever can mend the page.
+ *
+ * And the one fact a member gives the assistant, typed and sent with Enter: the
+ * visitor gets the answer made of it and never the fact. The first person to use
+ * it sent them the fact.
  */
 await step('support: a suggested question is tapped, and "not quite" says what was missing', async () => {
   const { widgetId, close } = await switchOnAssistant(page, [
     { answer: 'The shop plan costs 29 EUR.', suggestions: ['Is there a trial?', 'Can I pay by invoice?'] },
     { answer: 'Yes, there is one.' },
     { answer: 'It is 14 days long and ends by itself.' },
+    { answer: 'Somebody of the team will tell you.', sources: [], handover: true },
+    { answer: 'There is none in Kiel yet.', sources: [] },
   ]);
   const stranger = await browser.newContext({ viewport: { width: 400, height: 640 }, locale });
   try {
@@ -3314,7 +3320,16 @@ await step('support: a suggested question is tapped, and "not quite" says what w
     await openInInbox('It is 14 days long');
     const rated = await saying(page, LABELS.ratedMissing).allInnerTexts();
     if (rated.length !== 1 || !rated[0].includes('Yes, there is one.')) throw new Error(`the inbox marks ${JSON.stringify(rated)} as the answer something was missing from`);
-    console.log('     tapped and answered, doubted and answered again, and the inbox says which answer lacked something');
+
+    await visitor.locator('textarea').fill('Is there a branch in Kiel?');
+    await visitor.keyboard.press('Enter');
+    await page.locator('.chat-main button', { hasText: LABELS.giveFact }).click({ timeout: 10000 });
+    await page.locator('.chat-main textarea').fill('no, bare fact');
+    await page.keyboard.press('Enter');
+    await saying(visitor, 'There is none in Kiel yet.').waitFor({ timeout: 10000 });
+    await saying(page, 'There is none in Kiel yet.').waitFor({ timeout: 10000 });
+    if ((await visitor.content()).includes('bare fact') || await saying(page, 'bare fact').count()) throw new Error('the visitor was sent the fact and not the answer');
+    console.log('     tapped and answered, doubted and answered again, the inbox says which answer lacked something, and a fact became an answer');
   } finally {
     await stranger.close();
     await close();

@@ -69,6 +69,8 @@ interface Said {
   pictures?: string[];
   /** This went to the team: no page answered it, or it asked for a person. */
   passed_on?: true;
+  /** The same, said to a model that writes for the team or from a fact of theirs: this is what waits for an answer. */
+  open?: true;
   /** The screen of the host's site it was written on, as that page calls it. */
   page?: string;
   /** What this line offered to do in the host's app, and whether the visitor has had it done. */
@@ -304,6 +306,7 @@ function transcript(visitor: string, rows: Row[], { asked = false, forTeam = fal
         ...offered(row),
         ...(row.author === 'visitor' && !forTeam && at >= answered && (row.handover === 'unsure' || row.handover === 'asked')
           ? { passed_on: true as const } : {}),
+        ...(row.author === 'visitor' && forTeam && at >= answered && row.handover ? { open: true as const } : {}),
       },
       pictures: pictures.get(row),
     }];

@@ -14,7 +14,7 @@ import {
   type Conversation, type ConversationFile, type ConversationMessage, type HandoverReason, type Widget,
 } from '@kolibri/shared';
 import { Header } from '../../../kernel/design-system/chrome';
-import { Composer, Thread, type ThreadLine } from '../../../kernel/design-system/conversation';
+import { Composer, SEND_ON_ENTER, Thread, type ThreadLine } from '../../../kernel/design-system/conversation';
 import { RichText } from '../../../kernel/design-system/rich-text';
 import { useThreadWords } from '../../../kernel/design-system/thread-words';
 import { cn } from '../../../kernel/design-system/cn';
@@ -258,13 +258,21 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
   // the member sends it under their own name, so they can read the page first.
   const [drafted, setDrafted] = useState<{ title: string; id: string }[]>([]);
   /**
-   * What is written goes to the team and not to the visitor — until the member
-   * says otherwise. It used to end with the note that was sent, once the server
-   * had it: somebody already typing the second one sent that to the visitor.
+   * Who what is written goes to. A note stays a note until the member says
+   * otherwise: it used to end with the one that was sent, once the server had
+   * it, and somebody already typing the second one sent that to the visitor.
+   *
+   * And a fact for the assistant is said to be one before it is written. It was
+   * a grey button beside a field whose Enter goes to the visitor: the first
+   * person to use it sent them the bare fact.
    */
-  const [noting, setNoting] = useState(false);
-  const notingNow = useRef(false);
-  notingNow.current = noting;
+  const [to, setTo] = useState<'visitor' | 'team' | 'assistant'>('visitor');
+  const toNow = useRef(to);
+  toNow.current = to;
+  const noting = to === 'team';
+  const briefing = to === 'assistant';
+  /** The assistant is making its answer of the fact. The field waits with it, so nothing typed meanwhile goes to anybody. */
+  const [giving, setGiving] = useState(false);
   const modelOn = useModelConfigured();
   const aiSwitch = useFeature('ai');
   // Read defensively: rows synced before these columns existed have neither.
@@ -385,24 +393,36 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
     }
   };
   /** What is in the field is the one fact that was missing; the assistant makes the answer of it. */
-  const giveFact = () => action.run(async () => {
-    await api.post(`/api/conversations/${conversation.id}/fact`, { fact: draft });
-    // It takes the model seconds, and what they have typed since is theirs.
-    setDraft((now) => (now === draft ? '' : now));
-    setDrafted([]);
-  });
+  const giveFact = async (fact: string) => {
+    setTo('assistant');
+    setGiving(true);
+    setDraft(fact);
+    try {
+      await api.post(`/api/conversations/${conversation.id}/fact`, { fact });
+      setDraft('');
+      setDrafted([]);
+      setTo('visitor');
+    } catch (error) {
+      toast(failure(error, t));
+    } finally {
+      setGiving(false);
+      toField();
+    }
+  };
+  /** Back to the field a button was pressed for. Not on a phone, where that opens the keyboard. */
+  const toField = () => { if (SEND_ON_ENTER) requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.chat-main textarea')?.focus()); };
 
   const suggest = () => action.run(async () => {
-    const reply = await api.post<{ answer: string; handover: boolean; sources?: string[]; source_ids?: string[] }>(
+    const reply = await api.post<{ answer: string; handover: boolean; sources?: string[]; source_ids?: string[]; nothing_open?: true }>(
       `/api/conversations/${conversation.id}/suggest`, {},
     );
-    // They are writing to the team by now, and this is for the visitor.
-    if (reply.answer && notingNow.current) return;
+    // They are writing to somebody else by now, and this is for the visitor.
+    if (reply.answer && toNow.current !== 'visitor') return;
     if (reply.answer) {
       // Under what they have typed since, and in place of what was there before.
       setDraft((now) => (!now.trim() || now === draft ? reply.answer : `${now}\n\n${reply.answer}`));
       setDrafted((reply.sources ?? []).map((title, at) => ({ title, id: reply.source_ids?.[at] ?? '' })));
-    } else toast(t('support.suggestNothing'));
+    } else toast(t(reply.nothing_open ? 'support.suggestDone' : 'support.suggestNothing'));
   });
 
   const write = (value: string) => {
@@ -563,7 +583,7 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
               {t(outcome === 'cancelled' ? 'support.taskDropped' : 'support.taskFinished', { task: task.identifier, name: visitorLabel(conversation) })}
             </span>
             {canWrite && !draft.trim() && (
-              <Button size="sm" onClick={() => { setNoting(false); write(t(outcome === 'cancelled' ? 'support.tellDropped' : 'support.tellFinished')); }}>
+              <Button size="sm" onClick={() => { setTo('visitor'); write(t(outcome === 'cancelled' ? 'support.tellDropped' : 'support.tellFinished')); }}>
                 <Icon name="reply" size={13} /> {t('support.tell')}
               </Button>
             )}
@@ -575,12 +595,13 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
           words={words}
           value={draft}
           onValueChange={write}
-          className={noting ? '[&_textarea]:border-dashed [&_textarea]:border-warn' : undefined}
-          onSend={noting ? note : send}
-          onAttach={noting ? undefined : attach}
+          disabled={giving}
+          className={noting ? '[&_textarea]:border-dashed [&_textarea]:border-warn' : briefing ? '[&_textarea]:border-dashed [&_textarea]:border-accent' : undefined}
+          onSend={noting ? note : briefing ? giveFact : send}
+          onAttach={to === 'visitor' ? attach : undefined}
           status={(
             <div className="mb-1.5 flex flex-wrap items-center gap-x-2">
-              <Button size="sm" variant={noting ? 'secondary' : 'ghost'} aria-pressed={noting} onClick={() => setNoting(!noting)}>
+              <Button size="sm" variant={noting ? 'secondary' : 'ghost'} aria-pressed={noting} disabled={giving} onClick={() => setTo(noting ? 'visitor' : 'team')}>
                 <Icon name="note" size={13} /> {t('support.note')}
               </Button>
               {noting && (
@@ -594,14 +615,19 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
                   <Icon name="users" size={13} /> {t('support.mention')}
                 </MenuButton>
               )}
-              {canSuggest && !noting && (
-                <Button size="sm" variant="ghost" disabled={action.busy} onClick={suggest}>
-                  <Icon name="sparkle" size={13} /> {t('support.suggest')}
+              {/* While it is on it stays, whatever became of the chat: a field that went back to the visitor by itself is how a line reaches the wrong one. */}
+              {(briefing || (canSuggest && !noting && waitsForPerson && assistantAnswering)) && (
+                <Button
+                  size="sm" variant={briefing ? 'secondary' : 'ghost'} aria-pressed={briefing} disabled={giving} title={t('support.giveFactHint')}
+                  // With something in the field, "with this" is that.
+                  onClick={() => { if (!briefing && draft.trim()) void giveFact(draft.trim()); else { setTo(briefing ? 'visitor' : 'assistant'); toField(); } }}
+                >
+                  <Icon name="check" size={13} /> {t('support.giveFact')}
                 </Button>
               )}
-              {canSuggest && !noting && waitsForPerson && assistantAnswering && (
-                <Button size="sm" variant="ghost" disabled={action.busy || !draft.trim()} title={t('support.giveFactHint')} onClick={giveFact}>
-                  <Icon name="check" size={13} /> {t('support.giveFact')}
+              {canSuggest && to === 'visitor' && (
+                <Button size="sm" variant="ghost" disabled={action.busy} onClick={suggest}>
+                  <Icon name="sparkle" size={13} /> {t('support.suggest')}
                 </Button>
               )}
               {canGiveBack && (
@@ -612,6 +638,7 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
                   <Icon name="undo" size={13} /> {t('support.giveBack')}
                 </Button>
               )}
+              {briefing && <p className="m-0 basis-full px-2 text-caption text-muted" role="status">{t(giving ? 'support.givingFact' : 'support.giveFactHint')}</p>}
               {drafted.length > 0 && (
                 <span className="text-caption text-muted">
                   {t('support.draftSources')}{' '}
@@ -625,8 +652,8 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
               )}
             </div>
           )}
-          // A note is words: the picture waits for the answer it was added to.
-          attached={attached.length && !noting ? (
+          // A note is words, and so is a fact: the picture waits for the answer it was added to.
+          attached={attached.length && to === 'visitor' ? (
             <div className="flex flex-wrap gap-1.5">
               {attached.map((file) => (
                 <Chip held key={file.hash} className="h-7 leading-7">
@@ -638,8 +665,8 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
               ))}
             </div>
           ) : undefined}
-          onTyping={noting ? undefined : (typingNow) => void api.post(`/api/conversations/${conversation.id}/typing`, { typing: typingNow }).catch(() => undefined)}
-          placeholder={noting ? t('support.notePlaceholder') : t('support.answerPlaceholder', { name: visitorLabel(conversation) })}
+          onTyping={to !== 'visitor' ? undefined : (typingNow) => void api.post(`/api/conversations/${conversation.id}/typing`, { typing: typingNow }).catch(() => undefined)}
+          placeholder={noting ? t('support.notePlaceholder') : briefing ? t('support.factPlaceholder') : t('support.answerPlaceholder', { name: visitorLabel(conversation) })}
         />
       )}
     </div>
