@@ -706,7 +706,9 @@ Incidents are for members, like meetings: a guest's token is refused by every to
 - Needs *Support chat* switched on for the workspace.
 - A conversation is visible to whoever can see its widget's project — the inbox's rule.
 - `reply_to_conversation` is the same write as the inbox's: told to the visitor live, emailed after a
-  few minutes unread, reopens, takes over from the model.
+  few minutes unread, reopens, takes over from the model. `update_conversation` with
+  `assistant_answering: true` gives it back.
+- `list_conversations` with `awaiting: true` is who waits for somebody of the team, the longest first.
 - The widget renders the team's and the assistant's lines as markdown — tables and ` ```chart ` blocks, no links and no images (`docs/markdown.md#charts`). A visitor's own line is shown as typed.
 - Knowledge pages: only pages in the public knowledge base (`public_knowledge` on `create_page`,
   `update_page`, `list_pages`). `update_widget` refuses any other.

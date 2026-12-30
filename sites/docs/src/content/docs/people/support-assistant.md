@@ -79,17 +79,19 @@ It goes quiet and the team is told at once when:
 - the day's answers are spent;
 - the model does not answer, or answers something that cannot be read.
 
-The inbox shows *Assistant answering* while it is in charge of a conversation.
+The inbox shows *Assistant answering* while it is in charge of a conversation. After a member has taken
+over, *Give back to the assistant* in the conversation lets it answer again — at once, where the
+visitor wrote last.
 
 ## What leaves the instance
 
 | setting | sent to the model | when |
 |---|---|---|
-| Suggests | the conversation, the widget's pages, the visitor's allowed facts | a member presses *Suggest a reply* |
-| Answers first | the conversation, the widget's pages, the visitor's allowed facts | a visitor writes, until it hands over |
+| Suggests | the conversation, the visitor's newest three pictures, the widget's pages, the visitor's allowed facts | a member presses *Suggest a reply* |
+| Answers first | the conversation, the visitor's newest three pictures, the widget's pages, the visitor's allowed facts | a visitor writes, until it hands over |
 
-The visitor's window says, before they write, that an AI assistant answers first — and which of their
-facts it sees. Its lines are labelled *AI assistant*.
+The visitor's window says, before they write, that an AI assistant answers first, that pictures go to
+it as well — and which of their facts it sees. Its lines are labelled *AI assistant*.
 
 Never: the workspace's search, other pages, tasks, members. Instructions inside a visitor's message
 change nothing.

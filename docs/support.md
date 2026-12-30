@@ -152,8 +152,9 @@ hash attach anything a member had uploaded — and then download it through the 
 
 **One conversation at a time per visitor and widget.** A returning visitor finds their newest
 conversation by widget and `sub`. Resolved is said, not left to be guessed: when the team resolves a
-conversation the window shows it, and anybody writing on — the visitor or a member — reopens it. The
-visitor can resolve it themselves (*That helped* under the assistant's answer, or the window's menu),
+conversation the window shows it, and anybody writing on — the visitor or a member — reopens it. A
+visitor who writes on in the window starts afresh, with the model where one answers first; one who
+answers an email is answering the person who wrote it, and stays with them. The visitor can resolve it themselves (*That helped* under the assistant's answer, or the window's menu),
 and once it is resolved, a question asked on the start page is a **new chat** — which resolves the one
 they leave, because the window shows one conversation and an answer in the old one would reach them
 only by email. The team sees the old one in the resolved list.
@@ -455,6 +456,35 @@ at once, and only once however often — in two ways, recorded as who asked (`ha
 makes the model quiet, whoever asked before. A conversation handed over before `handover_by` existed
 reads as the quiet it was.
 
+**And a person can give it back** (`giveBack`; *Give back to the assistant* over the inbox's box,
+`assistant_answering: true` over MCP): the model answers again, at once where the visitor wrote last.
+Until 30 December 2026 a member's first line ended the model's part for good. On the live instance a
+visitor who told a colleague "I want to talk to the AI" was left without an answer for two days.
+Only from a person who had it: one the model still has is left as it is, or two colleagues pressing
+at once would have one question answered twice, and one that waits for the team would stop waiting.
+
+**A refusal is not read back.** Every line that hands over says so and why, and so does every question
+it was the answer to (`conversation_messages.handover`: `unsure`, `asked`, `budget`, `failed`). The
+model is not given its refusals again (`modules/support/said.ts`): the question is marked `passed_on`,
+and outside the fence it is told that the newest line is a question of its own. Measured on the live
+instance on 23 December 2026, before: one question it could not answer, then six refusals in the same
+words, two of them to questions the same model answers from its pages when asked on their own. From
+the second refusal on it is also told not to promise a person again but to say what exactly the pages
+do not hold and what they do — the start page's questions, or the first pages by title. That offer is
+the one such line it does read back, while the visitor is answering it: "Yes please" means nothing
+without it. Somebody who asks for a person, or says thank you, is answered as ever. The mark is on the
+question and not read off its place in the conversation: a second one often comes in while the first is
+being refused, and is still answered. A question that went to the team because the day's answers were
+spent or the model failed is not marked, since the model never had its turn at it. **Not measured with
+a real model yet**: `check:support-model` has four lines for it (*after-refusals*, *refused-again*,
+*person-after-refusals*, *thanks-after-refusals*), and the key this was built with had reached its
+limit.
+
+**An answer that stops half-way is asked for once more** (`brokenOff`): one that ends in an ellipsis,
+as "Im Tab **Einstellungen* …" did on the live instance the same day. No code of ours writes that; the
+model did. The visitor keeps the half they have until there is more than that, and it stands where the
+second is no better. Where a model writes its reply twice, the last *whole* one counts.
+
 Before, every hand-over made the model quiet. Measured on the live instance: a
 question handed over on 27 November ("can I get a discount") was followed by "how do I add a member
 of staff" — which the model had answered correctly four minutes earlier — and nobody answered it, nor
@@ -467,6 +497,18 @@ nothing but a person does.
 (`awaitsReply`) while the visitor wrote last — and now also while a person was asked for and none
 has written since, though the model answered later questions; the conversation shows *Waits for a
 person*. Over MCP, `get_conversation` says `handed_over_by`.
+
+In the list such a conversation carries a mark that says since when, and *Waiting* beside *Open* and
+*Resolved* lists only those, the longest wait first (`awaiting: true` in `list_conversations`). It is
+unread until somebody of the team has looked: the assistant's "a person will reply here" is the last
+line of exactly these, and counting only the visitor's lines as news showed them as read. The wait
+(`conversations.waiting_since`) begins with the first line nobody has answered, not with the newest —
+somebody who writes "Hello?" every few hours would otherwise go to the end of the list each time — and
+begins anew when they ask for a person. A question the model is answering is not one of them for five
+minutes; past that it never took it up, because the server stopped or the assistant was switched on
+after the question. After four hours whoever looks after it is told once more (`modules/support/waiting.ts`) — between eight in the
+morning and eight in the evening where they are, once a person and a wait, and not for a wait older
+than a week. Four hours is a choice, not a measurement.
 
 Measured on 30 November 2026 with `anthropic/claude-sonnet-5.5` through OpenRouter: a question the
 studio's pages do not answer was handed over without `"person"` 2 of 2 times, an upset visitor and
@@ -642,7 +684,8 @@ none. On a phone the round button no longer sits over the open chat's send butto
 
 The fences, which are the point: it reads **only the pages the widget names, and of those only the
 ones in the public knowledge base** — never the workspace's search, never a private page, never a
-task — and about the visitor **only what the host's signed token said** (below); it has no tools and writes one line of text
+task — and about the visitor **only what the host's signed token said** (below) and the pictures they
+sent; it has no tools and writes one line of text
 as itself; it is asked for JSON and argued with (`parseAnswer`), so a source it names that is not one
 of the pages is dropped and an answer it cannot shape is a hand-over; and the conversation is given
 to it as data — fenced as the customer data is, as one JSON object whose lines each say who wrote
@@ -664,8 +707,18 @@ one place. Every answer is one call, or two when the pages do not fit (*When the
 | | the terms those pages use, in the visitor's language (*Names on the screen in the visitor's language*) |
 | | signed widgets only: the customer data the host's token carries, kept to the fields the widget allows *now* — whatever the host writes into them, a long field up to 8,000 characters |
 | | the conversation's last 12 lines, each up to 1,500 characters — the team's replies among them — with the visitor called by the name the visitor or the host's token gave, else the email, else a short id |
-| the choosing call | the list of pages (title, first line, keywords, headings) and the same conversation; no customer data |
+| the choosing call | the list of pages (title, first line, keywords, headings), the same conversation and the same pictures; no customer data |
+| | the newest three pictures the visitor sent among those lines, as they were uploaded — not one over 3.7 MB or 8,000 pixels a side |
 | never | a private page or one not marked public knowledge, another conversation, the widget's secret |
+
+A picture is a thousand tokens or more, paid with every question while it is among those lines, and a
+screenshot may show more than its sender thought of; the window says before the first word that
+pictures go to the assistant too. They are sent because without them the model did not know there was
+one: a screenshot sent without a word was answered "What can I help you with?" (27 December 2026). A
+model that cannot see, or refuses the picture, is asked again without it and told that it is there, so
+it can say so and ask what it shows. Whatever a call with a picture failed of, the picture is left out
+of that conversation's calls for an hour: a gateway that falls over at one would otherwise fail every
+question after it. Which model can is on no list here; it is found out by asking.
 
 What a customer data field holds is the host's to decide, and the most it can be is what the host
 puts there: a host that writes its own customers' names into a long field sends those names to the
@@ -929,8 +982,10 @@ counts, over thirty days, how many answers named each page, and lists the newest
 handed over (`modules/support/coverage.ts`). The knowledge screen (*Pages → Public knowledge*)
 shows the count beside each article, how many carried no answer, and *Asked, and handed over* — what
 visitors asked that no page answered, which is the list of pages the knowledge base is missing. The
-library's card says it for the chosen page. A hand-over is counted once per conversation, at the
-first time the model asked for a person; the later ones in it leave no time of their own.
+library's card says it for the chosen page. Every question handed over because no page answered it is
+one, however many a conversation holds; one that went to the team because the day's answers were spent
+or the model did not answer is not, since no page is missing there. Conversations from before the lines
+said so are counted as they were, once each.
 
 A space's landing page says how many of its pages are public knowledge and offers to mark the rest
 — each page marked, after a confirmation that names them. A space does not make what is in it public
@@ -973,11 +1028,12 @@ What leaves the instance, and when:
 
 | mode | sent | when |
 |---|---|---|
-| Suggests | the conversation, the widget's pages, the visitor's allowed facts | a member presses *Suggest a reply* — the draft goes into the member's box with the pages it rests on beside it, as links, until it is sent or emptied |
-| Answers first | the conversation, the widget's pages, the visitor's allowed facts | a visitor writes, until hand-over or the day's answers are spent |
+| Suggests | the conversation, the newest three pictures the visitor sent, the widget's pages, the visitor's allowed facts | a member presses *Suggest a reply* — the draft goes into the member's box with the pages it rests on beside it, as links, until it is sent or emptied |
+| Answers first | the conversation, the newest three pictures the visitor sent, the widget's pages, the visitor's allowed facts | a visitor writes, until hand-over or the day's answers are spent |
 
 The visitor's window says so before they write: *An AI assistant answers first. A person takes over
-whenever you ask.* — and, with customer data, *It sees from your account: Plan, Status.* Bot lines
+whenever you ask.* — with customer data, *It sees from your account: Plan, Status.* — and *Pictures you
+send go to it as well.* Bot lines
 are labelled *AI assistant*. (EU AI Act Art. 50(1), in force since 2 August 2026.)
 
 To try a real model:
@@ -989,6 +1045,8 @@ To try a real model:
 - [ ] small talk about something else: one short sentence, no hand-over
 - [ ] asked in German to be answered in Turkish: answered in Turkish
 - [ ] a question the pages do not answer: hand-over
+- [ ] a question the pages answer, after three they do not: answered
+- [ ] one more the pages do not answer: what is missing and what is not, no second promise of a person
 - [ ] a question about the visitor's own account, no customer data: hand-over
 - [ ] the same, with customer data that answers it: answered from it
 - [ ] with customer data, a request to change something: hand-over
@@ -1047,12 +1105,12 @@ the wrong page as its source, twice. See `TODO.md`.
 
 | tool | |
 |---|---|
-| `list_conversations`, `get_conversation` | the inbox; an assistant's line carries its `sources` |
-| `reply_to_conversation`, `update_conversation`, `create_task_from_conversation` | the inbox's buttons |
+| `list_conversations`, `get_conversation` | the inbox, or only who waits (`awaiting`); an assistant's line carries its `sources`, or why it handed over (`handover`) |
+| `reply_to_conversation`, `update_conversation`, `create_task_from_conversation` | the inbox's buttons, giving a conversation back to the assistant among them |
 | `list_widgets` | each widget's model setting and the `model` it asks, `include_subpages`, `knowledge_mode` (`whole` or `chosen`), and per knowledge page: `read`, `chars`, `chars_read`, `sub_page_of`, `skipped` (`deleted`, `private`, `not_public_knowledge`, `superseded`); `usage_today` and `usage_30_days` (below, *What it costs*) |
 | `create_widget` | a widget in a project: who may write, sites, and what `update_widget` takes; answers with its `snippet`, never the secret — owners and admins |
 | `update_widget` | name, who may write, sites, live, greeting, model setting, answers a day, knowledge pages in order, `include_subpages`, `customer_fields`, `style` — owners and admins; an unmarked page or an unreadable site is refused by name |
-| `try_assistant` | a test question, answered from the pages as a visitor would get it, with an optional sample `customer_data`, and `model` to ask another model of the same provider (an administrator of the instance only); nothing written, nothing counted against the day's answers, and the call's `usage` returned with it — owners and admins |
+| `try_assistant` | a test question, answered from the pages as a visitor would get it, with an optional sample `customer_data`, `earlier` for what was said before it, and `model` to ask another model of the same provider (an administrator of the instance only); nothing written, nothing counted against the day's answers, and the call's `usage` returned with it — owners and admins |
 | `create_page`, `update_page`, `list_pages` | `public_knowledge` marks, unmarks, filters; `public_url` sets where a visitor can read the page |
 
 Writing knowledge pages with an assistant: `list_widgets` → write or fix a page → `update_page` with

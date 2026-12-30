@@ -1943,7 +1943,7 @@ follows is what was deliberately *not* built, and why, so that none of it is re-
       that one column and can never invent one — and both the terminal and a comment above the table
       say so rather than leaving it to be inferred. Doing it properly means rebuilding the table
       instead of altering it, in a generator that so far only ever adds. It is one column out of the
-      **168** the list carries; the other undroppable-looking eight turned out to be something else
+      **170** the list carries; the other undroppable-looking eight turned out to be something else
       entirely, list entries for columns `CREATE TABLE` never creates at all, which is the shape
       everything here is trying to reach. The shape comparison inherits the same blind spot: the
       recorded table carries the `UNIQUE`, so the check believes an upgraded instance has it, while
@@ -2242,6 +2242,58 @@ See [`docs/support.md`](docs/support.md) for what is built and why it is shaped 
 - [x] **A visitor's earlier chats**, listed in the window with a dot where the team answered after
       they left — live, while the window is open — so an answer in a chat they moved on from is not
       left to email alone. A member's answer reopens a resolved conversation.
+
+### Decided on 30 December 2026, after a look at other chats
+
+Thirty-five points from seventeen other chat windows, the vendors' documentation, and our own
+conversations: thirty yes, five later, none refused. Two widgets of different kinds are coming: the
+**dashboard's**, which helps a merchant set up and run a shop and suggests campaigns, and the **front
+page's**, which sells and leads through signing up on one's own.
+
+Done, because they were faults of ours and needed no comparison:
+
+- [x] **A refusal is not read back to the model**, and a person is promised once.
+- [x] **The assistant sees the visitor's pictures.**
+- [x] **A conversation can be given back to the assistant**, and starts afresh when it is reopened in
+      the window.
+- [x] **The inbox shows who waits**: a mark, a filter, a header that no longer runs over itself, and a
+      reminder after four hours.
+- [x] **An answer that stops half-way is asked for again.**
+- [ ] **None of the five has met a real model.** `check:support-model` has lines for the first; the
+      pictures and the broken-off answer are held by a fake provider only. **P1**
+
+Next, in the order they were argued for:
+
+- [ ] **After an answer**: two or three follow-up questions the pages can answer; the short answer
+      first; *Not quite* beside *That helped*; what it is doing instead of three dots; saying what is
+      missing and claiming no feelings; the sources in one line.
+- [ ] **In the dashboard**: drafting texts from the account's facts, marked as drafts; knowing which
+      screen the visitor is on, shown and removable; opening the chat with a question already in it;
+      a hand-over with a summary and its reason — the reason is stored since the first round.
+- [ ] **Doing, not only explaining.** A form opened with the values filled in, saved by the form's own
+      button; then a few actions the host page offers and its browser carries out, each confirmed by
+      the visitor. In the browser first, on the visitor's own login; the product's MCP server comes
+      later and does not replace the confirmation.
+- [ ] **Rating an answer, with a reason, and four plain figures** — solved, handed over, given up, no
+      signal. This takes back *satisfaction ratings* and *reports* from *Not doing* in
+      [`docs/support.md`](docs/support.md), which changes with it.
+- [ ] **A question back with answers to tap**; asking after a silence, then closing; pictures from the
+      knowledge pages in an answer; a field instead of a button on the front page; a mark of our own,
+      Kolibri and chat in one, instead of the first letter; bringing something up unasked, campaigns
+      and discounts included; internal notes; real questions as a standing test; an article drafted
+      from what no page answered.
+- [ ] **The team approves one fact instead of taking over.** After the summary at the hand-over, and
+      only once somebody answers quickly: it holds a visitor's answer until they do.
+
+Later, each with what it waits for:
+
+- [ ] **Somebody who wants advice** gets a link to book a time, with the front page's widget: a widget
+      that sells is not done without it.
+- [ ] **Deleting conversations after a set time, and by the visitor.** Before the first real customers.
+- [ ] **Reading and searching help articles in the window.** Needs a knowledge base written for
+      visitors; this one is written for the assistant.
+- [ ] **Opening hours that do something**, and **a side panel in the dashboard**. Nobody has missed
+      either yet.
 
 ## The UI port, and what is left of it
 

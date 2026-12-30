@@ -2825,7 +2825,7 @@
               "model",
               null
             ],
-            "description": "Who asked for a person: `model` — it was unsure, and keeps answering what its pages cover until a person writes; `visitor` — they asked, or were upset; `member` — a person answered. The model is quiet after the last two. Read defensively: null on a conversation handed over before the column, which stays as quiet as it was.",
+            "description": "Who asked for a person: `model` — it was unsure, and keeps answering what its pages cover until a person writes; `visitor` — they asked, or were upset, and it keeps answering all the same; `member` — a person answered, and the model is quiet until somebody of the team gives the conversation back to it, or the visitor writes on after it was resolved. Read defensively: null on a conversation handed over before the column, which stays as quiet as it was.",
             "readOnly": true
           },
           "id": {
@@ -2910,6 +2910,14 @@
             ],
             "readOnly": true
           },
+          "waiting_since": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Since when somebody of the team is waited for; null while nobody is. Read through `waitingSince`: a conversation from before the column has none.",
+            "readOnly": true
+          },
           "widget_id": {
             "type": "string",
             "readOnly": true
@@ -2988,6 +2996,21 @@
                 }
               }
             }
+          },
+          "handover": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "budget",
+              "unsure",
+              "asked",
+              "failed",
+              null
+            ],
+            "description": "Why this went to the team: on the assistant's line that handed over, and on the visitor's lines it was the answer to. Null on everything else. Read defensively: a line synced before the column has none, whatever it said.",
+            "readOnly": true
           },
           "id": {
             "type": "string",
@@ -12254,6 +12277,41 @@
           },
           "404": {
             "description": "No such row — or one this caller may not see, which answers the same on purpose.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/conversations/{id}/give-back": {
+      "post": {
+        "operationId": "postConversationsGiveBack",
+        "summary": "POST /api/conversations/:id/give-back",
+        "description": "Defined in `packages/server/src/modules/support/routes/support.ts`. Its request and response shapes are not derivable from the registry, so they are not described here — read the handler.",
+        "tags": [
+          "hand-written"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "See the handler."
+          },
+          "401": {
+            "description": "No credentials, or credentials this server does not accept.",
             "content": {
               "application/json": {
                 "schema": {

@@ -19,10 +19,11 @@ Off by default. Switching it off closes every widget at once and keeps every con
 
 | | where |
 |---|---|
-| Open / Resolved | the screen's header |
-| One widget only | the header's widget menu, with more than one widget |
+| Open / Waiting / Resolved | the screen's header |
+| One widget only | the widget menu in the header, on a phone above the list — with more than one widget |
 | Find a conversation | the box above the list — by name, email or widget |
 | Unread | bold, with a dot |
+| Waiting for one of you | a mark in the row that says since when; *Waiting* lists only those, the longest first |
 | *Signed in* / *Unverified* | beside the name — whether the website vouched for who they are |
 | Assigned to | the menu in the conversation's header |
 | Make a task / Open task | the conversation's header |
@@ -46,6 +47,9 @@ Who is told about a new message:
 
 Never anybody who cannot see the project. Once per burst — a visitor's three lines in a row are one
 notification.
+
+Still waiting after four hours, the same people are told once more — between eight in the morning and
+eight in the evening where they are, and not for a wait older than a week.
 
 ### When the visitor has left
 
