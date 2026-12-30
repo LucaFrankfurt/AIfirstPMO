@@ -417,6 +417,8 @@ export function postVisitorMessage(
   const widget = get<Row>(`SELECT * FROM widgets WHERE id = ?`, conversation.widget_id)!;
   if (!byMail && get(`SELECT 1 FROM conversations WHERE id = ? AND status = 'resolved' AND handover_at IS NOT NULL`, conversation.id)) {
     writeEntity('conversation', String(conversation.id), { handover_at: null, handover_by: null }, asWidget(widget));
+    // And what waited then is over, answered or not: it would be waited for again with the next question.
+    run(`UPDATE conversation_messages SET answered_at = ? WHERE conversation_id = ? AND author = 'visitor' AND handover IS NOT NULL AND answered_at IS NULL`, Date.now(), conversation.id);
   }
   const { row } = writeEntity('conversationMessage', uid(), {
     workspace_id: conversation.workspace_id,

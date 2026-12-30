@@ -2822,6 +2822,8 @@ CREATE TABLE IF NOT EXISTS conversation_messages (
   action          TEXT,
   -- The member whose word an answer of the model's rests on, where one gave it a fact.
   confirmed_by    TEXT,
+  -- When a visitor's question that had gone to the team was answered from a fact. The server's own, like `pending_mail`: no device reads it.
+  answered_at     INTEGER,
   created_at      INTEGER NOT NULL,
   updated_at      INTEGER NOT NULL,
   deleted_at      INTEGER,

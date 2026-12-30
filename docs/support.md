@@ -699,8 +699,12 @@ Pressed first, it makes the box one for the fact: it says so, is dashed, and Ent
 assistant; pressed with something in the box, it gives that. It was a grey button beside a box whose Enter
 goes to the visitor, and the first person to use it sent the visitor the bare fact. The box stays on
 facts until the button is pressed with nothing in it, as it does on notes: who a line goes to is changed by the
-member and by nothing else. The assistant answers the open question from the fact, *Confirmed by Ada* stands under the answer, nobody waits any
-more, and the assistant goes on. The fact is data to it, up to 2,000 characters, and not an instruction. Where
+member and by nothing else. The assistant answers the open question from the fact, in a sentence or two,
+*Confirmed by Ada* stands under the answer, and the assistant goes on. One fact is one question: where more had
+gone to the team, the chat goes on waiting for the others. The lines that wait are numbered for the assistant, it
+says which have their full answer now, and that is noted on each (`conversation_messages.answered_at`). One it
+does not name waits: a member may have to resolve a chat with nothing left in it, and no question is forgotten.
+Counting the questions was tried and lost one asked in the same breath as another. The fact is data to it, up to 2,000 characters, and not an instruction. Where
 it cannot make an answer of it the member is told and nothing is written; a colleague who answered
 meanwhile wins. One visitor is helped by that and no page is changed: for the next one there is *Draft an
 article* (*Which pages the answers rest on*, below).
@@ -1396,9 +1400,10 @@ with.
   shop"; "that does not work" was asked back with three answers to tap; two refusals before it did not keep a
   question from being answered; the same question again was noticed. What was not right — an English
   placeholder in a German text, one long paragraph for a message with several questions, "the knowledge base" —
-  was changed in the prompt after that, and the changed prompt has not been asked. Pictures, the answer from a
-  fact and the drafted article have met none. `check:support-model`
-  has no line for any of it, and its lines have not been asked since the prompt grew. `TODO.md`, **P1**.
+  was changed in the prompt after that, and seven questions asked again came back without them. A fact given by
+  a member for one of two open questions was answered with the other refused once more and the prices repeated;
+  that prompt has been changed too, and not asked since. Pictures and the drafted article have met none.
+  `check:support-model` has no line for any of it, and its lines have not been asked since the prompt grew. `TODO.md`, **P1**.
 - **An action changes and opens; it does not read.** The assistant cannot ask the site's app for an order or a
   figure. What it knows is the token's `ctx`.
 - **The visitor's window costs 166 KB gzipped on the first click**, measured on 22 December 2026

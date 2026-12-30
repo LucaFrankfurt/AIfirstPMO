@@ -304,7 +304,7 @@ describe('a question after one that was refused', () => {
     replies = [REFUSED];
     await says(chat, 'Can I pay in Bitcoin?');
     await ok(`/api/conversations/${chat.id}/suggest`, {});
-    assert.deepEqual(given(), [{ from: 'visitor', text: 'Can I pay in Bitcoin?', open: true }]);
+    assert.deepEqual(given(), [{ from: 'visitor', text: 'Can I pay in Bitcoin?', open: 1 }]);
     assert.doesNotMatch(asked.at(-1)!.user, /passed_on/);
   });
 });

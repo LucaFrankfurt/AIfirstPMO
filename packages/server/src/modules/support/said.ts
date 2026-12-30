@@ -69,8 +69,8 @@ interface Said {
   pictures?: string[];
   /** This went to the team: no page answered it, or it asked for a person. */
   passed_on?: true;
-  /** The same, said to a model that writes for the team or from a fact of theirs: this is what waits for an answer. */
-  open?: true;
+  /** The same, said to a model that writes for the team or from a fact of theirs: this is what waits for an answer, by number. */
+  open?: number;
   /** The screen of the host's site it was written on, as that page calls it. */
   page?: string;
   /** What this line offered to do in the host's app, and whether the visitor has had it done. */
@@ -90,8 +90,8 @@ export interface Transcript {
   picturesFor(model: string): Picture[];
   /** The conversation alone, fenced: what was said and nothing of what to do about it. */
   words: string;
-  /** Whether a line of the visitor's waits for the team, in one read for the team. */
-  open: boolean;
+  /** The visitor's lines that wait for the team, in one read for the team: the ids, in the order of their numbers. */
+  open: string[];
   /** The newest line in it, as the database numbers them: what comes after was not read. */
   upTo: number;
   /**
@@ -238,13 +238,14 @@ export function oneQuestion(question: string, earlier: Earlier[] = []): Transcri
  * model yet. They go last. One that came in while the last answer was being
  * written stands before that answer, and read in that order it looks answered.
  */
-export async function transcriptOf(conversation: Row, { unread, ...how }: { asked?: boolean; forTeam?: boolean; unread?: number } = {}): Promise<Transcript> {
+export async function transcriptOf(conversation: Row, { unread, ...how }: { asked?: boolean; forTeam?: boolean; every?: boolean; unread?: number } = {}): Promise<Transcript> {
   const rows = all<Row>(
-    `SELECT author, body, files, sources, handover, page, action, confirmed_by, written FROM (
-       SELECT author, body, files, sources, handover, page, action, confirmed_by, created_at, rowid AS written FROM conversation_messages
+    `SELECT id, author, body, files, sources, handover, page, action, confirmed_by, answered_at, written FROM (
+       SELECT id, author, body, files, sources, handover, page, action, confirmed_by, answered_at, created_at, rowid AS written FROM conversation_messages
         WHERE conversation_id = ? AND deleted_at IS NULL ORDER BY created_at DESC, rowid DESC LIMIT ?
      ) ORDER BY created_at ASC, written ASC`,
-    conversation.id, how.forTeam ? HISTORY * 3 : HISTORY,
+    // For a fact as good as all of it: a line that waits and is not shown is one no fact can end.
+    conversation.id, how.every ? 200 : how.forTeam ? HISTORY * 3 : HISTORY,
   );
   const open = (row: Row) => unread !== undefined && row.author === 'visitor' && Number(row.written) > unread;
   return transcript(visitorLabel(conversation as Conversation), [...rows.filter((row) => !open(row)), ...rows.filter(open)], {
@@ -260,7 +261,7 @@ const FROM = { visitor: 'visitor', agent: 'team', bot: 'assistant' } as Record<s
 /** Longer than the sentence that says a person will reply: such a line said something besides. */
 const ONLY_A_PROMISE = 200;
 
-/** Where the team last wrote, or gave the assistant what to write, one further: what is after it is what no person has answered. */
+/** Where the team last wrote, or gave the assistant what to write, one further. */
 const afterTeam = (rows: Row[]): number => rows.map((row) => row.author === 'agent' || !!row.confirmed_by).lastIndexOf(true) + 1;
 
 /**
@@ -292,14 +293,22 @@ function offered(row: Row): Pick<Said, 'action_offered' | 'action_done' | 'form_
   return action ? { action_offered: action.label, ...(action.outcome !== 'done' ? {} : action.saves ? { action_done: true as const } : { form_opened: true as const }) } : {};
 }
 
-function transcript(visitor: string, rows: Row[], { asked = false, forTeam = false, waits = true, pictures = new Map() }: {
-  asked?: boolean; forTeam?: boolean; waits?: boolean; pictures?: Map<Row, (Picture | null)[]>;
+function transcript(visitor: string, rows: Row[], { asked = false, forTeam = false, every = false, waits = true, pictures = new Map() }: {
+  asked?: boolean; forTeam?: boolean; every?: boolean; waits?: boolean; pictures?: Map<Row, (Picture | null)[]>;
 }): Transcript {
-  const answered = afterTeam(rows);
+  // A member's line answers what stands before it, a fact of theirs the lines it
+  // is noted on (`answerWithFact`).
+  const member = rows.map((row) => row.author === 'agent').lastIndexOf(true);
+  const answered = (row: Row, at: number) => at < member || !!row.answered_at;
+  // Over with the chat it was asked in is not answered: still nothing for the model to take up again.
+  const factAfter = (at: number) => rows.slice(at + 1).some((later) => later.confirmed_by);
   // It went to the team, or nobody has answered since: where the assistant only
-  // suggests, or a member has the chat, nothing is ever handed over.
-  const waitsAt = (row: Row, at: number) => at >= answered && (row.handover === 'unsure' || row.handover === 'asked'
-    || !rows.slice(at + 1).some((later) => later.author === 'bot' && !handsOver(later)));
+  // suggests, or a member has the chat, nothing is ever handed over. One the
+  // model never had its turn at may be answered since, which only `every` leaves
+  // to the reader.
+  const waitsAt = (row: Row, at: number) => !answered(row, at) && (row.handover === 'unsure' || row.handover === 'asked' || (every && !!row.handover)
+    || !rows.slice(at + 1).some((later) => later.author === 'bot' && !handsOver(later) && !later.confirmed_by));
+  const open: string[] = [];
   const lines = rows.flatMap((row, at): { said: Said; pictures?: (Picture | null)[] }[] => {
     if (handsOver(row) && !offers(rows, at)) return [];
     return [{
@@ -311,9 +320,9 @@ function transcript(visitor: string, rows: Row[], { asked = false, forTeam = fal
         // provider that was down: that is still a question, and it may answer it.
         ...(row.page ? { page: String(row.page) } : {}),
         ...offered(row),
-        ...(row.author === 'visitor' && !forTeam && at >= answered && (row.handover === 'unsure' || row.handover === 'asked')
+        ...(row.author === 'visitor' && !forTeam && at > member && !(row.answered_at && factAfter(at)) && (row.handover === 'unsure' || row.handover === 'asked')
           ? { passed_on: true as const } : {}),
-        ...(row.author === 'visitor' && forTeam && waitsAt(row, at) ? { open: true as const } : {}),
+        ...(row.author === 'visitor' && forTeam && waitsAt(row, at) ? { open: open.push(String(row.id)) } : {}),
       },
       pictures: pictures.get(row),
     }];
@@ -321,7 +330,7 @@ function transcript(visitor: string, rows: Row[], { asked = false, forTeam = fal
   const said = lines.map((line) => line.said);
   const past = {
     marked: said.some((line) => line.passed_on),
-    promised: !forTeam && waits && rows.slice(answered).some(handsOver),
+    promised: !forTeam && waits && rows.slice(afterTeam(rows)).some(handsOver),
     asked,
   };
   const all = lines.flatMap((line) => line.pictures ?? []).filter((one): one is Picture => !!one);
@@ -329,7 +338,7 @@ function transcript(visitor: string, rows: Row[], { asked = false, forTeam = fal
     language: languageOf(said),
     asked: new Set(said.filter((line) => line.from === 'visitor').map((line) => line.text.trim().toLowerCase())),
     words: fenced({ visitor, lines: said }),
-    open: said.some((line) => line.open),
+    open,
     picturesFor: (model) => all.filter((one) => tried(model, one)?.worked !== false),
     upTo: Math.max(0, ...rows.map((row) => Number(row.written ?? 0))),
     text(shown, topics) {
