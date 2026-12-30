@@ -8,6 +8,13 @@
  * and a place for a provider to say it can answer. `adapters/ai/providers.ts`
  * fills it in and `wiring.ts` installs it.
  */
+/** A picture for a model that can see, as its bytes in base64. */
+export interface AiImage {
+  /** `image/png`, `image/jpeg`, `image/webp` or `image/gif`. */
+  type: string;
+  data: string;
+}
+
 export interface AiRequest {
   /** The standing instructions. Identical on every call, so it caches well. */
   system: string;
@@ -29,6 +36,18 @@ export interface AiRequest {
    * below `cachePrefix`.
    */
   cacheBreaks?: number[];
+  /**
+   * Pictures that go with the question, after `user` and in this order. `user`
+   * is what names them: each is sent under "Picture 1", "Picture 2" and so on.
+   *
+   * After the text rather than before it, where models read them a little
+   * better, because a provider caches from the first character: a picture in
+   * front of a widget's pages would make them new on every call.
+   *
+   * A model that cannot see refuses the request, which arrives as a permanent
+   * `AiError`; the caller decides what to ask without them.
+   */
+  images?: AiImage[];
   /** A ceiling, not a target. A review that hits it was going wrong anyway. */
   maxTokens: number;
   /**

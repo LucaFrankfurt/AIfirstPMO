@@ -16,7 +16,7 @@
  * needs.
  */
 import { env } from '../../kernel/platform/env.ts';
-import { AiError, askProvider, cacheCuts, cachedParts, detailOf, isStream, permanentStatus, streamed, tokens, type AiRequest } from './ai.ts';
+import { AiError, askProvider, cacheCuts, cachedParts, detailOf, isStream, permanentStatus, pictureName, streamed, tokens, type AiRequest } from './ai.ts';
 
 const DEFAULT_URL = 'https://api.anthropic.com';
 export const DEFAULT_MODEL = 'claude-opus-5-5';
@@ -53,12 +53,24 @@ const HOLDS_SCHEMA = new Set([
  * says how much of it is the same every time — that part as a block of its own
  * marked for caching, so a support widget's knowledge pages are read at the
  * cached rate from the second visitor on. A prefix shorter than the provider's
- * minimum is simply not cached; nothing fails.
+ * minimum is simply not cached; nothing fails. Pictures follow the text, each
+ * under its name, so what is cached stays the start of the prompt.
  */
-function contentOf(request: AiRequest): string | { type: 'text'; text: string; cache_control?: { type: 'ephemeral' } }[] {
+function contentOf(request: AiRequest): string | Part[] {
   const cuts = cacheCuts(request);
-  return cuts.length ? cachedParts(request, cuts) : request.user;
+  if (!cuts.length && !request.images?.length) return request.user;
+  return [
+    ...cachedParts(request, cuts),
+    ...(request.images ?? []).flatMap(({ type, data }, at): Part[] => [
+      { type: 'text', text: pictureName(at) },
+      { type: 'image', source: { type: 'base64', media_type: type, data } },
+    ]),
+  ];
 }
+
+type Part =
+  | { type: 'text'; text: string; cache_control?: { type: 'ephemeral' } }
+  | { type: 'image'; source: { type: 'base64'; media_type: string; data: string } };
 
 interface Block { type: string; text?: string }
 interface Usage {

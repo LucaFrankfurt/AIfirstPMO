@@ -40,6 +40,9 @@ export function cachedParts(request: AiRequest, cuts: number[]): { type: 'text';
   }));
 }
 
+/** What a picture is called in the request, which is what the text before it calls it too. */
+export const pictureName = (at: number): string => `Picture ${at + 1}:`;
+
 /** A token count as a provider wrote it: a whole number, never negative, zero when missing. */
 export const tokens = (value: unknown): number => Math.max(0, Math.round(Number(value) || 0));
 

@@ -10,7 +10,7 @@
  * hundreds of models and picking one for somebody is picking their bill.
  */
 import { env } from '../../kernel/platform/env.ts';
-import { AiError, askProvider, cacheCuts, cachedParts, detailOf, isStream, permanentStatus, streamed, tokens, type AiRequest } from './ai.ts';
+import { AiError, askProvider, cacheCuts, cachedParts, detailOf, isStream, permanentStatus, pictureName, streamed, tokens, type AiRequest } from './ai.ts';
 
 const DEFAULT_URL = 'https://openrouter.ai/api';
 export const DEFAULT_MODEL = 'anthropic/claude-opus-4.5';
@@ -51,7 +51,9 @@ const MARKS_CACHE = ['anthropic/', 'google/'];
  */
 const HOLDS_SCHEMA = ['anthropic/', 'google/', 'openai/'];
 
-type Part = { type: 'text'; text: string; cache_control?: { type: 'ephemeral' } };
+type Part =
+  | { type: 'text'; text: string; cache_control?: { type: 'ephemeral' } }
+  | { type: 'image_url'; image_url: { url: string } };
 
 /** JSON, and the schema too where the caller has one and the model's backends can be held to it. */
 function formatOf(request: AiRequest, model: string): Record<string, unknown> {
@@ -63,11 +65,21 @@ function formatOf(request: AiRequest, model: string): Record<string, unknown> {
   };
 }
 
-/** The user's turn: one string, or the part that is the same every time marked for caching. */
+/**
+ * The user's turn: one string, or the part that is the same every time marked
+ * for caching, then the pictures — as `data:` addresses, which is how this
+ * shape carries one, so no picture has to be put where a provider can fetch it.
+ */
 function contentOf(request: AiRequest, model: string): string | Part[] {
-  const cuts = cacheCuts(request);
-  if (!cuts.length || !MARKS_CACHE.some((prefix) => model.startsWith(prefix))) return request.user;
-  return cachedParts(request, cuts);
+  const cuts = MARKS_CACHE.some((prefix) => model.startsWith(prefix)) ? cacheCuts(request) : [];
+  if (!cuts.length && !request.images?.length) return request.user;
+  return [
+    ...cachedParts(request, cuts),
+    ...(request.images ?? []).flatMap(({ type, data }, at): Part[] => [
+      { type: 'text', text: pictureName(at) },
+      { type: 'image_url', image_url: { url: `data:${type};base64,${data}` } },
+    ]),
+  ];
 }
 
 /**
@@ -87,7 +99,7 @@ interface Usage {
 
 interface Reply {
   choices?: { message?: { content?: string }; finish_reason?: string }[];
-  error?: { message?: string };
+  error?: { message?: string; code?: number | string };
   usage?: Usage;
 }
 
@@ -105,7 +117,7 @@ async function assembled(response: Response, request: AiRequest): Promise<Reply>
     const { choices, error, usage } = chunk as {
       choices?: { delta?: { content?: string | null }; finish_reason?: string | null }[]; error?: Reply['error']; usage?: Usage | null;
     };
-    if (error) reply.error = { message: error.message || 'the model failed while it was answering' };
+    if (error) reply.error = { ...error, message: error.message || 'the model failed while it was answering' };
     if (usage) reply.usage = usage;
     finish = choices?.[0]?.finish_reason ?? finish;
     const more = choices?.[0]?.delta?.content;
@@ -168,8 +180,10 @@ export async function reviewWithOpenRouter(request: AiRequest): Promise<string> 
     });
   }
   // A 200 carrying an error object. OpenRouter answers this way when the model
-  // behind it failed rather than the gateway, and the status says nothing.
-  if (reply?.error?.message) throw new AiError(`OpenRouter: ${reply.error.message}`, false);
+  // behind it failed rather than the gateway, and the status says nothing — the
+  // code inside does, where there is one: a picture the model cannot open is a
+  // 400 in here, and no better the second time.
+  if (reply?.error?.message) throw new AiError(`OpenRouter: ${reply.error.message}`, permanentStatus(Number(reply.error.code) || 0));
   // `length` is OpenAI's word for the token ceiling, and every gateway that
   // copied the shape copied it too. The answer is truncated JSON, so say so
   // here rather than letting `parseReview` blame the model for it.
