@@ -41,7 +41,7 @@ the three languages, and holds the mistakes out that come of putting clauses tog
 | **Time** | *n* days before or after the due date · *n* days in one column · *n* days touched by nobody |
 | **Pages** | a page was edited, ten minutes after the last change to it |
 | **By hand** | somebody presses the button |
-| **Other areas** | a report comes in · a support chat opens, is given to somebody or resolved · an incident opens or is over · a KPI falls behind its target · a budget goes over its limit · a mail arrives · a page changes its status · a vote on a decision is closed |
+| **Other areas** | a report comes in · a support chat opens, is given to somebody or resolved by somebody (not by three days of silence) · an incident opens or is over · a KPI falls behind its target · a budget goes over its limit · a mail arrives · a page changes its status · a vote on a decision is closed |
 | **Other systems** | a pull request that names a task · a call on an incoming connection |
 
 *Enters a column* can name columns or a kind of column, "anything that counts as in progress". Named by

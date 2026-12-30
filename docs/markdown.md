@@ -32,7 +32,7 @@ client and the server so a page looks the same whether the browser drew it or a 
 | **Module descriptions** | `modules.description` | Edited on the module's own screen, rendered above its tasks |
 | **Automation rule bodies** | template `description` | What a rule writes into the task it files, so it arrives rendered |
 | **Task review suggestions** | — | A model's proposed replacement is rendered before you accept it |
-| **Support chat** | `conversation_messages.body` | The team's and the assistant's lines, in the inbox and in the visitor's window — with no links and no images (see [Charts](#charts)). A visitor's own line is never rendered: it is shown as typed |
+| **Support chat** | `conversation_messages.body` | The team's and the assistant's lines, in the inbox and in the visitor's window — with no images, and links only where [`support.md`](support.md) says (see [Charts](#charts) and [Texts to copy](#texts-to-copy)). A visitor's own line is never rendered: it is shown as typed |
 
 Everything above is stored as **markdown text**, never as HTML. That is the point of the plain
 `<textarea>`: what is in the database is what you typed, so it exports, diffs, greps and outlives
@@ -258,6 +258,13 @@ address in brackets (`markdownAsText`, `docs/support.md`).
 
 A page turned into an HTML page keeps a chart's table and loses its drawing: the HTML allowlist has
 no `<figure>` of this kind.
+
+### Texts to copy
+
+A ` ```draft ` fence holds a text somebody is to use elsewhere, a campaign's or a description's, as the
+support chat's assistant writes one (`docs/support.md`). It is drawn as words in a box and not as code, with
+its line breaks and with nothing in it read as markdown. In the support chat a *Copy* button stands under it;
+elsewhere there is the box alone.
 
 ---
 

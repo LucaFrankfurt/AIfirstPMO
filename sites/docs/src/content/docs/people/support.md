@@ -28,6 +28,8 @@ Off by default. Switching it off closes every widget at once and keeps every con
 | Assigned to | the menu in the conversation's header |
 | Make a task / Open task | the conversation's header |
 | Resolve / Reopen | the conversation's header |
+| What the visitor made of an answer | under it — *It helped*, *Wrong, says the visitor*, *Asked again* … |
+| Where they wrote from | under their line — *Written on: Marketing*, where your site says it |
 
 Who sees a conversation: whoever can see the widget's project.
 
@@ -51,6 +53,18 @@ notification.
 Still waiting after four hours, the same people are told once more — between eight in the morning and
 eight in the evening where they are, and not for a wait older than a week.
 
+### When the assistant passes a question on
+
+Over the conversation stands why it is with you. Where the visitor has written 280 characters or more,
+the assistant adds in two lines what they want and what they were told so far.
+
+| you can | |
+|---|---|
+| Answer | the conversation is yours, and the assistant is quiet |
+| *Let the assistant answer with this* | write only the fact that was missing — "No. Always 14 days." The assistant answers with it, in the visitor's language, and goes on. *Confirmed by* and your first name stand under the answer |
+| *Suggest a reply* | a draft in your box, to send, change or empty |
+| *Note to the team* | only the team sees it; an `@name` in it tells that person |
+
 ### When the visitor has left
 
 Not read within a few minutes, your answer follows them by email — if they left an address. Reading
@@ -67,6 +81,7 @@ See [Chat widgets](/people/support-widgets/#replies-by-email).
 | Anybody writes on | it reopens — the visitor with a question, a member with an answer |
 | The visitor presses *That helped* or *Mark as resolved* | resolved, from their side |
 | The visitor starts a new chat | the one they leave is resolved; it stays in *Resolved* for the team |
+| Nobody writes for three days after the last answer | it is resolved by itself, without a message. Not while somebody waits for one of you |
 
 ## A conversation as a task
 
@@ -87,17 +102,23 @@ change and send. The visitor hears nothing until you do.
 - A start page: your greeting, a field to write in, the questions you listed, their own earlier chats —
   with a dot where the team answered after they left. Where the widget says so, who is here and how
   long an answer usually takes.
-- The conversation: pictures, *Seen*, typing, and who is answering — the site's letter for the
-  assistant, a round face for a person.
+- The conversation: pictures, *Seen*, typing, and who is answering — a hummingbird in a speech bubble
+  for the site and its assistant, a round face for a person.
 - While they wait for a person: *Where should the answer go?*
 - An answer that arrives on the site's next page, beside the button — for visitors who have written and
   are not done. Signed-in widgets show it once the window is opened.
 - With the assistant answering first: a line saying an AI assistant answers first and a person takes
   over on request — and, for a signed-in visitor, which of their facts it sees. Its lines read
-  *AI assistant*. Dots show that it is at work from the moment the question is sent, and the answer
-  appears as it is written.
-- **That helped** and **Talk to a person** under the assistant's answer.
+  *AI assistant*. Dots show that it is at work from the moment the question is sent, with what it is at,
+  and the answer appears as it is written.
+- Under the assistant's answer: the help pages it read, in one line that opens; pictures from them, where
+  one shows what is meant; up to three questions to go on with.
+- **That helped**, **Not quite** and **Talk to a person**. *Not quite* asks what was not right, and the
+  assistant tries again.
+- After four minutes without a word, once: *Is anything still open?*
 - **Mark as resolved** and **Full screen** in the window's menu.
+- On a site that says so, which screen they are on — with a cross to leave it out. See
+  [Help inside your own app](/people/support-widgets/#help-inside-your-own-app).
 
 | | how long they stay recognised |
 |---|---|
@@ -111,7 +132,7 @@ Over MCP, with a token of a member who can see the widget's project:
 | tool | |
 |---|---|
 | `list_conversations` | the inbox — open or resolved, by widget, unread only |
-| `get_conversation` | one conversation and its thread |
+| `get_conversation` | one conversation and its thread, with the team's notes and what the visitor made of each answer |
 | `reply_to_conversation` | answer as yourself — the same as answering in the inbox |
 | `update_conversation` | resolve, reopen, assign |
 | `create_task_from_conversation` | the *Make a task* button |
@@ -132,6 +153,7 @@ See [Connecting an assistant](/beyond/assistant/).
 The same visitor writing again starts a new conversation.
 
 :::note[Not here]
-Other channels (WhatsApp, social, email as an inbox), SLA clocks, satisfaction ratings, routing
-rules, canned replies, reports, a contacts register.
+Other channels (WhatsApp, social, email as an inbox), SLA clocks, routing rules, canned replies, a
+contacts register. Of ratings and reports there are the buttons under an answer and
+[four figures](/people/support-assistant/#how-it-is-doing), and no more.
 :::
