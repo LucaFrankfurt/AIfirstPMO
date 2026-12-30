@@ -141,6 +141,22 @@ describe('what the visitor makes of an answer', () => {
     await assert.rejects(visit('/rate', { message: line.id, rating: 'wrong' }, other.session), /404/, 'nor is one in somebody else\'s chat');
   });
 
+  it('names the question where only a tap or "that is not right" went to the team', async () => {
+    const refused = answer({ answer: 'A person will reply here.', sources: [], handover: true });
+    const chat = await opens();
+    replies = [answer(), refused];
+    await says(chat, 'How long is the notice period?');
+    await visit('/rate', { message: linesOf(chat).at(-1).id, rating: 'wrong' }, chat.session);
+    await says(chat, 'That is not right.');
+    const other = await opens();
+    replies = [answer({ answer: 'For one shop or for several?', suggestions: ['For one', 'For several'] }), refused];
+    await says(other, 'What about the discount?');
+    await says(other, 'For several');
+    const { unanswered } = await ok(`/api/workspaces/${workspaceId}/knowledge-coverage`);
+    const asks = (of: Chat) => unanswered.filter((one: any) => one.conversation_id === of.id).map((one: any) => one.question);
+    assert.deepEqual([asks(chat), asks(other)], [['How long is the notice period? That is not right.'], ['What about the discount? For several']]);
+  });
+
   it('is noticed where they had to ask again, and their own word stands', async () => {
     const chat = await opens();
     await says(chat, 'What does it cost?');
@@ -320,6 +336,10 @@ describe('a chat that is closed', () => {
     assert.equal(rowOf(chat).resolved_by, 'visitor');
     await says(chat, 'One more thing');
     assert.equal(rowOf(chat).resolved_by, null);
+    const left = await opens();
+    await says(left, 'What does it cost?');
+    await visit('/conversations', {}, left.session);
+    assert.equal(rowOf(left).resolved_by, 'silence', 'beginning another chat does not say that this one helped');
     await ok(`/api/conversations/${chat.id}`, { status: 'resolved', resolved_by: 'visitor' }, 'PATCH');
     assert.equal(rowOf(chat).resolved_by, 'member', 'which is not a client\'s to say');
   });

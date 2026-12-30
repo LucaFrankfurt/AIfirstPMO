@@ -122,6 +122,8 @@ export function knowledgeCoverage(workspaceId: string, days = 30, now = Date.now
    */
   let lines: Row[] = [];
   let refusals = 0;
+  let question: Row | undefined;
+  let answered: Row | undefined;
   const close = () => {
     if (lines.length) {
       const each = refusals > 1 ? lines.map((line) => [line]) : [lines];
@@ -131,7 +133,7 @@ export function knowledgeCoverage(workspaceId: string, days = 30, now = Date.now
     refusals = 0;
   };
   for (const line of all<Row>(
-    `SELECT m.conversation_id AS id, m.created_at AS at, m.body, m.author, m.handover
+    `SELECT m.conversation_id AS id, m.created_at AS at, m.body, m.author, m.handover, m.rating, m.suggestions
        FROM conversation_messages m JOIN conversations c ON c.id = m.conversation_id AND c.deleted_at IS NULL
       WHERE m.workspace_id = ? AND m.deleted_at IS NULL AND m.created_at >= ? AND m.conversation_id IN (
         SELECT conversation_id FROM conversation_messages WHERE workspace_id = ? AND author = 'visitor' AND handover = 'unsure' AND created_at >= ?
@@ -140,8 +142,20 @@ export function knowledgeCoverage(workspaceId: string, days = 30, now = Date.now
   )) {
     const unsure = line.handover === 'unsure';
     if (lines.length && (lines[0].id !== line.id || line.author === 'agent' || (line.author === 'visitor' && (!unsure || refusals)))) close();
-    if (line.author === 'visitor' && unsure) lines.push(line);
-    else if (line.author === 'bot' && unsure && lines.length) refusals += 1;
+    if (line.author === 'visitor') {
+      if (unsure) {
+        // "That is not right", or an answer tapped to a question asked back, is
+        // no question by itself: the one it goes on from says what it is about.
+        const goesOn = !!answered && !!question && answered.id === line.id && question.id === line.id
+          && (['wrong', 'incomplete', 'beside'].includes(String(answered.rating)) || parseIds(answered.suggestions).includes(String(line.body)));
+        if (goesOn && !lines.length) lines.push({ ...question, at: line.at });
+        lines.push(line);
+      }
+      question = line;
+    } else {
+      if (line.author === 'bot') answered = line;
+      if (line.author === 'bot' && unsure && lines.length) refusals += 1;
+    }
   }
   close();
   for (const row of all<Row>(

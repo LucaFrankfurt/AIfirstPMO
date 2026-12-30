@@ -132,7 +132,7 @@ describe('asking them', () => {
     assert.deepEqual((await check(lines[0])).body, { ok: true, why: null, answer: 'The Team plan is **49 €** a month.', sources: ['Prices'], handover: false });
     assert.match(asked.at(-1)!, /"text":"How much is the Team plan\?"/, 'the model is not told what is wanted');
     assert.deepEqual((await check(lines[1])).body, { ok: false, why: 'answered', answer: 'The Team plan is **49 €** a month.', sources: ['Prices'], handover: false });
-    reply = says({ answer: 'The pages do not say. A person will reply here.', handover: true });
+    reply = says({ answer: 'The pages do not say. A person will reply here.', sources: [], handover: true });
     assert.equal((await check(lines[1])).body.ok, true);
     assert.deepEqual((await check(lines[2])).body, { ok: false, why: 'handover', answer: 'The pages do not say. A person will reply here.', sources: [], handover: true });
     reply = () => 'no JSON';

@@ -298,10 +298,14 @@ export const unreadByVisitor = (conversation: Row): number =>
     conversation.id, Number(conversation.visitor_read_at ?? 0),
   )?.n ?? 0);
 
-/** The visitor says it is done. The team is not woken for it: nothing is waiting on them. */
-export function resolveByVisitor(widget: Row, conversation: Row): void {
+/**
+ * The visitor says it is done. The team is not woken for it: nothing is waiting
+ * on them. `left` where they only began another chat: that closes this one and
+ * says nothing of whether it was solved, as silence does not.
+ */
+export function resolveByVisitor(widget: Row, conversation: Row, { left = false } = {}): void {
   if (conversation.status === 'resolved') return;
-  writeEntity('conversation', String(conversation.id), { status: 'resolved', resolved_by: 'visitor' }, asWidget(widget));
+  writeEntity('conversation', String(conversation.id), { status: 'resolved', resolved_by: left ? 'silence' : 'visitor' }, asWidget(widget));
 }
 
 /** How much of a screen's name is kept: the name, not a sentence. */

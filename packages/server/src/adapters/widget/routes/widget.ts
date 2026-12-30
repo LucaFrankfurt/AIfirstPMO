@@ -421,7 +421,7 @@ export function registerWidgetRoutes(router: Router): void {
   router.post('/w/:widget/conversations', (ctx: Ctx) => {
     enforce(ctx, byAddress(ctx, LIMITS.widgetSession, 'widget-session'));
     const { widget, conversation, expiresAt } = visitorOf(ctx);
-    resolveByVisitor(widget, conversation);
+    resolveByVisitor(widget, conversation, { left: true });
     const fresh = newConversation(widget, conversation);
     return {
       session: sessionFor(widget, String(fresh.id), expiresAt),
