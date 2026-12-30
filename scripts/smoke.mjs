@@ -17,7 +17,7 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
-import { switchOnSupport } from './support-fixture.mjs';
+import { switchOnAssistant, switchOnSupport } from './support-fixture.mjs';
 import { switchOnProducts } from './catalogue-fixture.mjs';
 /**
  * The two figures TODO.md quotes about the guide.
@@ -83,6 +83,8 @@ const LABELS = {
     assigneeDrawer: 'Assignee', unassigned: 'Unassigned', clearFilters: 'Clear all filters',
     useTemplate: 'Use', fromTemplate: 'From template', withSubtask: /and its sub-task/, copyProject: 'Copy this project', copyName: / \(copy\)$/,
     supportResolve: 'Resolve', supportWaiting: 'Waiting', supportMakeTask: 'Make a task', visitorDone: 'Mark as resolved',
+    notQuite: 'Not quite', somethingMissing: 'Something is missing', saidMissing: 'Something is still missing.', ratedMissing: 'Something was missing, says the visitor',
+    youAreOn: 'You are on: ', openForm: 'Open the form', formOpen: 'The form is open.', writtenOn: 'Written on: ', openedInApp: 'Form opened: ', noteToTeam: 'Note to the team',
   },
   de: {
     invite: 'Jemanden einladen', takeOut: /^Herausnehmen/, peopleTitle: 'Personen',
@@ -122,6 +124,8 @@ const LABELS = {
     assigneeDrawer: 'Zuständigkeit', unassigned: 'Niemand zuständig', clearFilters: 'Alle Filter zurücksetzen',
     useTemplate: 'Nutzen', fromTemplate: 'Aus Vorlage', withSubtask: /mit der Teilaufgabe|mit Teilaufgabe/, copyProject: 'Dieses Projekt kopieren', copyName: / \(Kopie\)$/,
     supportResolve: 'Erledigen', supportWaiting: 'Wartet', supportMakeTask: 'Aufgabe erstellen', visitorDone: 'Als erledigt markieren',
+    notQuite: 'Nicht ganz', somethingMissing: 'Da fehlt etwas', saidMissing: 'Da fehlt noch etwas.', ratedMissing: 'Da fehlte etwas, sagt der Besucher',
+    youAreOn: 'Du bist auf: ', openForm: 'Im Formular öffnen', formOpen: 'Das Formular ist offen.', writtenOn: 'Geschrieben auf: ', openedInApp: 'Formular geöffnet: ', noteToTeam: 'Notiz ans Team',
   },
   fr: {
     invite: 'Inviter quelqu’un', takeOut: /^Retirer/, peopleTitle: 'Personnes',
@@ -161,6 +165,8 @@ const LABELS = {
     assigneeDrawer: 'Assigné', unassigned: 'Non assignée', clearFilters: 'Effacer tous les filtres',
     useTemplate: 'Utiliser', fromTemplate: 'Depuis un modèle', withSubtask: /et sa sous-tâche/, copyProject: 'Copier ce projet', copyName: / \(copie\)$/,
     supportResolve: 'Résoudre', supportWaiting: 'En attente', supportMakeTask: 'Créer une tâche', visitorDone: 'Marquer comme résolu',
+    notQuite: 'Pas tout à fait', somethingMissing: 'Il manque quelque chose', saidMissing: 'Il manque encore quelque chose.', ratedMissing: 'Incomplet, selon le visiteur',
+    youAreOn: 'Vous êtes sur : ', openForm: 'Ouvrir le formulaire', formOpen: 'Le formulaire est ouvert.', writtenOn: 'Écrit sur : ', openedInApp: 'Formulaire ouvert : ', noteToTeam: 'Note à l’équipe',
   },
 }[locale];
 
@@ -3265,6 +3271,151 @@ await step('support: a site that changes its widget without reloading opens the 
       await fetch(`/api/widgets/${second}`, { method: 'DELETE' });
     }, { first: widgetId, before: made.before, second: made.second });
     host.close();
+  }
+});
+
+/** A line of a chat, on either side of it, and the inbox open on the chat whose last line is `last`. */
+const saying = (window, words) => window.locator('.thread [data-line]', { hasText: words });
+const openInInbox = async (last) => {
+  await page.goto(`${base}/support`, { waitUntil: 'networkidle' });
+  await page.locator('button.chat-row', { hasText: last }).first().click();
+  await saying(page, last).waitFor({ timeout: 10000 });
+};
+
+/**
+ * What stands under an assistant's answer: a question to go on with, and "not
+ * quite". Both are pressed rather than typed, and both have to arrive like a
+ * line that was: said in the visitor's name, and answered. What was not right
+ * is read under that answer in the inbox, by whoever can mend the page.
+ */
+await step('support: a suggested question is tapped, and "not quite" says what was missing', async () => {
+  const { widgetId, close } = await switchOnAssistant(page, [
+    { answer: 'The shop plan costs 29 EUR.', suggestions: ['Is there a trial?', 'Can I pay by invoice?'] },
+    { answer: 'Yes, there is one.' },
+    { answer: 'It is 14 days long and ends by itself.' },
+  ]);
+  const stranger = await browser.newContext({ viewport: { width: 400, height: 640 }, locale });
+  try {
+    const visitor = await stranger.newPage();
+    await visitor.goto(`${base}/w/${widgetId}`, { waitUntil: 'networkidle' });
+    await visitor.locator('textarea').fill('What does it cost?');
+    await visitor.keyboard.press('Enter');
+    await saying(visitor, 'The shop plan costs 29 EUR.').locator('button', { hasText: 'Is there a trial?' }).click();
+    const second = saying(visitor, 'Yes, there is one.');
+    await second.waitFor({ timeout: 10000 });
+    await visitor.locator('.thread-line.mine', { hasText: 'Is there a trial?' }).waitFor({ timeout: 10000 });
+    if (await visitor.locator('button', { hasText: 'Can I pay by invoice?' }).count()) throw new Error('a question that was passed over is still offered');
+
+    await second.locator('button', { hasText: LABELS.notQuite }).click();
+    await second.locator('button', { hasText: LABELS.somethingMissing }).click();
+    await visitor.locator('.thread-line.mine', { hasText: LABELS.saidMissing }).waitFor({ timeout: 10000 });
+    await saying(visitor, 'It is 14 days long').waitFor({ timeout: 10000 });
+
+    await openInInbox('It is 14 days long');
+    const rated = await saying(page, LABELS.ratedMissing).allInnerTexts();
+    if (rated.length !== 1 || !rated[0].includes('Yes, there is one.')) throw new Error(`the inbox marks ${JSON.stringify(rated)} as the answer something was missing from`);
+    console.log('     tapped and answered, doubted and answered again, and the inbox says which answer lacked something');
+  } finally {
+    await stranger.close();
+    await close();
+  }
+});
+
+/**
+ * The chat inside the site's own app: opened from a button of the page's with
+ * the question in the field, aware of the screen it is on, and offering what
+ * the page can do — which happens when the visitor presses, and not before.
+ */
+await step('support: the page asks for the visitor, says where they are, and does what they press', async () => {
+  let widgetId = '';
+  const host = createServer((_, response) => {
+    response.setHeader('content-type', 'text/html');
+    response.end(`<!doctype html><title>An app</title><body style="background:#fff"><h1>Marketing</h1>
+      <button data-kolibri-ask="Write me a campaign for Friday">?</button>
+      <script>window.kolibriChat = { widget: '${widgetId}', page: 'Marketing', actions: { campaign: (values) => { window.form = values.text; } } };</script>
+      <script src="${base}/widget.js" async></script>`);
+  });
+  await new Promise((done) => host.listen(0, 'localhost', done));
+  const address = `http://localhost:${host.address().port}`;
+  const desk = await switchOnAssistant(page, [
+    { answer: 'The button opens the form with this text.', action: 'campaign', values: [{ field: 'text', value: 'Two for one on Friday' }] },
+  ], {
+    origins: [address], app_actions: [{ name: 'campaign', label: 'Create a campaign', saves: false, fields: [{ key: 'text', label: 'Message' }] }],
+  });
+  widgetId = desk.widgetId;
+  const site = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale });
+  try {
+    const app = await site.newPage();
+    await app.goto(`${address}/`);
+    await app.locator('.launcher').waitFor();
+    await app.locator('[data-kolibri-ask]').click();
+    const chat = await (await app.waitForSelector('iframe')).contentFrame();
+    await chat.waitForFunction(() => document.querySelector('textarea')?.value === 'Write me a campaign for Friday', null, { timeout: 10000 });
+    await chat.locator('main', { hasText: `${LABELS.youAreOn}Marketing` }).waitFor({ timeout: 10000 });
+    if (await chat.locator('.thread [data-line]').count()) throw new Error('a question put in the field was sent without the visitor');
+
+    await chat.locator('textarea').press('Enter');
+    const offer = saying(chat, 'The button opens the form').locator('button', { hasText: LABELS.openForm });
+    await offer.waitFor({ timeout: 10000 });
+    if (await app.evaluate(() => window.form)) throw new Error('the page did something nobody had pressed for');
+    await offer.click();
+    await chat.locator('[role=status]', { hasText: LABELS.formOpen }).waitFor({ timeout: 10000 });
+    const form = await app.evaluate(() => window.form);
+    if (form !== 'Two for one on Friday') throw new Error(`the page's form was given "${form}"`);
+
+    await openInInbox('The button opens the form');
+    await saying(page, `${LABELS.writtenOn}Marketing`).waitFor({ timeout: 10000 });
+    await saying(page, `${LABELS.openedInApp}Create a campaign`).waitFor({ timeout: 10000 });
+    console.log('     asked by a button of the page, written on Marketing, the form opened on the press and not before');
+  } finally {
+    await site.close();
+    await desk.close();
+    host.close();
+  }
+});
+
+/**
+ * A note is for the team, and so is the next one, typed straight after it: the
+ * field stays on notes until the button is pressed again. It once did not, and
+ * the second note went to the visitor. The answer that follows is what says the
+ * visitor's window has heard everything there was to hear — and a reload, that
+ * the note is not in what the chat is read from either.
+ *
+ * The tenth chat opened from this address within the minute, on a fresh
+ * instance, and ten is what the server lets one address have
+ * (`LIMITS.widgetSession`). A step after this one has to go on in a chat there
+ * is, or it meets a 429 that looks like a window which lost the visitor's line.
+ */
+await step('support: a note to the team is not in the visitor\'s window', async () => {
+  const { widgetId } = await switchOnSupport(page);
+  const [question, note, second, answer] = ['Is my order on its way?', 'Careful, they left us once', 'And no discount', 'It left this morning'].map((words) => `${words} ${Date.now()}`);
+  const stranger = await browser.newContext({ viewport: { width: 400, height: 640 }, locale });
+  try {
+    const visitor = await stranger.newPage();
+    await visitor.goto(`${base}/w/${widgetId}`, { waitUntil: 'networkidle' });
+    await visitor.locator('textarea').fill(question);
+    await visitor.keyboard.press('Enter');
+    await openInInbox(question);
+    const noting = page.locator('.chat-main button', { hasText: LABELS.noteToTeam });
+    await noting.click();
+    for (const words of [note, second, answer]) {
+      if (words === answer) await noting.click();
+      await page.locator('.chat-main textarea').fill(words);
+      await page.keyboard.press('Enter');
+      await saying(page, words).waitFor({ timeout: 10000 });
+    }
+    if (await page.locator('.thread-line.aside').count() !== 2) throw new Error('the notes are not told apart from the answer after them');
+    const shown = async () => {
+      await saying(visitor, answer).waitFor({ timeout: 10000 });
+      const seen = await visitor.content();
+      if (seen.includes(note) || seen.includes(second)) throw new Error('the visitor is shown the team\'s note');
+    };
+    await shown();
+    await visitor.reload({ waitUntil: 'networkidle' });
+    await shown();
+    console.log('     two notes in the inbox, the answer after them with the visitor, and nothing of the notes');
+  } finally {
+    await stranger.close();
   }
 });
 

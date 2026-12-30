@@ -446,6 +446,9 @@ export function VisitorChat() {
         // session this is the first reading of.
         setLines((now) => history.messages.reduce(hear, now.filter((line) => line.pending || line.failed)));
         for (const line of history.messages) known.add(line.id);
+        // Answered before the thread was read for the first time: the stream has
+        // nothing left to say of it, and the dots stood under it for four seconds.
+        if (history.messages.length && history.messages.at(-1)?.author !== 'visitor') settle();
         setAssistant(history.assistant ?? { answers: false, sees: [] });
         thereof(history.conversation);
         readUpTo.current = history.conversation.visitor_read_at ?? 0;
@@ -798,14 +801,14 @@ export function VisitorChat() {
     void call('/rate', session, { method: 'POST', body: JSON.stringify({ message: line.id, rating }) }).catch(() => undefined);
   };
   /** What was not right is said in the chat as well, in their name: that is what the assistant answers next. */
-  const doubt = (line: Line, rating: 'wrong' | 'incomplete' | 'beside') => {
-    // The second half of a double click on "not quite", which stood here a moment ago.
-    if (Date.now() - doubtedAt.current < 400) return;
+  const doubt = (line: Line, rating: 'wrong' | 'incomplete' | 'beside', clicks: number) => {
+    // The second half of a double click on "not quite", which stood here a moment
+    // ago. Told by the click and not by a clock, which swallowed quick single ones.
+    if (clicks > 1) return;
     setDoubted('');
     rate(line, rating);
     tap({ wrong: words.saidWrong, incomplete: words.saidIncomplete, beside: words.saidBeside }[rating]);
   };
-  const doubtedAt = useRef(0);
   /** What was pressed is gone with the press: the keyboard goes on in the field. Not on a phone, where that opens one. */
   const toField = () => { if (SEND_ON_ENTER) document.querySelector<HTMLTextAreaElement>('textarea')?.focus(); };
   const tap = (said: string) => { void send(said, []); toField(); };
@@ -946,7 +949,7 @@ export function VisitorChat() {
             {offers && doubted !== line.id && (
               <div className="mt-2.5 flex flex-wrap gap-2">
                 {!asksBack && <Offer onClick={() => { rate(line, 'helped'); resolve(); }}>{words.helped}</Offer>}
-                {!asksBack && <Offer onClick={() => { doubtedAt.current = Date.now(); keepingDown(() => setDoubted(line.id)); }}>{words.notQuite}</Offer>}
+                {!asksBack && <Offer onClick={() => keepingDown(() => setDoubted(line.id))}>{words.notQuite}</Offer>}
                 <Offer onClick={askPerson}>{words.person}</Offer>
               </div>
             )}
@@ -954,7 +957,7 @@ export function VisitorChat() {
               <div role="group" aria-label={words.whatWasIt} className="mt-2.5 flex flex-wrap items-center gap-2">
                 <span className="w-full text-label text-muted">{words.whatWasIt}</span>
                 {(['wrong', 'incomplete', 'beside'] as const).map((rating) => (
-                  <Offer key={rating} autoFocus={rating === 'wrong'} onClick={() => doubt(line, rating)}>{words[rating]}</Offer>
+                  <Offer key={rating} autoFocus={rating === 'wrong'} onClick={(event) => doubt(line, rating, event.detail)}>{words[rating]}</Offer>
                 ))}
                 <Offer onClick={() => { setDoubted(''); askPerson(); toField(); }}>{words.person}</Offer>
               </div>

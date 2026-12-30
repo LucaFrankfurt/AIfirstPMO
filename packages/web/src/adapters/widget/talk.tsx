@@ -2,7 +2,7 @@
  * The parts of a conversation that are not its lines: who you are talking to,
  * what an answer rests on, and what happens when nobody is there.
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { excerpt, type ProposedAction } from '@kolibri/shared';
 import { Icon, type IconName } from '../../kernel/design-system/ui/icon';
 import { Input } from '../../kernel/design-system/ui/input';
@@ -257,7 +257,7 @@ export function Peek({ line, words, onRead, onDismiss }: {
 }
 
 /** A quiet button under an answer. */
-export function Offer({ children, onClick, autoFocus }: { children: ReactNode; onClick: () => void; autoFocus?: boolean }) {
+export function Offer({ children, onClick, autoFocus }: { children: ReactNode; onClick: (event: MouseEvent) => void; autoFocus?: boolean }) {
   return (
     <button type="button" autoFocus={autoFocus} className="inline-flex min-h-9 items-center rounded-sm border border-line-strong bg-bg px-3 text-body font-medium hover:bg-hover [@media(pointer:coarse)]:min-h-11" onClick={onClick}>
       {children}

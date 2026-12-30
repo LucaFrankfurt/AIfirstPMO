@@ -9,6 +9,7 @@
  * Idempotent, like that one: the walkthrough may already have left the switch
  * on and a widget behind.
  */
+import { createServer } from 'node:http';
 
 /**
  * Switch support on, leave an anonymous widget, and a conversation in it with
@@ -60,4 +61,61 @@ export async function switchOnSupport(page) {
     }
     return { widgetId: widget.id, conversationId: conversation.id };
   });
+}
+
+/**
+ * A widget whose assistant answers, and the model behind it.
+ *
+ * The model is a server of our own that the instance is told is Anthropic's,
+ * in its settings, for as long as a step runs. There and not by answering the
+ * window's requests in the browser: what a visitor taps, rates and presses is
+ * kept by the server and read in the inbox, and a window that is told
+ * everything by the test shows neither. `replies` is what it says, one for
+ * each question, in order; past the last it says nothing, which hands over.
+ *
+ * `close` takes all of it back: an instance with no model is what a later step
+ * is about.
+ */
+export async function switchOnAssistant(page, replies, options = {}) {
+  const model = createServer((request, response) => {
+    request.resume();
+    const text = JSON.stringify({ sources: ['Prices'], handover: false, person: false, suggestions: [], ...replies.shift() });
+    response.setHeader('content-type', 'application/json');
+    response.end(JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'text', text }] }));
+  });
+  // `unref`, so that a setup which fails half-way does not keep the script from ending.
+  await new Promise((done) => model.unref().listen(0, '127.0.0.1', done));
+  const settings = {
+    KOLIBRI_AI_PROVIDER: 'anthropic', KOLIBRI_AI_API_KEY: 'nobody', KOLIBRI_AI_BASE_URL: `http://127.0.0.1:${model.address().port}`,
+  };
+  const made = await page.evaluate(async ({ settings, options }) => {
+    const send = async (path, body, method = 'POST') => {
+      const answer = await fetch(path, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      if (!answer.ok) throw new Error(`${method} ${path} answered ${answer.status}`);
+      return answer.json();
+    };
+    const { id: workspace, features } = (await (await fetch('/api/session')).json()).workspaces[0];
+    await send('/api/instance/settings', { settings });
+    await send(`/api/workspaces/${workspace}`, { features: { support: true, ai: true } }, 'PATCH');
+    const projects = await (await fetch(`/api/workspaces/${workspace}/projects`)).json();
+    const prices = await send(`/api/workspaces/${workspace}/pages`, { title: 'Prices', content: 'The shop plan costs 29 EUR a month.', public_knowledge: true });
+    const widget = await send(`/api/workspaces/${workspace}/widgets`, {
+      project_id: (projects.projects ?? projects)[0].id, name: 'Answers first', identity: 'anonymous', origins: ['example.com'],
+      assistant: 'answer', assistant_budget: 100, knowledge: [prices.id], ...options,
+    });
+    return { workspace, ai: !!features?.ai, pageId: prices.id, widgetId: widget.id };
+  }, { settings, options });
+  return {
+    widgetId: made.widgetId,
+    close: async () => {
+      await page.evaluate(async ({ workspace, ai, pageId, widgetId, settings }) => {
+        const json = { 'content-type': 'application/json' };
+        await fetch(`/api/widgets/${widgetId}`, { method: 'DELETE' });
+        await fetch(`/api/pages/${pageId}`, { method: 'DELETE' });
+        await fetch(`/api/workspaces/${workspace}`, { method: 'PATCH', headers: json, body: JSON.stringify({ features: { ai } }) });
+        await fetch('/api/instance/settings', { method: 'POST', headers: json, body: JSON.stringify({ settings }) });
+      }, { ...made, settings: Object.fromEntries(Object.keys(settings).map((key) => [key, null])) });
+      model.close();
+    },
+  };
 }
