@@ -17,6 +17,7 @@ import { canSeeProject, serialize, writtenTask } from '../../../kernel/write-pat
 import { env } from '../../../kernel/platform/env.ts';
 import { byValue, enforce } from '../../../kernel/identity/ratelimit.ts';
 import { AiError } from '../../ai-review/model.ts';
+import { draftArticle } from '../article.ts';
 import { answerWithFact, answersToday, draftReply, giveBack, usageOf } from '../assistant.ts';
 import { knowledgeCoverage } from '../coverage.ts';
 import { addNote, conversationAsTask, sealWidgetSecret, setTyping, typingIn, widgetSecret } from '../support.ts';
@@ -172,6 +173,28 @@ export function registerSupportRoutes(router: Router): void {
     const opts = { workspaceId: String(conversation.workspace_id), actorId: auth.userId, hlc: serverClock.now(), ...doorOf(auth) };
     try {
       return { message: serialize('conversationMessage', await answerWithFact(conversation, fact.trim().slice(0, 2000), opts)) };
+    } catch (error) {
+      if (!(error instanceof AiError)) throw error;
+      throw new HttpError(error.permanent ? 400 : 502, error.message, 'ai_failed');
+    }
+  });
+
+  /**
+   * An article for a question of this conversation that no page answered, as
+   * the knowledge screen lists it: written once by the model from what the
+   * team said, filed as a page that is not public knowledge (`article.ts`).
+   * Admins, as that list is theirs.
+   */
+  router.post('/api/conversations/:id/article', async (ctx: Ctx) => {
+    const conversation = conversationForMember(ctx);
+    const auth = ctx.auth!;
+    requireWorkspace(ctx, String(conversation.workspace_id), 'admin');
+    if (!auth.scopes.has('write')) throw forbidden('Token is read-only');
+    const { question } = await readJson<{ question?: string }>(ctx, 16 * 1024);
+    enforce(ctx, [byValue(SUGGEST_LIMIT, 'support-suggest', auth.userId)]);
+    const opts = { workspaceId: String(conversation.workspace_id), actorId: auth.userId, hlc: serverClock.now(), ...doorOf(auth) };
+    try {
+      return { page: serialize('page', await draftArticle(conversation, String(question ?? ''), opts)) };
     } catch (error) {
       if (!(error instanceof AiError)) throw error;
       throw new HttpError(error.permanent ? 400 : 502, error.message, 'ai_failed');

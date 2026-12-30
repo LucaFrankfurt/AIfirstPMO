@@ -18,9 +18,13 @@
  * whatever the reason and however often; one from then is counted that way
  * still, until it is older than the period or the visitor writes on after it
  * was resolved.
+ *
+ * And what became of the conversations a model answered first (`outcomes`).
  */
 import { excerpt } from '@kolibri/shared';
 import { all, type Row } from '../../kernel/platform/db/index.ts';
+import { env } from '../../kernel/platform/env.ts';
+import { hasFeature } from '../../kernel/platform/features.ts';
 import { parseIds } from '../../kernel/write-path/repo.ts';
 
 export interface Coverage {
@@ -31,6 +35,69 @@ export interface Coverage {
   sources: Record<string, number>;
   /** The newest questions the model handed over, as the visitor wrote them. */
   unanswered: { conversation_id: string; at: number; question: string }[];
+  /** Whether one of those can be made an article: a model is configured, and the workspace allows it. */
+  can_draft: boolean;
+  outcomes: Outcomes;
+}
+
+/** How the conversations a model answered first came out, each counted once. */
+export interface Outcomes {
+  conversations: number;
+  solved: number;
+  handed: number;
+  given_up: number;
+  no_signal: number;
+  /** Of those without a signal: closed before it was kept who closes one, so perhaps by a visitor who was done. */
+  unrecorded: number;
+}
+
+/**
+ * The conversations begun in the period in which the first word after the
+ * visitor's was the model's, each under the first of these it fits:
+ *
+ * 1. **solved** — the visitor closed it. Their word, so it stands before the
+ *    rest: a question that went to a person and was then closed by who asked
+ *    it is solved, whoever solved it.
+ * 2. **handed** — a person was needed: a line went to the team, the visitor
+ *    asked for somebody, or a member wrote or gave the model the fact. Read
+ *    off the lines as well as off `handover_at`, which is emptied when the
+ *    conversation is given back or answered from a fact. Before a "that
+ *    helped", because one good answer is not a conversation the model
+ *    managed.
+ * 3. **solved** — an answer was rated as having helped.
+ * 4. **given up** — the last answer was not right, or was the second try at one
+ *    that was not. The one before it counts because "not quite" is itself a
+ *    line the model answers: the answer that was rated is hardly ever the last.
+ * 5. **no signal** — everything else. Silence is in here and nowhere else:
+ *    nobody knows whether who said nothing was helped.
+ */
+function outcomes(workspaceId: string, since: number): Outcomes {
+  const chats = new Map<string, Row[]>();
+  for (const line of all<Row>(
+    `SELECT c.id, c.status, c.resolved_by, c.handover_at, m.author, m.handover, m.rating, m.confirmed_by
+       FROM conversations c JOIN conversation_messages m ON m.conversation_id = c.id AND m.deleted_at IS NULL
+      WHERE c.workspace_id = ? AND c.deleted_at IS NULL AND c.created_at >= ? ORDER BY m.created_at, m.rowid`,
+    workspaceId, since,
+  )) {
+    const id = String(line.id);
+    if (!chats.get(id)?.push(line)) chats.set(id, [line]);
+  }
+  const counted: Outcomes = { conversations: 0, solved: 0, handed: 0, given_up: 0, no_signal: 0, unrecorded: 0 };
+  for (const lines of chats.values()) {
+    if (lines.find((line) => line.author !== 'visitor')?.author !== 'bot') continue;
+    counted.conversations += 1;
+    const [chat] = lines;
+    if (chat.resolved_by === 'visitor') counted.solved += 1;
+    else if (chat.handover_at || lines.some((line) => line.handover || line.confirmed_by || line.author === 'agent')) counted.handed += 1;
+    else if (lines.some((line) => line.rating === 'helped')) counted.solved += 1;
+    // Every rating that is left says it was not right.
+    else if (lines.filter((line) => line.author === 'bot').slice(-2).some((line) => line.rating)) counted.given_up += 1;
+    else {
+      counted.no_signal += 1;
+      if (chat.status === 'resolved' && !chat.resolved_by) counted.unrecorded += 1;
+    }
+  }
+  return counted;
 }
 
 export function knowledgeCoverage(workspaceId: string, days = 30, now = Date.now()): Coverage {
@@ -101,5 +168,9 @@ export function knowledgeCoverage(workspaceId: string, days = 30, now = Date.now
     unanswered.push({ conversation_id: id, at, question });
     if (unanswered.length === 50) break;
   }
-  return { days, answers, sources: Object.fromEntries(sources), unanswered };
+  return {
+    days, answers, sources: Object.fromEntries(sources), unanswered,
+    can_draft: env.aiEnabled && hasFeature(workspaceId, 'ai'),
+    outcomes: outcomes(workspaceId, since),
+  };
 }
