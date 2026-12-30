@@ -76,7 +76,7 @@ function Branch({ node, depth, open, toggle, counts }: {
           {node.text
             ? <p className="m-0 min-w-0 flex-1 whitespace-pre-wrap break-words text-label text-soft">{node.text}</p>
             : node.to
-              ? <Link to={node.to} className="min-w-[70%] flex-1 break-words text-fg">{node.label}</Link>
+              ? <Link to={node.to} className="-my-0.5 min-w-[70%] flex-1 break-words py-0.5 text-fg">{node.label}</Link>
               : <span className={cn('min-w-[60%] flex-1 break-words', depth < 2 && 'font-semibold')}>{node.label}</span>}
           {node.note && <span className="min-w-0 break-all text-caption text-muted">{node.note}</span>}
           {/* A page that is no longer read may have been a source until it was not. */}

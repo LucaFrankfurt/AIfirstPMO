@@ -134,7 +134,7 @@ function Known({ widget, read, name }: { widget: Widget; read: KnowledgeByWidget
           <ul className="m-0 list-none p-0 text-label">
             {odd.slice(0, ODD).map(({ page, why }) => (
               <li key={page.id} className="flex flex-wrap items-baseline gap-x-2">
-                {openable(page) ? <Link to={openable(page)!}>{title(page)}</Link> : <span>{title(page)}</span>}
+                {openable(page) ? <Link to={openable(page)!} className="py-[3px]">{title(page)}</Link> : <span>{title(page)}</span>}
                 <span className="text-warn">{why}</span>
               </li>
             ))}

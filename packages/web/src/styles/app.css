@@ -4458,7 +4458,7 @@ mark.anchor.active { background: color-mix(in srgb, var(--accent) 18%, transpare
 /* The separator is an element rather than a `content:` string, because a
    generated string is read out by some screen readers and there is no reason
    for anybody to hear "handbook slash onboarding". The markup hides it. */
-.trail .sep { color: var(--line-strong); }
+.trail .sep { color: var(--fg-muted); }
 
 /* The headings of a page, collapsed. Quiet furniture: it sits above the text
    and must not be the first thing the eye lands on. */
