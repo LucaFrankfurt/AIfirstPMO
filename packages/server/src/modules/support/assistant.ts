@@ -41,7 +41,7 @@ import { badRequest } from '../../kernel/platform/http.ts';
 import { defaultLocale, translate } from '../../kernel/i18n/i18n.ts';
 import { LANGUAGE_NAMES, visitorLanguage, type WrittenLanguage } from './language.ts';
 import { FIXED_LINES, fenced, oneQuestion, picturesFailed, picturesWorked, transcriptOf, type Earlier, type Picture, type Transcript } from './said.ts';
-import { contextFieldsOf, contextOf, liveWidget, setDraft, setTyping, tellTeam } from './support.ts';
+import { contextFieldsOf, contextOf, liveWidget, setDoing, setDraft, setTyping, tellTeam, type Doing } from './support.ts';
 import {
   CHOSEN_PAGES, addressesOf, checkLinks, given, indexText, knowledgeOf, knowledgeText, listed,
   type Knowledge, type KnowledgeMode, type KnowledgePage,
@@ -107,7 +107,11 @@ ${chosen ? '- The pages under KNOWLEDGE were chosen for this question from a lar
 - Asked to do something for the visitor — set something up, change, cancel or delete it, look into it — say in one sentence that you cannot. Where the knowledge says how the visitor does it themselves, tell them how: that answers them, and is no reason to hand over. Hand over what only the team can do.
 - Hand over when the visitor asks for a person, is upset, or asks about their own account${customer ? ' and CUSTOMER DATA does not answer it' : ''} — unless they only want to see something of their own and the knowledge says where they find it: then tell them where.
 - A greeting, a thank-you, small talk or a question that has nothing to do with "${widget}" is no reason to hand over either: answer it in one short sentence, saying what you can help with, and nothing about the question itself.
-${customer ? '- Repeat only as much of CUSTOMER DATA as the question needs.\n' : ''}- Write in the language the visitor writes in, or in the one they ask you to answer in. Be short: the answer itself first, then only what the visitor needs to act on it.
+${customer ? '- Repeat only as much of CUSTOMER DATA as the question needs.\n' : ''}- Write in the language the visitor writes in, or in the one they ask you to answer in. Be short: the answer itself first, then only what the visitor needs to act on it.${forTeam ? '' : ` Answer what was asked and nothing beside it: background, special cases and what comes after belong in "suggestions".
+- Several questions in one message are each answered, in their order, where the knowledge answers them. Only of the rest you say which ones a person will reply to, with "handover" true.
+- Where a question can mean several things the knowledge answers differently, ask back: one short question, with the two to four possible answers in "suggestions", each as the visitor would say it. Never ask back twice in a row; then answer the likeliest.
+- Where the visitor says your last answer was wrong, incomplete or not what they asked, do not repeat it: answer what they meant, or ask in one short question what is missing.
+- You have no feelings, so claim none: never write that you understand, that you are sorry or that something is annoying. Say what is the case and what helps.`}
 - Choose the form of the answer yourself; the visitor does not have to ask for it. Several amounts to compare, or one amount over time, are a chart: a fenced block \`\`\`chart holding JSON {"type":"bar" or "line","title":"…","labels":["…"],"series":[{"name":"…","values":[numbers]}]}, at most 3 series, with a sentence saying what it shows — it carries its own table, so add none. Several items with several details each are a Markdown table. Steps the visitor takes one after another are a numbered list, one step a line. One number, a yes or no and dates stay in sentences. Only numbers written in the knowledge${customer ? ' or CUSTOMER DATA' : ''} — never a chart or table of estimated or invented ones.
 - Every name the visitor will find on the screen — a menu, a page, a tab, a button, a field, a setting — is written exactly as the knowledge writes it, never translated${terms ? ' (except where TERMS give the name in the language you answer in: then exactly as TERMS give it)' : ''}, and in bold: **Settings**. A way through the screens is one row of such names, each in bold, joined by →: **Settings** → **Billing** → **Manage modules**. Nothing else is bold: no headings, and a line that introduces a case or a part is plain text ending in a colon.
 - A link only to an address the knowledge gives — written on a page, or where a visitor can read a page — as [the words](the address), the address exactly as given; an email address as [the address](mailto:the address). Never make up, shorten or change an address, and never write [[page]]: a page is named by its title. Any other link is shown as its words.
@@ -122,10 +126,10 @@ How "${widget}" wants you to write, in its own words. It comes below every rule 
 ${style}
 ` : ''}
 Answer with one JSON object and nothing before or after it. The whole reply — its lists, tables and bold included — is the string "answer", every line break in it written as \\n:
-{"answer":"the reply","sources":["the exact title of each page you used"],"handover":true|false,"person":true|false}
+{"answer":"the reply","sources":["the exact title of each page you used"],"handover":true|false,"person":true|false,"suggestions":[${forTeam ? '' : '"a short question"'}],"repeated":${forTeam ? 'false' : 'true|false'}}
 ${forTeam
-    ? 'When the knowledge does not cover it, set "handover" to true and "answer" to an empty string. "person" is false.'
-    : 'When "handover" is true, "answer" is one short sentence telling the visitor that a person from the team will reply here. "person" is true when the visitor asked for a person or is upset: the team is told, and a person will reply here. Otherwise it is false — a question the knowledge does not answer is no reason for it.'}`;
+    ? 'When the knowledge does not cover it, set "handover" to true and "answer" to an empty string. "person" and "repeated" are false, "suggestions" is empty.'
+    : `"suggestions" are up to three short questions the visitor may want to ask next, as they would write them, in their language, each at most ${SUGGESTION_CHARS} characters: only ones the knowledge above answers, and none they have asked already. When you ask back, they are the possible answers instead. Empty when nothing fits. "repeated" is true when their newest line asks again what you have answered in this conversation. When "handover" is true, "answer" says in one or two short sentences what exactly the knowledge says nothing about, by name, and that a person from the team will reply here; where they asked for a person, only the second. "person" is true when the visitor asked for a person or is upset: the team is told, and a person will reply here. Otherwise it is false — a question the knowledge does not answer is no reason for it.`}`;
 
 /** A stored JSON list, or what is there when it is not one. */
 const parseJson = (value: unknown): unknown => {
@@ -173,11 +177,27 @@ export interface Answer {
   person: boolean;
   /** Why it hands over, where it does. */
   why?: HandoverReason;
+  /** What the visitor can tap next: a question these pages answer, or an answer to the one asked back. */
+  suggestions: string[];
+  /** The visitor asked again what had been answered. */
+  repeated?: true;
+}
+
+/** How long something to tap may be: one line of the window on a phone, or two. */
+const SUGGESTION_CHARS = 60;
+const SUGGESTIONS_MAX = 4;
+
+/** The model's suggestions as they can be drawn: short, a few, each once. */
+function suggestionsOf(value: unknown): string[] {
+  const named = Array.isArray(value) ? value.filter((one): one is string => typeof one === 'string') : [];
+  // Counted by a model, sixty is about sixty: a little over is still a line.
+  const short = named.map((one) => one.trim()).filter((one) => one && one.length <= SUGGESTION_CHARS * 1.5);
+  return [...new Map(short.map((one) => [one.toLowerCase(), one])).values()].slice(0, SUGGESTIONS_MAX);
 }
 
 /**
  * The shape of an answer, for a provider that can be held to it
- * (`AiRequest.shape`). The same four fields the prompt asks for.
+ * (`AiRequest.shape`). The same fields the prompt asks for.
  */
 const ANSWER_SHAPE = {
   name: 'support_answer',
@@ -188,8 +208,10 @@ const ANSWER_SHAPE = {
       sources: { type: 'array', items: { type: 'string' } },
       handover: { type: 'boolean' },
       person: { type: 'boolean' },
+      suggestions: { type: 'array', items: { type: 'string' } },
+      repeated: { type: 'boolean' },
     },
-    required: ['answer', 'sources', 'handover', 'person'],
+    required: ['answer', 'sources', 'handover', 'person', 'suggestions', 'repeated'],
     additionalProperties: false,
   },
 };
@@ -263,7 +285,9 @@ function answerObject(raw: string): Record<string, unknown> {
 export function parseAnswer(text: string, titles: string[], asked = false): Answer {
   const raw = String(text ?? '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
   try {
-    const parsed = answerObject(raw) as { answer?: unknown; sources?: unknown; handover?: unknown; person?: unknown };
+    const parsed = answerObject(raw) as {
+      answer?: unknown; sources?: unknown; handover?: unknown; person?: unknown; suggestions?: unknown; repeated?: unknown;
+    };
     const answer = typeof parsed.answer === 'string' ? parsed.answer.trim().slice(0, SUPPORT_MESSAGE_MAX) : '';
     const named: unknown[] = Array.isArray(parsed.sources) ? parsed.sources : [];
     const sources = [...new Set(named.filter((one): one is string => typeof one === 'string' && titles.includes(one)))];
@@ -278,10 +302,13 @@ export function parseAnswer(text: string, titles: string[], asked = false): Answ
     // model is told that "person" is false from then on, so its flag cannot say
     // that "where is the human?" is no page missing.
     const why: HandoverReason = asked || parsed.person === true ? 'asked' : 'unsure';
-    return { answer, sources: handover ? [] : sources, handover, person, ...(handover ? { why } : {}) };
+    return {
+      answer, sources: handover ? [] : sources, handover, person, suggestions: suggestionsOf(parsed.suggestions),
+      ...(handover ? { why } : {}), ...(parsed.repeated === true ? { repeated: true as const } : {}),
+    };
   } catch {
     // Unreadable is not "the visitor wants a person": the model may answer the next line.
-    return { answer: '', sources: [], handover: true, person: false, why: 'failed' };
+    return { answer: '', sources: [], handover: true, person: false, suggestions: [], why: 'failed' };
   }
 }
 
@@ -532,7 +559,7 @@ const topicsOf = (widget: Row, knowledge: Knowledge, asked: Set<string>): string
 
 async function ask(
   widget: Row, transcript: Transcript, forTeam: boolean, kind: UsageKind, facts: Fact[] = [], only?: string,
-  previous: string[] = [], asked = false, onSoFar?: (text: string) => void,
+  previous: string[] = [], asked = false, onSoFar?: (text: string) => void, onStep: (doing: Doing) => void = () => {},
 ): Promise<Asked> {
   const model = modelFor(env.aiProvider);
   if (!model) throw new AiError('No model is configured', true);
@@ -568,6 +595,7 @@ async function ask(
   // The choice may be asked of a model of its own (`KOLIBRI_AI_SUPPORT_CHOOSER_MODEL`):
   // naming a few numbers off a list needs far less than writing the answer, and
   // the list is most of what the choosing call reads.
+  if (chosen) onStep({ step: 'search' });
   const chooser = { ...settings, ...(!only && env.ai.chooserModel ? { model: env.ai.chooserModel } : {}) };
   const pages: KnowledgePage[] = chosen
     ? given(knowledge, await choose(widget, call, knowledge, transcript, previous, chooser))
@@ -582,6 +610,7 @@ async function ask(
   const customer = facts.length ? `${customerText(facts)}\n\n` : '';
   const topics = topicsOf(widget, knowledge, transcript.asked);
   const titles = pages.map((page) => page.title);
+  onStep({ step: 'read', ...(chosen && titles.length ? { pages: titles } : {}) });
   const write = async (more: string, soFar = onSoFar) => parseAnswer(await call((shown) => ({
     system: SYSTEM(String(widget.name), forTeam, facts.length > 0, String(widget.assistant_style ?? '').trim(), chosen, screens, !!terms),
     user: `${read}${customer}${transcript.text(shown, topics)}${more}`,
@@ -706,14 +735,14 @@ export async function tryAssistant(widget: Row, question: string, customer?: unk
  * a "a colleague will answer you" line is a sentence for a visitor, and in a
  * member's box it would be sent by somebody who is that colleague.
  */
-export async function draftReply(conversation: Row): Promise<Omit<Answer, 'person' | 'why'> & { source_ids: string[] }> {
+export async function draftReply(conversation: Row): Promise<Omit<Answer, 'person' | 'why' | 'suggestions' | 'repeated'> & { source_ids: string[] }> {
   const widget = get<Row>(`SELECT * FROM widgets WHERE id = ?`, conversation.widget_id);
   if (!widget || !assistantReady(widget)) throw new AiError('The assistant is not switched on for this widget', true);
   // The count is the widget's business, kept in `assistant_usage`; the member
   // waiting for a draft is given the draft.
   // Whether a visitor wants a person is the window's question, not a draft's.
   const transcript = await transcriptOf(conversation, { forTeam: true });
-  const { usage: _counted, mode: _mode, pages: _read, sourceIds, links: _links, person: _person, why: _why, ...answer } = await ask(
+  const { usage: _counted, mode: _mode, pages: _read, sourceIds, links: _links, person: _person, why: _why, suggestions: _next, repeated: _again, ...answer } = await ask(
     widget, transcript, true, 'draft', contextOf(widget, conversation), undefined, lastSources(String(conversation.id)),
   );
   // The pages it rests on, by id as well as by title: the member is about to
@@ -1138,8 +1167,32 @@ async function answerFirst(widget: Row, conversation: Row, slot: Answering): Pro
   } finally {
     clearInterval(saying);
     setDraft(id, null);
+    setDoing(id, null);
     setTyping(id, 'agent', false);
   }
+}
+
+/**
+ * What of the suggestions to show: none the visitor has asked, and none that
+ * was offered before — one they passed over once is not put in front of them
+ * again. The answers to a question asked back are all shown: "yes" may well
+ * have been said before.
+ */
+function fresh(conversationId: string, { answer, suggestions }: Answer, asked: Set<string>): string[] {
+  if (/\?\s*$/.test(answer)) return suggestions;
+  const offered = new Set(all<Row>(
+    `SELECT suggestions FROM conversation_messages WHERE conversation_id = ? AND author = 'bot'`, conversationId,
+  ).flatMap((line) => suggestionsOf(parseJson(line.suggestions))).map((one) => one.toLowerCase()));
+  return suggestions.filter((one) => !asked.has(one.toLowerCase()) && !offered.has(one.toLowerCase())).slice(0, 3);
+}
+
+/** Having to ask twice says more of an answer than its buttons do, which few press. The visitor's own word stands. */
+function askedAgain(widget: Row, conversationId: string): void {
+  const last = get<Row>(
+    `SELECT id, rating FROM conversation_messages WHERE conversation_id = ? AND author = 'bot' AND handover IS NULL AND deleted_at IS NULL
+      ORDER BY created_at DESC, rowid DESC LIMIT 1`, conversationId,
+  );
+  if (last && !last.rating) writeEntity('conversationMessage', String(last.id), { rating: 'again' }, asWidget(widget));
 }
 
 /** The answer itself, written under `lineId` — the id it was already shown under while it was being written. */
@@ -1151,11 +1204,13 @@ async function answerAs(lineId: string, widget: Row, conversation: Row, slot: An
   const answer = await ask(
     widget, transcript, false, 'answer', contextOf(widget, conversation), undefined, lastSources(id), asked,
     (text) => { if (text) setDraft(id, { id: lineId, text }); },
+    (doing) => setDoing(id, doing),
   );
   // A person may have taken it while the model was thinking: they win. A
   // person asked for, by the model or the visitor, is no such thing — not yet.
   const now = get<Row>(`SELECT handover_at, handover_by, deleted_at FROM conversations WHERE id = ?`, id);
   if (!now || now.deleted_at || !modelMayAnswer(now) || overtaken(id, slot)) return;
+  if (answer.repeated) askedAgain(widget, id);
   // A visitor who asked for a person, or is upset, gets one, and only one.
   const by: HandingOver = answer.person ? 'visitor' : 'model';
   // Handed over first, then the line that says so. The order is what lets the
@@ -1183,6 +1238,7 @@ async function answerAs(lineId: string, widget: Row, conversation: Row, slot: An
     source_ids: answer.sourceIds,
     links: answer.links,
     handover: answer.why ?? null,
+    suggestions: fresh(id, answer, transcript.asked),
   }, asWidget(widget));
   if (answer.handover) return;
   const current = get<Row>(`SELECT * FROM conversations WHERE id = ?`, id) ?? conversation;

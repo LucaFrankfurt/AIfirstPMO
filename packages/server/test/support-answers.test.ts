@@ -1,0 +1,165 @@
+/**
+ * What stands under an assistant's answer, and what the visitor makes of it:
+ * questions to go on with, "not quite", who closed the chat and how.
+ */
+process.env.NODE_ENV = 'test';
+process.env.KOLIBRI_DATA_DIR = `/tmp/kolibri-support-answers-${process.pid}`;
+process.env.ANTHROPIC_API_KEY = 'test-key';
+
+import assert from 'node:assert/strict';
+import { rmSync } from 'node:fs';
+import { after, before, beforeEach, describe, it } from 'node:test';
+import type { AddressInfo } from 'node:net';
+
+const { server } = await import('../src/index.ts');
+const { all, get } = await import('../src/kernel/platform/db/index.ts');
+const { resetRateLimits } = await import('../src/kernel/identity/ratelimit.ts');
+const { provideModel } = await import('../src/modules/ai-review/model.ts');
+const { parseAnswer, settled } = await import('../src/modules/support/assistant.ts');
+
+let base = '';
+let cookie = '';
+let workspaceId = '';
+let projectId = '';
+let widget: any;
+
+/** What the fake model was asked, newest last, and what it says to each. */
+const asked: { system: string; user: string; images?: { type: string; data: string }[] }[] = [];
+type Reply = string | (() => string | Promise<string>);
+let replies: Reply[] = [];
+const ANSWER = JSON.stringify({ answer: 'It costs 29 EUR.', sources: ['Prices'], handover: false, person: false });
+provideModel('anthropic', () => ({
+  model: 'fake',
+  ask: async (request) => {
+    asked.push({ system: request.system, user: request.user, images: request.images });
+    const next = replies.shift() ?? ANSWER;
+    return typeof next === 'string' ? next : next();
+  },
+}));
+
+async function ok(path: string, body?: unknown, method?: string): Promise<any> {
+  const response = await fetch(`${base}${path}`, {
+    method: method ?? (body === undefined ? 'GET' : 'POST'),
+    headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...(cookie ? { cookie } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const set = response.headers.get('set-cookie');
+  if (set) cookie = set.split(';')[0];
+  const text = await response.text();
+  if (response.status >= 400) throw new Error(`${response.status} ${path}: ${text}`);
+  return text ? JSON.parse(text) : null;
+}
+
+async function visit(path: string, body: unknown, session = ''): Promise<any> {
+  resetRateLimits();
+  const response = await fetch(`${base}/w/${widget.id}${path}`, {
+    method: 'POST', headers: { 'content-type': 'application/json', ...(session ? { 'x-widget-session': session } : {}) }, body: JSON.stringify(body),
+  });
+  const json = await response.json();
+  if (!response.ok) throw new Error(`${response.status} ${path}: ${JSON.stringify(json)}`);
+  return json;
+}
+
+interface Chat { session: string; id: string }
+const opens = async (): Promise<Chat> => {
+  const opened = await visit('/session', { name: 'Grace' });
+  return { session: opened.session, id: opened.conversation.id };
+};
+const says = async (chat: Chat, body: string, files: unknown[] = []) => {
+  await visit('/messages', { body, files }, chat.session);
+  await settled();
+};
+const rowOf = (chat: Chat) => get<any>(`SELECT * FROM conversations WHERE id = ?`, chat.id);
+const linesOf = (chat: Chat) => all<any>(`SELECT * FROM conversation_messages WHERE conversation_id = ? ORDER BY created_at, rowid`, chat.id);
+before(async () => {
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const session = await ok('/api/auth/register', { email: 'ada@example.com', name: 'Ada', password: 'correct horse battery' });
+  workspaceId = session.workspaces[0].id;
+  projectId = (await ok(`/api/workspaces/${workspaceId}/projects`, { name: 'Support', key: 'SUP' })).id;
+  await ok(`/api/workspaces/${workspaceId}`, { features: { support: true, ai: true } }, 'PATCH');
+  const prices = await ok(`/api/workspaces/${workspaceId}/pages`, { title: 'Prices', content: 'The shop plan costs 29 EUR.', public_knowledge: true });
+  widget = await ok(`/api/workspaces/${workspaceId}/widgets`, {
+    project_id: projectId, name: 'Shop', identity: 'anonymous', origins: ['example.com'], assistant: 'answer', knowledge: [prices.id], assistant_budget: 1000,
+  });
+});
+beforeEach(() => { replies = []; });
+after(() => {
+  server.close();
+  rmSync(process.env.KOLIBRI_DATA_DIR!, { recursive: true, force: true });
+});
+
+const answer = (more: Record<string, unknown> = {}) =>
+  JSON.stringify({ answer: 'It costs 29 EUR.', sources: ['Prices'], handover: false, person: false, suggestions: [], repeated: false, ...more });
+
+describe('what can be tapped under an answer', () => {
+  it('is what the model named, short and once each', () => {
+    const { suggestions } = parseAnswer(answer({ suggestions: ['How do I cancel?', ' how do I cancel? ', '', 7, 'x'.repeat(200), 'Is there a trial?', 'A?', 'B?', 'C?'] }), ['Prices']);
+    assert.deepEqual(suggestions, ['how do I cancel?', 'Is there a trial?', 'A?', 'B?']);
+  });
+
+  it('reaches the window, and nothing the visitor asked or passed over does twice', async () => {
+    const chat = await opens();
+    replies = [answer({ suggestions: ['How do I cancel?', 'What does it cost?', 'Is there a trial?'] })];
+    await says(chat, 'What does it cost?');
+    const seen = async () => (await (await fetch(`${base}/w/${widget.id}/messages`, { headers: { 'x-widget-session': chat.session } })).json() as any).messages;
+    assert.deepEqual((await seen()).at(-1).suggestions, ['How do I cancel?', 'Is there a trial?']);
+    replies = [answer({ suggestions: ['Is there a trial?', 'Can I pay by invoice?'] })];
+    await says(chat, 'How do I cancel?');
+    assert.deepEqual((await seen()).at(-1).suggestions, ['Can I pay by invoice?']);
+    // The answers to a question asked back are not questions, and may have been said before.
+    replies = [answer({ answer: 'For one shop or for several?', suggestions: ['One', 'Several'] }), answer({ answer: 'Booking or reward card?', suggestions: ['One', 'Both'] })];
+    await says(chat, 'And for me?');
+    await says(chat, 'One');
+    assert.deepEqual((await seen()).at(-1).suggestions, ['One', 'Both']);
+  });
+
+  it('is asked for in the visitor\'s prompt and not in a member\'s draft', async () => {
+    const chat = await opens();
+    await says(chat, 'What does it cost?');
+    assert.match(asked.at(-1)!.system, /up to three short questions the visitor may want to ask next/);
+    assert.match(asked.at(-1)!.system, /never write that you understand, that you are sorry/);
+    assert.match(asked.at(-1)!.system, /Several questions in one message are each answered/);
+    await ok(`/api/conversations/${chat.id}/suggest`, {});
+    assert.doesNotMatch(asked.at(-1)!.system, /ask back|may want to ask next/);
+  });
+});
+
+describe('what the visitor makes of an answer', () => {
+  it('is kept on the line, for the team and over MCP, and only on an answer of theirs', async () => {
+    const chat = await opens();
+    await says(chat, 'What does it cost?');
+    const line = linesOf(chat).at(-1);
+    await visit('/rate', { message: line.id, rating: 'incomplete' }, chat.session);
+    assert.equal(linesOf(chat).at(-1).rating, 'incomplete');
+    await assert.rejects(visit('/rate', { message: line.id, rating: 'awful' }, chat.session), /400 .*is one of/);
+    await assert.rejects(visit('/rate', { message: linesOf(chat)[0].id, rating: 'wrong' }, chat.session), /404/, 'their own line is no answer');
+    const other = await opens();
+    await assert.rejects(visit('/rate', { message: line.id, rating: 'wrong' }, other.session), /404/, 'nor is one in somebody else\'s chat');
+  });
+
+  it('is noticed where they had to ask again, and their own word stands', async () => {
+    const chat = await opens();
+    await says(chat, 'What does it cost?');
+    replies = [answer({ repeated: true })];
+    await says(chat, 'I mean how much is it?');
+    assert.deepEqual(linesOf(chat).filter((line) => line.author === 'bot').map((line) => line.rating), ['again', null]);
+    await visit('/rate', { message: linesOf(chat).at(-1).id, rating: 'helped' }, chat.session);
+    replies = [answer({ repeated: true })];
+    await says(chat, 'Once more?');
+    assert.deepEqual(linesOf(chat).filter((line) => line.author === 'bot').map((line) => line.rating), ['again', 'helped', null]);
+  });
+});
+
+describe('a chat that is closed', () => {
+  it('says by whom, until it is opened again', async () => {
+    const chat = await opens();
+    await says(chat, 'What does it cost?');
+    await visit('/resolve', {}, chat.session);
+    assert.equal(rowOf(chat).resolved_by, 'visitor');
+    await says(chat, 'One more thing');
+    assert.equal(rowOf(chat).resolved_by, null);
+    await ok(`/api/conversations/${chat.id}`, { status: 'resolved', resolved_by: 'visitor' }, 'PATCH');
+    assert.equal(rowOf(chat).resolved_by, 'member', 'which is not a client\'s to say');
+  });
+});

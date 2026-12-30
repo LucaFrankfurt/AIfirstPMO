@@ -5161,6 +5161,11 @@ export const de: Catalogue = {
   'support.giveBack': 'An den Assistenten zurückgeben',
   'support.giveBackHint': 'Der Assistent antwortet hier wieder – auch auf die letzte Frage, falls das noch niemand getan hat.',
   'support.sources': 'Aus',
+  'support.rated_helped': 'Hat geholfen',
+  'support.rated_wrong': 'Stimmt nicht, sagt der Besucher',
+  'support.rated_incomplete': 'Da fehlte etwas, sagt der Besucher',
+  'support.rated_beside': 'Nicht die Frage, sagt der Besucher',
+  'support.rated_again': 'Noch einmal gefragt',
   'widgets.enabled': 'Aktiv',
   'widgets.enabledHint': 'Aus blendet das Fenster auf allen Seiten aus, ohne etwas zu löschen.',
   /* ------------------------------------------------------------ incidents */

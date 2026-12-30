@@ -3041,6 +3041,8 @@ export interface Conversation extends Base {
    * the column has none, and a resolved one keeps its last.
    */
   waiting_since?: number | null;
+  /** Who closed it; null while it is open, and on one closed before the column. */
+  resolved_by?: 'visitor' | 'member' | 'silence' | null;
 }
 
 /** Who asked for a person in a support conversation. See `Conversation.handover_by`. */
@@ -3088,7 +3090,16 @@ export interface ConversationMessage extends Base {
    * defensively: a line synced before the column has none, whatever it said.
    */
   handover?: HandoverReason | null;
+  /** What the visitor can tap under a model's line: questions to go on with, or the answers to one it asked back. */
+  suggestions?: string[];
+  rating?: AnswerRating | null;
 }
+
+/**
+ * What became of a model's answer. The first four are the visitor's word;
+ * `again` is where they had to ask the same thing once more.
+ */
+export type AnswerRating = 'helped' | 'wrong' | 'incomplete' | 'beside' | 'again';
 
 export interface EntityMap {
   user: User;

@@ -248,6 +248,11 @@ export const supportRules = {
         values.status = 'open';
         forced.status = 'open';
       }
+      if (existing && values.status !== undefined && values.status !== existing.status) {
+        const by = values.status === 'open' ? null : opts.system ? values.resolved_by ?? 'member' : 'member';
+        values.resolved_by = by;
+        forced.resolved_by = by;
+      }
       // Opened again by a member, whoever still waits does so from now: the days
       // it lay resolved were no wait, and the old one would be told of as if they
       // had been. Undone within the hour it was a slip, and the wait goes on.

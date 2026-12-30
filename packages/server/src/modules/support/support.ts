@@ -8,7 +8,7 @@
  */
 import {
   SUPPORT_MESSAGE_MAX, SUPPORT_TYPING_MS, cleanContextFields, excerpt, pickContext, visitorLabel,
-  type Conversation, type ConversationFile, type WidgetContextField,
+  type AnswerRating, type Conversation, type ConversationFile, type WidgetContextField,
 } from '@kolibri/shared';
 import { all, get, nextSeq, run, type Row } from '../../kernel/platform/db/index.ts';
 import { seal, unseal } from '../../kernel/platform/seal.ts';
@@ -301,7 +301,17 @@ export const unreadByVisitor = (conversation: Row): number =>
 /** The visitor says it is done. The team is not woken for it: nothing is waiting on them. */
 export function resolveByVisitor(widget: Row, conversation: Row): void {
   if (conversation.status === 'resolved') return;
-  writeEntity('conversation', String(conversation.id), { status: 'resolved' }, asWidget(widget));
+  writeEntity('conversation', String(conversation.id), { status: 'resolved', resolved_by: 'visitor' }, asWidget(widget));
+}
+
+/** What the visitor made of one of the model's answers in this conversation. False where there is no such line. */
+export function rateAnswer(widget: Row, conversation: Row, messageId: string, rating: AnswerRating): boolean {
+  const line = get<Row>(
+    `SELECT id FROM conversation_messages WHERE id = ? AND conversation_id = ? AND author = 'bot' AND deleted_at IS NULL`,
+    messageId, conversation.id,
+  );
+  if (line) writeEntity('conversationMessage', messageId, { rating }, asWidget(widget));
+  return !!line;
 }
 
 /** The thread, oldest first. Deleted messages are left out; the visitor never saw a tombstone. */
@@ -536,6 +546,19 @@ export function onTyping(listener: (conversationId: string) => void): () => void
   typingListeners.add(listener);
   return () => typingListeners.delete(listener);
 }
+
+/** What the model is at while it is "typing": looking for the pages, or reading them. */
+export interface Doing { step: 'search' | 'read'; pages?: string[] }
+const doings = new Map<string, Doing>();
+
+/** Said with the next "typing", which is also what takes it back. */
+export function setDoing(conversationId: string, doing: Doing | null): void {
+  if (doing) doings.set(conversationId, doing);
+  else doings.delete(conversationId);
+  if (doing) for (const listener of typingListeners) listener(conversationId);
+}
+
+export const doingIn = (conversationId: string): Doing | null => doings.get(conversationId) ?? null;
 
 /**
  * What the model has written of an answer that is not out yet, by

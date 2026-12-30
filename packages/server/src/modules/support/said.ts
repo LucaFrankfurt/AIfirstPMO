@@ -168,7 +168,7 @@ function passedOnText({ marked, promised, asked }: { marked: boolean; promised: 
     : '\nThe visitor has read that a person will reply here. Their newest line is answered from the knowledge where the knowledge answers it all the same.';
   if (asked || !topics || !promised) return past;
   const offer = topics.length ? ` — for example ${topics.map((topic) => JSON.stringify(topic)).join(', ')}` : '';
-  return `${past} Where it asks something the knowledge does not answer, this takes the place of the rule for a hand-over's answer: "handover" is true, and "answer" says in one or two sentences what exactly the knowledge says nothing about and what near it you can help with instead${offer}. Do not say again that somebody will reply, and never write a sentence you have written before. A visitor who asks for a person or is upset is still told that one will reply here, with "person" true, and a greeting or a thank-you is still answered as one.`;
+  return `${past} Where it asks something the knowledge does not answer, this takes the place of the rule for a hand-over's answer: "handover" is true, and "answer" says in one or two sentences what exactly the knowledge says nothing about and what near it you can help with instead${offer} — up to three such questions in "suggestions". Do not say again that somebody will reply, and never write a sentence you have written before. A visitor who asks for a person or is upset is still told that one will reply here, with "person" true, and a greeting or a thank-you is still answered as one.`;
 }
 
 /**

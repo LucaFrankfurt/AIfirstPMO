@@ -271,9 +271,10 @@
     else if (data.type === 'kolibri-chat:navigate') go(data.path);
   });
 
-  function glyph(path, size, name) {
+  function glyph(path, size, name, filled) {
     return '<svg class="' + name + '" width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
-      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + path + '"/></svg>';
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + path + '"/>' +
+      (filled ? '<path fill="currentColor" stroke="none" d="' + filled + '"/>' : '') + '</svg>';
   }
 
   function mount() {
@@ -330,7 +331,9 @@
       '<div class="panel" hidden></div>' +
       '<div class="shade"></div>' +
       '<button class="launcher" type="button" aria-label="' + name + '" aria-expanded="false">' +
-      glyph('M20 11.5a7.5 7.5 0 0 1-11 6.6L4.5 19.5l1.3-4.2A7.5 7.5 0 1 1 20 11.5z', 27, 'talk') + glyph('m6 9.5 6 6 6-6', 27, 'shut') +
+      // A kolibri in a speech bubble: the window signs with the same one (`faces.tsx`).
+      glyph('M12 2.6c5.6 0 9.6 3.6 9.6 8.3s-4 8.3-9.6 8.3c-1 0-2-.1-2.9-.35L4.9 21.3l.7-4.1C3.6 15.7 2.4 13.5 2.4 10.9 2.4 6.2 6.4 2.6 12 2.6z', 31, 'talk',
+        'M5.6 7.7l4.7.9c.6-.8 1.5-1.2 2.5-1.1.5-1.1 2.1-2.7 5-3.3.3 2.7-.9 5-2.7 6.2-.1 2.7-2 4.7-5.5 6 .9-1.4 1.2-2.7.9-4-.2-.9-.6-1.7-.7-2.5z') + glyph('m6 9.5 6 6 6-6', 27, 'shut') +
       '<span class="badge" hidden></span></button>';
     panel = root.querySelector('.panel');
     badge = root.querySelector('.badge');

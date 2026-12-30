@@ -424,6 +424,9 @@ export const waitingSince = (
     ?? (conversation.handover_by === 'model' || conversation.handover_by === 'visitor' ? conversation.handover_at : null)
     ?? conversation.last_message_at ?? conversation.created_at;
 
+/** What a visitor can say of an answer. `again` is not theirs to say: the model notices it. */
+export const ANSWER_RATINGS = ['helped', 'wrong', 'incomplete', 'beside'] as const;
+
 /** Past this a wait nobody ended is a matter for the inbox's list, and the visitor's next line begins a new one. */
 export const WAIT_FORGOTTEN_MS = 7 * 86_400_000;
 

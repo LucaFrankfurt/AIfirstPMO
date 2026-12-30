@@ -389,6 +389,10 @@ for (const [table, column, definition] of [
   // Since when a visitor waits for the team. Null on every conversation before
   // it, which is read by the times it does have (`waitingSince`).
   ['conversations', 'waiting_since', 'INTEGER'],
+  // What a visitor can tap under an answer, and what they made of it.
+  ['conversation_messages', 'suggestions', `TEXT NOT NULL DEFAULT '[]'`],
+  ['conversation_messages', 'rating', 'TEXT'],
+  ['conversations', 'resolved_by', 'TEXT'],
 ] as const) {
   const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
   if (!columns.some((c) => c.name === column)) {

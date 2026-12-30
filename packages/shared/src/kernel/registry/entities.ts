@@ -1023,7 +1023,7 @@ export const ENTITIES = {
     fields: ['workspace_id', 'status', 'assignee_id', 'agent_read_at'],
     serverOnly: [
       'project_id', 'widget_id', 'visitor_id', 'visitor_name', 'visitor_email', 'verified',
-      'task_id', 'last_message_at', 'last_author', 'visitor_read_at', 'handover_at', 'handover_by', 'waiting_since',
+      'task_id', 'last_message_at', 'last_author', 'visitor_read_at', 'handover_at', 'handover_by', 'waiting_since', 'resolved_by',
     ],
     secret: ['pending_mail', 'visitor_context'],
   },
@@ -1031,8 +1031,8 @@ export const ENTITIES = {
   conversationMessage: {
     table: 'conversation_messages',
     fields: ['workspace_id', 'conversation_id', 'body', 'files'],
-    serverOnly: ['author', 'author_id', 'sources', 'source_ids', 'links', 'handover'],
-    json: ['files', 'sources', 'source_ids', 'links'],
+    serverOnly: ['author', 'author_id', 'sources', 'source_ids', 'links', 'handover', 'suggestions', 'rating'],
+    json: ['files', 'sources', 'source_ids', 'links', 'suggestions'],
   },
 } as const satisfies Record<EntityName, EntityDef>;
 

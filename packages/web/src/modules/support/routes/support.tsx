@@ -332,9 +332,11 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
       at: message.created_at,
       // The pages an answer rests on, each a way to the page itself — by id,
       // so a page renamed since still opens.
-      below: sources.length ? (
+      below: sources.length || message.rating ? (
         <span className="mt-0.5 px-1 text-caption text-muted">
-          {t('support.sources')}:{' '}
+          {/* What the visitor made of the answer: the ones worth reading first. */}
+          {message.rating && <span className={message.rating === 'helped' ? 'text-ok' : 'text-warn'}>{t(`support.rated_${message.rating}`)}{sources.length > 0 && ' · '}</span>}
+          {sources.length > 0 && `${t('support.sources')}: `}
           {sources.map((title, at) => (
             <span key={`${title}-${at}`}>
               {at > 0 && ', '}

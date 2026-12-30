@@ -103,7 +103,7 @@ export function Home({ name, greeting, hours, team, questions, chats, notice, wo
         {said.length > 0 && (
           <section className="mb-3">
             <h2 className="m-0 mb-1 text-label font-semibold text-muted">{words.earlier}</h2>
-            <ChatRows chats={said.slice(0, RECENT)} site={name} words={words} onOpen={onOpen} />
+            <ChatRows chats={said.slice(0, RECENT)} words={words} onOpen={onOpen} />
             {said.length > RECENT && (
               <button type="button" className="-mx-2 min-h-10 rounded-sm px-2 text-start text-body font-medium text-accent hover:bg-hover" onClick={onAll}>{words.allChats}</button>
             )}
@@ -116,8 +116,8 @@ export function Home({ name, greeting, hours, team, questions, chats, notice, wo
 }
 
 /** The visitor's chats, newest first: whose word was last, what it was, when, and whether they have read it. */
-export function ChatRows({ chats, site, words, onOpen }: {
-  chats: Summary[]; site: string; words: WidgetWords; onOpen: (chat: Summary) => void;
+export function ChatRows({ chats, words, onOpen }: {
+  chats: Summary[]; words: WidgetWords; onOpen: (chat: Summary) => void;
 }) {
   return (
     <ul className="m-0 list-none p-0">
@@ -128,7 +128,7 @@ export function ChatRows({ chats, site, words, onOpen }: {
             className="-mx-2 flex min-h-[52px] w-[calc(100%+16px)] items-center gap-3 rounded-sm px-2 py-1.5 text-start hover:bg-hover"
             onClick={() => onOpen(chat)}
           >
-            {chat.agent ? <Face name={chat.agent} size={30} /> : <SiteMark name={site} size={30} />}
+            {chat.agent ? <Face name={chat.agent} size={30} /> : <SiteMark size={30} />}
             <span className="min-w-0 flex-1">
               <span className={chat.unread ? 'block truncate text-title font-semibold' : 'block truncate text-title'}>{chat.said || words.noMessages}</span>
               <span className="block truncate text-label text-muted">

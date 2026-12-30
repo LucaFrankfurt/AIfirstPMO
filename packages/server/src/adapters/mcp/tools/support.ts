@@ -489,7 +489,9 @@ export const supportTools: ToolDef[] = [
       + '`model` (it was unsure of a question; that one waits for you, and it still answers what its pages cover until '
       + 'somebody writes), `visitor` (by the button, in words, or upset) or `member`. On what went to the team — the '
       + 'visitor\'s question and the assistant\'s line — `handover` says why: `unsure` (no page answers it), `asked` (the visitor wants a person, or had asked for one by then), `budget` (the day\'s '
-      + 'answers were spent) or `failed` (the model did not answer).',
+      + 'answers were spent) or `failed` (the model did not answer). `rating` is what became of an answer: `helped`, `wrong`, '
+      + '`incomplete` or `beside` (not what was asked) as the visitor said, `again` where they had to ask once more. '
+      + '`resolved_by` says who closed it.',
     readOnly: true,
     schema: {
       type: 'object',
@@ -512,12 +514,14 @@ export const supportTools: ToolDef[] = [
         // Who asked for a person: `model` (unsure; it still answers what its pages
         // cover until a person writes), `visitor`, `member`, or null for nobody.
         handed_over_by: row.handover_at ? (row.handover_by ?? 'member') : null,
+        ...(row.resolved_by ? { resolved_by: row.resolved_by } : {}),
         messages: messagesOf(String(row.id), limit).map((message) => ({
           ...speaker(message, visitor),
           body: message.body ?? '',
           pictures: parseFiles(message.files).map((file) => file.name),
           ...(message.author === 'bot' ? { sources: parseSources(message.sources) } : {}),
           ...(message.handover ? { handover: message.handover } : {}),
+          ...(message.rating ? { rating: message.rating } : {}),
           at: new Date(Number(message.created_at)).toISOString(),
         })),
       };

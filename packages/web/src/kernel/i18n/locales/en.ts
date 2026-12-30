@@ -5170,6 +5170,11 @@ export const en = {
   'support.giveBack': 'Give back to the assistant',
   'support.giveBackHint': 'The assistant answers here again — the visitor’s last question too, if nobody has.',
   'support.sources': 'From',
+  'support.rated_helped': 'It helped',
+  'support.rated_wrong': 'Wrong, says the visitor',
+  'support.rated_incomplete': 'Something was missing, says the visitor',
+  'support.rated_beside': 'Not what was asked, says the visitor',
+  'support.rated_again': 'Asked again',
   'widgets.enabled': 'Live',
   'widgets.enabledHint': 'Off hides the window on every site without deleting anything.',
   /* ------------------------------------------------------------ incidents */

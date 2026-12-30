@@ -138,7 +138,7 @@ const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Dat
  * question was reading four clocks around two sentences.
  */
 export function Thread({
-  words, lines, typing, typingFace, typingOpen, seenAt, empty, before, after, grouped = true, days = true, follow = true, quiet, boxRef, onScroll, className,
+  words, lines, typing, typingFace, typingOpen, typingSays, seenAt, empty, before, after, grouped = true, days = true, follow = true, quiet, boxRef, onScroll, className,
 }: {
   words: ThreadWords;
   lines: ThreadLine[];
@@ -148,6 +148,8 @@ export function Thread({
   typingFace?: ReactNode;
   /** What they are writing will be an `open` line. */
   typingOpen?: boolean;
+  /** What they are at meanwhile, where that is known: said beside the dots. */
+  typingSays?: string;
   /** The other side has read everything up to here. */
   seenAt?: number | null;
   /** Shown while there is nothing yet: a greeting, a hint. */
@@ -327,10 +329,10 @@ export function Thread({
           {quiet && typeof typing === 'string' ? (
             <div className="thread-body"><div className="thread-bubble">
               <span className="thread-who" aria-hidden="true">{typing}</span>
-              <TypingDots />
+              <span className="inline-flex max-w-full items-center gap-2"><TypingDots />{typingSays && <span className="truncate text-body text-muted" aria-hidden="true">{typingSays}</span>}</span>
             </div></div>
           ) : <TypingDots />}
-          <span className="sr-only">{typeof typing === 'string' ? words.typingNamed(typing) : words.typing}</span>
+          <span className="sr-only">{typeof typing === 'string' ? words.typingNamed(typing) : words.typing}{typingSays && ` ${typingSays}`}</span>
         </div>
       )}
       {after}

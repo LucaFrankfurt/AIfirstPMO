@@ -12,7 +12,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { excerpt, pickContext, type ConversationFile } from '@kolibri/shared';
+import { ANSWER_RATINGS, excerpt, pickContext, type ConversationFile } from '@kolibri/shared';
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
 import { env } from '../../../kernel/platform/env.ts';
 import { buildCsp } from '../../../kernel/platform/csp.ts';
@@ -28,7 +28,7 @@ import { storeFile } from '../../../kernel/files/uploads.ts';
 import { displayName } from '../../../kernel/write-path/repo.ts';
 import {
   contextFieldsOf, contextOf, conversationFor, conversationsOfVisitor, keepContext, leaveAddress, liveWidget, markVisitorRead, messagesOf,
-  draftIn, newConversation, onDraft, onTyping, parseFiles, postVisitorMessage, resolveByVisitor, setTyping, typingIn, unreadByVisitor,
+  doingIn, draftIn, newConversation, onDraft, onTyping, parseFiles, postVisitorMessage, rateAnswer, resolveByVisitor, setTyping, typingIn, unreadByVisitor,
   teamOf, usualReplyMinutes, visitorsOwn, widgetSecret, type Visitor,
 } from '../../../modules/support/support.ts';
 import { assistantReady, handOver, respondTo } from '../../../modules/support/assistant.ts';
@@ -129,6 +129,8 @@ const conversationView = (conversation: Row) => ({
   handover_by: conversation.handover_by ?? null,
 });
 
+const isRating = (value: unknown): value is (typeof ANSWER_RATINGS)[number] => ANSWER_RATINGS.some((one) => one === value);
+
 const listOf = (value: unknown): string[] => {
   try {
     const parsed = typeof value === 'string' ? JSON.parse(value) : value;
@@ -185,7 +187,9 @@ const messageView = (message: Row) => ({
   sources: listOf(message.sources),
   // Only for the model's lines: the pages it rests on, linked where they can
   // be read, and the addresses its words may link to.
-  ...(message.author === 'bot' ? { source_links: sourceLinks(message), links: listOf(message.links).map(String) } : {}),
+  ...(message.author === 'bot' ? {
+    source_links: sourceLinks(message), links: listOf(message.links), suggestions: listOf(message.suggestions), rating: message.rating ?? null,
+  } : {}),
   created_at: message.created_at,
   seq: message.seq,
 });
@@ -454,6 +458,16 @@ export function registerWidgetRoutes(router: Router): void {
     return { ok: true };
   });
 
+  /** What the visitor made of an answer: it helped, or what was not right about it. */
+  router.post('/w/:widget/rate', async (ctx: Ctx) => {
+    enforce(ctx, byAddress(ctx, LIMITS.widgetSignal, 'widget-signal'));
+    const { widget, conversation } = visitorOf(ctx);
+    const body = await readJson<{ message?: string; rating?: string }>(ctx, 4096);
+    if (!isRating(body.rating)) throw badRequest(`"rating" is one of ${ANSWER_RATINGS.join(', ')}`);
+    if (!rateAnswer(widget, conversation, String(body.message ?? ''), body.rating)) throw notFound('No such answer');
+    return { ok: true };
+  });
+
   /**
    * "I would like a person": the team is told now, and of every line the
    * visitor writes until one of them answers. The model answers on meanwhile
@@ -601,7 +615,7 @@ export function registerWidgetRoutes(router: Router): void {
       if (agentWas && !agent) catchUp();
       if (stopped || (!agent && !agentWas)) return;
       agentWas = agent;
-      send('typing', { agent });
+      send('typing', { agent, doing: agent ? doingIn(id) : null });
     };
     // Only what is new of it: `from` is how much of what was sent still stands.
     let drawn = { id: '', text: '' };

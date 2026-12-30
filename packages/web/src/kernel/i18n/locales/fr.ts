@@ -5158,6 +5158,11 @@ export const fr: Catalogue = {
   'support.giveBack': 'Rendre à l’assistant',
   'support.giveBackHint': 'L’assistant répond de nouveau ici — aussi à la dernière question, si personne ne l’a fait.',
   'support.sources': 'Source',
+  'support.rated_helped': 'A aidé',
+  'support.rated_wrong': 'Faux, selon le visiteur',
+  'support.rated_incomplete': 'Incomplet, selon le visiteur',
+  'support.rated_beside': 'À côté de la question, selon le visiteur',
+  'support.rated_again': 'Redemandé',
   'widgets.enabled': 'Actif',
   'widgets.enabledHint': 'Désactivé masque la fenêtre partout sans rien supprimer.',
   /* ------------------------------------------------------------ incidents */

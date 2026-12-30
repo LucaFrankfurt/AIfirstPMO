@@ -20,17 +20,17 @@
  * of its own and of others, and this frame is what they cannot read.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { SUPPORT_TYPING_MS, modelMayAnswer, type ConversationFile, type WidgetIdentity } from '@kolibri/shared';
+import { SUPPORT_TYPING_MS, modelMayAnswer, type AnswerRating, type ConversationFile, type WidgetIdentity } from '@kolibri/shared';
 import { Composer, SEND_ON_ENTER, Thread, type ThreadLine } from '../../kernel/design-system/conversation';
 import { Icon } from '../../kernel/design-system/ui/icon';
 import { RichText } from '../../kernel/design-system/rich-text';
 import { Face, SiteMark } from './faces';
 import { ChatRows, Home, type Summary, type Team } from './home';
-import { More, Offer, Peek, Reach, Sources, TalkBar, Tool, type MenuRow } from './talk';
+import { More, Offer, Peek, Reach, Sources, Suggestions, TalkBar, Tool, type MenuRow } from './talk';
 import { siteColours } from './site';
 import { hear, merge, type Line } from './lines';
 import { soFar } from './so-far';
-import { widgetLocale, widgetWords } from './words';
+import { widgetLocale, widgetWords, type Doing } from './words';
 import { Written } from './written';
 
 interface Config {
@@ -188,6 +188,10 @@ export function VisitorChat() {
   const [lines, setLines] = useState<Line[]>([]);
   const [agentRead, setAgentRead] = useState<number | null>(null);
   const [agentTyping, setAgentTyping] = useState(false);
+  /** What the model is at meanwhile, in a few words. */
+  const [doing, setDoing] = useState('');
+  /** The answer "not quite" was pressed under: what was not right about it is asked there. */
+  const [doubted, setDoubted] = useState('');
   /** When the model was asked something it has not answered: the dots are up from the moment of sending. */
   const [awaiting, setAwaiting] = useState(0);
   /** What the model has written of its answer so far, under the id the answer will have. */
@@ -372,6 +376,7 @@ export function VisitorChat() {
     setAgentTyping(false);
     setAwaiting(0);
     setDraft(null);
+    setDoing('');
   };
 
   // The thread, then the stream of what is said next.
@@ -381,12 +386,15 @@ export function VisitorChat() {
     let alive = true;
     let typingTimer = 0;
     let writing = { id: '', text: '' };
+    /** Heard before: said again because something about it changed — how it was rated — and nothing new to read. */
+    const known = new Set<string>();
     call<{ messages: Line[]; conversation: Thereof; assistant?: { answers: boolean; sees: string[] } }>('/messages', session)
       .then((history) => {
         if (!alive) return;
         // Kept: a line of theirs still on its way. The first one opens the
         // session this is the first reading of.
         setLines((now) => history.messages.reduce(hear, now.filter((line) => line.pending || line.failed)));
+        for (const line of history.messages) known.add(line.id);
         setAssistant(history.assistant ?? { answers: false, sees: [] });
         thereof(history.conversation);
         readUpTo.current = history.conversation.visitor_read_at ?? 0;
@@ -406,7 +414,8 @@ export function VisitorChat() {
         source.addEventListener('message', (event) => {
           const line = JSON.parse((event as MessageEvent).data) as Line;
           setLines((now) => hear(now, line));
-          if (line.author === 'visitor') return;
+          if (line.author === 'visitor' || known.has(line.id)) return;
+          known.add(line.id);
           if (line.author === 'agent') dropped.current = writing.id;
           else if (!calm && watching.current && document.visibilityState === 'visible') setAppearing(line.id);
           writing = { id: '', text: '' };
@@ -432,8 +441,10 @@ export function VisitorChat() {
         // The team answered in another of their chats: the list is asked again, and the dot shows.
         source.addEventListener('elsewhere', () => listChats());
         source.addEventListener('typing', (event) => {
-          const typing = !!JSON.parse((event as MessageEvent).data).agent;
+          const said = JSON.parse((event as MessageEvent).data) as { agent: boolean; doing?: Doing | null };
+          const typing = !!said.agent;
           setAgentTyping(typing);
+          setDoing(words.doing(said.doing));
           if (typing) typedAt.current = Date.now();
           else setAwaiting(0);
           window.clearTimeout(typingTimer);
@@ -717,6 +728,18 @@ export function VisitorChat() {
     });
   };
 
+  /** What they made of an answer. Kept on the line; that it did not arrive is nothing to trouble them with. */
+  const rate = (line: Line, rating: AnswerRating) => {
+    setLines((now) => now.map((one) => (one.id === line.id ? { ...one, rating } : one)));
+    void call('/rate', session, { method: 'POST', body: JSON.stringify({ message: line.id, rating }) }).catch(() => undefined);
+  };
+  /** What was not right is said in the chat as well, in their name: that is what the assistant answers next. */
+  const doubt = (line: Line, rating: 'wrong' | 'incomplete' | 'beside') => {
+    setDoubted('');
+    rate(line, rating);
+    void send({ wrong: words.saidWrong, incomplete: words.saidIncomplete, beside: words.saidBeside }[rating], []);
+  };
+
   /**
    * Into another of the visitor's chats — a fresh one, or an earlier one —
    * under a session of its own. The stream and the thread follow the session;
@@ -796,6 +819,9 @@ export function VisitorChat() {
     const arrives = !!person && !lines.slice(0, index).some((before) => before.author === 'agent' && before.agent === line.agent);
     // The assistant's newest answer, nobody asked for yet: did it help, or is it a person's question.
     const offers = line.author === 'bot' && line === last && !unfinished && !handedOver && !resolved;
+    // To tap, under the newest line only: what was offered under an older one was passed over.
+    const suggestions = line.author === 'bot' && line === last && !unfinished && !resolved ? line.suggestions ?? [] : [];
+    const asksBack = suggestions.length > 0 && /\?\s*$/.test(line.body);
     const sources = unfinished ? [] : line.source_links ?? (line.sources ?? []).map((title) => ({ title, url: null }));
     return [
       ...(arrives ? [{ id: `${line.id}-joined`, note: true, mine: false, at: line.created_at, body: words.joined.replace('{name}', person) }] : []),
@@ -804,7 +830,7 @@ export function VisitorChat() {
         mine: line.author === 'visitor',
         open: line.author === 'bot',
         author: line.author === 'bot' ? words.assistant : person ?? undefined,
-        avatar: person ? <Face name={person} /> : <SiteMark name={site} />,
+        avatar: person ? <Face name={person} /> : <SiteMark />,
         // The team's and the assistant's lines may hold a table or a chart, and
         // the team's a link; the visitor's own stay exactly the text they typed.
         body: line.author === 'visitor' || !line.body
@@ -820,13 +846,23 @@ export function VisitorChat() {
         growing: unfinished,
         at: line.created_at,
         pending: line.pending,
-        below: sources.length || offers ? (
+        below: sources.length || offers || suggestions.length ? (
           <>
-            {sources.length > 0 && <Sources sources={sources} label={words.sources} />}
-            {offers && (
+            {sources.length > 0 && <Sources sources={sources} words={words} />}
+            {suggestions.length > 0 && doubted !== line.id && <Suggestions options={suggestions} label={words.goOn} onPick={(said) => void send(said, [])} />}
+            {offers && doubted !== line.id && (
               <div className="mt-2.5 flex flex-wrap gap-2">
-                <Offer onClick={resolve}>{words.helped}</Offer>
+                {!asksBack && <Offer onClick={() => { rate(line, 'helped'); resolve(); }}>{words.helped}</Offer>}
+                {!asksBack && <Offer onClick={() => setDoubted(line.id)}>{words.notQuite}</Offer>}
                 <Offer onClick={askPerson}>{words.person}</Offer>
+              </div>
+            )}
+            {offers && doubted === line.id && (
+              <div role="group" aria-label={words.whatWasIt} className="mt-2.5 flex flex-wrap items-center gap-2">
+                <span className="w-full text-label text-muted">{words.whatWasIt}</span>
+                {(['wrong', 'incomplete', 'beside'] as const).map((rating) => (
+                  <Offer key={rating} onClick={() => doubt(line, rating)}>{words[rating]}</Offer>
+                ))}
               </div>
             )}
           </>
@@ -880,7 +916,7 @@ export function VisitorChat() {
     <>
     {peeking && answered && (
       <Peek
-        line={answered} site={site} words={words}
+        line={answered} words={words}
         onRead={() => { setView('talk'); tell({ type: 'kolibri-chat:open' }); }}
         onDismiss={() => { dismissed.current = answered.id; tell({ type: 'kolibri-chat:dismiss' }); }}
       />
@@ -940,7 +976,7 @@ export function VisitorChat() {
             </div>
           </header>
           <div className="mx-auto min-h-0 w-full max-w-[720px] flex-1 overflow-y-auto px-5 py-2">
-            <ChatRows chats={earlier} site={site} words={words} onOpen={openChat} />
+            <ChatRows chats={earlier} words={words} onOpen={openChat} />
           </div>
         </>
       )}
@@ -959,7 +995,8 @@ export function VisitorChat() {
             quiet
             lines={threadLines}
             typing={isTyping && (modelAnswers ? words.assistant : person ?? words.team)}
-            typingFace={person && !modelAnswers ? <Face name={person} /> : <SiteMark name={site} />}
+            typingFace={person && !modelAnswers ? <Face name={person} /> : <SiteMark />}
+            typingSays={modelAnswers ? doing : undefined}
             typingOpen={modelAnswers}
             seenAt={agentRead}
             after={(waiting || resolved) && (

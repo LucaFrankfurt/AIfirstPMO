@@ -2755,6 +2755,9 @@ CREATE TABLE IF NOT EXISTS conversations (
   -- nobody has answered, or their asking for a person. Null while nobody is,
   -- but kept where it is resolved, in case that is taken back.
   waiting_since   INTEGER,
+  -- Who closed it: 'visitor' | 'member' | 'silence'. Null while it is open, and
+  -- on one closed before the column.
+  resolved_by     TEXT,
   -- The queued email a reply is waiting behind, withdrawn if the visitor reads
   -- the reply first. Server-only.
   pending_mail    TEXT,
@@ -2794,6 +2797,12 @@ CREATE TABLE IF NOT EXISTS conversation_messages (
   -- model's line that handed over, and on each line of the visitor's it was
   -- the answer to. Null on everything else.
   handover        TEXT,
+  -- JSON list: what the visitor can tap under a model's line — questions to go
+  -- on with, or the answers to one it asked back.
+  suggestions     TEXT NOT NULL DEFAULT '[]',
+  -- What became of a model's answer: 'helped' | 'wrong' | 'incomplete' |
+  -- 'beside' as the visitor said, 'again' where they had to ask once more.
+  rating          TEXT,
   created_at      INTEGER NOT NULL,
   updated_at      INTEGER NOT NULL,
   deleted_at      INTEGER,
