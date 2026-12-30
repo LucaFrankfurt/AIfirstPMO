@@ -18,7 +18,7 @@ const { resetRateLimits } = await import('../src/kernel/identity/ratelimit.ts');
 const { provideModel } = await import('../src/modules/ai-review/model.ts');
 const { appActionsText, cleanAppActions } = await import('@kolibri/shared');
 const { closeQuiet } = await import('../src/modules/support/support.ts');
-const { parseAnswer, settled } = await import('../src/modules/support/assistant.ts');
+const { answersToday, parseAnswer, settled } = await import('../src/modules/support/assistant.ts');
 
 let base = '';
 let cookie = '';
@@ -133,16 +133,16 @@ describe('what can be tapped under an answer', () => {
     await says(chat, 'And what does it cost?');
     await ok(`/api/conversations/${chat.id}/suggest`, {});
     assert.doesNotMatch(asked.at(-1)!.system, /ask back|may want to ask next/);
-    assert.match(asked.at(-1)!.user, /"text":"Can I pay in Bitcoin\?","open":true/, 'the one that waits, and not the one answered since');
+    assert.match(asked.at(-1)!.user, /"text":"Can I pay in Bitcoin\?","open":1/, 'the one that waits, and not the one answered since');
     assert.doesNotMatch(asked.at(-1)!.user, /"text":"And what does it cost\?","open"/);
     // Far back, behind more answers than a visitor's prompt reads, it still waits.
     for (let at = 0; at < 7; at++) await says(chat, `And for ${at + 2} shops?`);
     await ok(`/api/conversations/${chat.id}/suggest`, {});
-    assert.match(asked.at(-1)!.user, /"text":"Can I pay in Bitcoin\?","open":true/);
+    assert.match(asked.at(-1)!.user, /"text":"Can I pay in Bitcoin\?","open":1/);
   });
 
   it('is drafted for every line nobody has answered, whoever has the chat', async () => {
-    const opened = async () => (asked.at(-1)!.user.match(/"text":"[^"]*","open":true/g) ?? []).map((line) => line.slice(8, -13));
+    const opened = async () => [...asked.at(-1)!.user.matchAll(/"text":"([^"]*)","open":\d+/g)].map((line) => line[1]);
     const held = await opens();
     await says(held, 'What does it cost?');
     await member(held, 'I will look.');
@@ -371,33 +371,100 @@ describe('a question that went to the team', () => {
     assert.equal(rowOf(pressed).handover_by, 'visitor');
   });
 
+  /** Whether the team is still waited for, once a fact has been given and the model has said which lines are answered. */
+  const waitsAfter = async (chat: Chat, answered?: number[]) => {
+    replies = [answer({ answer: 'Yes, it takes two days.', sources: [], ...(answered ? { answered } : {}) })];
+    await ok(`/api/conversations/${chat.id}/fact`, { fact: 'Yes, two days' });
+    return rowOf(chat).handover_by !== null;
+  };
+
   it('goes on waiting where a fact answered another one, and is over with its own', async () => {
     const chat = await opens();
     replies = [REFUSED, answer({ answer: 'It costs 29 EUR. Whether we move your customers a person will tell you.', handover: true, partly: true })];
     await says(chat, 'Is there a branch in Kiel?');
     await says(chat, 'What does it cost, and do you move our customers?');
     const since = rowOf(chat).waiting_since;
-    replies = [answer({ answer: 'Yes, it takes two days.', sources: [] })];
-    await ok(`/api/conversations/${chat.id}/fact`, { fact: 'Yes, two days' });
-    assert.match(asked.at(-1)!.user, /Answer that one question with it now.*nothing that has been said in this conversation already/);
-    assert.deepEqual([rowOf(chat).handover_by, rowOf(chat).waiting_since], ['model', since], 'nobody has said anything of Kiel yet');
-    // What the assistant answers in between is no question for the team.
+    assert.equal(await waitsAfter(chat, [2]), true, 'nobody has said anything of Kiel yet');
+    assert.match(asked.at(-1)!.user, /"text":"Is there a branch in Kiel\?","open":1.*"open":2/);
+    assert.match(asked.at(-1)!.user, /nothing that has been said in this conversation already.*Add "answered"/);
+    assert.equal(rowOf(chat).waiting_since, since);
+    // To the visitor's next question the answered one is no longer the team's, and Kiel is.
     await says(chat, 'And for a year?');
+    assert.match(asked.at(-1)!.user, /"text":"Is there a branch in Kiel\?","passed_on":true/);
+    assert.doesNotMatch(asked.at(-1)!.user, /move our customers\?","passed_on"/);
     await ok(`/api/conversations/${chat.id}/suggest`, {});
-    assert.match(asked.at(-1)!.user, /"text":"Is there a branch in Kiel\?","open":true/);
-    replies = [answer({ answer: 'No, there is none in Kiel.', sources: [] })];
-    await ok(`/api/conversations/${chat.id}/fact`, { fact: 'No branch in Kiel' });
-    assert.deepEqual([rowOf(chat).handover_by, rowOf(chat).waiting_since], [null, null]);
-    // One the provider was down for, answered since, is not counted: one fact is enough.
-    const other = await opens();
+    assert.match(asked.at(-1)!.user, /"text":"Is there a branch in Kiel\?","open":1/);
+    assert.doesNotMatch(asked.at(-1)!.user, /"open":2/);
+    assert.equal(await waitsAfter(chat, [1]), false);
+    assert.equal(rowOf(chat).waiting_since, null);
+  });
+
+  it('is not lost beside another, however few lines the assistant wrote about them', async () => {
+    // Two in one round and one refusal; and a model that names none, or says nothing of it, leaves them waiting.
+    for (const answered of [[2], [], undefined, [7]]) {
+      const chat = await opens();
+      let release = () => {};
+      const held = new Promise<void>((done) => { release = done; });
+      replies = [async () => { await held; return answer({ answer: 'Hello! What can I do for you?', sources: [] }); }, REFUSED];
+      await visit('/messages', { body: 'Hi' }, chat.session);
+      await visit('/messages', { body: 'Is there a branch in Kiel?' }, chat.session);
+      await visit('/messages', { body: 'And do you move our customers?' }, chat.session);
+      release();
+      await settled();
+      assert.equal(await waitsAfter(chat, answered), true, JSON.stringify(answered));
+      assert.equal(await waitsAfter(chat, answered?.[0] === 2 ? [1] : [1, 2]), false);
+    }
+    // Alone, a fact is its answer; with a second question in the same line, the model says that it is not.
+    const alone = await opens();
+    replies = [REFUSED];
+    await says(alone, 'Is there a branch in Kiel?');
+    assert.equal(await waitsAfter(alone), false);
+    const two = await opens();
+    replies = [REFUSED];
+    await says(two, 'Is there a branch in Kiel, and do you move our customers?');
+    assert.equal(await waitsAfter(two, []), true);
+    // The provider was down for one, and another was answered since: the first was promised a person.
+    const missed = await opens();
     replies = [() => { throw new Error('down'); }, () => { throw new Error('down'); }];
-    await says(other, 'What does it cost?');
+    await says(missed, 'Is there a branch in Kiel?');
     replies = [answer(), REFUSED];
-    await says(other, 'Hello, what does it cost?');
-    await says(other, 'Is there a branch in Kiel?');
-    replies = [answer({ answer: 'No, there is none in Kiel.', sources: [] })];
-    await ok(`/api/conversations/${other.id}/fact`, { fact: 'No' });
-    assert.equal(rowOf(other).handover_by, null);
+    await says(missed, 'What does it cost?');
+    await says(missed, 'Do you move our customers?');
+    assert.equal(await waitsAfter(missed, [2]), true);
+    assert.equal(await waitsAfter(missed, [1]), false);
+  });
+
+  it('refused while a fact for another is being written goes on waiting, and unread', async () => {
+    const chat = await opens();
+    replies = [REFUSED];
+    await says(chat, 'Is there a branch in Kiel?');
+    let refuse = () => {};
+    const thinking = new Promise<void>((done) => { refuse = done; });
+    let release = () => {};
+    const held = new Promise<void>((done) => { release = done; });
+    replies = [async () => { await thinking; return REFUSED; }, async () => { await held; return answer({ answer: 'No, none.', sources: [], answered: [1] }); }];
+    await visit('/messages', { body: 'Do you move our customers?' }, chat.session);
+    while (replies.length > 1) await new Promise((done) => setTimeout(done, 5));
+    const fact = ok(`/api/conversations/${chat.id}/fact`, { fact: 'No' });
+    while (replies.length) await new Promise((done) => setTimeout(done, 5));
+    const read = rowOf(chat).agent_read_at;
+    refuse();
+    await settled();
+    release();
+    await fact;
+    assert.equal(rowOf(chat).handover_by, 'model');
+    assert.equal(rowOf(chat).agent_read_at, read);
+  });
+
+  it('is over with the chat it was asked in, and not waited for when the visitor comes back', async () => {
+    const chat = await opens();
+    replies = [REFUSED];
+    await says(chat, 'Is there a branch in Kiel?');
+    await ok(`/api/conversations/${chat.id}`, { status: 'resolved' }, 'PATCH');
+    replies = [REFUSED];
+    await says(chat, 'Do you move our customers?');
+    assert.equal(await waitsAfter(chat, [1]), false);
+    assert.match(asked.at(-1)!.user, /"text":"Do you move our customers\?","open":1/);
   });
 
   it('is summed up with what came in meanwhile, and never from what the visitors have left of the day', async () => {
@@ -418,7 +485,7 @@ describe('a question that went to the team', () => {
     replies = [REFUSED];
     await says(chat, 'Hello?');
     assert.equal(asked.length, calls + 1, 'nothing new in that');
-    const spent = Number(get<any>(`SELECT calls FROM assistant_calls WHERE widget_id = ? ORDER BY day DESC LIMIT 1`, widget.id).calls);
+    const spent = answersToday(widget.id);
     run(`UPDATE widgets SET assistant_budget = ? WHERE id = ?`, spent + 2, widget.id);
     const last = await opens();
     replies = [REFUSED];
@@ -453,7 +520,7 @@ describe('a question that went to the team', () => {
     replies = [answer({ answer: 'No, the trial is always 14 days.', sources: [] })];
     const { message } = await ok(`/api/conversations/${chat.id}/fact`, { fact: 'No. Always 14 days.' });
     assert.match(asked.at(-1)!.user, /"fact":"No\. Always 14 days\."/);
-    assert.match(asked.at(-1)!.user, /"text":"Can the trial be longer\?","open":true/);
+    assert.match(asked.at(-1)!.user, /"text":"Can the trial be longer\?","open":1/);
     assert.equal(message.body, 'No, the trial is always 14 days.');
     const row = rowOf(chat);
     assert.deepEqual([row.handover_by, row.waiting_since, row.last_author], [null, null, 'bot'], 'nobody waits any more, and nobody has taken it over');

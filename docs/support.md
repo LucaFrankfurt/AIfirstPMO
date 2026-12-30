@@ -701,9 +701,10 @@ goes to the visitor, and the first person to use it sent the visitor the bare fa
 facts until the button is pressed with nothing in it, as it does on notes: who a line goes to is changed by the
 member and by nothing else. The assistant answers the open question from the fact, in a sentence or two,
 *Confirmed by Ada* stands under the answer, and the assistant goes on. One fact is one question: where more had
-gone to the team, the chat goes on waiting for the others (`unanswered` in `said.ts`, counted by the lines that
-handed over). One asked twice counts as two, so a chat may wait that need not, until a member resolves it;
-before, the other question was lost. The fact is data to it, up to 2,000 characters, and not an instruction. Where
+gone to the team, the chat goes on waiting for the others. The lines that wait are numbered for the assistant, it
+says which have their full answer now, and that is noted on each (`conversation_messages.answered_at`). One it
+does not name waits: a member may have to resolve a chat with nothing left in it, and no question is forgotten.
+Counting the questions was tried and lost one asked in the same breath as another. The fact is data to it, up to 2,000 characters, and not an instruction. Where
 it cannot make an answer of it the member is told and nothing is written; a colleague who answered
 meanwhile wins. One visitor is helped by that and no page is changed: for the next one there is *Draft an
 article* (*Which pages the answers rest on*, below).

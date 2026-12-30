@@ -397,6 +397,7 @@ for (const [table, column, definition] of [
   ['conversation_messages', 'page', 'TEXT'],
   ['conversation_messages', 'action', 'TEXT'],
   ['conversation_messages', 'confirmed_by', 'TEXT'],
+  ['conversation_messages', 'answered_at', 'INTEGER'],
   ['conversations', 'handover_note', 'TEXT'],
   ['conversations', 'notes', `TEXT NOT NULL DEFAULT '[]'`],
   ['widgets', 'app_actions', `TEXT NOT NULL DEFAULT '[]'`],
