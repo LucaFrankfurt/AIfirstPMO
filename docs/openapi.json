@@ -2915,7 +2915,7 @@
               "number",
               "null"
             ],
-            "description": "Since when somebody of the team is waited for; null while nobody is. Read through `waitingSince`: a conversation from before the column has none.",
+            "description": "Since when somebody of the team is waited for; null while nobody is. Read through `waitingSince`, where `waitsForTeam`: a conversation from before the column has none, and a resolved one keeps its last.",
             "readOnly": true
           },
           "widget_id": {

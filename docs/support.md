@@ -474,7 +474,7 @@ words, two of them to questions the same model answers from its pages when asked
 the second refusal on it is also told not to promise a person again but to say what exactly the pages
 do not hold and what they do — the start page's questions they have not asked yet, or the first pages by
 title. That holds while the promise does: once a person has written, or the conversation was resolved,
-nothing is marked or left to the team any more, and the next hand-over promises a person again. An offer,
+the next hand-over promises one again. The marks end when a person writes. An offer,
 or a question of the assistant's, is the one such line it does read back, while the visitor is answering
 it: "Yes please" means nothing without it. Somebody who asks for a person, or says thank you, is answered
 as ever. The mark is on the question and not read off its place in the conversation: a second one often
@@ -510,8 +510,8 @@ line of exactly these, and counting only the visitor's lines as news showed them
 somebody who writes "Hello?" every few hours would otherwise go to the end of the list each time — and
 begins anew when they ask for a person. A question the model is answering is not one of them for five
 minutes; past that it never took it up, because the server stopped or the assistant was switched on
-after the question. Resolved and opened again by a member, whoever still waits does so from then. After
-four hours whoever looks after it is told once more (`modules/support/waiting.ts`) — between eight in the
+after the question. Resolved and opened again by a member, whoever still waits does so from then —
+or, where that was within the hour and so a slip, goes on waiting. After four hours whoever looks after it is told once more (`modules/support/waiting.ts`) — between eight in the
 morning and eight in the evening where they are, once a person and a wait, and not for a wait older
 than a week. Four hours is a choice, not a measurement.
 
@@ -722,9 +722,10 @@ pictures go to the assistant too. They are sent because without them the model d
 one: a screenshot sent without a word was answered "What can I help you with?" (27 December 2026). A
 model that cannot see, or refuses the picture, is asked again without it and told that it is there, so
 it can say so and ask what it shows. Whatever a call with a picture failed of, a picture that has not
-worked before is left out of that conversation's calls to that model for an hour: a gateway that falls
-over at one would otherwise fail every question after it. Which model can is on no list here; it is found
-out by asking, for the model that chooses the pages and the one that answers apart.
+worked before is left out of that conversation's calls for an hour: a gateway that falls over at one
+would otherwise fail every question after it. Which model can is on no list here; it is found out by
+asking, and a refusal counts only for the model that refused — the one that chooses the pages may be
+blind and the one that answers not.
 
 What a customer data field holds is the host's to decide, and the most it can be is what the host
 puts there: a host that writes its own customers' names into a long field sends those names to the
@@ -989,7 +990,7 @@ handed over (`modules/support/coverage.ts`). The knowledge screen (*Pages → Pu
 shows the count beside each article, how many carried no answer, and *Asked, and handed over* — what
 visitors asked that no page answered, which is the list of pages the knowledge base is missing. The
 library's card says it for the chosen page. Every question handed over because no page answered it is
-one, however many a conversation holds, and one written over several lines is one; one that went to the
+one, however many a conversation holds, and one written over several lines is one — or a line each, where a second was refused right after; one that went to the
 team because the day's answers were spent or the model did not answer is not, since no page is missing
 there. Nor is any after the visitor asked for a person: those go to the team because they did, and
 whether a page is missing too is not told apart. Conversations from before the lines said so are counted
