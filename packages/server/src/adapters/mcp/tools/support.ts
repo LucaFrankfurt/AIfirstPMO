@@ -785,7 +785,8 @@ export const supportTools: ToolDef[] = [
       + 'and is added to the widget\'s `try` usage — both calls, where the pages were chosen. `pages_read` are the pages '
       + 'the answer was given: all of them while they fit (`knowledge_mode` `whole`), the ones chosen for this question '
       + 'once they do not (`chosen`). `links` are the addresses the answer links to: only ones the pages it was given '
-      + 'hold, or where a page can be read (its `public_url`); any other link the model wrote is shown as its words. One model call on the instance\'s key. Owners and admins only.',
+      + 'hold, or where a page can be read (its `public_url`); any other link the model wrote is shown as its words. '
+      + '`pictures`, where there are any, are the ones of those pages it would show under the answer. One model call on the instance\'s key. Owners and admins only.',
     readOnly: true,
     schema: {
       type: 'object',
@@ -825,10 +826,11 @@ export const supportTools: ToolDef[] = [
         throw new McpError('Only an administrator of this instance may ask another model', -32000);
       }
       try {
-        const { usage, mode, pages, sourceIds: _ids, why: _why, ...answer } = await tryAssistant(row, question, args.customer_data, model, earlierOf(args.earlier));
+        const { usage, mode, pages, pictures, sourceIds: _ids, why: _why, ...answer } = await tryAssistant(row, question, args.customer_data, model, earlierOf(args.earlier));
         return {
           // `links`: the addresses the answer keeps as links — every one held by a page it was given.
           ...answer,
+          ...(pictures ? { pictures: pictures.map((file) => file.name) } : {}),
           // What this question was given: every page while they fit, the chosen ones once they do not.
           pages_read: pages,
           knowledge_mode: mode,

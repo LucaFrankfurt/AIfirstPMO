@@ -24,7 +24,8 @@
  * and the pages are English: "Termin stornieren" shares no word with "Cancel
  * an appointment", and a word count would have chosen nothing.
  */
-import { KNOWLEDGE_PAGE_CHARS, compareOrder, excerpt, htmlText } from '@kolibri/shared';
+import { KNOWLEDGE_PAGE_CHARS, compareOrder, excerpt, htmlText, type ConversationFile } from '@kolibri/shared';
+import { INLINE_TYPES } from '../../kernel/files/mime.ts';
 import { all, type Row } from '../../kernel/platform/db/index.ts';
 import { parseIds } from '../../kernel/write-path/repo.ts';
 
@@ -84,8 +85,16 @@ export interface Knowledge {
  */
 function textOf(row: Row): string {
   const content = String(row.content ?? '');
-  return withoutRelated(row.format === 'html' || row.format === 'board' ? htmlText(content) : row.format === 'canvas' ? '' : content);
+  return withoutRelated(row.format === 'html' || row.format === 'board' ? htmlText(content) : row.format === 'canvas' ? '' : shortPictures(content));
 }
+
+/**
+ * A page's pictures without the file name behind each address, where words say
+ * what they show: the hash alone finds the file, and the name is most often
+ * those words once more, percent-encoded.
+ */
+const shortPictures = (text: string): string =>
+  text.replace(/(!\[([^\]\n]*)\]\(\/files\/[0-9a-f]{64})\/[^)\s]*/g, (whole, kept: string, words: string) => (words.trim() ? kept : whole));
 
 /** The headings under which a page lists other pages. */
 const RELATED = /^(?:related|related pages|see also|siehe auch|verwandte seiten|voir aussi)$/i;
@@ -325,6 +334,31 @@ export function addressesOf(pages: KnowledgePage[]): Set<string> {
     if (page.url) out.add(page.url);
   }
   return out;
+}
+
+/** A picture on a page that this instance keeps: what the page says it shows, and the file's hash. */
+const PICTURE = /!\[([^\]\n]*)\]\(\/files\/([0-9a-f]{64})[^)\n]*\)/g;
+
+/**
+ * The pictures on the pages given to a question, by hash: what an answer may
+ * show, and nothing else. Read off the text the model is given, so one past the
+ * end of what it reads is not among them, nor one on a page no visitor may see.
+ *
+ * Only what the window can draw (`INLINE_TYPES`). Called by the page's own words
+ * where it has some: they stand in for the picture where it cannot be seen.
+ */
+export function picturesOn(pages: KnowledgePage[], workspaceId: unknown): Map<string, ConversationFile> {
+  const words = new Map<string, string>();
+  for (const page of pages) {
+    for (const [, alt, hash] of page.text.matchAll(PICTURE)) if (!words.get(hash)) words.set(hash, alt.trim());
+  }
+  if (!words.size) return new Map();
+  return new Map(all<Row>(
+    `SELECT * FROM files WHERE workspace_id = ? AND hash IN (${[...words].map(() => '?').join(',')})`, workspaceId, ...words.keys(),
+  ).filter((row) => String(row.mime).startsWith('image/') && INLINE_TYPES.has(String(row.mime))).map((row) => [String(row.hash), {
+    hash: String(row.hash), name: words.get(String(row.hash)) || String(row.name), type: String(row.mime), size: Number(row.size),
+    width: row.width ?? null, height: row.height ?? null,
+  }]));
 }
 
 /**

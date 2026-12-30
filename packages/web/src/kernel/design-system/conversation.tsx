@@ -20,7 +20,7 @@
  * `--thread-ring`, because a ring has to be seen on white and a yellow site's
  * yellow is not.
  */
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { cn } from './cn';
 import { Icon } from './ui/icon';
 
@@ -284,7 +284,7 @@ export function Thread({
                   of the width of the line; a colleague's is. */}
               {named && (first && line.avatar ? line.avatar : <span className="thread-gutter" />)}
               <div className="thread-body">
-                {!!line.files?.length && <Files files={line.files} mine={line.mine} />}
+                {!!line.files?.length && !line.open && <Files files={line.files} mine={line.mine} />}
                 {said && (
                   <div className="thread-bubble" title={words.exact(line.at)} style={line.pending ? { opacity: 0.65 } : undefined}>
                     {first && named && line.author && (
@@ -297,6 +297,8 @@ export function Thread({
                     {!quiet && time}
                   </div>
                 )}
+                {/* A passage is read first, and then what it is about is seen. */}
+                {!!line.files?.length && line.open && <Files files={line.files} mine={line.mine} open />}
                 {/* A line that is only a picture still says when. */}
                 {!said && !quiet && <span className="mt-0.5 flex gap-1.5 px-1 text-caption text-muted">{first && line.signed && line.author}{line.meta}{line.pending ? words.sending : words.clock(line.at)}</span>}
                 {line.failed && <div className="mt-1 px-1 text-caption text-danger">{line.failed}</div>}
@@ -342,18 +344,26 @@ export function Thread({
   );
 }
 
-function Files({ files, mine }: { files: ThreadFile[]; mine: boolean }) {
+/**
+ * The box a picture will have, before it is there. One that took its height
+ * once it had loaded pushed everything under it out of the window: a chat with
+ * a picture opened somewhere above its newest line.
+ *
+ * In a passage it is as wide as the passage: a screenshot there is to be read.
+ */
+const boxOf = ({ width, height }: ThreadFile, open?: boolean): CSSProperties | undefined => {
+  const [wide, tall] = open ? [Infinity, 320] : [240, 240];
+  return width && height ? { width: Math.min(width, wide, (tall * width) / height), aspectRatio: `${width} / ${height}` } : undefined;
+};
+
+function Files({ files, mine, open }: { files: ThreadFile[]; mine: boolean; open?: boolean }) {
   return (
-    <div className={cn('mb-1 flex flex-wrap gap-1.5', mine ? 'justify-end' : 'justify-start')}>
-      {files.map((file) => (file.type.startsWith('image/') && file.src ? (
-        <a key={file.key} href={file.src} target="_blank" rel="noreferrer" className="block overflow-hidden rounded border border-line">
-          <img
-            src={file.src}
-            alt={file.name}
-            width={file.width ?? undefined}
-            height={file.height ?? undefined}
-            className="block h-auto max-h-60 w-auto max-w-[240px] object-cover"
-          />
+    <div className={cn('flex flex-wrap items-start gap-1.5', open ? 'mt-2' : 'mb-1', mine ? 'justify-end' : 'justify-start')}>
+      {files.map((file) => (file.type.startsWith('image/') && (file.src || boxOf(file)) ? (
+        <a key={file.key} href={file.src ?? undefined} target="_blank" rel="noreferrer" className="block overflow-hidden rounded border border-line">
+          {file.src
+            ? <img src={file.src} alt={file.name} style={boxOf(file, open)} className={cn('block h-auto max-w-full', !boxOf(file) && 'max-h-60')} />
+            : <span className="block max-w-full overflow-hidden bg-sunken p-2 text-label text-muted" style={boxOf(file, open)}>{file.name}</span>}
         </a>
       ) : (
         <a
