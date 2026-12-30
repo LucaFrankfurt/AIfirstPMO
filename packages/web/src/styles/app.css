@@ -3660,6 +3660,8 @@ mark.anchor.active { background: color-mix(in srgb, var(--accent) 18%, transpare
   color: var(--thread-mine-fg, inherit);
   border-color: transparent;
 }
+.thread-line.aside .thread-bubble { background: var(--bg); color: var(--fg); border: 1px dashed var(--line-strong); }
+.thread-line.aside .thread-bubble .thread-meta { color: var(--fg-muted); }
 .thread-line.mine .thread-bubble .thread-meta { color: var(--thread-mine-meta, var(--fg-muted)); }
 /* The corner nearest the speaker is squared off on the first bubble of a
    block: the cheap version of a tail, and it points the right way in both

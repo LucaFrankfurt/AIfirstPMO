@@ -1,14 +1,14 @@
 /**
  * The team's side of support, beyond the rows sync already carries.
  *
- * Four things that are not a patch on a row: the widget's secret, which is
- * handed over on request and never synced; making a task out of a
- * conversation, which creates and numbers one; giving a conversation back to
- * the model, which may answer at once; and "typing", which is not stored at all.
+ * What is not a patch on a row: the widget's secret, which is handed over on
+ * request and never synced; making a task out of a conversation, which creates
+ * and numbers one; giving a conversation back to the model, or a fact to answer
+ * from; a note to the team; and "typing", which is not stored at all.
  */
 import { currentSeq, get, run, type Row } from '../../../kernel/platform/db/index.ts';
 import { publish } from '../../../kernel/platform/bus.ts';
-import { HttpError, forbidden, notFound, readJson, type Ctx, type Router } from '../../../kernel/platform/http.ts';
+import { HttpError, badRequest, forbidden, notFound, readJson, type Ctx, type Router } from '../../../kernel/platform/http.ts';
 import { token } from '../../../kernel/platform/ids.ts';
 import { doorOf, hasRole, requireAuth, requireWorkspace } from '../../../kernel/identity/auth.ts';
 import { serverClock } from '../../../kernel/write-path/bootstrap.ts';
@@ -17,9 +17,9 @@ import { canSeeProject, serialize, writtenTask } from '../../../kernel/write-pat
 import { env } from '../../../kernel/platform/env.ts';
 import { byValue, enforce } from '../../../kernel/identity/ratelimit.ts';
 import { AiError } from '../../ai-review/model.ts';
-import { answersToday, draftReply, giveBack, usageOf } from '../assistant.ts';
+import { answerWithFact, answersToday, draftReply, giveBack, usageOf } from '../assistant.ts';
 import { knowledgeCoverage } from '../coverage.ts';
-import { conversationAsTask, sealWidgetSecret, setTyping, typingIn, widgetSecret } from '../support.ts';
+import { addNote, conversationAsTask, sealWidgetSecret, setTyping, typingIn, widgetSecret } from '../support.ts';
 
 /** The same allowance a task review has: a person clicking, paced like one. */
 const SUGGEST_LIMIT = { burst: env.ai.burst, everySeconds: env.ai.everySeconds, deepens: false };
@@ -156,6 +156,36 @@ export function registerSupportRoutes(router: Router): void {
     if (!auth.scopes.has('write')) throw forbidden('Token is read-only');
     const opts = { workspaceId: String(conversation.workspace_id), actorId: auth.userId, hlc: serverClock.now(), ...doorOf(auth) };
     return { conversation: serialize('conversation', giveBack(conversation, opts)) };
+  });
+
+  /**
+   * One fact for the model to answer the open question from, in place of
+   * answering oneself: it writes to the visitor and goes on with them.
+   */
+  router.post('/api/conversations/:id/fact', async (ctx: Ctx) => {
+    const conversation = conversationForMember(ctx);
+    const auth = ctx.auth!;
+    if (!auth.scopes.has('write')) throw forbidden('Token is read-only');
+    enforce(ctx, [byValue(SUGGEST_LIMIT, 'support-suggest', auth.userId)]);
+    const { fact } = await readJson<{ fact?: string }>(ctx, 16 * 1024);
+    if (typeof fact !== 'string' || !fact.trim()) throw badRequest('Write the fact first');
+    const opts = { workspaceId: String(conversation.workspace_id), actorId: auth.userId, hlc: serverClock.now(), ...doorOf(auth) };
+    try {
+      return { message: serialize('conversationMessage', await answerWithFact(conversation, fact.trim().slice(0, 2000), opts)) };
+    } catch (error) {
+      if (!(error instanceof AiError)) throw error;
+      throw new HttpError(error.permanent ? 400 : 502, error.message, 'ai_failed');
+    }
+  });
+
+  /** A word to the team about this conversation. The visitor never sees it. */
+  router.post('/api/conversations/:id/notes', async (ctx: Ctx) => {
+    const conversation = conversationForMember(ctx);
+    const auth = ctx.auth!;
+    if (!auth.scopes.has('write')) throw forbidden('Token is read-only');
+    const { body } = await readJson<{ body?: string }>(ctx, 32 * 1024);
+    const opts = { workspaceId: String(conversation.workspace_id), actorId: auth.userId, hlc: serverClock.now(), ...doorOf(auth) };
+    return { conversation: serialize('conversation', addNote(conversation, String(body ?? ''), opts)) };
   });
 
   /** Whether the visitor is typing — asked by the open conversation every few seconds. */

@@ -16,6 +16,7 @@ const { all, get } = await import('../src/kernel/platform/db/index.ts');
 const { resetRateLimits } = await import('../src/kernel/identity/ratelimit.ts');
 const { provideModel } = await import('../src/modules/ai-review/model.ts');
 const { appActionsText, cleanAppActions } = await import('@kolibri/shared');
+const { closeQuiet } = await import('../src/modules/support/support.ts');
 const { parseAnswer, settled } = await import('../src/modules/support/assistant.ts');
 
 let base = '';
@@ -191,6 +192,67 @@ describe('something the site can do', () => {
   });
 });
 
+describe('a question that went to the team', () => {
+  const REFUSED = answer({ answer: 'The pages say nothing about that. A person will reply here.', sources: [], handover: true });
+  const LONG = `We run three studios and want to move all of our customers over from another system before the first of March. ${'There are about four thousand of them. '.repeat(5)}Can you do that for us?`;
+
+  it('comes with what the visitor wants and what was tried, where that is not read as fast', async () => {
+    const short = await opens();
+    replies = [REFUSED];
+    await says(short, 'Can I pay in Bitcoin?');
+    assert.equal(rowOf(short).handover_note, null);
+    const chat = await opens();
+    replies = [REFUSED, 'Move 4,000 customers of three studios before 1 March.\n—\nA third line nobody asked for'];
+    await says(chat, LONG);
+    assert.equal(rowOf(chat).handover_note, 'Move 4,000 customers of three studios before 1 March.\n—');
+    assert.match(asked.at(-1)!.system, /Write two lines in English/);
+    // One that cannot be written costs nobody the hand-over.
+    const other = await opens();
+    replies = [REFUSED, () => { throw new Error('down'); }];
+    await says(other, LONG);
+    assert.equal(rowOf(other).handover_by, 'model');
+  });
+
+  it('is answered by the assistant from one fact, which says whose word it is and goes on', async () => {
+    const chat = await opens();
+    replies = [REFUSED];
+    await says(chat, 'Can the trial be longer?');
+    replies = [answer({ answer: 'No, the trial is always 14 days.', sources: [] })];
+    const { message } = await ok(`/api/conversations/${chat.id}/fact`, { fact: 'No. Always 14 days.' });
+    assert.match(asked.at(-1)!.user, /"fact":"No\. Always 14 days\."/);
+    assert.equal(message.body, 'No, the trial is always 14 days.');
+    const row = rowOf(chat);
+    assert.deepEqual([row.handover_by, row.waiting_since, row.last_author], [null, null, 'bot'], 'nobody waits any more, and nobody has taken it over');
+    const seen = await (await fetch(`${base}/w/${widget.id}/messages`, { headers: { 'x-widget-session': chat.session } })).json() as any;
+    assert.equal(seen.messages.at(-1).confirmed_by, 'Ada');
+    await says(chat, 'And after that?');
+    assert.doesNotMatch(asked.at(-1)!.user, /passed_on|Do not say again/, 'the question is answered: nothing is left to the team');
+    // What the model cannot make an answer of is said to the member, and nothing is written.
+    replies = [REFUSED];
+    await says(chat, 'Is there a branch in Kiel?');
+    const lines = linesOf(chat).length;
+    replies = [REFUSED];
+    await assert.rejects(ok(`/api/conversations/${chat.id}/fact`, { fact: 'hm' }), /502/);
+    assert.equal(linesOf(chat).length, lines);
+    await assert.rejects(ok(`/api/conversations/${chat.id}/fact`, { fact: ' ' }), /400/);
+  });
+
+  it('can be talked about without the visitor ever seeing it', async () => {
+    const chat = await opens();
+    await says(chat, 'What does it cost?');
+    await ok(`/api/conversations/${chat.id}/notes`, { body: 'Careful, @ada: they left us once.' });
+    await ok(`/api/conversations/${chat.id}/notes`, { body: 'Second word' });
+    assert.deepEqual(JSON.parse(rowOf(chat).notes).map((note: any) => note.body), ['Careful, @ada: they left us once.', 'Second word']);
+    const headers = { 'x-widget-session': chat.session };
+    for (const path of ['/messages', '/conversations']) {
+      assert.doesNotMatch(await (await fetch(`${base}/w/${widget.id}${path}`, { headers })).text(), /Careful|Second word|notes/, path);
+    }
+    await says(chat, 'And for two?');
+    assert.doesNotMatch(asked.at(-1)!.user, /Careful|Second word/, 'nor is the model told');
+    await assert.rejects(ok(`/api/conversations/${chat.id}`, { notes: [] }, 'PATCH').then(() => { if (JSON.parse(rowOf(chat).notes).length) throw new Error('kept'); }), /kept/, 'and no client can empty them');
+  });
+});
+
 describe('a chat that is closed', () => {
   it('says by whom, until it is opened again', async () => {
     const chat = await opens();
@@ -201,5 +263,20 @@ describe('a chat that is closed', () => {
     assert.equal(rowOf(chat).resolved_by, null);
     await ok(`/api/conversations/${chat.id}`, { status: 'resolved', resolved_by: 'visitor' }, 'PATCH');
     assert.equal(rowOf(chat).resolved_by, 'member', 'which is not a client\'s to say');
+  });
+
+  it('closes by itself days after it was answered, and never while somebody waits', async () => {
+    const answered = await opens();
+    await says(answered, 'What does it cost?');
+    const waiting = await opens();
+    replies = [answer({ answer: 'A person will reply here.', sources: [], handover: true })];
+    await says(waiting, 'Can I pay in Bitcoin?');
+    closeQuiet(Date.now() + 2 * 86_400_000);
+    assert.equal(rowOf(answered).status, 'open');
+    closeQuiet(Date.now() + 4 * 86_400_000);
+    assert.deepEqual([rowOf(answered).status, rowOf(answered).resolved_by], ['resolved', 'silence']);
+    assert.equal(rowOf(waiting).status, 'open');
+    await says(answered, 'One more thing');
+    assert.equal(rowOf(answered).status, 'open');
   });
 });

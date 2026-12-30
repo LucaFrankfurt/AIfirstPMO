@@ -514,7 +514,8 @@ export const supportTools: ToolDef[] = [
       + 'answers were spent) or `failed` (the model did not answer). `rating` is what became of an answer: `helped`, `wrong`, '
       + '`incomplete` or `beside` (not what was asked) as the visitor said, `again` where they had to ask once more. '
       + '`page` is the screen of the site a line was written on, `action` what an answer offered to do in the host\'s app. '
-      + '`resolved_by` says who closed it.',
+      + '`resolved_by` says who closed it, `silence` where nobody wrote any more. `handover_note` is what the visitor wants and what was tried; '
+      + '`notes` are the team\'s own, which the visitor never sees.',
     readOnly: true,
     schema: {
       type: 'object',
@@ -538,6 +539,9 @@ export const supportTools: ToolDef[] = [
         // cover until a person writes), `visitor`, `member`, or null for nobody.
         handed_over_by: row.handover_at ? (row.handover_by ?? 'member') : null,
         ...(row.resolved_by ? { resolved_by: row.resolved_by } : {}),
+        ...(row.handover_note ? { handover_note: row.handover_note } : {}),
+        notes: (JSON.parse(String(row.notes ?? '[]')) as { by: string; at: number; body: string }[])
+          .map((note) => ({ by: displayName(note.by), at: new Date(note.at).toISOString(), body: note.body })),
         messages: messagesOf(String(row.id), limit).map((message) => ({
           ...speaker(message, visitor),
           body: message.body ?? '',

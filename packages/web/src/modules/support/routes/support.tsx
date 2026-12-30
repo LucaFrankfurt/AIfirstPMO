@@ -7,11 +7,11 @@
  * chat makes. Only the things that are not rows go over the network directly:
  * making a task, and "typing".
  */
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  awaitsReply, isDoneGroup, matchesTerms, modelMayAnswer, parseTerms, unreadByTeam, visitorLabel, waitingSince, waitsForTeam,
-  type Conversation, type ConversationFile, type ConversationMessage, type Widget,
+  awaitsReply, handleFor, isDoneGroup, matchesTerms, modelMayAnswer, parseTerms, unreadByTeam, visitorLabel, waitingSince, waitsForTeam,
+  type Conversation, type ConversationFile, type ConversationMessage, type HandoverReason, type Widget,
 } from '@kolibri/shared';
 import { Header } from '../../../kernel/design-system/chrome';
 import { Composer, Thread, type ThreadLine } from '../../../kernel/design-system/conversation';
@@ -257,6 +257,8 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
   // The pages a suggested draft rests on, shown until it is sent or emptied:
   // the member sends it under their own name, so they can read the page first.
   const [drafted, setDrafted] = useState<{ title: string; id: string }[]>([]);
+  /** What is written goes to the team and not to the visitor. */
+  const [noting, setNoting] = useState(false);
   const modelOn = useModelConfigured();
   const aiSwitch = useFeature('ai');
   // Read defensively: rows synced before these columns existed have neither.
@@ -300,7 +302,7 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
     return () => { alive = false; window.clearInterval(timer); };
   }, [conversation.id]);
 
-  const lines: ThreadLine[] = messages.map((message) => {
+  const said: ThreadLine[] = messages.map((message) => {
     const bot = message.author === 'bot';
     const agent = message.author === 'agent' || (!message.author && !!message.author_id);
     const author = agent ? known.get(message.author_id ?? '') : undefined;
@@ -332,8 +334,9 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
       at: message.created_at,
       // The pages an answer rests on, each a way to the page itself — by id,
       // so a page renamed since still opens.
-      below: sources.length || message.rating || message.page || message.action ? (
+      below: sources.length || message.rating || message.page || message.action || message.confirmed_by ? (
         <span className="mt-0.5 px-1 text-caption text-muted">
+          {message.confirmed_by && `${t('support.confirmedBy', { name: known.get(message.confirmed_by)?.name ?? t('common.someone') })}${message.rating || sources.length ? ' · ' : ''}`}
           {message.page && t('support.onPage', { page: message.page })}
           {message.action && `${t(message.action.outcome === 'done' ? 'support.actionDone' : 'support.actionOffered', { action: message.action.label })}${message.rating || sources.length ? ' · ' : ''}`}
           {/* What the visitor made of the answer: the ones worth reading first. */}
@@ -349,6 +352,32 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
       ) : undefined,
       files: filesOf(message).map((file) => ({ key: file.hash, name: file.name, type: file.type, src: fileSrc(fileUrl(file)), width: file.width, height: file.height })),
     };
+  });
+
+  // The team's own notes stand where they were written, told apart from every
+  // answer. They are on the conversation and not among its lines.
+  const notes = Array.isArray(conversation.notes) ? conversation.notes : [];
+  const lines = notes.length ? [...said, ...notes.map((note, at): ThreadLine => ({
+    id: `note-${at}`, mine: true, signed: true, aside: true, at: note.at, authorId: note.by,
+    author: `${known.get(note.by)?.name ?? t('common.someone')} · ${t('support.noteLabel')}`,
+    avatar: <Avatar user={known.get(note.by)} size={26} />,
+    body: note.body,
+  }))].sort((a, b) => a.at - b.at) : said;
+
+  const note = (body: string) => action.run(async () => {
+    try {
+      await api.post(`/api/conversations/${conversation.id}/notes`, { body });
+      setNoting(false);
+    } catch (error) {
+      // Not lost with the request: it is long gone from the field by now.
+      setDraft(body);
+      throw error;
+    }
+  });
+  /** What is in the field is the one fact that was missing; the assistant makes the answer of it. */
+  const giveFact = () => action.run(async () => {
+    await api.post(`/api/conversations/${conversation.id}/fact`, { fact: draft });
+    write('');
   });
 
   const suggest = () => action.run(async () => {
@@ -390,6 +419,9 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
 
   const resolved = conversation.status === 'resolved';
   const waitsForPerson = !resolved && (conversation.handover_by === 'model' || conversation.handover_by === 'visitor');
+  const [wants, tried] = (conversation.handover_note ?? '').split('\n');
+  const why = messages.reduce<HandoverReason | null>((last, message) => (message.author === 'bot' ? message.handover ?? last : last), null)
+    ?? (conversation.handover_by === 'visitor' ? 'asked' : null);
   const assignee = conversation.assignee_id ? members.get(conversation.assignee_id) : undefined;
   // The task the conversation became — unless it has been deleted since, which
   // leaves nothing to open and the conversation free to become one again.
@@ -473,6 +505,18 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
             </Button>
           </div>
         )}
+        {/* For whoever picks it up: what they want, what was tried, and why it is here. */}
+        {waitsForPerson && (conversation.handover_note || why) && (
+          <dl className="m-0 grid basis-full grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 rounded border border-line bg-raised px-3 py-2 text-label">
+            {[
+              [t('support.wants'), wants],
+              [t('support.tried'), tried],
+              [t('support.why'), why && t(`support.why_${why}`)],
+            ].filter(([, value]) => value && value !== '—').map(([name, value]) => (
+              <Fragment key={name}><dt className="text-muted">{name}</dt><dd className="m-0">{value}</dd></Fragment>
+            ))}
+          </dl>
+        )}
         {(assistantAnswering || waitsForPerson) && (
           <div className="flex basis-full flex-wrap items-center gap-1.5">
             {/* A person was asked for — by the model or the visitor — and the
@@ -518,13 +562,34 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
           words={words}
           value={draft}
           onValueChange={write}
-          onSend={send}
-          onAttach={attach}
-          status={canSuggest ? (
+          onSend={noting ? note : send}
+          onAttach={noting ? undefined : attach}
+          status={(
             <div className="mb-1.5 flex flex-wrap items-center gap-x-2">
-              <Button size="sm" variant="ghost" disabled={action.busy} onClick={suggest}>
-                <Icon name="sparkle" size={13} /> {t('support.suggest')}
+              <Button size="sm" variant={noting ? 'secondary' : 'ghost'} aria-pressed={noting} onClick={() => setNoting(!noting)}>
+                <Icon name="note" size={13} /> {t('support.note')}
               </Button>
+              {noting && (
+                <MenuButton
+                  size="sm" label={t('support.mention')} title={t('support.mention')} search={people.length > 8}
+                  items={people.filter((person) => person.id !== me).flatMap((person) => {
+                    const handle = handleFor(person, [...members.values()], { mention: true });
+                    return handle ? [{ id: person.id, label: person.name, icon: <Avatar user={person} size={16} />, onSelect: () => write(`${draft}${draft && !/\s$/.test(draft) ? ' ' : ''}@${handle} `) }] : [];
+                  })}
+                >
+                  <Icon name="users" size={13} /> {t('support.mention')}
+                </MenuButton>
+              )}
+              {canSuggest && !noting && (
+                <Button size="sm" variant="ghost" disabled={action.busy} onClick={suggest}>
+                  <Icon name="sparkle" size={13} /> {t('support.suggest')}
+                </Button>
+              )}
+              {canSuggest && !noting && waitsForPerson && assistantAnswering && (
+                <Button size="sm" variant="ghost" disabled={action.busy || !draft.trim()} title={t('support.giveFactHint')} onClick={giveFact}>
+                  <Icon name="check" size={13} /> {t('support.giveFact')}
+                </Button>
+              )}
               {canGiveBack && (
                 <Button
                   size="sm" variant="ghost" disabled={action.busy} title={t('support.giveBackHint')}
@@ -545,7 +610,7 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
                 </span>
               )}
             </div>
-          ) : undefined}
+          )}
           attached={attached.length ? (
             <div className="flex flex-wrap gap-1.5">
               {attached.map((file) => (
@@ -558,8 +623,8 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
               ))}
             </div>
           ) : undefined}
-          onTyping={(typingNow) => void api.post(`/api/conversations/${conversation.id}/typing`, { typing: typingNow }).catch(() => undefined)}
-          placeholder={t('support.answerPlaceholder', { name: visitorLabel(conversation) })}
+          onTyping={noting ? undefined : (typingNow) => void api.post(`/api/conversations/${conversation.id}/typing`, { typing: typingNow }).catch(() => undefined)}
+          placeholder={noting ? t('support.notePlaceholder') : t('support.answerPlaceholder', { name: visitorLabel(conversation) })}
         />
       )}
     </div>

@@ -102,6 +102,8 @@ export interface ThreadLine {
   below?: ReactNode;
   /** On the page itself rather than in a bubble: an answer read like a page, with its sources under it. */
   open?: boolean;
+  /** Said among the team and not to the other side: drawn so that nobody takes it for an answer. */
+  aside?: boolean;
   /** Nobody's line: a sentence between them, "Grace joined". Its `body` is drawn, nothing else. */
   note?: boolean;
   /** What can be done to the line: shown on hover and focus, and behind a dot-button on a touch screen. */
@@ -233,7 +235,7 @@ export function Thread({
   const seen = seenAt && newestMine && !newestMine.pending && newestMine.at <= seenAt ? newestMine.id : undefined;
 
   const joins = (a?: ThreadLine, b?: ThreadLine) =>
-    grouped && !!a && !!b && !b.breaks && !a.note && !b.note && a.mine === b.mine && a.author === b.author && a.authorId === b.authorId
+    grouped && !!a && !!b && !b.breaks && !a.note && !b.note && !a.aside && !b.aside && a.mine === b.mine && a.author === b.author && a.authorId === b.authorId
     && Math.abs(b.at - a.at) < BLOCK_MS && sameDay(a.at, b.at);
 
   return (
@@ -275,7 +277,7 @@ export function Thread({
           <Fragment key={line.id}>
             {when}
             <div
-              className={cn('thread-line', !first && 'grouped', line.mine && 'mine', line.open && 'open', tapped === line.id && 'tapped')}
+              className={cn('thread-line', !first && 'grouped', line.mine && 'mine', line.open && 'open', line.aside && 'aside', tapped === line.id && 'tapped')}
               data-line={line.id}
             >
               {/* Your own face is not news to you, and on a phone it is a third

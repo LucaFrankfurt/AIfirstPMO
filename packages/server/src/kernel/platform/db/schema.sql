@@ -2761,6 +2761,12 @@ CREATE TABLE IF NOT EXISTS conversations (
   -- Who closed it: 'visitor' | 'member' | 'silence'. Null while it is open, and
   -- on one closed before the column.
   resolved_by     TEXT,
+  -- What the visitor wants and what was tried, in two lines for whoever picks
+  -- it up: the model's, written when it went to the team.
+  handover_note   TEXT,
+  -- JSON list of { by, at, body }: what the team says to itself about it. Never
+  -- a line of the conversation, so no query for the visitor can meet one.
+  notes           TEXT NOT NULL DEFAULT '[]',
   -- The queued email a reply is waiting behind, withdrawn if the visitor reads
   -- the reply first. Server-only.
   pending_mail    TEXT,
@@ -2811,6 +2817,8 @@ CREATE TABLE IF NOT EXISTS conversation_messages (
   -- JSON object: something the host's app can do that a model's line proposes,
   -- with the values for it, and what came of it once the visitor pressed.
   action          TEXT,
+  -- The member whose word an answer of the model's rests on, where one gave it a fact.
+  confirmed_by    TEXT,
   created_at      INTEGER NOT NULL,
   updated_at      INTEGER NOT NULL,
   deleted_at      INTEGER,

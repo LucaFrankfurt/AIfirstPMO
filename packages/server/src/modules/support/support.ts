@@ -17,7 +17,7 @@ import { badRequest } from '../../kernel/platform/http.ts';
 import { uid } from '../../kernel/platform/ids.ts';
 import { translate, translatorFor, type Locale } from '../../kernel/i18n/i18n.ts';
 import { serverClock } from '../../kernel/write-path/bootstrap.ts';
-import { canSeeProject, displayName, parseIds, quote, writeEntity, type WriteOpts } from '../../kernel/write-path/repo.ts';
+import { canSeeProject, displayName, findMentions, parseIds, quote, writeEntity, type WriteOpts } from '../../kernel/write-path/repo.ts';
 import { createNotification } from '../notifications/notify.ts';
 
 /** The widget's maker acts for the visitor: a stranger is nobody's user id. */
@@ -315,6 +315,57 @@ export function actionCame(widget: Row, conversation: Row, messageId: string, ou
   );
   if (line) writeEntity('conversationMessage', messageId, { action: { ...JSON.parse(String(line.action)), outcome } }, asWidget(widget));
   return !!line;
+}
+
+/** How long nobody writes before a chat nobody waits in is closed. Chosen, not measured. */
+const SILENT_MS = 3 * 86_400_000;
+
+/**
+ * Chats that were answered and have been quiet since, closed without a word.
+ * Returns how many.
+ *
+ * They stayed open until somebody pressed: twenty-five of them on the live
+ * instance in December 2026, most answered weeks before. Never one somebody
+ * waits in, and `resolved_by` says that it was silence: it is no "that helped".
+ * Whoever writes on opens it again.
+ */
+export function closeQuiet(now = Date.now()): number {
+  const quiet = all<Row>(
+    `SELECT c.id, c.widget_id FROM conversations c
+      WHERE c.status = 'open' AND c.deleted_at IS NULL AND c.last_author IN ('bot', 'agent') AND c.last_message_at < ?
+        AND (c.handover_by IS NULL OR c.handover_by = 'member')`,
+    now - SILENT_MS,
+  );
+  for (const row of quiet) {
+    const widget = get<Row>(`SELECT * FROM widgets WHERE id = ?`, row.widget_id);
+    // Nobody did it, so nobody is told and no rule is started by it.
+    if (widget) writeEntity('conversation', String(row.id), { status: 'resolved', resolved_by: 'silence' }, { ...asWidget(widget), cause: undefined });
+  }
+  return quiet.length;
+}
+
+/** The longest thing the team says to itself at once. */
+const NOTE_CHARS = 4000;
+
+/**
+ * A word to the team about a conversation, which its visitor never sees.
+ * Whoever it names with an `@` hears of it, where they may see the project.
+ */
+export function addNote(conversation: Row, body: string, opts: WriteOpts): Row {
+  const text = body.trim().slice(0, NOTE_CHARS);
+  if (!text) throw badRequest('Write something first');
+  const now = get<Row>(`SELECT * FROM conversations WHERE id = ?`, conversation.id)!;
+  const notes = [...JSON.parse(String(now.notes ?? '[]')), { by: opts.actorId, at: Date.now(), body: text }];
+  const { row } = writeEntity('conversation', String(conversation.id), { notes }, { ...opts, system: true });
+  for (const userId of findMentions(opts.workspaceId, text)) {
+    if (userId === opts.actorId || !canSeeProject(userId, String(conversation.project_id))) continue;
+    createNotification({
+      workspaceId: opts.workspaceId, userId, kind: 'mention', actorId: opts.actorId,
+      title: translatorFor(userId)('notify.mentionedIn', { context: visitorLabel(conversation as Conversation) }),
+      body: excerpt(text, 280), projectId: String(conversation.project_id), conversationId: String(conversation.id),
+    });
+  }
+  return row;
 }
 
 /** What the visitor made of one of the model's answers in this conversation. False where there is no such line. */

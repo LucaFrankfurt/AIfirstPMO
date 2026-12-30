@@ -3059,6 +3059,10 @@ export interface Conversation extends Base {
   waiting_since?: number | null;
   /** Who closed it; null while it is open, and on one closed before the column. */
   resolved_by?: 'visitor' | 'member' | 'silence' | null;
+  /** What the visitor wants and what was tried, in the model's words, for whoever picks it up. */
+  handover_note?: string | null;
+  /** What the team says to itself about it, oldest first. The visitor's side has no way to these. */
+  notes?: { by: ID; at: number; body: string }[];
 }
 
 /** Who asked for a person in a support conversation. See `Conversation.handover_by`. */
@@ -3113,6 +3117,8 @@ export interface ConversationMessage extends Base {
   page?: string | null;
   /** What a model's line offers to do in the host's app. */
   action?: ProposedAction | null;
+  /** The member who gave the model the fact this answer rests on. */
+  confirmed_by?: ID | null;
 }
 
 /** An action as it was offered: with its values, and what came of it. The host's page said the last. */

@@ -24,6 +24,8 @@ export interface Line {
   suggestions?: string[];
   /** What the visitor made of it. */
   rating?: string | null;
+  /** The first name of whoever of the team this answer rests on the word of. */
+  confirmed_by?: string | null;
   /** What a model's line offers to do in the host's app. */
   action?: ProposedAction | null;
   created_at: number;

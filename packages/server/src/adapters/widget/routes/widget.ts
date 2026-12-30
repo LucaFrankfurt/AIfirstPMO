@@ -190,6 +190,8 @@ const messageView = (message: Row) => ({
   ...(message.author === 'bot' ? {
     source_links: sourceLinks(message), links: listOf(message.links), suggestions: listOf(message.suggestions), rating: message.rating ?? null,
     action: message.action ? JSON.parse(String(message.action)) : null,
+    // A first name, as the start page gives it: whose word the answer rests on.
+    confirmed_by: message.confirmed_by ? displayName(String(message.confirmed_by)).split(/\s+/)[0] : null,
   } : {}),
   created_at: message.created_at,
   seq: message.seq,

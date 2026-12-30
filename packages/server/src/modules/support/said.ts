@@ -231,8 +231,8 @@ export function oneQuestion(question: string, earlier: Earlier[] = []): Transcri
  */
 export async function transcriptOf(conversation: Row, { unread, ...how }: { asked?: boolean; forTeam?: boolean; unread?: number } = {}): Promise<Transcript> {
   const rows = all<Row>(
-    `SELECT author, body, files, handover, page, action, written FROM (
-       SELECT author, body, files, handover, page, action, created_at, rowid AS written FROM conversation_messages
+    `SELECT author, body, files, handover, page, action, confirmed_by, written FROM (
+       SELECT author, body, files, handover, page, action, confirmed_by, created_at, rowid AS written FROM conversation_messages
         WHERE conversation_id = ? AND deleted_at IS NULL ORDER BY created_at DESC, rowid DESC LIMIT ?
      ) ORDER BY created_at ASC, written ASC`,
     conversation.id, HISTORY,
@@ -251,8 +251,8 @@ const FROM = { visitor: 'visitor', agent: 'team', bot: 'assistant' } as Record<s
 /** Longer than the sentence that says a person will reply: such a line said something besides. */
 const ONLY_A_PROMISE = 200;
 
-/** Where the team last wrote, one further: what is after it is what no person has answered. */
-const afterTeam = (rows: Row[]): number => rows.map((row) => row.author).lastIndexOf('agent') + 1;
+/** Where the team last wrote, or gave the assistant what to write, one further: what is after it is what no person has answered. */
+const afterTeam = (rows: Row[]): number => rows.map((row) => row.author === 'agent' || !!row.confirmed_by).lastIndexOf(true) + 1;
 
 /**
  * Whether a line that handed over is worth reading back: the one the visitor is

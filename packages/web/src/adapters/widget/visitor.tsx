@@ -165,6 +165,9 @@ const ANSWER_MS = 120_000;
  */
 const NOBODY_MS = 2500;
 
+/** How long an answer stands before it is asked whether something is still open. Chosen: long enough to read it and try. */
+const QUIET_MS = 4 * 60_000;
+
 /** Somebody who asked for less motion gets the answer when it is there, and still dots until then. */
 const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -195,6 +198,8 @@ export function VisitorChat() {
   const [doing, setDoing] = useState('');
   /** What is written and not sent: here, so that the site can put a question in the field. */
   const [typed, setTyped] = useState('');
+  /** The answer nothing has followed for a while: asked under it, once, whether something is open. */
+  const [quiet, setQuiet] = useState('');
   /** The screen of the site they are on, as the site calls it, and what is often asked there. */
   const [page, setPage] = useState<{ name: string; questions: string[] } | null>(null);
   /** The one they took off the field. */
@@ -506,6 +511,20 @@ export function VisitorChat() {
       source?.close();
     };
   }, [stage, session, attempt]);
+
+  // Asked once, a few minutes after an answer nobody said anything to. The chat
+  // is closed days later without a word (`closeQuiet` on the server).
+  const newest = lines[lines.length - 1];
+  useEffect(() => {
+    if (newest?.author !== 'bot') return undefined;
+    const timer = window.setTimeout(() => {
+      const thread = document.querySelector('.thread');
+      const below = !!thread && thread.scrollHeight - thread.scrollTop - thread.clientHeight < 48;
+      setQuiet(newest.id);
+      if (below) requestAnimationFrame(() => thread.scrollTo({ top: thread.scrollHeight }));
+    }, QUIET_MS);
+    return () => window.clearTimeout(timer);
+  }, [newest?.id]);
 
   // Not for ever, whatever became of the question.
   useEffect(() => {
@@ -897,11 +916,13 @@ export function VisitorChat() {
         growing: unfinished,
         at: line.created_at,
         pending: line.pending,
-        below: sources.length || offers || suggestions.length || action ? (
+        below: sources.length || offers || suggestions.length || action || line.confirmed_by ? (
           <>
+            {line.confirmed_by && <p className="m-0 mt-1.5 flex items-center gap-1 text-label text-muted"><Icon name="check" size={13} />{words.confirmedBy.replace('{name}', line.confirmed_by)}</p>}
             {action && <ActionCard action={action} state={acts[line.id]} words={words} onRun={() => run(line)} />}
             {sources.length > 0 && <Sources sources={sources} words={words} />}
             {suggestions.length > 0 && doubted !== line.id && <Suggestions options={suggestions} label={words.goOn} onPick={(said) => void send(said, [])} />}
+            {offers && quiet === line.id && doubted !== line.id && <p className="m-0 mt-3.5 text-body" role="status">{words.anythingOpen}</p>}
             {offers && doubted !== line.id && (
               <div className="mt-2.5 flex flex-wrap gap-2">
                 {!asksBack && <Offer onClick={() => { rate(line, 'helped'); resolve(); }}>{words.helped}</Offer>}

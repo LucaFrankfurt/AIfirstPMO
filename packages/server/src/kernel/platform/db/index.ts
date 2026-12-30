@@ -396,6 +396,9 @@ for (const [table, column, definition] of [
   // Where a visitor's line was written, and what an answer offers to do.
   ['conversation_messages', 'page', 'TEXT'],
   ['conversation_messages', 'action', 'TEXT'],
+  ['conversation_messages', 'confirmed_by', 'TEXT'],
+  ['conversations', 'handover_note', 'TEXT'],
+  ['conversations', 'notes', `TEXT NOT NULL DEFAULT '[]'`],
   ['widgets', 'app_actions', `TEXT NOT NULL DEFAULT '[]'`],
 ] as const) {
   const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
