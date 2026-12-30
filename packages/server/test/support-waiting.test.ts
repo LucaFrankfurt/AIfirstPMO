@@ -299,12 +299,12 @@ describe('a question after one that was refused', () => {
     await ok(`/api/widgets/${widget.id}`, { questions: [] }, 'PATCH');
   });
 
-  it('is drafted for a member like any other: the refusal left out, and nothing marked', async () => {
+  it('is drafted for a member like any other: the refusal left out, and marked as what is open', async () => {
     const chat = await opens();
     replies = [REFUSED];
     await says(chat, 'Can I pay in Bitcoin?');
     await ok(`/api/conversations/${chat.id}/suggest`, {});
-    assert.deepEqual(given(), [{ from: 'visitor', text: 'Can I pay in Bitcoin?' }]);
+    assert.deepEqual(given(), [{ from: 'visitor', text: 'Can I pay in Bitcoin?', open: true }]);
     assert.doesNotMatch(asked.at(-1)!.user, /passed_on/);
   });
 });
@@ -428,6 +428,7 @@ describe('a picture', () => {
   it('is the member\'s to see in a draft, not "the team\'s"', async () => {
     const chat = await opens();
     const big = Buffer.concat([PNG, Buffer.alloc(3_800_000, 2)]);
+    replies = [REFUSED];
     await says(chat, 'What is wrong here?', [await uploads(chat, big)]);
     await ok(`/api/conversations/${chat.id}/suggest`, {});
     assert.match(asked.at(-1)!.user, /one you cannot see and the member can/);

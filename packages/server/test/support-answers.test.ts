@@ -124,8 +124,42 @@ describe('what can be tapped under an answer', () => {
     assert.match(asked.at(-1)!.system, /up to three short questions the visitor may want to ask next/);
     assert.match(asked.at(-1)!.system, /never write that you understand, that you are sorry/);
     assert.match(asked.at(-1)!.system, /Several questions in one message are each answered/);
+    // Nothing is open, so there is nothing to draft: the model would answer the same question again.
+    const calls = asked.length;
+    assert.deepEqual(await ok(`/api/conversations/${chat.id}/suggest`, {}), { answer: '', sources: [], source_ids: [], handover: false, nothing_open: true });
+    assert.equal(asked.length, calls);
+    replies = [answer({ answer: 'A person will reply here.', sources: [], handover: true })];
+    await says(chat, 'Can I pay in Bitcoin?');
+    await says(chat, 'And what does it cost?');
     await ok(`/api/conversations/${chat.id}/suggest`, {});
     assert.doesNotMatch(asked.at(-1)!.system, /ask back|may want to ask next/);
+    assert.match(asked.at(-1)!.user, /"text":"Can I pay in Bitcoin\?","open":true/, 'the one that waits, and not the one answered since');
+    assert.doesNotMatch(asked.at(-1)!.user, /"text":"And what does it cost\?","open"/);
+    // Far back, behind more answers than a visitor's prompt reads, it still waits.
+    for (let at = 0; at < 7; at++) await says(chat, `And for ${at + 2} shops?`);
+    await ok(`/api/conversations/${chat.id}/suggest`, {});
+    assert.match(asked.at(-1)!.user, /"text":"Can I pay in Bitcoin\?","open":true/);
+  });
+
+  it('is drafted for every line nobody has answered, whoever has the chat', async () => {
+    const opened = async () => (asked.at(-1)!.user.match(/"text":"[^"]*","open":true/g) ?? []).map((line) => line.slice(8, -13));
+    const held = await opens();
+    await says(held, 'What does it cost?');
+    await member(held, 'I will look.');
+    for (const line of ['And by invoice?', 'Thank you already']) await says(held, line);
+    await ok(`/api/conversations/${held.id}/suggest`, {});
+    assert.deepEqual(await opened(), ['And by invoice?', 'Thank you already'], 'a member has it, so nothing was handed over');
+    await ok(`/api/conversations/${held.id}`, { status: 'resolved' }, 'PATCH');
+    assert.equal((await ok(`/api/conversations/${held.id}/suggest`, {})).nothing_open, undefined, 'closed is not answered');
+    // The provider was down for a line, and the next answer covered it; a person asked for by the button leaves no question.
+    const chat = await opens();
+    replies = [() => { throw new Error('down'); }, () => { throw new Error('down'); }];
+    await says(chat, 'What does it cost?');
+    replies = [];
+    await says(chat, 'Hello?');
+    await visit('/handover', {}, chat.session);
+    await settled();
+    assert.equal((await ok(`/api/conversations/${chat.id}/suggest`, {})).nothing_open, true);
   });
 });
 
@@ -235,6 +269,7 @@ describe('something the site can do', () => {
 
 describe('a question that went to the team', () => {
   const REFUSED = answer({ answer: 'The pages say nothing about that. A person will reply here.', sources: [], handover: true });
+  const summary = (wants: string, tried = '') => JSON.stringify({ wants, tried });
   const LONG = `We run three studios and want to move all of our customers over from another system before the first of March. ${'There are about four thousand of them. '.repeat(5)}Can you do that for us?`;
 
   it('comes with what the visitor wants and what was tried, where that is not read as fast', async () => {
@@ -243,10 +278,10 @@ describe('a question that went to the team', () => {
     await says(short, 'Can I pay in Bitcoin?');
     assert.equal(rowOf(short).handover_note, null);
     const chat = await opens();
-    replies = [REFUSED, 'Move 4,000 customers of three studios before 1 March.\n—\nA third line nobody asked for'];
+    replies = [REFUSED, '```json\n{"wants":"Move 4,000 customers\\nof three studios before 1 March.","tried":"Has the export file."}\n```'];
     await says(chat, LONG);
-    assert.equal(rowOf(chat).handover_note, 'Move 4,000 customers of three studios before 1 March.\n—');
-    assert.match(asked.at(-1)!.system, /Write two lines in English/);
+    assert.equal(rowOf(chat).handover_note, 'Move 4,000 customers of three studios before 1 March.\nHas the export file.', 'a line each, whatever the model put between them');
+    assert.match(asked.at(-1)!.system, /its texts in English/);
     assert.doesNotMatch(asked.at(-1)!.user, /Write "answer"/, 'given what was said, and none of the rules for an answer');
     const calls = asked.length;
     await visit('/handover', {}, chat.session);
@@ -262,13 +297,18 @@ describe('a question that went to the team', () => {
     replies = [REFUSED, () => { throw new Error('down'); }];
     await says(other, LONG);
     assert.equal(rowOf(other).handover_by, 'model');
+    // And one that cannot be read is none.
+    const third = await opens();
+    replies = [REFUSED, 'They want to move | nothing tried'];
+    await says(third, LONG);
+    assert.equal(rowOf(third).handover_note, null);
   });
 
   it('stays deleted, whatever was still being written about it', async () => {
     const gone = await opens();
     let release = () => {};
     const held = new Promise<void>((done) => { release = done; });
-    replies = [REFUSED, async () => { await held; return 'Wants to move.\n—'; }];
+    replies = [REFUSED, async () => { await held; return summary('Wants to move.'); }];
     await visit('/messages', { body: LONG }, gone.session);
     while (!rowOf(gone).handover_at) await new Promise((done) => setTimeout(done, 5));
     await ok(`/api/conversations/${gone.id}`, undefined, 'DELETE');
@@ -334,7 +374,7 @@ describe('a question that went to the team', () => {
     const chat = await opens();
     let release = () => {};
     const held = new Promise<void>((done) => { release = done; });
-    replies = [REFUSED, async () => { await held; return 'The move.\n—'; }, REFUSED, 'The move, and invoice 4711.\n—'];
+    replies = [REFUSED, async () => { await held; return summary('The move.'); }, REFUSED, summary('The move, and invoice 4711.')];
     await visit('/messages', { body: LONG }, chat.session);
     while (replies.length > 2) await new Promise((done) => setTimeout(done, 5));
     await visit('/messages', { body: 'And our invoice 4711 is wrong, please correct it today' }, chat.session);
@@ -343,7 +383,7 @@ describe('a question that went to the team', () => {
     release();
     await settled();
     await settled();
-    assert.equal(rowOf(chat).handover_note, 'The move, and invoice 4711.\n—');
+    assert.equal(rowOf(chat).handover_note, 'The move, and invoice 4711.');
     const calls = asked.length;
     replies = [REFUSED];
     await says(chat, 'Hello?');
@@ -383,6 +423,7 @@ describe('a question that went to the team', () => {
     replies = [answer({ answer: 'No, the trial is always 14 days.', sources: [] })];
     const { message } = await ok(`/api/conversations/${chat.id}/fact`, { fact: 'No. Always 14 days.' });
     assert.match(asked.at(-1)!.user, /"fact":"No\. Always 14 days\."/);
+    assert.match(asked.at(-1)!.user, /"text":"Can the trial be longer\?","open":true/);
     assert.equal(message.body, 'No, the trial is always 14 days.');
     const row = rowOf(chat);
     assert.deepEqual([row.handover_by, row.waiting_since, row.last_author], [null, null, 'bot'], 'nobody waits any more, and nobody has taken it over');
@@ -516,6 +557,7 @@ describe('pictures from the help pages', () => {
 
   it('are said nothing of where no page has one, nor to a member who wants a draft', async () => {
     const chat = await opens();
+    replies = [answer({ answer: 'A person will reply here.', sources: [], handover: true })];
     await says(chat, 'Where are the settings?');
     const withOne = asked.at(-1)!.system;
     await ok(`/api/conversations/${chat.id}/suggest`, {});

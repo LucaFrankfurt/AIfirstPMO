@@ -1003,6 +1003,7 @@ describe('screens of the visitor\'s app', () => {
   it('gives a draft no screens: a member is not in the visitor\'s app', async () => {
     resetRateLimits();
     const opened = (await visit(`/w/${app.id}/session`, { name: 'Pia' })).json;
+    reply = () => '{"answer":"","sources":[],"handover":true}';
     await visit(`/w/${app.id}/messages`, { body: 'Where is billing?' }, opened.session);
     await settled();
     reply = () => '{"answer":"In settings.","sources":[],"handover":false,"person":false}';

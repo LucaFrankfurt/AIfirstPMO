@@ -2286,9 +2286,11 @@ Open from it:
 
 - [ ] **Little of it has met a real model.** The first repair has, through `try_assistant` on the live
       instance on 30 December 2026: with earlier refusals in the conversation, three questions of three
-      were answered or handed over as they should be. The rest is held by a fake provider, which says
-      what a test tells it to, and `check:support-model` has lines for the refusals only. Whether a model offers an action at the right moment, asks back
-      rarely enough, names a picture that fits and keeps to the length of a button is not known. **P1**
+      were answered or handed over as they should be. What was built after them was asked thirteen
+      questions there the same day, once each (end of `docs/support.md`), which is a sample and no
+      measurement. `check:support-model` has lines for the refusals only. How often a model asks
+      back, whether it names a picture that fits, and what an article it drafts is worth is not
+      known. **P1**
 - [ ] **Reading the host's data through an action.** An action changes or opens and gives nothing
       back; what the assistant knows about an account is the token's `ctx`. An answer from the app's
       own data needs a way back into the chat, and a decision on what of it a model may see. **P3**

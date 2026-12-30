@@ -570,11 +570,12 @@ are read whole.
   special case belongs there and not in the answer, which is what was asked and no more.
 - **A question back** where one can mean several things the pages answer differently: one short question
   with the two to four answers to tap, and not twice in a row.
-- **Several questions in one message** are each answered, and a person is named for the rest; the half that
+- **Several questions in one message** are each answered, a short paragraph each, and a person is named for
+  the rest at the end; the half that
   was answered keeps its pages under it and stays in front of the model, which says that it is one
   (`partly`): a page named with a plain refusal does not make it half an answer. A hand-over says what exactly the
   pages do not hold. And the assistant claims no feelings: no "I understand", no "I am
-  sorry".
+  sorry". Nor does it name what it answers from: "the knowledge base" means nothing to a visitor.
 - ***Not quite*** beside *That helped*. It asks what was not right — *It is wrong*, *Something is missing*,
   *Not my question* — keeps that on the answer (`conversation_messages.rating`: `wrong`, `incomplete`,
   `beside`, and `helped` for the other button) and says it in the chat in the visitor's name, so the assistant
@@ -590,7 +591,7 @@ are read whole.
 - **A text to use elsewhere** — a campaign, a description of the shop, a reply to a review — is written and
   not handed over: a sentence that it is a suggestion to check, then the text in a ` ```draft ` block, which
   the window and the inbox draw as words with a *Copy* button. A fact that is missing is
-  `[what belongs there]`.
+  said in square brackets, in the language of the text.
 
 What the site's own app can do is offered in the same place (*What the page can say to the chat*, above).
 
@@ -687,13 +688,18 @@ page answers it, wants a person, the day's answers were spent, the assistant did
 in the instance's language: what the visitor wants, and what they were told or tried
 (`conversations.handover_note`). The model writes those in a call of its own once the team has been told, so
 nobody waits for them, and a call that fails costs nobody the hand-over. Not where the visitor has written
-fewer than 280 characters, which are read as fast — a choice, not a measurement — nor where the day's answers
-are spent. It takes none of them, and is counted with the drafts.
+fewer than 280 characters, which are read as fast — a choice, not a measurement — nor from the last
+fifth of the day's answers. It is one of those, and its tokens are counted with the drafts'. Both are asked
+for as JSON: asked for two lines of text, the first real model put them in one, with a bar between them.
 
 **One fact instead of taking over** (`answerWithFact`). Mostly one thing is missing: "No. Always 14 days."
 A member who answers with it has taken the conversation over, and has written the sentence around it, in the
-visitor's language. *Let the assistant answer with this*, over the box, gives it to the assistant instead:
-it answers the open question from the fact, *Confirmed by Ada* stands under the answer, nobody waits any
+visitor's language. *Let the assistant answer with this*, over the box, gives it to the assistant instead.
+Pressed first, it makes the box one for the fact: it says so, is dashed, and Enter gives the fact to the
+assistant; pressed with something in the box, it gives that. It was a grey button beside a box whose Enter
+goes to the visitor, and the first person to use it sent the visitor the bare fact. The box stays on
+facts until the button is pressed with nothing in it, as it does on notes: who a line goes to is changed by the
+member and by nothing else. The assistant answers the open question from the fact, *Confirmed by Ada* stands under the answer, nobody waits any
 more, and the assistant goes on. The fact is data to it, up to 2,000 characters, and not an instruction. Where
 it cannot make an answer of it the member is told and nothing is written; a colleague who answered
 meanwhile wins. One visitor is helped by that and no page is changed: for the next one there is *Draft an
@@ -1384,10 +1390,14 @@ with.
 
 ## Open
 
-- **Nothing built on 30 December 2026 has met a real model**: not the questions to go on with, the question
-  back, the drafts, the actions, the pictures, the summary, the answer from a fact or the drafted article.
-  All of it is held by fake providers, which say what a test tells them to; whether a model offers an action
-  at the right moment, asks back rarely enough and keeps to 60 characters is not known. `check:support-model`
+- **What was built on 30 December 2026 has met a real model once, one question each**: thirteen through
+  `try_assistant` on the live instance that day, with `anthropic/claude-haiku-5.5`. Two actions were offered
+  where they fitted, with the right values, and none for a question about how it works or for "delete my
+  shop"; "that does not work" was asked back with three answers to tap; two refusals before it did not keep a
+  question from being answered; the same question again was noticed. What was not right — an English
+  placeholder in a German text, one long paragraph for a message with several questions, "the knowledge base" —
+  was changed in the prompt after that, and the changed prompt has not been asked. Pictures, the answer from a
+  fact and the drafted article have met none. `check:support-model`
   has no line for any of it, and its lines have not been asked since the prompt grew. `TODO.md`, **P1**.
 - **An action changes and opens; it does not read.** The assistant cannot ask the site's app for an order or a
   figure. What it knows is the token's `ctx`.
