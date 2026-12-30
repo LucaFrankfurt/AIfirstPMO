@@ -126,11 +126,15 @@
     // Out of the way of what it opens, as for a screen the visitor is sent to.
     if (full) setFull(false);
     var away = data.opens && window.innerWidth <= 480;
+    var pressed = Date.now();
     if (away) close();
     var came = function (ok, message) {
       finish(ok, message);
-      // Nothing opened, so back to the chat, which says so.
-      if (away && !ok) open();
+      // Nothing opened, so back to the chat, which says so. Later than at once
+      // they may be writing in the form: the button says there is something to read.
+      if (!away || ok || opened) return;
+      if (Date.now() - pressed < 300) open();
+      else setBadge(1);
     };
     var values = {};
     Object.keys(data.values || {}).forEach(function (key) { values[key] = String(data.values[key]); });

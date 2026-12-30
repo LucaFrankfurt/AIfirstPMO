@@ -668,7 +668,7 @@ describe('reading the model', () => {
   });
 
   it('asks the provider for the answer\'s shape, where one can be held to it', () => {
-    assert.deepEqual(asked.at(-1)!.shape?.schema.required, ['answer', 'sources', 'handover', 'person', 'suggestions', 'repeated']);
+    assert.deepEqual(asked.at(-1)!.shape?.schema.required, ['answer', 'sources', 'handover', 'person', 'suggestions', 'repeated', 'partly']);
   });
 });
 

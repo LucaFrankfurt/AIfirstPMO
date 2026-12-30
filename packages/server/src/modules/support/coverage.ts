@@ -143,15 +143,15 @@ export function knowledgeCoverage(workspaceId: string, days = 30, now = Date.now
     const unsure = line.handover === 'unsure';
     if (lines.length && (lines[0].id !== line.id || line.author === 'agent' || (line.author === 'visitor' && (!unsure || refusals)))) close();
     if (line.author === 'visitor') {
-      if (unsure) {
-        // "That is not right", or an answer tapped to a question asked back, is
-        // no question by itself: the one it goes on from says what it is about.
-        const goesOn = !!answered && !!question && answered.id === line.id && question.id === line.id
-          && (['wrong', 'incomplete', 'beside'].includes(String(answered.rating)) || parseIds(answered.suggestions).includes(String(line.body)));
-        if (goesOn && !lines.length) lines.push({ ...question, at: line.at });
-        lines.push(line);
-      }
-      question = line;
+      // "That is not right", or an answer tapped to a question asked back, is
+      // no question by itself: the one it goes on from says what it is about.
+      // A question tapped to go on with is one, and so is whatever ends in a
+      // question mark; and one that is on the list already is not said twice.
+      const asks = (row: Row) => /\?\s*$/.test(String(row.body ?? ''));
+      const goesOn = !!answered && !!question && answered.id === line.id && question.id === line.id && question.handover !== 'unsure' && !asks(line)
+        && (['wrong', 'incomplete', 'beside'].includes(String(answered.rating)) || (asks(answered) && parseIds(answered.suggestions).includes(String(line.body))));
+      question = goesOn ? { ...line, body: `${excerpt(String(question!.body ?? ''), 100)} ${line.body}` } : line;
+      if (unsure) lines.push(question);
     } else {
       if (line.author === 'bot') answered = line;
       if (line.author === 'bot' && unsure && lines.length) refusals += 1;

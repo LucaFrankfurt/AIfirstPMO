@@ -634,7 +634,7 @@ export const doingIn = (conversationId: string): Doing | null => doings.get(conv
 /**
  * What the page a visitor is on has said it can do, by conversation: a form it
  * did not register is a button the answer promises and nobody finds. As fleeting
- * as the page, so in memory, and none is what an email or a restart leaves.
+ * as the page, so in memory: a line by email says none, and a restart leaves none.
  */
 const canDo = new Map<string, string[]>();
 export function setCanDo(conversationId: string, actions: string[]): void {

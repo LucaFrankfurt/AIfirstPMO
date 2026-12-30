@@ -7,7 +7,7 @@
  * chat makes. Only the things that are not rows go over the network directly:
  * making a task, and "typing".
  */
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   awaitsReply, handleFor, isDoneGroup, matchesTerms, modelMayAnswer, parseTerms, unreadByTeam, visitorLabel, waitingSince, waitsForTeam,
@@ -25,7 +25,7 @@ import { Avatar } from '../../../kernel/design-system/ui/avatar';
 import { Empty } from '../../../kernel/design-system/ui/empty';
 import { Icon } from '../../../kernel/design-system/ui/icon';
 import { MenuButton } from '../../../kernel/design-system/ui/menu-button';
-import { useAction, useToast } from '../../../kernel/design-system/ui/toast';
+import { failure, useAction, useToast } from '../../../kernel/design-system/ui/toast';
 import { Button } from '../../../kernel/design-system/ui/button';
 import { Chip } from '../../../kernel/design-system/ui/chip';
 import { Input, Select } from '../../../kernel/design-system/ui/field';
@@ -263,6 +263,8 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
    * had it: somebody already typing the second one sent that to the visitor.
    */
   const [noting, setNoting] = useState(false);
+  const notingNow = useRef(false);
+  notingNow.current = noting;
   const modelOn = useModelConfigured();
   const aiSwitch = useFeature('ai');
   // Read defensively: rows synced before these columns existed have neither.
@@ -368,15 +370,20 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
     body: note.body,
   }))].sort((a, b) => a.at - b.at) : said;
 
-  const note = (body: string) => action.run(async () => {
+  /**
+   * Not through `action`, which does one thing at a time and drops the rest: a
+   * note sent while the last one, or the assistant's answer, was still on its
+   * way left the field and went nowhere, without a word.
+   */
+  const note = async (body: string) => {
     try {
       await api.post(`/api/conversations/${conversation.id}/notes`, { body });
     } catch (error) {
       // Not lost with the request: it is long gone from the field by now.
       setDraft((now) => (now ? `${body}\n${now}` : body));
-      throw error;
+      toast(failure(error, t));
     }
-  });
+  };
   /** What is in the field is the one fact that was missing; the assistant makes the answer of it. */
   const giveFact = () => action.run(async () => {
     await api.post(`/api/conversations/${conversation.id}/fact`, { fact: draft });
@@ -389,8 +396,11 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
     const reply = await api.post<{ answer: string; handover: boolean; sources?: string[]; source_ids?: string[] }>(
       `/api/conversations/${conversation.id}/suggest`, {},
     );
+    // They are writing to the team by now, and this is for the visitor.
+    if (reply.answer && notingNow.current) return;
     if (reply.answer) {
-      setDraft(reply.answer);
+      // Under what they have typed since, and in place of what was there before.
+      setDraft((now) => (!now.trim() || now === draft ? reply.answer : `${now}\n\n${reply.answer}`));
       setDrafted((reply.sources ?? []).map((title, at) => ({ title, id: reply.source_ids?.[at] ?? '' })));
     } else toast(t('support.suggestNothing'));
   });
@@ -553,7 +563,7 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
               {t(outcome === 'cancelled' ? 'support.taskDropped' : 'support.taskFinished', { task: task.identifier, name: visitorLabel(conversation) })}
             </span>
             {canWrite && !draft.trim() && (
-              <Button size="sm" onClick={() => write(t(outcome === 'cancelled' ? 'support.tellDropped' : 'support.tellFinished'))}>
+              <Button size="sm" onClick={() => { setNoting(false); write(t(outcome === 'cancelled' ? 'support.tellDropped' : 'support.tellFinished')); }}>
                 <Icon name="reply" size={13} /> {t('support.tell')}
               </Button>
             )}

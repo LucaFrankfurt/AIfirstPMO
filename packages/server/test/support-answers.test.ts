@@ -158,6 +158,25 @@ describe('what the visitor makes of an answer', () => {
     assert.deepEqual([asks(chat), asks(other)], [['How long is the notice period? That is not right.'], ['What about the discount? For several']]);
   });
 
+  it('names a question that says itself what it is about alone, and the first one through two asked back', async () => {
+    const refused = answer({ answer: 'A person will reply here.', sources: [], handover: true });
+    const [tapped, rated, twice] = [await opens(), await opens(), await opens()];
+    replies = [answer({ suggestions: ['Can I pay by invoice?'] }), refused];
+    await says(tapped, 'What does it cost?');
+    await says(tapped, 'Can I pay by invoice?');
+    replies = [answer(), refused];
+    await says(rated, 'What does it cost?');
+    await visit('/rate', { message: linesOf(rated).at(-1).id, rating: 'incomplete' }, rated.session);
+    await says(rated, 'Can I pay in Bitcoin?');
+    replies = [answer({ answer: 'One shop or several?', suggestions: ['Several'] }), answer({ answer: 'Hair or nails?', suggestions: ['Both'] }), refused];
+    await says(twice, 'What about the discount?');
+    await says(twice, 'Several');
+    await says(twice, 'Both');
+    const { unanswered } = await ok(`/api/workspaces/${workspaceId}/knowledge-coverage`);
+    const asks = (of: Chat) => unanswered.filter((one: any) => one.conversation_id === of.id).map((one: any) => one.question);
+    assert.deepEqual([asks(tapped), asks(rated), asks(twice)], [['Can I pay by invoice?'], ['Can I pay in Bitcoin?'], ['What about the discount? Several Both']]);
+  });
+
   it('is noticed where they had to ask again, and their own word stands', async () => {
     const chat = await opens();
     await says(chat, 'What does it cost?');
@@ -279,14 +298,82 @@ describe('a question that went to the team', () => {
     assert.equal(rowOf(chat).handover_by, 'model', 'Kiel is still a question for the team');
   });
 
+  it('is off the list once the fact is out, where the assistant answered what came in meanwhile', async () => {
+    const chat = await opens();
+    await visit('/contact', { email: 'grace@example.com' }, chat.session);
+    replies = [REFUSED];
+    await says(chat, 'Can the trial be longer?');
+    let release = () => {};
+    const held = new Promise<void>((done) => { release = done; });
+    replies = [async () => { await held; return answer({ answer: 'No, always 14 days.', sources: [] }); }];
+    const fact = ok(`/api/conversations/${chat.id}/fact`, { fact: 'No' });
+    while (replies.length) await new Promise((done) => setTimeout(done, 5));
+    await visit('/messages', { body: 'And what does it cost?' }, chat.session);
+    while (linesOf(chat).at(-1).author !== 'bot') await new Promise((done) => setTimeout(done, 5));
+    release();
+    await fact;
+    assert.deepEqual([rowOf(chat).handover_by, rowOf(chat).waiting_since], [null, null], 'nothing is open any more');
+    assert.match(get<any>(`SELECT body_text FROM email_queue WHERE to_email = 'grace@example.com'`)?.body_text, /always 14 days/, 'and a visitor who has left hears of it');
+    run(`DELETE FROM email_queue WHERE to_email = 'grace@example.com'`);
+    // A person asked for in the same seconds is still asked for.
+    const pressed = await opens();
+    replies = [REFUSED];
+    await says(pressed, 'Can the trial be longer?');
+    let go = () => {};
+    const wait = new Promise<void>((done) => { go = done; });
+    replies = [async () => { await wait; return answer({ answer: 'No, always 14 days.', sources: [] }); }];
+    const other = ok(`/api/conversations/${pressed.id}/fact`, { fact: 'No' });
+    while (replies.length) await new Promise((done) => setTimeout(done, 5));
+    await visit('/handover', {}, pressed.session);
+    go();
+    await other;
+    assert.equal(rowOf(pressed).handover_by, 'visitor');
+  });
+
+  it('is summed up with what came in meanwhile, and never from what the visitors have left of the day', async () => {
+    const chat = await opens();
+    let release = () => {};
+    const held = new Promise<void>((done) => { release = done; });
+    replies = [REFUSED, async () => { await held; return 'The move.\n—'; }, REFUSED, 'The move, and invoice 4711.\n—'];
+    await visit('/messages', { body: LONG }, chat.session);
+    while (replies.length > 2) await new Promise((done) => setTimeout(done, 5));
+    await visit('/messages', { body: 'And our invoice 4711 is wrong, please correct it today' }, chat.session);
+    while (replies.length > 1) await new Promise((done) => setTimeout(done, 5));
+    await new Promise((done) => setTimeout(done, 20));
+    release();
+    await settled();
+    await settled();
+    assert.equal(rowOf(chat).handover_note, 'The move, and invoice 4711.\n—');
+    const calls = asked.length;
+    replies = [REFUSED];
+    await says(chat, 'Hello?');
+    assert.equal(asked.length, calls + 1, 'nothing new in that');
+    const spent = Number(get<any>(`SELECT calls FROM assistant_calls WHERE widget_id = ? ORDER BY day DESC LIMIT 1`, widget.id).calls);
+    run(`UPDATE widgets SET assistant_budget = ? WHERE id = ?`, spent + 2, widget.id);
+    const last = await opens();
+    replies = [REFUSED];
+    await says(last, LONG);
+    await says(last, 'What does it cost?');
+    run(`UPDATE widgets SET assistant_budget = 1000 WHERE id = ?`, widget.id);
+    assert.equal(linesOf(last).at(-1).body, 'It costs 29 EUR.', 'the last answer of the day is the visitor\'s');
+  });
+
   it('half of which was answered keeps that half, with its page', async () => {
     const chat = await opens();
     const half = 'It costs 29 EUR. Whether you can pay in Bitcoin a person will tell you here.';
-    replies = [answer({ answer: half, handover: true })];
+    replies = [answer({ answer: half, handover: true, partly: true })];
     await says(chat, 'What does it cost, and can I pay in Bitcoin?');
     assert.deepEqual(JSON.parse(linesOf(chat).at(-1).sources), ['Prices']);
     await says(chat, 'And for a year?');
     assert.ok(asked.at(-1)!.user.includes(half));
+    // A page named with a plain refusal makes no half answer of it: read back, refusals teach refusing.
+    const refused = await opens();
+    const refusal = 'The pages say nothing about Bitcoin. A person will reply here.';
+    replies = [answer({ answer: refusal, handover: true })];
+    await says(refused, 'Can I pay in Bitcoin?');
+    assert.deepEqual(JSON.parse(linesOf(refused).at(-1).sources), []);
+    await says(refused, 'What does it cost?');
+    assert.ok(!asked.at(-1)!.user.includes(refusal));
   });
 
   it('is answered by the assistant from one fact, which says whose word it is and goes on', async () => {

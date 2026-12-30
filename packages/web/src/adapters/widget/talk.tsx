@@ -187,8 +187,13 @@ export function ActionCard({ action, state, words, onRun }: {
 }) {
   const done = action.saves && action.outcome === 'done';
   const said = useRef<HTMLParagraphElement>(null);
-  // The button is gone, and with it the place the keyboard was at.
-  useEffect(() => { if (state?.done) said.current?.focus(); }, [state?.done]);
+  // The button is gone, and with it the place the keyboard was at. After a press
+  // on this card, and not whenever the chat is opened again.
+  const pressed = useRef(false);
+  useEffect(() => {
+    if (state?.done && pressed.current) said.current?.focus({ preventScroll: true });
+    if (state?.done) pressed.current = false;
+  }, [state?.done]);
   return (
     <div className="mt-2.5 rounded-sm border border-line-strong p-3.5">
       <p className="m-0 text-body font-semibold">{action.label}</p>
@@ -212,7 +217,7 @@ export function ActionCard({ action, state, words, onRun }: {
             <p className="m-0 mt-2 text-label text-danger" role="alert">{[words.actionFailed, state?.failed].filter(Boolean).join(' ')}</p>
           )}
           <button
-            type="button" aria-disabled={state?.busy} onClick={onRun}
+            type="button" aria-disabled={state?.busy} onClick={() => { pressed.current = true; onRun(); }}
             className="mt-2.5 inline-flex min-h-9 items-center rounded-sm px-3.5 text-body font-semibold aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
             style={{ background: 'var(--thread-accent, var(--accent))', color: 'var(--thread-accent-fg, var(--accent-fg))' }}
           >

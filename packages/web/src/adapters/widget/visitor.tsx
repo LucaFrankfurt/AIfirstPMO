@@ -317,6 +317,7 @@ export function VisitorChat() {
     if (config.identity === 'anonymous') {
       forget();
       setLines([]);
+      setAttached([]);
       setResolved(false);
       setHandedOver(null);
       setHandedBy(null);
@@ -392,8 +393,9 @@ export function VisitorChat() {
     setHanded(null);
     if (handed.send) void send(handed.text, []);
     else {
-      setTyped((now) => (!now.trim() || now === suggested.current ? handed.text : now.includes(handed.text) ? now : `${now}\n${handed.text}`));
+      const last = suggested.current;
       suggested.current = handed.text;
+      setTyped((now) => (!now.trim() || now === last ? handed.text : now.includes(handed.text) ? now : `${now}\n${handed.text}`));
       // The list of chats has no field for it to stand in.
       setView((now) => (now === 'chats' ? 'home' : now));
     }
@@ -540,6 +542,13 @@ export function VisitorChat() {
     }, QUIET_MS);
     return () => window.clearTimeout(timer);
   }, [newest?.id]);
+
+  // From the start page a finished chat is followed by a new one, and a picture
+  // is signed for the chat it was added in: the server would leave it out of the
+  // line without a word. Taken off where they can see it.
+  useEffect(() => {
+    if (view === 'home' && resolved) setAttached([]);
+  }, [view, resolved]);
 
   // Not for ever, whatever became of the question.
   useEffect(() => {
@@ -816,7 +825,8 @@ export function VisitorChat() {
   /** The site is asked to do what a line offers; how it went comes back by the same way. */
   const run = (line: Line) => {
     if (!line.action || acts[line.id]?.busy) return;
-    setActs((now) => ({ ...now, [line.id]: { busy: true } }));
+    // A form is not waited for: its promise may last as long as it is open, or for ever.
+    setActs((now) => ({ ...now, [line.id]: { busy: line.action!.saves } }));
     tell({ type: 'kolibri-chat:action', id: line.id, name: line.action.name, opens: !line.action.saves, values: Object.fromEntries(line.action.values.map((one) => [one.key, one.value])) });
   };
   const actionCame = useRef<(result: ActionResult) => void>(() => undefined);
@@ -948,9 +958,9 @@ export function VisitorChat() {
             {offers && quiet === line.id && doubted !== line.id && <p className="m-0 mt-3.5 text-body" role="status">{words.anythingOpen}</p>}
             {offers && doubted !== line.id && (
               <div className="mt-2.5 flex flex-wrap gap-2">
-                {!asksBack && <Offer onClick={() => { rate(line, 'helped'); resolve(); }}>{words.helped}</Offer>}
+                {!asksBack && <Offer onClick={() => { rate(line, 'helped'); resolve(); toField(); }}>{words.helped}</Offer>}
                 {!asksBack && <Offer onClick={() => keepingDown(() => setDoubted(line.id))}>{words.notQuite}</Offer>}
-                <Offer onClick={askPerson}>{words.person}</Offer>
+                <Offer onClick={() => { askPerson(); toField(); }}>{words.person}</Offer>
               </div>
             )}
             {offers && doubted === line.id && (

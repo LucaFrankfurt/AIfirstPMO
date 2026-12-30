@@ -411,12 +411,15 @@ ever has a way into the app.
   promised format, and possibly naming somebody else's record.
 - **A form can be opened again.** It may have been closed unsaved, so its button stays.
 - **`false`, an error or a refused promise** is *That did not work.*, with the error's message after it (200
-  characters), so write that message for your users. The button stays, to try again.
+  characters), so write that message for your users. The button stays, to try again. On a phone, where the chat
+  makes room for the form, it comes back if that happens at once; later the chat's button shows a number
+  instead, because somebody may be writing in the form.
 - **What came of it is kept** on the line (`action.outcome`: `done` or `failed`), said to the model with the
   next question and to the team in the inbox. It is the page's word. For a form, `done` is that it opened, and
   that is all either is told (*Form opened*): whether it was saved there, nobody here knows.
 - **Only what the page has is offered.** The window says with each line which functions the page has
-  registered, and the model is told of those the widget lists as well. The rest stays with the team.
+  registered, and the model is told of those the widget lists as well. The rest stays with the team. A line
+  that comes by email is offered none.
 - **Nothing is read this way.** An action says that it worked and gives nothing back, so the assistant can
   change and open, and cannot look anything up. What it knows about a visitor is the token's `ctx`.
 
@@ -568,7 +571,8 @@ are read whole.
 - **A question back** where one can mean several things the pages answer differently: one short question
   with the two to four answers to tap, and not twice in a row.
 - **Several questions in one message** are each answered, and a person is named for the rest; the half that
-  was answered keeps its pages under it and stays in front of the model. A hand-over says what exactly the
+  was answered keeps its pages under it and stays in front of the model, which says that it is one
+  (`partly`): a page named with a plain refusal does not make it half an answer. A hand-over says what exactly the
   pages do not hold. And the assistant claims no feelings: no "I understand", no "I am
   sorry".
 - ***Not quite*** beside *That helped*. It asks what was not right — *It is wrong*, *Something is missing*,
@@ -897,7 +901,7 @@ question that goes to the team may be one more, for its summary:
 | | the conversation's last 12 lines, each up to 1,500 characters — the team's replies among them — with the visitor called by the name the visitor or the host's token gave, else the email, else a short id; the screen a line was written on, where the page said one and the visitor left it in; what an answer offered to do in the app, and whether that was done |
 | | the newest three pictures the visitor sent among those lines, as they were uploaded — not one over 3.7 MB or 8,000 pixels a side |
 | the choosing call | the list of pages (title, first line, keywords, headings), the same conversation and the same pictures; no customer data |
-| a hand-over's summary | the same conversation, where the visitor has written 280 characters or more; no pages, no pictures, no customer data. One of the day's answers, and once for the same words |
+| a hand-over's summary | the same conversation, where the visitor has written 280 characters or more; no pages, no pictures, no customer data. One of the day's answers, but never of the last fifth; made again once 40 characters more have come |
 | an answer from a member's fact | what every answer is sent with, and the fact |
 | an article from an open question | the question and what the team wrote after it, both without the visitor's name and address; the other open questions; the titles of the public knowledge base |
 | never | a private page or one not marked public knowledge, another conversation — but for the open questions an article is drafted beside — the team's notes, the widget's secret |

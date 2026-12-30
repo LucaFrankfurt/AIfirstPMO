@@ -361,12 +361,14 @@ export function registerWidgetRoutes(router: Router): void {
 
   router.post('/w/:widget/messages', async (ctx: Ctx) => {
     enforce(ctx, byAddress(ctx, LIMITS.widgetMessage, 'widget-message'));
-    const { conversation } = visitorOf(ctx);
+    const { widget, conversation } = visitorOf(ctx);
     const body = await readJson<{ body?: string; files?: unknown; page?: unknown; actions?: unknown }>(ctx, 64 * 1024);
-    setCanDo(String(conversation.id), listOf(body.actions).slice(0, 40));
     const message = postVisitorMessage(
       conversation, String(body.body ?? ''), storedFiles(conversation, body.files), { page: typeof body.page === 'string' ? body.page : '' },
     );
+    // Kept in memory, so only what the widget knows, and only with a line that was taken.
+    const listed = String(widget.app_actions ?? '');
+    setCanDo(String(conversation.id), [...new Set(listOf(body.actions))].filter((name) => name && listed.includes(JSON.stringify(name))));
     respondTo(conversation, message);
     return { message: messageView(message) };
   });
