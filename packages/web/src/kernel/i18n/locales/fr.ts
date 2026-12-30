@@ -5178,6 +5178,7 @@ export const fr: Catalogue = {
   'support.onPage': 'Écrit sur : {page}',
   'support.actionOffered': 'Proposé : {action}',
   'support.actionDone': 'Fait dans son application : {action}',
+  'support.actionOpened': 'Formulaire ouvert : {action}',
   'support.rated_helped': 'A aidé',
   'support.rated_wrong': 'Faux, selon le visiteur',
   'support.rated_incomplete': 'Incomplet, selon le visiteur',

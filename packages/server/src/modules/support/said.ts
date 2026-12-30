@@ -74,6 +74,8 @@ interface Said {
   /** What this line offered to do in the host's app, and whether the visitor has had it done. */
   action_offered?: string;
   action_done?: true;
+  /** The form is open, which says nothing of whether they saved it. */
+  form_opened?: true;
 }
 
 /** The part of a conversation a model is given, and what is said about it beside the fence. */
@@ -84,6 +86,8 @@ export interface Transcript {
   asked: Set<string>;
   /** The pictures a call to this model may be given: all, less those one to it failed with. */
   picturesFor(model: string): Picture[];
+  /** The conversation alone, fenced: what was said and nothing of what to do about it. */
+  words: string;
   /** The newest line in it, as the database numbers them: what comes after was not read. */
   upTo: number;
   /**
@@ -231,8 +235,8 @@ export function oneQuestion(question: string, earlier: Earlier[] = []): Transcri
  */
 export async function transcriptOf(conversation: Row, { unread, ...how }: { asked?: boolean; forTeam?: boolean; unread?: number } = {}): Promise<Transcript> {
   const rows = all<Row>(
-    `SELECT author, body, files, handover, page, action, confirmed_by, written FROM (
-       SELECT author, body, files, handover, page, action, confirmed_by, created_at, rowid AS written FROM conversation_messages
+    `SELECT author, body, files, sources, handover, page, action, confirmed_by, written FROM (
+       SELECT author, body, files, sources, handover, page, action, confirmed_by, created_at, rowid AS written FROM conversation_messages
         WHERE conversation_id = ? AND deleted_at IS NULL ORDER BY created_at DESC, rowid DESC LIMIT ?
      ) ORDER BY created_at ASC, written ASC`,
     conversation.id, HISTORY,
@@ -267,6 +271,8 @@ const afterTeam = (rows: Row[]): number => rows.map((row) => row.author === 'age
 function offers(rows: Row[], at: number): boolean {
   const line = rows[at];
   if (byKolibri(line)) return false;
+  // Half an answer, and a person for the rest: what it did answer is part of the conversation.
+  if (line.sources && String(line.sources) !== '[]') return true;
   const since = rows.slice(at + 1);
   if (since.some((row) => row.author !== 'visitor' && !byKolibri(row))) return false;
   if (!since.some((row) => row.author === 'visitor' && Number(row.written) > Number(line.written))) return false;
@@ -276,9 +282,9 @@ function offers(rows: Row[], at: number): boolean {
   return line.handover === 'unsure' && before.slice(afterTeam(before)).some(handsOver);
 }
 
-function offered(row: Row): Pick<Said, 'action_offered' | 'action_done'> {
+function offered(row: Row): Pick<Said, 'action_offered' | 'action_done' | 'form_opened'> {
   const action = row.action ? JSON.parse(String(row.action)) as ProposedAction : null;
-  return action ? { action_offered: action.label, ...(action.outcome === 'done' ? { action_done: true as const } : {}) } : {};
+  return action ? { action_offered: action.label, ...(action.outcome !== 'done' ? {} : action.saves ? { action_done: true as const } : { form_opened: true as const }) } : {};
 }
 
 function transcript(visitor: string, rows: Row[], { asked = false, forTeam = false, waits = true, pictures = new Map() }: {
@@ -312,6 +318,7 @@ function transcript(visitor: string, rows: Row[], { asked = false, forTeam = fal
   return {
     language: languageOf(said),
     asked: new Set(said.filter((line) => line.from === 'visitor').map((line) => line.text.trim().toLowerCase())),
+    words: fenced({ visitor, lines: said }),
     picturesFor: (model) => all.filter((one) => tried(model, one)?.worked !== false),
     upTo: Math.max(0, ...rows.map((row) => Number(row.written ?? 0))),
     text(shown, topics) {

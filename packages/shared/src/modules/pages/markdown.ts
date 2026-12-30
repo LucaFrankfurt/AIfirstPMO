@@ -920,10 +920,12 @@ function blocks(lines: string[], refs: MarkdownOptions | undefined, state: Rende
  * screen in bold, most answers would have. Emphasis loses its markers, a link
  * keeps its address in brackets (the email is the one place it can be
  * clicked from), a table row says what each of its cells is, and a chart is
- * its numbers (`chartsAsText`). Lists and line breaks stay as they were.
+ * its numbers (`chartsAsText`). A draft is its words. Lists and line breaks stay
+ * as they were.
  */
 export function markdownAsText(source: string, locale?: string): string {
-  const lines = chartsAsText(String(source ?? ''), locale).replace(/\r\n?/g, '\n').split('\n');
+  const lines = chartsAsText(String(source ?? ''), locale).replace(/\r\n?/g, '\n')
+    .replace(/^```draft[^\n]*\n([\s\S]*?)\n```[ \t]*$/gm, '$1').split('\n');
   const out: string[] = [];
   let header: string[] | null = null;
   const cells = (row: string) => row.trim().replace(/^\||\|$/g, '').split('|').map((cell) => inlineAsText(cell.trim()));

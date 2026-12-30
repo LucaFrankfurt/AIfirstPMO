@@ -338,7 +338,7 @@ function Answer({ conversation, widget, onBack }: { conversation: Conversation; 
         <span className="mt-0.5 px-1 text-caption text-muted">
           {message.confirmed_by && `${t('support.confirmedBy', { name: known.get(message.confirmed_by)?.name ?? t('common.someone') })}${message.rating || sources.length ? ' · ' : ''}`}
           {message.page && t('support.onPage', { page: message.page })}
-          {message.action && `${t(message.action.outcome === 'done' ? 'support.actionDone' : 'support.actionOffered', { action: message.action.label })}${message.rating || sources.length ? ' · ' : ''}`}
+          {message.action && `${t(message.action.outcome !== 'done' ? 'support.actionOffered' : message.action.saves ? 'support.actionDone' : 'support.actionOpened', { action: message.action.label })}${message.rating || sources.length ? ' · ' : ''}`}
           {/* What the visitor made of the answer: the ones worth reading first. */}
           {message.rating && <span className={message.rating === 'helped' ? 'text-ok' : 'text-warn'}>{t(`support.rated_${message.rating}`)}{sources.length > 0 && ' · '}</span>}
           {sources.length > 0 && `${t('support.sources')}: `}

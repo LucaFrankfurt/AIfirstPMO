@@ -5181,6 +5181,7 @@ export const de: Catalogue = {
   'support.onPage': 'Geschrieben auf: {page}',
   'support.actionOffered': 'Angeboten: {action}',
   'support.actionDone': 'In der App erledigt: {action}',
+  'support.actionOpened': 'Formular geöffnet: {action}',
   'support.rated_helped': 'Hat geholfen',
   'support.rated_wrong': 'Stimmt nicht, sagt der Besucher',
   'support.rated_incomplete': 'Da fehlte etwas, sagt der Besucher',

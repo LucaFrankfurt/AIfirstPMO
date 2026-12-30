@@ -325,15 +325,15 @@ const SILENT_MS = 3 * 86_400_000;
  * Returns how many.
  *
  * They stayed open until somebody pressed: twenty-five of them on the live
- * instance in December 2026, most answered weeks before. Never one somebody
- * waits in, and `resolved_by` says that it was silence: it is no "that helped".
+ * instance in December 2026, most answered weeks before. Only the assistant's:
+ * a member who asked something back, or promised to write, holds a chat until
+ * they close it, and one that went to the team waits. `resolved_by` says that it was silence: it is no "that helped".
  * Whoever writes on opens it again.
  */
 export function closeQuiet(now = Date.now()): number {
   const quiet = all<Row>(
     `SELECT c.id, c.widget_id FROM conversations c
-      WHERE c.status = 'open' AND c.deleted_at IS NULL AND c.last_author IN ('bot', 'agent') AND c.last_message_at < ?
-        AND (c.handover_by IS NULL OR c.handover_by = 'member')`,
+      WHERE c.status = 'open' AND c.deleted_at IS NULL AND c.last_author = 'bot' AND c.last_message_at < ? AND c.handover_at IS NULL`,
     now - SILENT_MS,
   );
   for (const row of quiet) {
@@ -626,6 +626,18 @@ export function setDoing(conversationId: string, doing: Doing | null): void {
 }
 
 export const doingIn = (conversationId: string): Doing | null => doings.get(conversationId) ?? null;
+
+/**
+ * What the page a visitor is on has said it can do, by conversation: a form it
+ * did not register is a button the answer promises and nobody finds. As fleeting
+ * as the page, so in memory, and none is what an email or a restart leaves.
+ */
+const canDo = new Map<string, string[]>();
+export function setCanDo(conversationId: string, actions: string[]): void {
+  if (actions.length) canDo.set(conversationId, actions);
+  else canDo.delete(conversationId);
+}
+export const canDoIn = (conversationId: string): string[] => canDo.get(conversationId) ?? [];
 
 /**
  * What the model has written of an answer that is not out yet, by

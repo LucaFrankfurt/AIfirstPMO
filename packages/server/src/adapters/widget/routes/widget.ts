@@ -28,7 +28,7 @@ import { storeFile } from '../../../kernel/files/uploads.ts';
 import { displayName } from '../../../kernel/write-path/repo.ts';
 import {
   actionCame, contextFieldsOf, contextOf, conversationFor, conversationsOfVisitor, keepContext, leaveAddress, liveWidget, markVisitorRead, messagesOf,
-  doingIn, draftIn, newConversation, onDraft, onTyping, parseFiles, postVisitorMessage, rateAnswer, resolveByVisitor, setTyping, typingIn, unreadByVisitor,
+  doingIn, draftIn, newConversation, onDraft, onTyping, parseFiles, postVisitorMessage, rateAnswer, resolveByVisitor, setCanDo, setTyping, typingIn, unreadByVisitor,
   teamOf, usualReplyMinutes, visitorsOwn, widgetSecret, type Visitor,
 } from '../../../modules/support/support.ts';
 import { assistantReady, handOver, respondTo } from '../../../modules/support/assistant.ts';
@@ -362,7 +362,8 @@ export function registerWidgetRoutes(router: Router): void {
   router.post('/w/:widget/messages', async (ctx: Ctx) => {
     enforce(ctx, byAddress(ctx, LIMITS.widgetMessage, 'widget-message'));
     const { conversation } = visitorOf(ctx);
-    const body = await readJson<{ body?: string; files?: unknown; page?: unknown }>(ctx, 64 * 1024);
+    const body = await readJson<{ body?: string; files?: unknown; page?: unknown; actions?: unknown }>(ctx, 64 * 1024);
+    setCanDo(String(conversation.id), listOf(body.actions).slice(0, 40));
     const message = postVisitorMessage(
       conversation, String(body.body ?? ''), storedFiles(conversation, body.files), { page: typeof body.page === 'string' ? body.page : '' },
     );

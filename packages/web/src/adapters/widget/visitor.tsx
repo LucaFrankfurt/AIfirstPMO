@@ -710,7 +710,7 @@ export function VisitorChat() {
     try {
       // `keepalive`: sent, and on to the site's next page before it has arrived.
       // A page takes its requests with it when it goes; this one is finished.
-      const { message } = await call<{ message: Line }>('/messages', under, { method: 'POST', body: JSON.stringify({ body, files, page: at }), keepalive: true });
+      const { message } = await call<{ message: Line }>('/messages', under, { method: 'POST', body: JSON.stringify({ body, files, page: at, actions: canDo }), keepalive: true });
       setLines((now) => merge(now.filter((line) => line.id !== temp), message));
       window.setTimeout(() => { if (heardAt.current < sentAt) setStalled(true); }, STREAM_GRACE_MS);
       window.setTimeout(() => { if (heardAt.current >= sentAt && typedAt.current < sentAt) setAwaiting(0); }, NOBODY_MS);
