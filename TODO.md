@@ -2259,31 +2259,40 @@ Done, because they were faults of ours and needed no comparison:
 - [x] **The inbox shows who waits**: a mark, a filter, a header that no longer runs over itself, and a
       reminder after four hours.
 - [x] **An answer that stops half-way is asked for again.**
-- [ ] **None of the five has met a real model.** `check:support-model` has lines for the first; the
-      pictures and the broken-off answer are held by a fake provider only. **P1**
 
-Next, in the order they were argued for:
+Built the same day, in the order they were argued for:
 
-- [ ] **After an answer**: two or three follow-up questions the pages can answer; the short answer
-      first; *Not quite* beside *That helped*; what it is doing instead of three dots; saying what is
+- [x] **After an answer**: up to three follow-up questions the pages can answer; the short answer
+      first; *Not quite* beside *That helped*; what it is doing beside the dots; saying what is
       missing and claiming no feelings; the sources in one line.
-- [ ] **In the dashboard**: drafting texts from the account's facts, marked as drafts; knowing which
-      screen the visitor is on, shown and removable; opening the chat with a question already in it;
-      a hand-over with a summary and its reason — the reason is stored since the first round.
-- [ ] **Doing, not only explaining.** A form opened with the values filled in, saved by the form's own
-      button; then a few actions the host page offers and its browser carries out, each confirmed by
-      the visitor. In the browser first, on the visitor's own login; the product's MCP server comes
-      later and does not replace the confirmation.
-- [ ] **Rating an answer, with a reason, and four plain figures** — solved, handed over, given up, no
-      signal. This takes back *satisfaction ratings* and *reports* from *Not doing* in
-      [`docs/support.md`](docs/support.md), which changes with it.
-- [ ] **A question back with answers to tap**; asking after a silence, then closing; pictures from the
+- [x] **In the dashboard**: drafting texts, marked as a suggestion and with a button that copies
+      them; knowing which screen the visitor is on, shown and removable; opening the chat with a
+      question already in it; a hand-over with a summary and its reason.
+- [x] **Doing, not only explaining.** A form opened with the values filled in, saved by the form's own
+      button, and actions the host page offers and its browser carries out, each pressed by the
+      visitor, on the visitor's own login. The product's MCP server comes later and does not replace
+      the press.
+- [x] **Rating an answer, with a reason, and four plain figures** — solved, needed a person, given up,
+      no signal, and silence is never counted as solved. *Satisfaction ratings* and *reports* are out
+      of *Not doing* in [`docs/support.md`](docs/support.md), which says what there is instead.
+- [x] **A question back with answers to tap**; asking after a silence, then closing; pictures from the
       knowledge pages in an answer; a field instead of a button on the front page; a mark of our own,
-      Kolibri and chat in one, instead of the first letter; bringing something up unasked, campaigns
-      and discounts included; internal notes; real questions as a standing test; an article drafted
-      from what no page answered.
-- [ ] **The team approves one fact instead of taking over.** After the summary at the hand-over, and
-      only once somebody answers quickly: it holds a visitor's answer until they do.
+      Kolibri and chat in one, instead of the first letter; one card beside the button about something
+      that has just happened; internal notes; real questions as a test to run again after a change; an
+      article drafted from what no page answered.
+- [x] **The team approves one fact instead of taking over**, and the assistant answers with it.
+
+Open from it:
+
+- [ ] **None of it has met a real model**, neither the five repairs nor what was built after them: a
+      fake provider holds all of it, and says what a test tells it to. `check:support-model` has
+      lines for the refusals only. Whether a model offers an action at the right moment, asks back
+      rarely enough, names a picture that fits and keeps to the length of a button is not known. **P1**
+- [ ] **Reading the host's data through an action.** An action changes or opens and gives nothing
+      back; what the assistant knows about an account is the token's `ctx`. An answer from the app's
+      own data needs a way back into the chat, and a decision on what of it a model may see. **P3**
+- [ ] **A campaign or a discount brought up unasked.** The card is there and says what the site tells it
+      to; nothing looks at an account and suggests one by itself. **P3**
 
 Later, each with what it waits for:
 

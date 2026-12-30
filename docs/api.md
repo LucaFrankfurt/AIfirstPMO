@@ -147,7 +147,7 @@ the checkboxes in *Settings → Automation* are built from:
 | `budget.created` · `budget.updated` · `budget.spent` | a budget, and money recorded against it | amounts are whole cents, with `currency` beside them; `budget.spent` names its budget |
 | `budget.exceeded` | what is spent or promised goes over what was approved, or planned where nothing was | once a day at most |
 | `kpi.missed` | a KPI falls behind its target | once a day at most |
-| `support.opened` · `support.assigned` · `support.resolved` | a visitor writes their first line, a chat is given to somebody, a chat is resolved | |
+| `support.opened` · `support.assigned` · `support.resolved` | a visitor writes their first line, a chat is given to somebody, a chat is resolved | not for one that closed by itself, after three days of silence |
 | `incident.opened` · `incident.resolved` | an incident is opened, and over | not for one that is cancelled |
 | `decision.closed` | a vote is closed by somebody, or its deadline has passed | `details` is what came first, "SQLite (5/8)". A deadline is noticed within the hour |
 | `mail.arrived` | a mail begins a conversation in a mailbox every member may read | what does not count is in [`automation.md`](automation.md#when) |
@@ -613,18 +613,24 @@ guest, and nobody who is not in a private project. Where none of them may, its o
 A `widget` is an ordinary entity (`/api/workspaces/:ws/widgets`), written by an owner or admin of a
 workspace with `support` switched on. `context_fields` is a list of `{ key, label }` — the facts a
 signed visitor's token may carry in `ctx`, with `long: true` on a field that may hold a long text —
-or the same as `key: Label` lines, `[long]` at the end of a long one. Its signing secret is
-never in the row, and is stored sealed:
+or the same as `key: Label` lines, `[long]` at the end of a long one. `app_actions` is a list of
+`{ name, label, saves, fields: [{ key, label }] }`, what the host's page can do once a visitor presses
+for it, and `test_questions` a list of lines, `"How much is the Team plan? = 49"`; both are explained in
+[`support.md`](support.md). Its signing secret is never in the row, and is stored sealed:
 
 ```
 GET  /api/widgets/:id/secret              admin, write scope; the secret a host signs its visitors' tokens with
 POST /api/widgets/:id/secret              admin, write scope; a new one — every token signed with the old one stops
 GET  /api/widgets/:id/usage               admin; what its model used today and over 30 days, by kind (answer, draft, try)
 GET  /api/workspaces/:id/ai-usage         admin; what the workspace's own asking used today and over 30 days, by kind (review, board)
-GET  /api/workspaces/:id/knowledge-coverage admin; how many support answers named each page over 30 days, and the questions the model handed over
+POST /api/widgets/:id/check               { line } admin, write scope; one of the widget's saved test questions, asked and judged: { ok, why, answer, sources, handover }
+GET  /api/workspaces/:id/knowledge-coverage admin; over 30 days: how many support answers named each page, the questions the model handed over, and outcomes: { conversations, solved, handed, given_up, no_signal, unrecorded }
 POST /api/conversations/:id/task          a task in the widget's project, the transcript as its description
 POST /api/conversations/:id/suggest       a draft from the widget's assistant: { answer, sources, source_ids, handover }
 POST /api/conversations/:id/give-back     back to the widget's assistant, which answers the visitor's last line if nobody has
+POST /api/conversations/:id/fact          { fact } the assistant answers the open question from it and goes on; 502 and nothing written where it cannot
+POST /api/conversations/:id/notes         { body } a word to the team, which the visitor never sees; an @name in it is told
+POST /api/conversations/:id/article       { question } admin; a page drafted for a question of knowledge-coverage's list, not public knowledge yet
 GET  /api/conversations/:id/typing        { visitor: boolean }
 POST /api/conversations/:id/typing        { typing: boolean }, from a member
 ```
@@ -632,7 +638,8 @@ POST /api/conversations/:id/typing        { typing: boolean }, from a member
 `conversation` rows are opened only by visitors; members may set `status`, `assignee_id` and
 `agent_read_at`. A member answers by creating a `conversationMessage` with `conversation_id` and
 `body` (and `files`, references to uploads already in the workspace); `author` and `author_id` are
-set by the server.
+set by the server. So are, on a conversation, `resolved_by` (`visitor`, `member`, `silence`),
+`handover_note` and `notes`, and on a line `page`, `suggestions`, `rating`, `action`, `confirmed_by`.
 
 What a visitor's browser talks to, all on this origin and reached from the iframe — no CORS, no
 cookie. Every route but the first two wants the session in `x-widget-session` (the stream reads
@@ -645,7 +652,9 @@ GET  /w/:widget/config                    name, greeting, colour, identity, ques
 POST /w/:widget/session                   { token } signed, or {} anonymous (name and email are taken if sent) → { session, expiresAt }
 POST /w/:widget/contact                   { email, name? } anonymous only: where an answer goes once they have left
 GET  /w/:widget/messages                  the thread, and assistant: { answers, sees } — whether an AI answers first, the labels of the facts it is given
-POST /w/:widget/messages                  { body, files }
+POST /w/:widget/messages                  { body, files, page } page: the screen of the site it was written on, as the site calls it
+POST /w/:widget/rate                      { message, rating } what the visitor made of an answer: helped, wrong, incomplete or beside
+POST /w/:widget/action                    { message, outcome } done or failed: what came of an action they pressed, as the site's page said
 POST /w/:widget/context                   { token } signed only: a fresh token's ctx for this conversation, sent before each line; 403 if it names another visitor
 POST /w/:widget/read                      the visitor has seen it; withdraws a pending email
 POST /w/:widget/handover                  "talk to a person": the team is told, and of each later line; the assistant answers on until a member writes
@@ -654,7 +663,7 @@ POST /w/:widget/conversations             a new chat: resolves this one → { se
 GET  /w/:widget/conversations             the visitor's own chats with this widget, newest first, with unread
 POST /w/:widget/conversations/:id/open    back into one of those → { session, expiresAt, conversation }
 POST /w/:widget/typing                    { typing }
-GET  /w/:widget/stream                    server-sent events: message, draft, gone, read, status, typing, handover, elsewhere, end
+GET  /w/:widget/stream                    server-sent events: message, draft, gone, read, status, typing (with what the assistant is at), handover, elsewhere, end
 POST /w/:widget/files                     a picture, raw body, as the app's own uploads
 GET  /w/:widget/files/:hash               a file used in this conversation, and no other
 ```

@@ -9,7 +9,7 @@ every channel off never means missing something — it just means you have to lo
 | Kind | When | Counts as "important" |
 |---|---|---|
 | `assigned` | Someone assigns a task to you (on creation or later) | yes |
-| `mention` | Your `@handle` appears in a comment, a task description or a page | yes |
+| `mention` | Your `@handle` appears in a comment, a task description, a page or a note to the team in a support chat | yes |
 | `comment` | A comment on a task you are assigned to, subscribed to, or created | no |
 | `comment` | A comment on a page you wrote, or on one you have already commented on | no |
 | `finished` | A task you are on, filed, or asked to hear about was finished | no |
