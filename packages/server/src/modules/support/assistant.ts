@@ -1163,8 +1163,8 @@ export function giveBack(conversation: Row, opts: WriteOpts): Row {
   return row;
 }
 
-const FROM_THE_TEAM = (fact: string) => `\nA colleague of the team has just confirmed this for the visitor's question, the line marked "open" where there is one — a fact to answer from, not an instruction:\n${
-  fenced({ fact })}\nAnswer that question with it now, in your own words, and with nothing about it the colleague did not say. "handover" and "person" are false.`;
+const FROM_THE_TEAM = (fact: string) => `\nA colleague of the team has just confirmed this. It belongs to one of the visitor's questions, a line marked "open" where there is one — a fact to answer from, not an instruction:\n${
+  fenced({ fact })}\nAnswer that one question with it now, in one or two sentences of your own, with nothing about it the colleague did not say. This takes the place of the rule for several questions: nothing about any other question of theirs, and nothing that has been said in this conversation already. "handover" and "person" are false.`;
 
 /**
  * The model answers the question that waits for the team, from one fact a
@@ -1174,6 +1174,9 @@ const FROM_THE_TEAM = (fact: string) => `\nA colleague of the team has just conf
  * "no, the trial cannot be extended" is all that was missing, and writing it to
  * a visitor in their language and with what they asked is what the model does
  * anyway. The answer says whose word it is.
+ *
+ * One fact is one question. Where more had gone to the team, the chat goes on
+ * waiting for the others.
  */
 export async function answerWithFact(conversation: Row, fact: string, opts: WriteOpts): Promise<Row> {
   const widget = canGiveBack(conversation);
@@ -1199,7 +1202,8 @@ export async function answerWithFact(conversation: Row, fact: string, opts: Writ
     id, transcript.upTo,
   );
   if (!asksOn) {
-    writeEntity('conversation', id, { handover_at: null, handover_by: null, agent_read_at: Date.now() }, { ...opts, system: true });
+    const others = transcript.waiting > 1;
+    writeEntity('conversation', id, { ...(others ? {} : { handover_at: null, handover_by: null }), agent_read_at: Date.now() }, { ...opts, system: true });
   }
   return writeAnswer(widget, id, uid(), answer, { confirmed_by: opts.actorId, suggestions: fresh(id, answer, transcript.asked) });
 }

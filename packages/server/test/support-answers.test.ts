@@ -336,6 +336,7 @@ describe('a question that went to the team', () => {
     release();
     assert.deepEqual((await outcomes).map((one) => one.status).sort(), ['fulfilled', 'rejected']);
     assert.equal(rowOf(chat).handover_by, 'model', 'Kiel is still a question for the team');
+    assert.ok(!(rowOf(chat).agent_read_at >= linesOf(chat).at(-1).created_at), 'and one nobody of them has read');
   });
 
   it('is off the list once the fact is out, where the assistant answered what came in meanwhile', async () => {
@@ -368,6 +369,35 @@ describe('a question that went to the team', () => {
     go();
     await other;
     assert.equal(rowOf(pressed).handover_by, 'visitor');
+  });
+
+  it('goes on waiting where a fact answered another one, and is over with its own', async () => {
+    const chat = await opens();
+    replies = [REFUSED, answer({ answer: 'It costs 29 EUR. Whether we move your customers a person will tell you.', handover: true, partly: true })];
+    await says(chat, 'Is there a branch in Kiel?');
+    await says(chat, 'What does it cost, and do you move our customers?');
+    const since = rowOf(chat).waiting_since;
+    replies = [answer({ answer: 'Yes, it takes two days.', sources: [] })];
+    await ok(`/api/conversations/${chat.id}/fact`, { fact: 'Yes, two days' });
+    assert.match(asked.at(-1)!.user, /Answer that one question with it now.*nothing that has been said in this conversation already/);
+    assert.deepEqual([rowOf(chat).handover_by, rowOf(chat).waiting_since], ['model', since], 'nobody has said anything of Kiel yet');
+    // What the assistant answers in between is no question for the team.
+    await says(chat, 'And for a year?');
+    await ok(`/api/conversations/${chat.id}/suggest`, {});
+    assert.match(asked.at(-1)!.user, /"text":"Is there a branch in Kiel\?","open":true/);
+    replies = [answer({ answer: 'No, there is none in Kiel.', sources: [] })];
+    await ok(`/api/conversations/${chat.id}/fact`, { fact: 'No branch in Kiel' });
+    assert.deepEqual([rowOf(chat).handover_by, rowOf(chat).waiting_since], [null, null]);
+    // One the provider was down for, answered since, is not counted: one fact is enough.
+    const other = await opens();
+    replies = [() => { throw new Error('down'); }, () => { throw new Error('down'); }];
+    await says(other, 'What does it cost?');
+    replies = [answer(), REFUSED];
+    await says(other, 'Hello, what does it cost?');
+    await says(other, 'Is there a branch in Kiel?');
+    replies = [answer({ answer: 'No, there is none in Kiel.', sources: [] })];
+    await ok(`/api/conversations/${other.id}/fact`, { fact: 'No' });
+    assert.equal(rowOf(other).handover_by, null);
   });
 
   it('is summed up with what came in meanwhile, and never from what the visitors have left of the day', async () => {

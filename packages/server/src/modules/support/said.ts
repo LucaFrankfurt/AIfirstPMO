@@ -92,6 +92,8 @@ export interface Transcript {
   words: string;
   /** Whether a line of the visitor's waits for the team, in one read for the team. */
   open: boolean;
+  /** How many questions went to the team and wait for it still. */
+  waiting: number;
   /** The newest line in it, as the database numbers them: what comes after was not read. */
   upTo: number;
   /**
@@ -260,8 +262,35 @@ const FROM = { visitor: 'visitor', agent: 'team', bot: 'assistant' } as Record<s
 /** Longer than the sentence that says a person will reply: such a line said something besides. */
 const ONLY_A_PROMISE = 200;
 
-/** Where the team last wrote, or gave the assistant what to write, one further: what is after it is what no person has answered. */
-const afterTeam = (rows: Row[]): number => rows.map((row) => row.author === 'agent' || !!row.confirmed_by).lastIndexOf(true) + 1;
+/**
+ * Where what no person has answered begins, and how many questions wait there.
+ *
+ * A member's line answers what stands before it. A fact they gave the assistant
+ * answers one question: where two had gone to the team, the first fact took the
+ * chat off the list, and nobody would have answered the other. Counted by the
+ * assistant's lines that handed over, one a question — two for one asked again,
+ * which leaves a chat waiting that need not, and never the other way about.
+ * One the model never had its turn at is over once it has answered since.
+ */
+function unanswered(rows: Row[]): { from: number; waiting: number } {
+  let from = 0;
+  let passedOn = 0;
+  let missed = 0;
+  for (const [at, row] of rows.entries()) {
+    if (row.author === 'agent' || (row.confirmed_by && passedOn + missed <= 1)) {
+      from = at + 1;
+      passedOn = 0;
+      missed = 0;
+    } else if (row.confirmed_by) {
+      if (passedOn) passedOn -= 1;
+      else missed -= 1;
+    } else if (handsOver(row)) {
+      if (row.handover === 'unsure' || row.handover === 'asked') passedOn += 1;
+      else missed += 1;
+    } else if (row.author === 'bot') missed = 0;
+  }
+  return { from, waiting: passedOn + missed };
+}
 
 /**
  * Whether a line that handed over is worth reading back: the one the visitor is
@@ -284,7 +313,7 @@ function offers(rows: Row[], at: number): boolean {
   const body = String(line.body ?? '');
   if (body.includes('?') || body.length > ONLY_A_PROMISE) return true;
   const before = rows.slice(0, at);
-  return line.handover === 'unsure' && before.slice(afterTeam(before)).some(handsOver);
+  return line.handover === 'unsure' && before.slice(unanswered(before).from).some(handsOver);
 }
 
 function offered(row: Row): Pick<Said, 'action_offered' | 'action_done' | 'form_opened'> {
@@ -295,7 +324,7 @@ function offered(row: Row): Pick<Said, 'action_offered' | 'action_done' | 'form_
 function transcript(visitor: string, rows: Row[], { asked = false, forTeam = false, waits = true, pictures = new Map() }: {
   asked?: boolean; forTeam?: boolean; waits?: boolean; pictures?: Map<Row, (Picture | null)[]>;
 }): Transcript {
-  const answered = afterTeam(rows);
+  const { from: answered, waiting } = unanswered(rows);
   // It went to the team, or nobody has answered since: where the assistant only
   // suggests, or a member has the chat, nothing is ever handed over.
   const waitsAt = (row: Row, at: number) => at >= answered && (row.handover === 'unsure' || row.handover === 'asked'
@@ -330,6 +359,7 @@ function transcript(visitor: string, rows: Row[], { asked = false, forTeam = fal
     asked: new Set(said.filter((line) => line.from === 'visitor').map((line) => line.text.trim().toLowerCase())),
     words: fenced({ visitor, lines: said }),
     open: said.some((line) => line.open),
+    waiting,
     picturesFor: (model) => all.filter((one) => tried(model, one)?.worked !== false),
     upTo: Math.max(0, ...rows.map((row) => Number(row.written ?? 0))),
     text(shown, topics) {
