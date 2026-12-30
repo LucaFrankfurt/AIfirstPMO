@@ -24,7 +24,7 @@ const { provideModel, AiError } = await import('../src/modules/ai-review/model.t
 const { brokenOff, parseAnswer, settled } = await import('../src/modules/support/assistant.ts');
 const { postVisitorMessage, usualReplyMinutes } = await import('../src/modules/support/support.ts');
 const { REMIND_AFTER_MS, remindOfWaiting } = await import('../src/modules/support/waiting.ts');
-const { hourIn, unreadByTeam, waitingSince, waitsForTeam } = await import('@kolibri/shared');
+const { hourIn, timestampOf, unreadByTeam, waitingSince, waitsForTeam } = await import('@kolibri/shared');
 
 let base = '';
 let cookie = '';
@@ -412,6 +412,13 @@ describe('a picture', () => {
       replies = ['{"pages":[1]}'];
       await says(chat, 'And there?');
       assert.deepEqual(asked.slice(calls + 3).map((call) => call.images?.length ?? 0), [0, 1], 'and it is not tried on that one again');
+      // A gateway that falls over at a picture does so for either of them.
+      const other = await opens();
+      replies = [() => { throw new AiError('HTTP 502', false); }, '{"pages":[1]}'];
+      await says(other, 'What is wrong here?', [await uploads(other, Buffer.concat([PNG, Buffer.from('502')]))]);
+      const next = asked.length;
+      await says(other, 'What does the shop plan cost?');
+      assert.deepEqual(asked.slice(next).map((call) => call.images?.length ?? 0), [0, 0]);
     } finally {
       widget = before.widget;
       env.ai.chooserModel = before.chooser;
@@ -649,7 +656,7 @@ describe('a visitor who waits for a person', () => {
     await says(chat, 'Can I pay in Bitcoin?');
     await ok(`/api/conversations/${chat.id}`, { status: 'resolved' }, 'PATCH');
     assert.ok(!unreadByTeam(rowOf(chat)));
-    assert.equal(rowOf(chat).waiting_since, null);
+    assert.ok(!waitsForTeam(rowOf(chat), true));
   });
 
   it('has waited since the first line nobody answered, however often they write', async () => {
@@ -682,6 +689,14 @@ describe('a visitor who waits for a person', () => {
     assert.equal(waitingSince(rowOf(chat)), since, 'one from before the column is not started again by "Hello?"');
     await ok(`/api/conversations/${chat.id}`, { status: 'resolved' }, 'PATCH');
     await ok(`/api/conversations/${chat.id}`, { status: 'open' }, 'PATCH');
+    assert.equal(waitingSince(rowOf(chat)), since, 'taken back at once, it was a slip');
+    await ok(`/api/conversations/${chat.id}`, { status: 'resolved' }, 'PATCH');
+    const clocks = JSON.parse(rowOf(chat).clocks);
+    assert.ok(Date.now() - timestampOf(clocks.status) < 60_000);
+    clocks.status = clocks.status.replace(/^[^-]+/, (at: string) => (Date.now() - 3 * 86_400_000).toString(36).padStart(at.length, '0'));
+    assert.ok(Math.abs(Date.now() - timestampOf(clocks.status) - 3 * 86_400_000) < 60_000);
+    run(`UPDATE conversations SET clocks = ? WHERE id = ?`, JSON.stringify(clocks), chat.id);
+    await ok(`/api/conversations/${chat.id}`, { status: 'open' }, 'PATCH');
     assert.ok(waitsForTeam(rowOf(chat), true));
     assert.ok(Date.now() - waitingSince(rowOf(chat)) < 60_000, 'the days it lay resolved were no wait');
     const done = await opens();
@@ -701,8 +716,12 @@ describe('a visitor who waits for a person', () => {
     const noon = new Date();
     noon.setHours(12, 0, 0, 0);
     const now = noon.getTime() + (noon.getTime() - Date.now() < REMIND_AFTER_MS ? 86_400_000 : 0);
+    // And not of one nobody has written in, which no list shows.
+    const empty = await opens();
+    await visit('/handover', {}, empty.session);
     remindOfWaiting(now);
     assert.equal(about(), before + 1);
+    assert.equal(all(`SELECT id FROM notifications WHERE conversation_id = ?`, empty.id).length, 0);
   });
 
   it('waits anew from asking for a person, whatever was refused before', async () => {
@@ -833,6 +852,15 @@ describe('the questions no page answered', () => {
     assert.deepEqual(unanswered.filter((one: any) => one.conversation_id === chat.id).map((one: any) => one.question), [
       'And in Dogecoin?', 'quick question can I pay in Bitcoin? thanks!',
     ]);
+    // Two refused one after the other are two, though they stand together.
+    const both = await opens();
+    const first = holds(REFUSED);
+    replies = [first.reply, REFUSED];
+    for (const body of ['Can I pay in Bitcoin?', 'Do you ship to Norway?']) await visit('/messages', { body }, both.session);
+    first.release();
+    await settled();
+    const after = (await ok(`/api/workspaces/${workspaceId}/knowledge-coverage`)).unanswered.filter((one: any) => one.conversation_id === both.id);
+    assert.deepEqual(after.map((one: any) => one.question).sort(), ['Can I pay in Bitcoin?', 'Do you ship to Norway?']);
   });
 
   it('are counted by the conversation where it is from before the column', async () => {

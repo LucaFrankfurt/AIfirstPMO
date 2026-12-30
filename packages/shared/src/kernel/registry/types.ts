@@ -3037,7 +3037,8 @@ export interface Conversation extends Base {
   handover_by?: HandoverBy | null;
   /**
    * Since when somebody of the team is waited for; null while nobody is. Read
-   * through `waitingSince`: a conversation from before the column has none.
+   * through `waitingSince`, where `waitsForTeam`: a conversation from before
+   * the column has none, and a resolved one keeps its last.
    */
   waiting_since?: number | null;
 }

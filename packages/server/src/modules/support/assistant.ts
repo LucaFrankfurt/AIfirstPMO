@@ -511,8 +511,9 @@ function withPictures(asked: Model, transcript: Transcript): Asker {
         return reply;
       } catch (error) {
         if (!shown.length) throw error;
-        const good = picturesFailed(model, shown);
-        if (!(error instanceof AiError) || !error.permanent) throw error;
+        const refused = error instanceof AiError && error.permanent;
+        const good = picturesFailed(model, shown, refused);
+        if (!refused) throw error;
         shown = good.length < shown.length ? good : [];
       }
     }

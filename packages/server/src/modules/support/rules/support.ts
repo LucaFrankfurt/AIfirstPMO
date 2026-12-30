@@ -9,7 +9,7 @@
  */
 import {
   ASSISTANT_STYLE_MAX, SUPPORT_MESSAGE_MAX, WAIT_FORGOTTEN_MS, WIDGET_HOURS_CHARS, awaitsReply, cleanAppScreens, cleanContextFields, cleanTerms, cleanOrigins, cleanQuestions, isWidgetAssistant, isWidgetColor, isWidgetIdentity,
-  visitorLabel, waitingSince, type Conversation, type ConversationFile, type RuleMoment,
+  timestampOf, visitorLabel, waitingSince, type Conversation, type ConversationFile, type RuleMoment,
 } from '@kolibri/shared';
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
 import { hasFeature } from '../../../kernel/platform/features.ts';
@@ -180,6 +180,9 @@ function momentOf(conversation: Row, details: string | null, { cause, actorId }:
   };
 }
 
+/** How soon after resolving a conversation opening it again is taking that back. Chosen, not measured. */
+const UNDONE_MS = 3_600_000;
+
 /**
  * Since when the team is waited for, once this line is written.
  *
@@ -245,14 +248,15 @@ export const supportRules = {
         values.status = 'open';
         forced.status = 'open';
       }
-      // Resolved, nobody is waited for. Opened again by a member, whoever still
-      // waits does so from now: the days it lay resolved were no wait, and the
-      // old one would be told of as if they had been.
-      if (existing && values.status !== undefined && values.status !== existing.status && values.waiting_since === undefined) {
-        const waits = awaitsReply({ ...existing, ...values } as unknown as Conversation) ? Date.now() : null;
-        if (waits !== (existing.waiting_since ?? null)) {
-          values.waiting_since = waits;
-          forced.waiting_since = waits;
+      // Opened again by a member, whoever still waits does so from now: the days
+      // it lay resolved were no wait, and the old one would be told of as if they
+      // had been. Undone within the hour it was a slip, and the wait goes on.
+      if (existing?.status === 'resolved' && values.status === 'open' && values.waiting_since === undefined) {
+        const waits = awaitsReply({ ...existing, ...values } as unknown as Conversation);
+        const resolvedAt = timestampOf(String((JSON.parse(String(existing.clocks ?? '{}')) as Record<string, string>).status ?? ''));
+        if (!waits || Date.now() - resolvedAt > UNDONE_MS) {
+          values.waiting_since = waits ? Date.now() : null;
+          forced.waiting_since = values.waiting_since;
         }
       }
     }

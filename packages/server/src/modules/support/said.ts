@@ -336,25 +336,31 @@ const PICTURE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/g
  * A model that cannot see refuses them, and a gateway in front of one may
  * simply fall over: then every question after the picture would fail with it
  * while it is among the lines, plain ones included. So one a call failed with
- * is left out of the next ones — to that model, since the one that chooses the
- * pages may be another than the one that answers — unless a call with it has
- * worked before: then it was the moment, or the picture beside it. In memory
+ * is left out of the next ones, unless a call with it has worked before: then
+ * it was the moment, or the picture beside it. A refusal says something of the
+ * model alone, and the one that chooses the pages may be another than the one
+ * that answers; a failure says nothing of why, and counts for both. In memory
  * and for an hour, since the model may be another one by then.
  */
 const outcomes = new Map<string, { worked: boolean; at: number }>();
 const REMEMBERED_MS = 3_600_000;
 
-const tried = (model: string, picture: Picture) => outcomes.get(`${model} ${picture.key}`);
+/** Every model, in place of its name. */
+const ANY = '*';
+
+const tried = (model: string, picture: Picture) => outcomes.get(`${model} ${picture.key}`) ?? outcomes.get(`${ANY} ${picture.key}`);
 
 /** A call to this model with these pictures was answered: it can see them. */
 export function picturesWorked(model: string, pictures: Picture[]): void {
   for (const picture of pictures) outcomes.set(`${model} ${picture.key}`, { worked: true, at: Date.now() });
 }
 
-/** A call to this model with these pictures failed. What comes back are the ones known to work, to try it with. */
-export function picturesFailed(model: string, pictures: Picture[]): Picture[] {
+/** A call to this model with these pictures was refused, or failed. What comes back are the ones known to work, to try it with. */
+export function picturesFailed(model: string, pictures: Picture[], refused: boolean): Picture[] {
   const good = pictures.filter((picture) => tried(model, picture)?.worked);
-  for (const picture of pictures) if (!good.includes(picture)) outcomes.set(`${model} ${picture.key}`, { worked: false, at: Date.now() });
+  for (const picture of pictures) {
+    if (!good.includes(picture)) outcomes.set(`${refused ? model : ANY} ${picture.key}`, { worked: false, at: Date.now() });
+  }
   return good;
 }
 

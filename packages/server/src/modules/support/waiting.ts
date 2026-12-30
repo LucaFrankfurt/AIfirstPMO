@@ -32,7 +32,7 @@ export function remindOfWaiting(now = Date.now()): number {
   let told = 0;
   for (const row of all<Row>(
     `SELECT * FROM conversations
-      WHERE status = 'open' AND deleted_at IS NULL
+      WHERE status = 'open' AND deleted_at IS NULL AND last_message_at IS NOT NULL
         AND (last_author = 'visitor' OR handover_by IN ('model', 'visitor'))
         AND (last_message_at >= ? OR waiting_since >= ?)`,
     // The second for somebody who comes back after days and asks for a person without a word.

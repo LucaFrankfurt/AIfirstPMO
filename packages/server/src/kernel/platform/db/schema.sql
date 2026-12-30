@@ -2752,7 +2752,8 @@ CREATE TABLE IF NOT EXISTS conversations (
   -- on a conversation handed over before it, which stays as quiet as it was.
   handover_by     TEXT,
   -- Since when somebody of the team is waited for: the visitor's first line
-  -- nobody has answered, or their asking for a person. Null while nobody is.
+  -- nobody has answered, or their asking for a person. Null while nobody is,
+  -- but kept where it is resolved, in case that is taken back.
   waiting_since   INTEGER,
   -- The queued email a reply is waiting behind, withdrawn if the visitor reads
   -- the reply first. Server-only.

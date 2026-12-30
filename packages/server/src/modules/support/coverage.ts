@@ -46,21 +46,37 @@ export function knowledgeCoverage(workspaceId: string, days = 30, now = Date.now
     for (const id of new Set(parseIds(row.source_ids))) sources.set(id, (sources.get(id) ?? 0) + 1);
   }
   const asked: { id: string; at: number; body: string }[] = [];
-  // People write a question over several lines, and one hand-over is one
-  // question: marked lines that stand together are read as one.
+  /*
+   * People write a question over several lines, and one hand-over is one
+   * question: marked lines that stand together are read as one. Unless more
+   * than one refusal follows them — a second question came in while the first
+   * was being refused — for then which line belongs to which nobody can say,
+   * and a question too many in the list costs less than one that is missing.
+   */
+  let lines: Row[] = [];
+  let refusals = 0;
+  const close = () => {
+    if (lines.length) {
+      const each = refusals > 1 ? lines.map((line) => [line]) : [lines];
+      for (const one of each) asked.push({ id: String(one[0].id), at: Number(one.at(-1)!.at), body: one.map((line) => line.body ?? '').join(' ') });
+    }
+    lines = [];
+    refusals = 0;
+  };
   for (const line of all<Row>(
-    `SELECT id, at, body, goes_on FROM (
-       SELECT m.conversation_id AS id, m.created_at AS at, m.rowid AS written, m.body, m.author, m.handover,
-              LAG(m.author = 'visitor' AND m.handover IS 'unsure') OVER (PARTITION BY m.conversation_id ORDER BY m.created_at, m.rowid) AS goes_on
-         FROM conversation_messages m JOIN conversations c ON c.id = m.conversation_id AND c.deleted_at IS NULL
-        WHERE m.workspace_id = ? AND m.deleted_at IS NULL AND m.created_at >= ?
-     ) WHERE author = 'visitor' AND handover = 'unsure' ORDER BY id, at, written`,
-    workspaceId, since,
+    `SELECT m.conversation_id AS id, m.created_at AS at, m.body, m.author, m.handover
+       FROM conversation_messages m JOIN conversations c ON c.id = m.conversation_id AND c.deleted_at IS NULL
+      WHERE m.workspace_id = ? AND m.deleted_at IS NULL AND m.created_at >= ? AND m.conversation_id IN (
+        SELECT conversation_id FROM conversation_messages WHERE workspace_id = ? AND author = 'visitor' AND handover = 'unsure' AND created_at >= ?
+      ) ORDER BY m.conversation_id, m.created_at, m.rowid`,
+    workspaceId, since, workspaceId, since,
   )) {
-    const last = asked.at(-1);
-    if (line.goes_on && last && last.id === line.id) Object.assign(last, { at: Number(line.at), body: `${last.body} ${line.body ?? ''}` });
-    else asked.push({ id: String(line.id), at: Number(line.at), body: String(line.body ?? '') });
+    const unsure = line.handover === 'unsure';
+    if (lines.length && (lines[0].id !== line.id || line.author === 'agent' || (line.author === 'visitor' && (!unsure || refusals)))) close();
+    if (line.author === 'visitor' && unsure) lines.push(line);
+    else if (line.author === 'bot' && unsure && lines.length) refusals += 1;
   }
+  close();
   for (const row of all<Row>(
     `SELECT c.id, c.handover_at AS at, (
               SELECT body FROM conversation_messages
