@@ -22,12 +22,12 @@
  * And what became of the conversations a model answered first (`outcomes`).
  */
 import { excerpt } from '@kolibri/shared';
-import { all, type Row } from '../../kernel/platform/db/index.ts';
+import { all, get, type Row } from '../../kernel/platform/db/index.ts';
 import { env } from '../../kernel/platform/env.ts';
 import { hasFeature } from '../../kernel/platform/features.ts';
-import { canSeeProject, pageIsVisible, parseIds } from '../../kernel/write-path/repo.ts';
+import { canSeeProject, parseIds } from '../../kernel/write-path/repo.ts';
 import { FIXED_LINES } from './said.ts';
-import { CHOSEN_PAGES, KNOWLEDGE_PAGES_MAX, knowledgeOf, type KnowledgeMode, type KnowledgeSkip } from './knowledge.ts';
+import { CHOSEN_PAGES, KNOWLEDGE_PAGES_MAX, knowledgeOf, visibleOf, type KnowledgeMode, type KnowledgeSkip } from './knowledge.ts';
 
 export interface Coverage {
   days: number;
@@ -111,7 +111,8 @@ function outcomes(workspaceId: string, since: number): Outcomes {
 const ANSWERS = `m.author = 'bot' AND m.deleted_at IS NULL AND (COALESCE(m.source_ids, '[]') <> '[]'
   OR (m.handover IS NULL AND m.body NOT IN (${[...FIXED_LINES].map((line) => `'${line.replaceAll("'", "''")}'`).join(', ')})))`;
 
-export function knowledgeCoverage(workspaceId: string, days = 30, now = Date.now()): Coverage {
+/** `userId`: whose list it is — the questions of a project closed to them are not on it. The figures are the workspace's. */
+export function knowledgeCoverage(workspaceId: string, userId: string, days = 30, now = Date.now()): Coverage {
   const since = now - days * 86_400_000;
   const sources = new Map<string, number>();
   let answers = 0;
@@ -189,6 +190,7 @@ export function knowledgeCoverage(workspaceId: string, days = 30, now = Date.now
     const key = `${id}:${question.toLowerCase()}`;
     if (!question || seen.has(key)) continue;
     seen.add(key);
+    if (!canSeeProject(userId, String(get<Row>(`SELECT project_id FROM conversations WHERE id = ?`, id)?.project_id))) continue;
     unanswered.push({ conversation_id: id, at, question });
     if (unanswered.length === 50) break;
   }
@@ -251,12 +253,7 @@ export function knowledgeByWidget(workspaceId: string, userId: string, days = 30
   const widgets = mine.map((widget): WidgetKnowledge => {
     const id = String(widget.id);
     const { mode, pages } = knowledgeOf(widget);
-    // Asked of the row, deleted or not, and not read off `skipped`: a page in a
-    // project closed to this admin is read by the model all the same.
-    const visible = new Set(all<Row>(
-      `SELECT id, project_id, access, created_by FROM pages WHERE workspace_id = ? AND id IN (${pages.map(() => '?').join(',')})`,
-      workspaceId, ...pages.map((page) => page.id),
-    ).filter((row) => pageIsVisible(userId, row)).map((row) => String(row.id)));
+    const visible = visibleOf(userId, workspaceId, pages);
     return {
       widget_id: id, mode, answers: answers.get(id) ?? 0,
       pages: pages.map((page) => ({

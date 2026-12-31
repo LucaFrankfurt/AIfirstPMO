@@ -72,7 +72,7 @@ export async function draftArticle(conversation: Row, question: string, opts: Wr
   const model = hasFeature(opts.workspaceId, 'ai') ? modelFor(env.aiProvider) : null;
   if (!model) throw new AiError('A model has to be configured and AI assistance switched on for the workspace', true);
   const id = String(conversation.id);
-  const open = knowledgeCoverage(opts.workspaceId).unanswered;
+  const open = knowledgeCoverage(opts.workspaceId, opts.actorId).unanswered;
   const asked = open.find((one) => one.conversation_id === id && one.question === question);
   if (!asked) throw notFound('That question is not open any more');
 

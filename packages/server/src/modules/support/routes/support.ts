@@ -16,16 +16,12 @@ import { doorOf, hasRole, requireAuth, requireWorkspace } from '../../../kernel/
 import { serverClock } from '../../../kernel/write-path/bootstrap.ts';
 import { isLocale, localeOf } from '../../../kernel/i18n/i18n.ts';
 import { canSeeProject, serialize, writtenTask } from '../../../kernel/write-path/repo.ts';
-import { env } from '../../../kernel/platform/env.ts';
 import { byValue, enforce } from '../../../kernel/identity/ratelimit.ts';
 import { AiError } from '../../ai-review/model.ts';
 import { draftArticle } from '../article.ts';
-import { answerWithFact, answersToday, draftReply, giveBack, tryAssistant, usageOf } from '../assistant.ts';
+import { SUGGEST_LIMIT, answerWithFact, answersToday, draftReply, giveBack, tryAssistant, usageOf } from '../assistant.ts';
 import { knowledgeByWidget, knowledgeCoverage } from '../coverage.ts';
 import { addNote, conversationAsTask, sealWidgetSecret, setTyping, typingIn, widgetSecret } from '../support.ts';
-
-/** The same allowance a task review has: a person clicking, paced like one. */
-const SUGGEST_LIMIT = { burst: env.ai.burst, everySeconds: env.ai.everySeconds, deepens: false };
 
 /**
  * A widget's test questions, each a request of its own: room for the longest
@@ -80,7 +76,7 @@ export function registerSupportRoutes(router: Router): void {
     const workspaceId = String(ctx.params.id);
     const role = requireWorkspace(ctx, workspaceId);
     if (!hasRole(role, 'admin')) throw forbidden('Admins only');
-    return knowledgeCoverage(workspaceId, 30);
+    return knowledgeCoverage(workspaceId, ctx.auth!.userId, 30);
   });
 
   /**

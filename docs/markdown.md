@@ -192,6 +192,7 @@ skipped by both, which is why `- [ ]` in an example is safe to write.
 | `[label](/x "a title")` | The same link; the title is accepted and discarded |
 | `https://example.com` | Bare URLs are linked as they stand |
 | `![alt text](/files/…)` | An image, lazily loaded |
+| `[label](https://example.com/Kiel_(city))` | An address may hold a pair of brackets of its own |
 
 **Only four kinds of URL survive**: `http:`, `https:`, `mailto:`, and a same-origin path starting
 with a single `/` (or a `#` anchor). Everything else — `javascript:`, `data:`, a protocol-relative

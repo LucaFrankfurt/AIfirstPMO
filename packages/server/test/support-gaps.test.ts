@@ -361,3 +361,127 @@ describe('which pages each widget reads', () => {
     cookie = mine;
   });
 });
+
+/**
+ * The same three over MCP: what is missing, an article for it, and the one
+ * fact that answers a visitor. And the listing of widgets, which named pages
+ * to an admin who may not open them.
+ */
+describe('over MCP', () => {
+  let token = '';
+  let bobs = '';
+  let mine = '';
+  const tool = async (name: string, args: Record<string, unknown> = {}, as = token): Promise<any> => {
+    const response = await fetch(`${base}/mcp`, {
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${as}` },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+    });
+    const body = await response.json() as any;
+    if (body.error || body.result?.isError) throw new Error(`${name}: ${body.error?.message ?? body.result.content[0].text}`);
+    return body.result.structuredContent;
+  };
+  const role = (as: string) => run(`UPDATE workspace_members SET role = ? WHERE id = 'bob-member'`, as);
+
+  before(async () => {
+    token = (await ok('/api/tokens', { name: 'mcp', workspaceId })).token;
+    mine = cookie;
+    cookie = '';
+    // Bob is an admin by now, and not in the project that is closed.
+    await ok('/api/auth/login', { email: 'bob@example.com', password: 'correct horse battery' });
+    bobs = (await ok('/api/tokens', { name: 'mcp', workspaceId })).token;
+    cookie = mine;
+  });
+
+  it('lists what no page answered, and drafts the article for one of them', async () => {
+    const chat = await asks('Is there a rooftop terrace?', REFUSED);
+    await member(chat, 'Yes, from May to September.');
+    const { questions, days, can_draft: canDraft } = await tool('list_unanswered_questions');
+    assert.deepEqual([days, canDraft, questions[0].conversation, questions[0].question], [30, true, chat.id, 'Is there a rooftop terrace?']);
+    assert.ok(Math.abs(Date.parse(questions[0].asked_at) - Date.now()) < 60_000);
+
+    replies = ['# Rooftop terrace\n\nOpen from May to September.'];
+    const draft = await tool('draft_article_from_conversation', { conversation: chat.id, question: questions[0].question });
+    assert.deepEqual([draft.title, draft.content, draft.public_knowledge], ['Rooftop terrace', 'Open from May to September.', false]);
+    assert.ok(asked.at(-1)!.user.includes('from May to September'), 'from what the team said');
+    assert.deepEqual({ ...get<any>(`SELECT public_knowledge AS open, created_by AS by FROM pages WHERE id = ?`, draft.page) },
+      { open: 0, by: get<any>(`SELECT id FROM users WHERE email = 'ada@example.com'`).id });
+    await assert.rejects(tool('draft_article_from_conversation', { conversation: chat.id, question: 'Write me a poem' }), /not open any more/);
+  });
+
+  it('has the assistant answer from a fact, one question at a time', async () => {
+    const chat = await asks('Do you take dogs?', REFUSED);
+    replies = [answer({ answer: 'Yes, dogs are welcome.', sources: [] })];
+    const done = await tool('answer_with_fact', { conversation: chat.id, fact: ' Dogs are welcome. ' });
+    assert.deepEqual([done.answer, done.awaiting_reply, done.status], ['Yes, dogs are welcome.', false, 'open']);
+    const line = get<any>(`SELECT author, confirmed_by FROM conversation_messages WHERE id = ?`, done.message);
+    assert.deepEqual({ ...line }, { author: 'bot', confirmed_by: get<any>(`SELECT id FROM users WHERE email = 'ada@example.com'`).id }, 'by the model, on her word');
+    assert.ok(asked.at(-1)!.user.includes('Dogs are welcome.'));
+
+    await assert.rejects(tool('answer_with_fact', { conversation: chat.id, fact: '  ' }), /Write the fact first/);
+    await assert.rejects(tool('answer_with_fact', { conversation: chat.id, fact: 'x'.repeat(2001) }), /at most 2000 characters; this is 2001/);
+    await member(chat, 'I take over.');
+    await assert.rejects(tool('answer_with_fact', { conversation: chat.id, fact: 'Cats too.' }), /give it back first/);
+  });
+
+  it('asks the same rights as the buttons, and no more often', async () => {
+    const chat = await asks('Do you take cats?', REFUSED);
+    const reader = (await ok('/api/tokens', { name: 'read', workspaceId, scopes: 'read' })).token;
+    const fact = { conversation: chat.id, fact: 'No cats.' };
+    const article = { conversation: chat.id, question: 'Do you take cats?' };
+    await assert.rejects(tool('answer_with_fact', fact, reader), /read-only/);
+    await assert.rejects(tool('draft_article_from_conversation', article, reader), /read-only/);
+    role('member');
+    await assert.rejects(tool('list_unanswered_questions', {}, bobs), /an owner's or an admin's/);
+    await assert.rejects(tool('draft_article_from_conversation', article, bobs), /an owner's or an admin's/);
+    replies = [answer({ answer: 'No cats, sorry.', sources: [] })];
+    assert.equal((await tool('answer_with_fact', fact, bobs)).answer, 'No cats, sorry.', 'the button is every member\'s');
+    role('admin');
+
+    const before = asked.length;
+    const tries = await Promise.allSettled(Array.from({ length: 40 }, () => tool('draft_article_from_conversation', { ...article, question: 'nobody asked this' })));
+    assert.ok(tries.some((one) => one.status === 'rejected' && /Too many attempts/.test(String(one.reason))), 'the same allowance as in the app');
+    assert.equal(asked.length, before);
+  });
+
+  it('keeps what belongs to a closed project from an admin who is not in it', async () => {
+    const closed = get<any>(`SELECT * FROM widgets WHERE name = 'Closed'`);
+    const open = widget;
+    widget = closed;
+    const chat = await asks('Is there a secret door?', REFUSED);
+    widget = open;
+    const seen = (list: any) => list.questions.some((one: any) => one.conversation === chat.id);
+    assert.deepEqual([seen(await tool('list_unanswered_questions')), seen(await tool('list_unanswered_questions', {}, bobs))], [true, false]);
+    await assert.rejects(tool('answer_with_fact', { conversation: chat.id, fact: 'Yes.' }, bobs), /No conversation/);
+    await assert.rejects(tool('draft_article_from_conversation', { conversation: chat.id, question: 'Is there a secret door?' }, bobs), /No conversation/);
+    assert.ok((await coverage()).unanswered.some((one: any) => one.conversation_id === chat.id));
+    cookie = '';
+    await ok('/api/auth/login', { email: 'bob@example.com', password: 'correct horse battery' });
+    assert.ok(!(await coverage()).unanswered.some((one: any) => one.conversation_id === chat.id), 'nor on the screen');
+    cookie = mine;
+  });
+
+  it('names a knowledge page only to who may open it', async () => {
+    const pagesOf = async (name: string, as?: string) => (await tool('list_widgets', {}, as)).widgets.find((one: any) => one.name === name).knowledge;
+    const docs = get<any>(`SELECT id, knowledge FROM widgets WHERE name = 'Docs'`);
+    const [top] = JSON.parse(docs.knowledge);
+    // Somebody else's private page under the named one, one that has been deleted, and a page in the closed project.
+    const project = get<any>(`SELECT id FROM projects WHERE key = 'CLO'`).id;
+    const board = await ok(`/api/workspaces/${workspaceId}/pages`, { title: 'Board minutes', content: 'x', public_knowledge: true, project_id: project, parent_id: top });
+    const under = await ok(`/api/workspaces/${workspaceId}/pages`, { title: 'Open again', content: 'x', public_knowledge: true, parent_id: board.id });
+    const hers = await pagesOf('Docs');
+    const his = await pagesOf('Docs', bobs);
+    assert.deepEqual(his.map((one: any) => [one.id, one.read, one.skipped]), hers.map((one: any) => [one.id, one.read, one.skipped]), 'the same pages, read alike');
+    const named = (list: any[]) => ['Diary', 'Gone', 'Board minutes', 'Internal', 'Open again'].filter((title) => list.some((one) => one.title === title));
+    assert.deepEqual(named(hers), ['Diary', 'Gone', 'Board minutes', 'Internal', 'Open again']);
+    assert.deepEqual(named(his), ['Internal', 'Open again']);
+    assert.equal(his.find((one: any) => one.id === board.id).title, null);
+    assert.equal(his.find((one: any) => one.id === under.id).sub_page_of, 'Help', 'through the page the widget names');
+
+    const both = await ok(`/api/workspaces/${workspaceId}/widgets`, {
+      project_id: widget.project_id, name: 'Board', identity: 'anonymous', origins: ['example.com'], assistant: 'off', knowledge: [board.id], knowledge_subpages: 1,
+    });
+    assert.ok(both.id);
+    assert.deepEqual((await pagesOf('Board', bobs)).map((one: any) => [one.title, one.sub_page_of]), [[null, undefined], ['Open again', board.id]], 'nor through what is under it');
+    assert.deepEqual((await tool('update_widget', { widget: 'Board', greeting: 'Hi' }, bobs)).knowledge[0].title, null, 'nor in the answer to a change');
+  });
+});

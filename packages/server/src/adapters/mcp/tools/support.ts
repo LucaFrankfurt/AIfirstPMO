@@ -22,13 +22,16 @@ import {
 } from '@kolibri/shared';
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
 import { env } from '../../../kernel/platform/env.ts';
+import { byValue, enforce } from '../../../kernel/identity/ratelimit.ts';
 import { hasFeature } from '../../../kernel/platform/features.ts';
 import { uid } from '../../../kernel/platform/ids.ts';
 import { isLocale, localeOf } from '../../../kernel/i18n/i18n.ts';
 import { canSeeProject, displayName, parseIds, serialize, writeEntity } from '../../../kernel/write-path/repo.ts';
-import { answersFirst, answersToday, canGiveBack, giveBack, tryAssistant, usageOf } from '../../../modules/support/assistant.ts';
+import { SUGGEST_LIMIT, answerWithFact, answersFirst, answersToday, canGiveBack, giveBack, tryAssistant, usageOf } from '../../../modules/support/assistant.ts';
+import { draftArticle } from '../../../modules/support/article.ts';
+import { knowledgeCoverage } from '../../../modules/support/coverage.ts';
 import type { Earlier } from '../../../modules/support/said.ts';
-import { knowledgeOf, type KnowledgePage } from '../../../modules/support/knowledge.ts';
+import { knowledgeOf, visibleOf, type KnowledgePage } from '../../../modules/support/knowledge.ts';
 import { modelFor } from '../../../modules/ai-review/model.ts';
 import { contextFieldsOf, conversationAsTask, messagesOf, parseFiles } from '../../../modules/support/support.ts';
 import {
@@ -36,6 +39,8 @@ import {
 } from '../kit.ts';
 
 const STATUS = ['open', 'resolved'] as const;
+/** As much of a fact as the button's own route takes. */
+const FACT_MAX = 2000;
 
 /** The gate every tool here starts with: the switch, then — for a write — who is asking. */
 function enter(args: Record<string, any>, ctx: McpCtx, writing = false): string {
@@ -110,18 +115,22 @@ function findWidget(ref: string, workspaceId: string, ctx: McpCtx): Row {
   return row;
 }
 
-/** A widget is an admin's: it decides who outside the workspace may write in, and what the model reads. */
-function requireWidgetAdmin(ctx: McpCtx, workspaceId: string): void {
+/** A widget is an admin's: it decides who outside the workspace may write in, and what the model reads. So is what its pages are missing. */
+function requireWidgetAdmin(ctx: McpCtx, workspaceId: string, why = 'Widgets are set up by an owner or an admin of the workspace'): void {
   const role = ctx.auth.memberships.get(workspaceId);
-  if (role !== 'owner' && role !== 'admin') {
-    throw new McpError('Widgets are set up by an owner or an admin of the workspace', -32000);
-  }
+  if (role !== 'owner' && role !== 'admin') throw new McpError(why, -32000);
 }
 
-/** One knowledge page as the caller needs to judge it: read or not, how much, and through which named page. */
+const GAPS = 'What the knowledge base is missing is an owner\'s or an admin\'s to see';
+
+/**
+ * One knowledge page as the caller needs to judge it: read or not, how much,
+ * and through which named page. `titles` holds the ones they may open: that a
+ * page is there is said of the others too, and what it is called is not.
+ */
 const knowledgeView = (titles: Map<string, string>) => (page: KnowledgePage) => ({
   id: page.id,
-  title: page.title,
+  title: titles.get(page.id) ?? null,
   read: !page.skipped,
   chars: page.chars,
   chars_read: page.text.length,
@@ -130,9 +139,10 @@ const knowledgeView = (titles: Map<string, string>) => (page: KnowledgePage) => 
 });
 
 /** A widget as its settings show it, minus the signing secret, plus what the model reads. */
-function widgetView(row: Row) {
+function widgetView(row: Row, ctx: McpCtx) {
   const widget = serialize('widget', row) as Record<string, any>;
   const knowledge = knowledgeOf(row);
+  const visible = visibleOf(ctx.auth.userId, String(row.workspace_id), knowledge.pages);
   const project = get<Row>(`SELECT name FROM projects WHERE id = ?`, row.project_id);
   return {
     id: row.id,
@@ -168,7 +178,7 @@ function widgetView(row: Row) {
     include_subpages: !!Number(row.knowledge_subpages),
     // Whole while the pages fit, chosen per question once they do not.
     knowledge_mode: knowledge.mode,
-    knowledge: knowledge.pages.map(knowledgeView(new Map(knowledge.pages.map((page) => [page.id, page.title])))),
+    knowledge: knowledge.pages.map(knowledgeView(new Map(knowledge.pages.filter((page) => visible.has(page.id)).map((page) => [page.id, page.title])))),
     customer_fields: row.identity === 'signed' ? contextFieldsOf(row) : [],
     // The two script tags for the host's page. Never the secret: that is the
     // one thing here that signs a visitor in as anybody, and a tool's answer
@@ -437,7 +447,7 @@ const KNOWLEDGE_RULES = 'The model reads a page only while it is marked as publi
   + '`knowledge_mode` `whole`: every page fits in 24,000 characters and is read for every question. `chosen`: they do not, '
   + 'so for each question the model first picks up to 4 pages from a list of all of them — title, first line, a `Keywords:` '
   + 'line, section headings — and answers from those. `skipped` says why a page is not read: `deleted`, `private`, '
-  + '`not_public_knowledge` or `superseded`.';
+  + '`not_public_knowledge` or `superseded`. A page you may not open is listed without its name: `title` is null, and `sub_page_of` its id.';
 
 /** Who said a line, as a person reading the thread would name them. */
 const speaker = (message: Row, visitor: string): { from: string; name: string } => {
@@ -605,6 +615,39 @@ export const supportTools: ToolDef[] = [
     },
   },
   {
+    name: 'answer_with_fact',
+    title: 'Have the assistant answer from a fact',
+    description:
+      'Give the widget\'s model the one fact it was missing, and it answers the visitor with it — **at once**: this writes '
+      + 'to the visitor, live in the widget and by email if they have left, under your name as who confirmed it. There is no '
+      + 'draft to look at first. Only a fact somebody of the team has decided: the model repeats it as true. `fact` is a plain '
+      + 'sentence such as "No, always 14 days."; the model writes the answer in the visitor\'s language and goes on with the '
+      + 'conversation. One fact answers one question: where several wait, `awaiting_reply` stays true and the next fact is '
+      + 'given the same way. Not for a conversation a member has taken over — give it back first (`update_conversation`). '
+      + 'To write to the visitor yourself, `reply_to_conversation`.',
+    schema: {
+      type: 'object',
+      properties: {
+        conversation: { type: 'string', description: 'Its id' },
+        fact: { type: 'string', description: `What was missing, at most ${FACT_MAX} characters. The visitor is told it, so nothing internal` },
+        workspace_id: { type: 'string' },
+      },
+      required: ['conversation', 'fact'],
+    },
+    run: async (args, ctx) => {
+      const workspaceId = enter(args, ctx, true);
+      const row = findConversation(String(args.conversation), workspaceId, ctx);
+      const fact = str(args.fact)?.trim();
+      if (!fact) throw new McpError('Write the fact first');
+      // Said rather than cut: the end of a fact is where its exception usually is.
+      if (fact.length > FACT_MAX) throw new McpError(`fact is at most ${FACT_MAX} characters; this is ${fact.length}`);
+      enforce(null, [byValue(SUGGEST_LIMIT, 'support-suggest', ctx.auth.userId)]);
+      const line = await answerWithFact(row, fact, writeOpts(workspaceId, ctx));
+      const now = get<Row>(`SELECT * FROM conversations WHERE id = ?`, row.id)!;
+      return { message: line.id, answer: line.body, ...summary(now, widgetNames(workspaceId)) };
+    },
+  },
+  {
     name: 'update_conversation',
     title: 'Assign or resolve a support conversation',
     description:
@@ -680,6 +723,53 @@ export const supportTools: ToolDef[] = [
     },
   },
   {
+    name: 'list_unanswered_questions',
+    title: 'List what the knowledge base is missing',
+    description:
+      'The questions visitors asked over the last thirty days that no knowledge page answered, so that the assistant handed '
+      + 'them to the team — newest first, at most 50, each with its conversation. The knowledge screen\'s "Asked, and handed over". '
+      + 'One stays listed after somebody has answered it: the page is still missing. '
+      + '`can_draft` says whether `draft_article_from_conversation` can write one. Only from projects you can see. Owners and admins only.',
+    readOnly: true,
+    schema: { type: 'object', properties: { workspace_id: { type: 'string' } } },
+    run: (args, ctx) => {
+      const workspaceId = enter(args, ctx);
+      requireWidgetAdmin(ctx, workspaceId, GAPS);
+      const { days, unanswered, can_draft: canDraft } = knowledgeCoverage(workspaceId, ctx.auth.userId);
+      return {
+        days, can_draft: canDraft,
+        questions: unanswered.map((one) => ({ conversation: one.conversation_id, question: one.question, asked_at: new Date(one.at).toISOString() })),
+      };
+    },
+  },
+  {
+    name: 'draft_article_from_conversation',
+    title: 'Draft a help article from an open question',
+    description:
+      'Have the model write the page a question was missing, from what the team answered in that conversation: a wiki page by you, '
+      + '**not** public knowledge, so no visitor is told any of it until a person has read it and marked it '
+      + '(`update_page` with `public_knowledge: true`). What nobody said stands in square brackets, '
+      + '`[missing: how long this takes]`; read it for what held only for that one visitor. '
+      + '`question` is one of `list_unanswered_questions`, word for word. One model call on the instance\'s key. Owners and admins only.',
+    schema: {
+      type: 'object',
+      properties: {
+        conversation: { type: 'string', description: 'Its id' },
+        question: { type: 'string', description: 'As `list_unanswered_questions` gives it' },
+        workspace_id: { type: 'string' },
+      },
+      required: ['conversation', 'question'],
+    },
+    run: async (args, ctx) => {
+      const workspaceId = enter(args, ctx, true);
+      requireWidgetAdmin(ctx, workspaceId, GAPS);
+      const row = findConversation(String(args.conversation), workspaceId, ctx);
+      enforce(null, [byValue(SUGGEST_LIMIT, 'support-suggest', ctx.auth.userId)]);
+      const page = await draftArticle(row, String(args.question ?? '').trim(), writeOpts(workspaceId, ctx));
+      return { page: page.id, title: page.title, content: page.content, public_knowledge: false, url: `${env.publicUrl}/pages/${page.id}` };
+    },
+  },
+  {
     name: 'list_widgets',
     title: 'List support widgets',
     description:
@@ -700,7 +790,7 @@ export const supportTools: ToolDef[] = [
       const rows = all<Row>(
         `SELECT * FROM widgets WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY created_at`, workspaceId,
       ).filter((row) => canSeeProject(ctx.auth.userId, String(row.project_id)));
-      return { widgets: rows.map(widgetView) };
+      return { widgets: rows.map((row) => widgetView(row, ctx)) };
     },
   },
   {
@@ -736,7 +826,7 @@ export const supportTools: ToolDef[] = [
       const { row } = writeEntity('widget', uid(), {
         workspace_id: workspaceId, project_id: project.id, identity: 'signed', origins: [], ...patch,
       }, writeOpts(workspaceId, ctx));
-      return widgetView(row);
+      return widgetView(row, ctx);
     },
   },
   {
@@ -782,7 +872,7 @@ export const supportTools: ToolDef[] = [
       const patch = widgetPatch(args, workspaceId, ctx, row.identity, row);
       if (!Object.keys(patch).length) throw new McpError('Nothing to change');
       const { row: updated } = writeEntity('widget', String(row.id), patch, writeOpts(workspaceId, ctx));
-      return widgetView(updated);
+      return widgetView(updated, ctx);
     },
   },
   {

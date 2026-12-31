@@ -334,3 +334,22 @@ describe('uploading the same file to the same task twice', () => {
     assert.equal(bare.attachment, undefined, 'an upload with no target grew an attachment row');
   });
 });
+
+/**
+ * What a browser calls the second download of anything: `Screenshot (1).png`.
+ * `encodeURIComponent` leaves the brackets bare, and the address goes into
+ * Markdown, where the first `)` ends it.
+ */
+describe('a file with brackets in its name', () => {
+  it('has an address that can be written into Markdown, and is served from it under its own name', async () => {
+    const { renderMarkdown } = await import('@kolibri/shared');
+    const sent = await (await upload(ada, encodeURIComponent('Angebot (2).pdf'), 'application/pdf', '%PDF-1.4 brackets')).json() as any;
+    assert.match(sent.url, /^\/files\/[0-9a-f]{64}\/Angebot%20%282%29\.pdf$/);
+    assert.equal(renderMarkdown(`[${sent.name}](${sent.url})`), `<p><a href="${sent.url}">Angebot (2).pdf</a></p>`);
+    const back = await fetch(`${base}${sent.url}`, { headers: { cookie: ada.cookie } });
+    assert.equal(back.status, 200);
+    assert.match(back.headers.get('content-disposition') ?? '', /filename="Angebot \(2\)\.pdf"/);
+    const listed = await (await fetch(`${base}/api/workspaces/${ada.workspace}/files`, { headers: { cookie: ada.cookie } })).json() as any;
+    assert.equal(listed.find((file: any) => file.hash === sent.hash).url, sent.url, 'and one spelling, wherever it is asked for');
+  });
+});

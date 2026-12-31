@@ -27,7 +27,7 @@
 import { KNOWLEDGE_PAGE_CHARS, compareOrder, excerpt, htmlText, type ConversationFile } from '@kolibri/shared';
 import { INLINE_TYPES } from '../../kernel/files/mime.ts';
 import { all, type Row } from '../../kernel/platform/db/index.ts';
-import { parseIds } from '../../kernel/write-path/repo.ts';
+import { pageIsVisible, parseIds } from '../../kernel/write-path/repo.ts';
 
 /** How much of one page the model reads, and of all of them. A handbook, not a library. */
 export const PAGE_CHARS = KNOWLEDGE_PAGE_CHARS;
@@ -96,7 +96,7 @@ function textOf(row: Row): string {
  * those words once more, percent-encoded.
  */
 const shortPictures = (text: string): string =>
-  text.replace(/(!\[([^\]\n]*)\]\(\/files\/[0-9a-f]{64})\/[^)\s]*/g, (whole, kept: string, words: string) => (words.trim() ? kept : whole));
+  text.replace(/(!\[([^\]\n]*)\]\(\/files\/[0-9a-f]{64})\/(?:\([^()\s]*\)|[^)\s])*/g, (whole, kept: string, words: string) => (words.trim() ? kept : whole));
 
 /** The headings under which a page lists other pages. */
 const RELATED = /^(?:related|related pages|see also|siehe auch|verwandte seiten|voir aussi)$/i;
@@ -246,6 +246,18 @@ export function knowledgeOf(widget: Row): Knowledge {
   const readable = pages.filter((page) => !page.skipped);
   const fits = readable.reduce((sum, page) => sum + page.text.length, 0) <= KNOWLEDGE_CHARS;
   return { mode: fits ? 'whole' : 'chosen', pages };
+}
+
+/**
+ * Which of these pages somebody may open, by id. Asked of the row, deleted or
+ * not, and not read off `skipped`: a page in a project closed to this admin is
+ * read by the model all the same, and what it is called is not theirs to know.
+ */
+export function visibleOf(userId: string, workspaceId: string, pages: { id: string }[]): Set<string> {
+  return new Set(all<Row>(
+    `SELECT id, project_id, access, created_by FROM pages WHERE workspace_id = ? AND id IN (${pages.map(() => '?').join(',')})`,
+    workspaceId, ...pages.map((page) => page.id),
+  ).filter((row) => pageIsVisible(userId, row)).map((row) => String(row.id)));
 }
 
 /**

@@ -3,7 +3,7 @@
  * `ATTACHMENT_SUBJECTS`.
  */
 import {
-  ATTACHMENT_SUBJECTS, ENTITIES, type AttachmentSubject, attachmentLink, attachmentSubject, isAttachmentSubject,
+  ATTACHMENT_SUBJECTS, ENTITIES, type AttachmentSubject, attachmentLink, attachmentSubject, fileAddress, isAttachmentSubject,
 } from '@kolibri/shared';
 import { all, get, type Row } from '../../../kernel/platform/db/index.ts';
 import { env } from '../../../kernel/platform/env.ts';
@@ -490,7 +490,7 @@ export const attachmentTools: ToolDef[] = [
 
       const mime = String(file.mime ?? 'application/octet-stream');
       const name = str(attachment?.name) ?? String(file.name ?? 'file');
-      const url = str(attachment?.url) ?? `/files/${hash}/${encodeURIComponent(name)}`;
+      const url = str(attachment?.url) ?? fileAddress(hash, name);
       const recorded = Number(file.size ?? 0);
 
       // Refuse before reading, and say where the file still is. Both of these

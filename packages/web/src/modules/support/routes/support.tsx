@@ -10,7 +10,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  awaitsReply, handleFor, isDoneGroup, matchesTerms, modelMayAnswer, parseTerms, unreadByTeam, visitorLabel, waitingSince, waitsForTeam,
+  awaitsReply, fileAddress, handleFor, isDoneGroup, matchesTerms, modelMayAnswer, parseTerms, unreadByTeam, visitorLabel, waitingSince, waitsForTeam,
   type Conversation, type ConversationFile, type ConversationMessage, type HandoverReason, type Widget,
 } from '@kolibri/shared';
 import { Header } from '../../../kernel/design-system/chrome';
@@ -45,7 +45,7 @@ const FILTERS = { open: 'support.open', waiting: 'support.waiting', resolved: 's
 const NONE = { open: 'support.noneOpen', waiting: 'support.noneWaiting', resolved: 'support.noneResolved' } as const;
 
 /** A file as the app fetches it: through `/files`, with this member's own session. */
-const fileUrl = (file: ConversationFile) => `/files/${file.hash}/${encodeURIComponent(file.name)}`;
+const fileUrl = (file: ConversationFile) => fileAddress(file.hash, file.name);
 
 /**
  * A field added to a row after devices had copies of it arrives as nothing on

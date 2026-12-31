@@ -389,6 +389,18 @@ function mentions(html: string, refs: MarkdownOptions, stash: string[]): string 
 /** The first letter of a name, whole — `Ö` rather than half of it. */
 const initial = (name: string): string => [...String(name ?? '').trim()][0]?.toUpperCase() ?? '?';
 
+/**
+ * An address inside a link's brackets: up to the one that closes the link, past
+ * a pair of its own. Files are stored without bare brackets now (`fileAddress`),
+ * but pages written before are full of `Screenshot (1).png`, and an address
+ * copied from an encyclopedia ends in one. A lone bracket is read as it was.
+ */
+const ADDRESS = String.raw`(?:\([^()\s]*\)|[^)\s])+`;
+/** After it, an optional title — with its quotes escaped, as the whole line is by then. */
+const TITLE = '(?:\\s+&quot;(?:(?!&quot;).)*&quot;)?';
+const IMAGE = new RegExp(String.raw`!\[([^\]]*)\]\((${ADDRESS})${TITLE}\)`, 'g');
+const LINK = new RegExp(String.raw`\[([^\]]+)\]\((${ADDRESS})${TITLE}\)`, 'g');
+
 function inline(text: string, refs?: MarkdownOptions): string {
   let out = escapeHtml(text);
 
@@ -414,7 +426,7 @@ function inline(text: string, refs?: MarkdownOptions): string {
   // literal quote — which is how it read for a long time — the group simply
   // never matched, and a link or an image carrying a title did not lose its
   // title: it stopped being a link at all and came out as the source text.
-  out = out.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+&quot;(?:(?!&quot;).)*&quot;)?\)/g, (match, alt: string, src: string) => {
+  out = out.replace(IMAGE, (match, alt: string, src: string) => {
     if (refs?.untrusted) return match;
     const url = safeUrl(src);
     return url ? `<img src="${url}" alt="${alt}" loading="lazy" />` : match;
@@ -426,7 +438,7 @@ function inline(text: string, refs?: MarkdownOptions): string {
   // unescaped, as the server stored them; the line itself is escaped by now.
   const checked = refs?.untrusted && !outward && refs.linkAllow?.length ? new Set(refs.linkAllow) : null;
   const allowedHere = (href: string) => !refs?.untrusted || outward || !!checked?.has(unescapeHtml(href));
-  out = out.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+&quot;(?:(?!&quot;).)*&quot;)?\)/g, (match, label: string, href: string) => {
+  out = out.replace(LINK, (match, label: string, href: string) => {
     // A screen of the host's app: never an address the browser follows here.
     const app = /^app:(\/(?!\/)[^\s\\"'<>]*)$/i.exec(unescapeHtml(href));
     if (app) {
@@ -962,9 +974,9 @@ function inlineAsText(text: string): string {
     // Held first: `\*literal\*` is two asterisks, not the edges of an emphasis.
     .replace(/\\([\\`*_{}[\]()#+\-.!|>~])/g, (_, char: string) => String.fromCharCode(0xE100 + ESCAPABLE.indexOf(char)))
     .replace(/`([^`]+)`/g, '$1')
-    .replace(/!\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g, (_, alt: string, src: string) => (alt.trim() ? `${alt.trim()} (${src})` : src))
+    .replace(new RegExp(String.raw`!\[([^\]]*)\]\((${ADDRESS})[^)]*\)`, 'g'), (_, alt: string, src: string) => (alt.trim() ? `${alt.trim()} (${src})` : src))
     .replace(/\[\[([^[\]|\n]+)(?:\|([^[\]\n]*))?\]\]/g, (_, title: string, alias: string | undefined) => (alias?.trim() || title.trim()))
-    .replace(/\[([^\]]+)\]\(([^)\s]+)[^)]*\)/g, (_, label: string, href: string) => {
+    .replace(new RegExp(String.raw`\[([^\]]+)\]\((${ADDRESS})[^)]*\)`, 'g'), (_, label: string, href: string) => {
       // A screen of the visitor's app means nothing outside it: its name is enough.
       if (/^app:/i.test(href)) return label;
       const address = href.replace(/^mailto:/i, '');
@@ -984,13 +996,13 @@ function inlineAsText(text: string): string {
 export function excerpt(source: string, max = 140): string {
   const text = String(source ?? '')
     .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/!\[[^\]]*\]\((?:\([^()]*\)|[^)])*\)/g, ' ')
     // A page link reads as what it is called. Before the markdown-link rule,
     // whose `\[([^\]]*)\]` would otherwise take `[[Onboarding]]` apart into a
     // stray bracket and leave the card saying `[Onboarding]`.
     .replace(/\[\[([^[\]|\n]+)(?:\|([^[\]\n]*))?\]\]/g, (_, title: string, alias: string | undefined) =>
       (alias?.trim() || title.trim()))
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]*)\]\((?:\([^()]*\)|[^)])*\)/g, '$1')
     // A bar reads as its number: `{3/8}` is "3/8". Before the punctuation sweep
     // below, which takes the `-` out of a fraction's braces and leaves them.
     .replace(BAR, (_, left: string, unit: string) =>

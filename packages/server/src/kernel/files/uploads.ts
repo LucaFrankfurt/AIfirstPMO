@@ -10,7 +10,7 @@
  * the route impossible to replace. See `docs/modules.md`.
  */
 import { createHash } from 'node:crypto';
-import { attachmentLink, type AttachmentSubject } from '@kolibri/shared';
+import { attachmentLink, fileAddress, type AttachmentSubject } from '@kolibri/shared';
 import { get, run, type Row } from '../platform/db/index.ts';
 import { imageSize } from './imagesize.ts';
 import { serverClock } from '../write-path/bootstrap.ts';
@@ -82,7 +82,7 @@ export async function storeFile(input: StoreFile): Promise<Record<string, unknow
     );
   }
 
-  const url = `/files/${hash}/${encodeURIComponent(name)}`;
+  const url = fileAddress(hash, name);
 
   // Linking the blob to a subject creates the attachment row that shows up in
   // the UI; a bare upload (e.g. an inline image) just returns the URL.

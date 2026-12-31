@@ -16,7 +16,7 @@
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { excerpt, renderMarkdown } from '@kolibri/shared';
+import { excerpt, markdownAsText, renderMarkdown } from '@kolibri/shared';
 
 /** Rendered with no options — a public share link renders exactly this way. */
 const md = (source: string) => renderMarkdown(source);
@@ -79,6 +79,29 @@ describe('what may become a link', () => {
     assert.match(md('see https://e.com/a'), /<a href="https:\/\/e\.com\/a"/);
     // `www.` on its own is as often prose as it is an address.
     assert.equal(md('see www.e.com'), '<p>see www.e.com</p>');
+  });
+});
+
+describe('an address with brackets of its own', () => {
+  const FILE = `/files/${'a'.repeat(64)}/Screenshot%20(1).png`;
+
+  it('is read to its end: a file stored before its brackets were encoded, an article of an encyclopedia', () => {
+    assert.equal(renderMarkdown(`![Screenshot (1).png](${FILE})`), `<p><img src="${FILE}" alt="Screenshot (1).png" loading="lazy" /></p>`);
+    assert.equal(renderMarkdown(`[a](${FILE} "titled") and (see [b](https://example.com/Kiel_(city)))`),
+      `<p><a href="${FILE}">a</a> and (see <a href="https://example.com/Kiel_(city)" target="_blank" rel="noopener noreferrer">b</a>)</p>`);
+    assert.equal(excerpt(`Before ![x](${FILE}) after [b](${FILE})`), 'Before after b');
+    assert.equal(markdownAsText(`[the file](${FILE})`).trim(), `the file (${FILE})`);
+  });
+
+  it('is read as it always was where a bracket stands alone', () => {
+    assert.equal(renderMarkdown('[a](/pages/x(y)'), '<p><a href="/pages/x(y">a</a></p>');
+    assert.equal(renderMarkdown('[a](/pages/x) (y)'), '<p><a href="/pages/x">a</a> (y)</p>');
+  });
+
+  it('does not take longer the more brackets there are', () => {
+    const began = performance.now();
+    for (const text of ['(', '(a)', '((', '(a']) renderMarkdown(`[a](${text.repeat(20_000)}`);
+    assert.ok(performance.now() - began < 2_000, `${Math.round(performance.now() - began)} ms`);
   });
 });
 

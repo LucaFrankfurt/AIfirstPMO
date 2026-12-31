@@ -71,6 +71,9 @@ const asWidget = (widget: Row): WriteOpts => ({
   workspaceId: String(widget.workspace_id), actorId: String(widget.created_by ?? ''), hlc: serverClock.now(), system: true,
 });
 
+/** What one member may ask of the model for a conversation, however they ask: the allowance a task review has, a person clicking and paced like one. */
+export const SUGGEST_LIMIT = { burst: env.ai.burst, everySeconds: env.ai.everySeconds, deepens: false };
+
 /** A model is configured, the workspace allows it, and the widget asks for it. */
 export function assistantReady(widget: Row | undefined): boolean {
   return !!widget && widget.assistant !== 'off' && !!widget.assistant && env.aiEnabled
