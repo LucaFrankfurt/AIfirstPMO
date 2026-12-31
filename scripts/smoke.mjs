@@ -17,7 +17,7 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
-import { switchOnAssistant, switchOnSupport } from './support-fixture.mjs';
+import { switchOnAssistant, switchOnKnowledge, switchOnSupport } from './support-fixture.mjs';
 import { switchOnProducts } from './catalogue-fixture.mjs';
 /**
  * The two figures TODO.md quotes about the guide.
@@ -3432,6 +3432,31 @@ await step('support: a note to the team is not in the visitor\'s window', async 
   } finally {
     await stranger.close();
   }
+});
+
+/**
+ * What a widget reads and by which rules, from the knowledge base down to one
+ * page: the card, the chart, a branch, and the page behind a box.
+ */
+await step('pages: a widget\'s pages and rules are drawn, and a branch opens', async () => {
+  const widgetId = await switchOnKnowledge(page);
+  await page.goto(`${base}/pages/knowledge`, { waitUntil: 'networkidle' });
+  await page.locator(`a[href="/pages/knowledge/${widgetId}"]`, { hasText: 'Help centre' }).click();
+  await page.waitForURL(`**/pages/knowledge/${widgetId}`, { timeout: 8000 });
+  const box = (words) => page.locator('.flow-node', { hasText: words });
+  // Few pages, so all of them stand open; the one that is not read is named above the chart and marked in it.
+  await box('A refund step by step').waitFor({ timeout: 8000 });
+  if (!await box('What we never tell a customer').locator('.text-warn').count()) throw new Error('a page no visitor may read is not marked');
+  const outline = await page.locator('.flow > li > ul > li > ul > li').count();
+  const more = box('Paying and invoices').locator('button');
+  await more.click();
+  if (await more.getAttribute('aria-expanded') !== 'false' || await box('A refund step by step').count()) throw new Error('the branch did not close');
+  if (await box('Say du in German.').count()) throw new Error('a rule stands open before anybody asked for it');
+  await page.locator('[data-flow="rule:style"] button').click();
+  await box('Say du in German.').waitFor({ timeout: 4000 });
+  await page.locator('.flow a', { hasText: 'Paying and invoices' }).click();
+  await page.waitForURL('**/pages/*', { timeout: 8000 });
+  console.log(`     ${outline} boxes beside the two halves, a branch closed, the rules opened, a page behind its box`);
 });
 
 /**

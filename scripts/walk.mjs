@@ -14,7 +14,7 @@
  */
 import { switchOnMail, openMailboxEditor } from './mail-fixture.mjs';
 import { openRuleEditor } from './rule-fixture.mjs';
-import { switchOnSupport } from './support-fixture.mjs';
+import { switchOnKnowledge, switchOnSupport } from './support-fixture.mjs';
 import { switchOnDecisions } from './ballot-fixture.mjs';
 import { switchOnMeetings } from './meeting-fixture.mjs';
 import { switchOnIncidents } from './incident-fixture.mjs';
@@ -80,6 +80,7 @@ export async function walkable(page, base) {
   // unchecked without this — they do not exist. See `mail-fixture.mjs`.
   await switchOnMail(page);
   const { widgetId, conversationId } = await switchOnSupport(page);
+  const readerId = await switchOnKnowledge(page);
   await switchOnDecisions(page);
   const meetingId = await switchOnMeetings(page);
   const incidentId = await switchOnIncidents(page);
@@ -191,6 +192,8 @@ export async function walkable(page, base) {
     ['pages: tidying up', '/pages/tidy'],
     ['pages: every file', '/pages/files'],
     ['pages: public knowledge base', '/pages/knowledge'],
+    // The chart hangs on a phone and stands in columns on a laptop: two layouts, and boxes that hold any title.
+    ['pages: what a widget reads', `/pages/knowledge/${readerId}`],
     ['page', `/pages/${pageId}`],
     ['canvas', `/pages/${canvasId}`],
     ['board page', `/pages/${boardPageId}`],

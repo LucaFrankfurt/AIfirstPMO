@@ -21,7 +21,7 @@ import { byValue, enforce } from '../../../kernel/identity/ratelimit.ts';
 import { AiError } from '../../ai-review/model.ts';
 import { draftArticle } from '../article.ts';
 import { answerWithFact, answersToday, draftReply, giveBack, tryAssistant, usageOf } from '../assistant.ts';
-import { knowledgeCoverage } from '../coverage.ts';
+import { knowledgeByWidget, knowledgeCoverage } from '../coverage.ts';
 import { addNote, conversationAsTask, sealWidgetSecret, setTyping, typingIn, widgetSecret } from '../support.ts';
 
 /** The same allowance a task review has: a person clicking, paced like one. */
@@ -81,6 +81,18 @@ export function registerSupportRoutes(router: Router): void {
     const role = requireWorkspace(ctx, workspaceId);
     if (!hasRole(role, 'admin')) throw forbidden('Admins only');
     return knowledgeCoverage(workspaceId, 30);
+  });
+
+  /**
+   * Which pages each widget's assistant reads, through which page it reaches
+   * them, why it leaves one out, and how often its answers rested on each.
+   * Admins, as above: what a widget reads is part of its settings.
+   */
+  router.get('/api/workspaces/:id/knowledge-widgets', (ctx: Ctx) => {
+    const auth = requireAuth(ctx);
+    const workspaceId = String(ctx.params.id);
+    requireWorkspace(ctx, workspaceId, 'admin');
+    return knowledgeByWidget(workspaceId, auth.userId, 30);
   });
 
   /**

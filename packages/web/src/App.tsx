@@ -61,6 +61,7 @@ const RoadmapPage = lazy(() => import('./modules/products/routes/products').then
 // Tidying up is a screen somebody opens when they have decided to tidy up, and
 // not otherwise — the one page in the wiki that is lazy by the rule above.
 const PagesTidy = lazy(() => import('./modules/pages/routes/tidy').then((m) => ({ default: m.PagesTidy })));
+const KnowledgeWidget = lazy(() => import('./modules/pages/routes/knowledge-widget').then((m) => ({ default: m.KnowledgeWidget })));
 const PagesKnowledge = lazy(() => import('./modules/pages/routes/knowledge').then((m) => ({ default: m.PagesKnowledge })));
 const PagesFiles = lazy(() => import('./modules/pages/routes/files').then((m) => ({ default: m.PagesFiles })));
 const Help = lazy(() => import('./modules/guide/routes/help').then((m) => ({ default: m.Help })));
@@ -371,6 +372,7 @@ export default function App() {
           <Route path="/pages/new" element={<PageFromLink />} />
           <Route path="/pages/tidy" element={<PagesTidy />} />
           <Route path="/pages/knowledge" element={<PagesKnowledge />} />
+          <Route path="/pages/knowledge/:id" element={<KnowledgeWidget />} />
           <Route path="/pages/files" element={<PagesFiles />} />
           <Route path="/pages/:id" element={<PageDetail />} />
           <Route path="/teams" element={<Teams />} />

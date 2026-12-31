@@ -426,7 +426,7 @@ ever has a way into the app.
 Tried in Chromium on 30 December 2026 with a stand-in provider, a widget for anyone and a page made of
 these pieces without its `fetch`: `widget.js` was the only request before the first press, the form's
 function got its two values, 500 points were refused with the sentence above and 10 were taken, and the
-link and the button each left their question in the field. No real model has offered an action yet.
+link and the button each left their question in the field. What a real model made of actions is under *Open*, below.
 
 ### Names on the screen in the visitor's language
 
@@ -1211,6 +1211,28 @@ A space's landing page says how many of its pages are public knowledge and offer
 by being one: the mark stays on the page, for the reason the mark exists (*the model's links are
 checked* and *What it may read*, above).
 
+### Which widget reads what
+
+The knowledge screen names the widgets that read from it, each with how many pages it reads and the rules it
+has been given, and narrows the list of articles to one of them, or to the pages no widget reads. Behind each
+stands a chart (`/pages/knowledge/:widget`, admins): the widget, the pages it names, the pages under those,
+and its rules in their own words — opened branch by branch, since a hundred pages at once are a wall. A page
+that is not read, or not to its end, is marked with the reason and named above the chart; a closed branch
+says how many it hides, and how many of those were a source — not how often, since one answer rests on several
+pages. `KnowledgeFlow.tsx` draws it as lists in lists, without a drawing library.
+
+What is read comes from the server, `GET /api/workspaces/:id/knowledge-widgets`, out of the function that
+gives a question its pages (`knowledgeOf`), with the page each one was reached through (`under`) and how many
+of that widget's answers named it in thirty days. A line that only hands over is not counted as an answer, here
+or beside the articles. A page this admin may not open is there without its name, and widgets of projects
+closed to them are counted and not shown. The screen asks again when a page or a widget changes.
+
+The chart follows the page tree, because that is the way a widget reaches a page; a `[[link]]` in a page is
+not one, and is not drawn. A page is drawn once, as it is read once: where the widget names it before the page
+above it, beside that one, else under it. For an assistant that only suggests, the app's screens and actions are
+left out, since a draft is given neither. The rules under *Always the same* are a short telling of the model's
+instructions (`SYSTEM` in `assistant.ts`), written by hand: change one there and it has to be changed here.
+
 ### What became of the chats
 
 Four figures over the articles on the knowledge screen, for the last thirty days (`outcomes` in the same
@@ -1402,7 +1424,8 @@ with.
   placeholder in a German text, one long paragraph for a message with several questions, "the knowledge base" —
   was changed in the prompt after that, and seven questions asked again came back without them. A fact given by
   a member for one of two open questions was answered with the other refused once more and the prices repeated;
-  that prompt has been changed too, and not asked since. Pictures and the drafted article have met none.
+  that prompt has been changed too, and asked again that evening: each of two facts was answered by itself, and the
+  chat waited until both had theirs. Pictures and the drafted article have met none.
   `check:support-model` has no line for any of it, and its lines have not been asked since the prompt grew. `TODO.md`, **P1**.
 - **An action changes and opens; it does not read.** The assistant cannot ask the site's app for an order or a
   figure. What it knows is the token's `ctx`.

@@ -25,7 +25,9 @@ import { excerpt } from '@kolibri/shared';
 import { all, type Row } from '../../kernel/platform/db/index.ts';
 import { env } from '../../kernel/platform/env.ts';
 import { hasFeature } from '../../kernel/platform/features.ts';
-import { parseIds } from '../../kernel/write-path/repo.ts';
+import { canSeeProject, pageIsVisible, parseIds } from '../../kernel/write-path/repo.ts';
+import { FIXED_LINES } from './said.ts';
+import { CHOSEN_PAGES, KNOWLEDGE_PAGES_MAX, knowledgeOf, type KnowledgeMode, type KnowledgeSkip } from './knowledge.ts';
 
 export interface Coverage {
   days: number;
@@ -100,13 +102,21 @@ function outcomes(workspaceId: string, since: number): Outcomes {
   return counted;
 }
 
+/**
+ * The model's lines that answer something: not the ones that only say a person
+ * will reply, which the server writes in its name. One that answers a part and
+ * hands over the rest names its pages, and is an answer. A line from before
+ * `handover` was kept is told by its words, as `handsOver` tells it.
+ */
+const ANSWERS = `m.author = 'bot' AND m.deleted_at IS NULL AND (COALESCE(m.source_ids, '[]') <> '[]'
+  OR (m.handover IS NULL AND m.body NOT IN (${[...FIXED_LINES].map((line) => `'${line.replaceAll("'", "''")}'`).join(', ')})))`;
+
 export function knowledgeCoverage(workspaceId: string, days = 30, now = Date.now()): Coverage {
   const since = now - days * 86_400_000;
   const sources = new Map<string, number>();
   let answers = 0;
   for (const row of all<Row>(
-    `SELECT source_ids FROM conversation_messages
-      WHERE workspace_id = ? AND author = 'bot' AND deleted_at IS NULL AND created_at >= ?`,
+    `SELECT m.source_ids FROM conversation_messages m WHERE m.workspace_id = ? AND ${ANSWERS} AND m.created_at >= ?`,
     workspaceId, since,
   )) {
     answers += 1;
@@ -186,5 +196,77 @@ export function knowledgeCoverage(workspaceId: string, days = 30, now = Date.now
     days, answers, sources: Object.fromEntries(sources), unanswered,
     can_draft: env.aiEnabled && hasFeature(workspaceId, 'ai'),
     outcomes: outcomes(workspaceId, since),
+  };
+}
+
+/** What one widget's assistant has to read, and which of it its answers rested on. */
+export interface WidgetKnowledge {
+  widget_id: string;
+  mode: KnowledgeMode;
+  /** The model's answers in this widget in the period. */
+  answers: number;
+  pages: {
+    id: string;
+    /** Null for a page the reader may not open: that it is there is said, what it is called is not. */
+    title: string | null;
+    /** The page it was reached through; null for one the widget names and had not reached before. */
+    under: string | null;
+    skipped: KnowledgeSkip | null;
+    chars: number;
+    chars_read: number;
+    /** Answers in the period that named it as a source. */
+    used: number;
+  }[];
+}
+
+/**
+ * Which pages each widget reads, for the knowledge screen.
+ *
+ * Out of `knowledgeOf`, which is what an answer is given: a second reading of
+ * the tree on the device would agree with it until the first rule changed in
+ * one of the two. The pages come in reading order, each after the one it was
+ * reached through.
+ */
+export function knowledgeByWidget(workspaceId: string, userId: string, days = 30, now = Date.now()): {
+  days: number; pages_a_question: number; pages_max: number;
+  /** Whether any of it is read: a model is configured, and the workspace allows it. */
+  model: boolean;
+  widgets: WidgetKnowledge[];
+  /** Widgets of projects closed to the reader: what those read is not here, and "no widget reads it" is not known. */
+  closed: number;
+} {
+  const answers = new Map<string, number>();
+  const used = new Map<string, number>();
+  for (const row of all<Row>(
+    `SELECT c.widget_id, m.source_ids FROM conversation_messages m JOIN conversations c ON c.id = m.conversation_id
+      WHERE m.workspace_id = ? AND ${ANSWERS} AND m.created_at >= ?`,
+    workspaceId, now - days * 86_400_000,
+  )) {
+    const widget = String(row.widget_id);
+    answers.set(widget, (answers.get(widget) ?? 0) + 1);
+    for (const id of new Set(parseIds(row.source_ids))) used.set(`${widget}:${id}`, (used.get(`${widget}:${id}`) ?? 0) + 1);
+  }
+  const every = all<Row>(`SELECT * FROM widgets WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY name COLLATE NOCASE, id`, workspaceId);
+  const mine = every.filter((widget) => canSeeProject(userId, String(widget.project_id)));
+  const widgets = mine.map((widget): WidgetKnowledge => {
+    const id = String(widget.id);
+    const { mode, pages } = knowledgeOf(widget);
+    // Asked of the row, deleted or not, and not read off `skipped`: a page in a
+    // project closed to this admin is read by the model all the same.
+    const visible = new Set(all<Row>(
+      `SELECT id, project_id, access, created_by FROM pages WHERE workspace_id = ? AND id IN (${pages.map(() => '?').join(',')})`,
+      workspaceId, ...pages.map((page) => page.id),
+    ).filter((row) => pageIsVisible(userId, row)).map((row) => String(row.id)));
+    return {
+      widget_id: id, mode, answers: answers.get(id) ?? 0,
+      pages: pages.map((page) => ({
+        id: page.id, title: visible.has(page.id) ? page.title : null, under: page.under, skipped: page.skipped,
+        chars: page.chars, chars_read: page.text.length, used: used.get(`${id}:${page.id}`) ?? 0,
+      })),
+    };
+  });
+  return {
+    days, pages_a_question: CHOSEN_PAGES, pages_max: KNOWLEDGE_PAGES_MAX, model: env.aiEnabled && hasFeature(workspaceId, 'ai'),
+    widgets, closed: every.length - mine.length,
   };
 }

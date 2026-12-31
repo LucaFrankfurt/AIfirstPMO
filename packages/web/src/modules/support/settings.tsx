@@ -6,6 +6,7 @@
  * the screen from offering what would only answer 403.
  */
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   ASSISTANT_STYLE_MAX, TERMS_MAX, TEST_QUESTIONS_MAX, TEST_QUESTION_CHARS, WIDGET_ASSISTANTS, WIDGET_HOURS_CHARS, WIDGET_IDENTITIES, WIDGET_QUESTIONS_MAX, appActionsText, appScreensText, cleanAppActions, cleanAppScreens, cleanContextFields, cleanOrigins,
   cleanQuestions, cleanTerms, cleanTestQuestions, KNOWLEDGE_PAGE_CHARS, contextFieldsText, isWidgetColor, pathOf, termsText, widgetSnippet,
@@ -60,6 +61,7 @@ export function WidgetSettings() {
 
 function WidgetCard({ widget, onEdit }: { widget: Widget; onEdit: () => void }) {
   const t = useT();
+  const navigate = useNavigate();
   const toast = useToast();
   const action = useAction();
   const { confirm, dialog } = useConfirm();
@@ -76,6 +78,7 @@ function WidgetCard({ widget, onEdit }: { widget: Widget; onEdit: () => void }) 
         <Chip className="h-6 leading-6" tone={widget.enabled ? 'on' : 'default'}>
           {t(widget.enabled ? 'widgets.live' : 'widgets.paused')}
         </Chip>
+        <Button size="sm" variant="ghost" onClick={() => navigate(`/pages/knowledge/${widget.id}`)}>{t('page.widgetShow')}</Button>
         <Button size="sm" onClick={onEdit}>{t('action.edit')}</Button>
       </div>
       <p className="m-0 mb-2 text-label text-muted">

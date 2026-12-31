@@ -22,12 +22,13 @@ export interface Coverage {
   };
 }
 
-export function useKnowledgeCoverage(workspaceId: string): Coverage | null {
+/** `round`: read again when it goes up, with the last figures standing until the new ones are here. */
+export function useKnowledgeCoverage(workspaceId: string, round = 0): Coverage | null {
   const admin = useRunsWorkspace();
   const [coverage, setCoverage] = useState<Coverage | null>(null);
+  // Another workspace's visitors' questions do not stand in for this one's while it is read.
+  useEffect(() => setCoverage(null), [admin, workspaceId]);
   useEffect(() => {
-    // Another workspace's visitors' questions do not stand in for this one's while it is read.
-    setCoverage(null);
     if (!admin || !workspaceId) return undefined;
     let live = true;
     api.get<Coverage>(`/api/workspaces/${workspaceId}/knowledge-coverage`)
@@ -36,6 +37,6 @@ export function useKnowledgeCoverage(workspaceId: string): Coverage | null {
     return () => {
       live = false;
     };
-  }, [admin, workspaceId]);
+  }, [admin, workspaceId, round]);
   return coverage;
 }

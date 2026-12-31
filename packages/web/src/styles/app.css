@@ -4164,6 +4164,103 @@ mark.anchor.active { background: color-mix(in srgb, var(--accent) 18%, transpare
   color: var(--fg-muted);
 }
 
+/* Beside the names of the widgets that read a page, the way to it goes first
+   where room is short: with both, half the titles were cut at 1180px. */
+.knowledge-where.knowledge-where { display: none; }
+@container screen (min-width: 1060px) { .knowledge-where.knowledge-where { display: inline; } }
+
+/*
+ * What a support widget's assistant works from, as a chart: lists in lists,
+ * and the lines between them (`KnowledgeFlow.tsx`).
+ *
+ * A branch hangs under its box, indented, with an elbow and an arrowhead into
+ * every box — which holds at any width and at any depth. Where there is room,
+ * the first three levels (`.flow-across`) stand to the right of the one they
+ * come from instead, so the chart reads from left to right until a page's own
+ * sub-pages, which hang. 24px is the middle of a box's first line: 5px of the
+ * row's padding and half of a one-line box.
+ */
+.flow, .flow ul { list-style: none; margin: 0; padding: 0; }
+.flow li { position: relative; padding: 5px 0; min-width: 0; }
+.flow ul > li { padding-inline-start: 26px; }
+.flow ul > li::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: 9px;
+  top: 0;
+  width: 14px;
+  height: 24px;
+  border: 0 solid var(--line-strong);
+  border-inline-start-width: 1px;
+  border-block-end-width: 1px;
+}
+.flow ul > li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  inset-inline-start: 9px;
+  top: 23px;
+  bottom: 0;
+  border-inline-start: 1px solid var(--line-strong);
+}
+.flow-node {
+  position: relative;
+  max-width: 480px;
+  min-height: 38px;
+  padding: 8px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  font-size: var(--text-body);
+}
+.flow ul > li > .flow-node::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: -8px;
+  top: 14px;
+  border: 4px solid transparent;
+  border-inline-start: 7px solid var(--fg-muted);
+  border-inline-end-width: 0;
+}
+.flow-root { border-color: var(--accent); background: var(--accent-soft); }
+.flow-half { background: var(--bg-fill); }
+.flow-faint { border-style: dashed; background: var(--bg); }
+.flow-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  margin: 4px 0 -4px -3px;
+  padding: 0 6px 0 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: var(--fg-soft);
+  font-size: var(--text-caption);
+  text-align: start;
+  cursor: pointer;
+}
+.flow-more:hover { color: var(--fg); background: var(--bg-hover); }
+/* A thumb's height, half of it in the box's own padding. */
+@media (pointer: coarse) { .flow-more { min-height: 44px; margin-block: -5px -8px; } }
+@container screen (min-width: 860px) {
+  .flow-across { display: flex; align-items: flex-start; }
+  .flow-across > .flow-node { flex: 0 0 auto; width: 210px; }
+  .flow-across > .flow-root, .flow-across > .flow-half { width: 140px; }
+  .flow-across > ul { position: relative; flex: 1; min-width: 0; margin-top: -5px; padding-inline-start: 14px; }
+  /* Out of the box and into the line its branches hang from… */
+  .flow-across > ul::before {
+    content: '';
+    position: absolute;
+    inset-inline-start: 0;
+    top: 23px;
+    width: 23px;
+    border-top: 1px solid var(--line-strong);
+  }
+  /* …which begins at the first of them, not above it. */
+  .flow-across > ul > li:first-child::before { border-inline-start-width: 0; }
+}
+
 /* One file a row on the workspace's file list: a thumbnail or the kind in
    letters, the name and where it hangs, then size and age — which go first on
    a phone, where the name and the place are what is looked for. */
@@ -4361,7 +4458,7 @@ mark.anchor.active { background: color-mix(in srgb, var(--accent) 18%, transpare
 /* The separator is an element rather than a `content:` string, because a
    generated string is read out by some screen readers and there is no reason
    for anybody to hear "handbook slash onboarding". The markup hides it. */
-.trail .sep { color: var(--line-strong); }
+.trail .sep { color: var(--fg-muted); }
 
 /* The headings of a page, collapsed. Quiet furniture: it sits above the text
    and must not be the first thing the eye lands on. */

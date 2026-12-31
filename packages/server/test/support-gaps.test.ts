@@ -276,3 +276,88 @@ describe('an article for a question no page answered', () => {
     assert.equal(pages(), was);
   });
 });
+
+describe('which pages each widget reads', () => {
+  const page = (title: string, more: Record<string, unknown> = {}) =>
+    ok(`/api/workspaces/${workspaceId}/pages`, { title, content: `${title}, in one sentence.`, public_knowledge: true, ...more });
+  const reads = async (id: string) => {
+    const all = await ok(`/api/workspaces/${workspaceId}/knowledge-widgets`);
+    return { ...all, one: all.widgets.find((entry: any) => entry.widget_id === id) };
+  };
+  const make = (more: Record<string, unknown>) => ok(`/api/workspaces/${workspaceId}/widgets`, {
+    project_id: widget.project_id, identity: 'anonymous', origins: ['example.com'], assistant: 'answer', assistant_budget: 100, ...more,
+  });
+
+  it('says through which page each one is reached, and why one is not read', async () => {
+    const top = await page('Help');
+    const billing = await page('Billing', { parent_id: top.id });
+    const refund = await page('Refund', { parent_id: billing.id });
+    const internal = await page('Internal', { parent_id: top.id, public_knowledge: false });
+    const diary = await page('Diary', { parent_id: top.id, access: 'private' });
+    const long = await page('Long', { parent_id: top.id, content: 'word '.repeat(2000) });
+    const gone = await page('Gone', { access: 'private' });
+    const docs = await make({ name: 'Docs', knowledge: [top.id, gone.id], knowledge_subpages: 1 });
+    await ok(`/api/pages/${gone.id}`, undefined, 'DELETE');
+
+    const { one, days, pages_a_question: atOnce } = await reads(docs.id);
+    assert.deepEqual([days, atOnce, one.mode, one.answers], [30, 4, 'whole', 0]);
+    const by = Object.fromEntries(one.pages.map((entry: any) => [entry.id, entry]));
+    assert.equal(one.pages[0].id, top.id, 'a page comes before what is under it');
+    assert.equal(by[top.id].under, null, 'named by the widget');
+    assert.equal(by[billing.id].under, top.id);
+    assert.equal(by[refund.id].under, billing.id, 'the page right above it, not the named one');
+    assert.equal(by[refund.id].skipped, null);
+    assert.deepEqual([by[internal.id].skipped, by[internal.id].title, by[internal.id].chars_read], ['not_public_knowledge', 'Internal', 0]);
+    assert.deepEqual([by[diary.id].skipped, by[diary.id].title, by[gone.id].skipped, by[gone.id].title], ['private', 'Diary', 'deleted', 'Gone'], 'to whom they belong');
+    assert.ok(by[long.id].chars > by[long.id].chars_read && by[long.id].chars_read === 8000, 'and where it is cut off can be seen');
+
+    const named = await make({ name: 'Named', knowledge: [top.id, refund.id], knowledge_subpages: 0 });
+    assert.deepEqual((await reads(named.id)).one.pages.map((entry: any) => [entry.title, entry.under]), [['Help', null], ['Refund', null]]);
+  });
+
+  it('counts a page by the answers of that widget alone, over thirty days, and no hand-over', async () => {
+    // Reads the same page: counted across widgets, this one would gain what the other was asked.
+    await make({ name: 'Twin', knowledge: JSON.parse(get<any>(`SELECT knowledge FROM widgets WHERE id = ?`, widget.id).knowledge) });
+    const { one: before, widgets: were } = await reads(widget.id);
+    await asks('What does it cost, once more?', answer({ sources: ['Preise'] }));
+    await asks('Is there a balcony?', REFUSED);
+    await asks('Hello', answer({ answer: 'Hello! What can I help with?', sources: [] }));
+    const early = await asks('Is there a sauna?', REFUSED);
+    run(`UPDATE conversation_messages SET handover = NULL, body = 'A person from the team will reply here.' WHERE conversation_id = ? AND author = 'bot'`, early.id);
+    const old = await asks('What did it cost?', answer({ sources: ['Preise'] }));
+    run(`UPDATE conversation_messages SET created_at = created_at - 31 * 86400000 WHERE conversation_id = ?`, old.id);
+    const { one, widgets } = await reads(widget.id);
+    const others = (all: any[]) => all.filter((entry) => entry.widget_id !== widget.id);
+    assert.equal(one.answers, before.answers + 2, 'the price and the greeting');
+    assert.equal(one.pages[0].used, before.pages[0].used + 1);
+    assert.ok(others(were).length);
+    assert.deepEqual(others(widgets), others(were));
+  });
+
+  it('is an admin\'s to read, without the widgets of a project that is closed to them', async () => {
+    const mine = cookie;
+    cookie = '';
+    await ok('/api/auth/register', { email: 'bob@example.com', name: 'Bob', password: 'correct horse battery' });
+    const bob = cookie;
+    await assert.rejects(() => ok(`/api/workspaces/${workspaceId}/knowledge-widgets`), /^Error: 403/);
+    run(`INSERT INTO workspace_members (id, workspace_id, user_id, role, created_at, updated_at, seq) SELECT 'bob-member', ?, id, 'member', 1, 1, 1 FROM users WHERE email = 'bob@example.com'`, workspaceId);
+    await assert.rejects(() => ok(`/api/workspaces/${workspaceId}/knowledge-widgets`), /^Error: 403/, 'nor a member\'s');
+    run(`UPDATE workspace_members SET role = 'admin' WHERE id = 'bob-member'`);
+    const his = await reads(widget.id);
+    const names = his.widgets.flatMap((entry: any) => entry.pages.map((read: any) => read.title));
+    assert.ok(names.includes('Help') && names.includes(null) && !names.includes('Diary') && !names.includes('Gone'), 'a page that is not his to open keeps its name');
+    cookie = mine;
+    const hers = (await reads(widget.id)).widgets;
+    const closed = get<any>(`SELECT id FROM widgets WHERE name = 'Closed'`).id;
+    assert.ok(hers.some((entry: any) => entry.widget_id === closed));
+    assert.deepEqual([his.widgets.length, his.closed], [hers.length - 1, 1]);
+    // Nor the name of a page in a project closed to him, which the model reads all the same.
+    const project = get<any>(`SELECT id FROM projects WHERE key = 'CLO'`).id;
+    const board = await page('Board only', { project_id: project });
+    const both = await make({ name: 'Both', knowledge: [board.id] });
+    assert.equal((await reads(both.id)).one.pages[0].title, 'Board only');
+    cookie = bob;
+    assert.deepEqual([(await reads(both.id)).one.pages[0].title, (await reads(both.id)).one.pages[0].skipped], [null, null]);
+    cookie = mine;
+  });
+});
