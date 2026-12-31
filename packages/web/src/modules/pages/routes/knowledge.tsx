@@ -228,6 +228,7 @@ export function PagesKnowledge() {
             {coverage && (
               <p className="text-label text-muted" style={{ marginTop: 0 }}>
                 {!counts ? t('page.widgetDrafts') : t('page.knowledgeCoverage', { answers, days: coverage.days, never: articles.filter((page) => !usedOf(page.id)).length })}
+                {counts && ` ${t('page.flowUsed', { days: coverage.days })}`}
               </p>
             )}
             {!articles.length && <p className="text-muted text-label">{t('page.filterNone')}</p>}
@@ -257,7 +258,8 @@ export function PagesKnowledge() {
                       </span>
                     )}
                     {coverage && counts && (
-                      <span className={`text-caption ${usedOf(page.id) ? 'text-muted' : 'text-warn'}`} title={t('library.assistant', { days: coverage.days })}>
+                      // No warning in a zero: most pages of a wiki have not been asked for yet, and there is nothing to do about it.
+                      <span className="text-caption text-muted" title={t('library.assistant', { days: coverage.days })}>
                         {`${usedOf(page.id)}×`}
                       </span>
                     )}
