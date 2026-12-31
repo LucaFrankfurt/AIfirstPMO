@@ -37,7 +37,7 @@ Three questions, asked in this order, in `lib/auth.ts` and `lib/repo.ts`:
    puts in whoever closed it, and its lead. Taking that last person out of the *workspace* is not
    stopped: nobody can open the project then, and only an export of the whole workspace still has it.
 3. **Does the token carry the scope?** API and MCP tokens are `read` or `read,write`. A read-only
-   token is refused by every write path, including all 102 writing MCP tools.
+   token is refused by every write path, including all 105 writing MCP tools.
 4. **Does the row answer for itself?** Most do not — they follow their project, and that is the
    whole of it. Two do: a **secret**, and a **page**, which can be `access: 'private'` inside a
    project everybody can see. `pageIsVisible` in `lib/repo.ts` asks both halves, and it is one
@@ -176,13 +176,14 @@ to ring nobody.
 **The delivery log names tasks**, and running a workspace is not being in every project of it. An admin
 sees that a call went out and how it ended; what it was about only when they could open it.
 
-**A model.** Three features send a workspace's own words to whichever provider the operator
-configured, and all three are gated twice — a model on the server *and* *AI assistance* switched on
+**A model.** Four features send a workspace's own words to whichever provider the operator
+configured, and every one is gated twice — a model on the server *and* *AI assistance* switched on
 for the workspace by an admin:
 
 | feature | sent | when |
 |---|---|---|
-| task review (`docs/ai.md`) | project name, column, labels, title and description of one task | a person clicks |
+| spec review (`docs/ai.md`) | project name, column, labels, title and description of one task | a person clicks |
+| testing brief (`docs/testing.md`) | project name, title, description, sub-tasks, linked feedback checklist criteria, PR metadata (`code_refs`) | a task enters a Testing column (unless an MCP/human brief already exists), or a person clicks |
 | board on a canvas | the description typed, the canvas's title, the board being changed, up to two other boards with *match the look* | a person clicks |
 | support assistant, *Suggests* (`docs/support.md`) | the conversation, the widget's public knowledge pages, the visitor's allowed facts | a member clicks *Suggest a reply* |
 | support assistant, *Answers first* | the same | **a visitor writes** — no member is involved, until a member writes or the widget's answers a day are spent; and the conversation alone once more where a question goes to the team, for its summary |

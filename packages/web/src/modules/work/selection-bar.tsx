@@ -11,10 +11,11 @@ import { priorityKey, useT, type TranslationKey } from '../../kernel/i18n/i18n';
 import { useChangeTasks } from './use-gate';
 import { byId, list, useQuery } from '../../kernel/sync/store';
 import { useProjectPeople } from '../../kernel/identity/project-people';
-import { useCanWrite, useSession } from '../../kernel/identity/session';
+import { useCanWrite, useFeature, useSession } from '../../kernel/identity/session';
 import { useSelectionBar, type Selection } from '../../kernel/design-system/selection';
 import { choicesFor, columnsOf, namesakes, type Choice } from './choices';
 import { useCycles, useDeleteTask, useLabels, useRefile, useStates } from './task-parts';
+import { promptMoveToTesting } from '../testing/testing-parts';
 import { TaskExtras } from './task-extras';
 import { sayTicked } from './ticked';
 import { Button } from '../../kernel/design-system/ui/button';
@@ -37,6 +38,7 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
   const refile = useRefile();
   const change = useChangeTasks();
   const canWrite = useCanWrite();
+  const testingEnabled = useFeature('testing');
 
   const selected = useMemo(() => (canWrite ? tasks.filter((task) => selection.has(task.id)) : []), [canWrite, tasks, selection]);
   const bar = useSelectionBar(selection, selected.length > 0);
@@ -137,7 +139,12 @@ export function SelectionBar({ selection, tasks }: { selection: Selection; tasks
     hint: fitting(choice),
     icon: <StateDot group={choice.first.group_key} color={choice.first.color} />,
     selected: all((task) => task.state_id === choice.of(task)?.id),
-    onSelect: () => choose(choice, (_task, state) => ({ state_id: state.id })),
+    onSelect: () => {
+      const targetStateId = choice.first.id;
+      promptMoveToTesting(selected, targetStateId, testingEnabled, (assignees) => {
+        choose(choice, (_task, state) => ({ state_id: state.id, ...(assignees ? { assignees } : {}) }));
+      });
+    },
   }));
 
   const priorityItems: MenuItem[] = PRIORITIES.map((priority) => ({

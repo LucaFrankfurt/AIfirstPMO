@@ -10,12 +10,14 @@ import type { RuleDefinition } from '@kolibri/shared';
 import { all, get, limitOf, type Row } from '../../../kernel/platform/db/index.ts';
 import { badRequest, flag, forbidden, notFound, readJson, type Ctx, type Router } from '../../../kernel/platform/http.ts';
 import { doorOf, hasRole, requireAuth, requireWorkspace, throughDoor, type Auth } from '../../../kernel/identity/auth.ts';
-import { canSeeProject, canSeeTask, isWorkspaceAdmin, serialize, writtenTask } from '../../../kernel/write-path/repo.ts';
+import { uid } from '../../../kernel/platform/ids.ts';
+import { serverClock } from '../../../kernel/write-path/bootstrap.ts';
+import { canSeeProject, canSeeTask, isWorkspaceAdmin, serialize, writeEntity, writtenTask } from '../../../kernel/write-path/repo.ts';
 import { reaches } from '../engine.ts';
 import { runsFor } from '../log.ts';
 import { mayEditRule, versionsOf } from '../rules/automation.ts';
 import { adoptRules, pressButton, restoreVersion, saveRule, setLetIn, tryRule, type RuleInput } from '../save.ts';
-import { instantiateTemplate, TYPED_FIELDS, type TypedFields } from '../templates.ts';
+import { instantiateTemplate, taskVars, TYPED_FIELDS, type TypedFields } from '../templates.ts';
 
 /** Somebody who may write here at all: a member, with a token that may. */
 function writer(ctx: Ctx, workspaceId: string): Auth {
@@ -201,11 +203,23 @@ export function registerRuleRoutes(router: Router): void {
     const auth = writer(ctx, String(template.workspace_id));
     // Filing it is reading it, whichever project it is filed into.
     if (!canSeeProject(auth.userId, template.project_id as string | null)) throw notFound('Template not found');
-    const body = await readJson<{ project_id?: string; assignees?: string[] } & TypedFields>(ctx);
+    const body = await readJson<{ project_id?: string; assignees?: string[]; source_task_id?: string } & TypedFields>(ctx);
     const target = canSeeProject(auth.userId, template.target_project_id as string | null) ? template.target_project_id : null;
     const projectId = body.project_id ?? target ?? template.project_id;
     if (!projectId) throw badRequest('This template has no project — pass project_id');
     if (!canSeeProject(auth.userId, String(projectId))) throw forbidden('Project is private');
+
+    let sourceTask: Row | undefined;
+    let sourceState: Row | undefined;
+    if (body.source_task_id) {
+      sourceTask = get<Row>(
+        `SELECT * FROM tasks WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL`,
+        body.source_task_id,
+        template.workspace_id,
+      );
+      if (!sourceTask || !canSeeProject(auth.userId, String(sourceTask.project_id))) throw notFound('No such task');
+      sourceState = sourceTask.state_id ? get<Row>(`SELECT * FROM states WHERE id = ?`, sourceTask.state_id) : undefined;
+    }
 
     const project = get<Row>(`SELECT * FROM projects WHERE id = ? AND workspace_id = ?`, projectId, template.workspace_id);
     if (!project) throw notFound('Project not found');
@@ -216,11 +230,25 @@ export function registerRuleRoutes(router: Router): void {
       projectId: String(projectId),
       assignees: Array.isArray(body.assignees) ? body.assignees : undefined,
       typed: Object.fromEntries(TYPED_FIELDS.filter((field) => body[field]).map((field) => [field, body[field]])),
-      // A template used by hand has no source task, so only the names that can
-      // be known are filled; the rest stay as written rather than becoming holes.
-      vars: { project: String(project.name ?? ''), actor: String(actor?.name ?? '') },
+      vars: sourceTask
+        ? taskVars(sourceTask, project, String(actor?.name ?? ''), sourceState)
+        : { project: String(project.name ?? ''), actor: String(actor?.name ?? '') },
       ...doorOf(auth),
     });
+    if (sourceTask) {
+      writeEntity('relation', uid(), {
+        workspace_id: String(template.workspace_id),
+        task_id: task.id,
+        related_task_id: sourceTask.id,
+        kind: 'relates_to',
+      }, {
+        workspaceId: String(template.workspace_id),
+        actorId: auth.userId,
+        hlc: serverClock.now(),
+        system: true,
+        ...doorOf(auth),
+      });
+    }
     return writtenTask(task, auth.userId);
   });
 }

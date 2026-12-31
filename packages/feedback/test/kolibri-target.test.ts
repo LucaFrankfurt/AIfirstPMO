@@ -307,3 +307,97 @@ describe('KolibriFeedbackTarget — configuration', () => {
     assert.ok(JSON.parse(calls[0]!.init.body as string).title.includes('[Fehler]'));
   });
 });
+
+describe('KolibriFeedbackTarget — Testing Management integration', () => {
+  it('completes a failed run scoped to configured project (move_task=false by default) and uploads screenshot', async () => {
+    const { fn, calls } = stubFetch([
+      json({ run: { id: REPORT_ID, task_id: 'resolved-task-uuid', round: 1, verdict: 'failed' }, moved_to: null }),
+      json({ id: 'att-1' }),
+    ]);
+
+    const result = await new KolibriFeedbackTarget(CONFIG, fn).submit(
+      report({
+        attachments: [screenshot()],
+        testing: {
+          taskId: 'WEB-42',
+          environment: 'preview',
+          stepId: 'step-2',
+        },
+      }),
+    );
+
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0]!.url, `https://kolibri.internal/api/tasks/WEB-42/test-runs/${REPORT_ID}/complete`);
+    const body = JSON.parse(calls[0]!.init.body as string);
+    assert.equal(body.workspace_id, WS);
+    assert.equal(body.project_id, PROJECT);
+    assert.equal(body.verdict, 'failed');
+    assert.equal(body.environment, 'preview');
+    assert.equal(body.environment_url, 'https://setaside.de/companies/abc');
+    assert.deepEqual(body.step_results, [{ step_id: 'step-2', status: 'fail', note: 'Speichern geht nicht' }]);
+    assert.equal(body.move_task, false);
+    assert.equal(body.close_feedback_tickets, false);
+    assert.equal(body.post_comment, true);
+    assert.ok(body.notes.includes('Speichern geht nicht'));
+
+    assert.equal(calls[1]!.url, `https://kolibri.internal/api/workspaces/${WS}/files?task_id=resolved-task-uuid`);
+    assert.equal(result.externalId, 'resolved-task-uuid');
+    assert.equal(result.externalUrl, 'https://kolibri.internal/testing/resolved-task-uuid');
+    assert.equal(result.attachmentsUploaded, 1);
+  });
+
+  it('falls back to creating a normal feedback task when the testing task returns 404 or 403', async () => {
+    const { fn, calls } = stubFetch([
+      json({ error: 'No such task' }, 404),
+      json({ id: REPORT_ID }, 201),
+      json({ id: 'att-1' }),
+    ]);
+
+    const result = await new KolibriFeedbackTarget(CONFIG, fn).submit(
+      report({
+        attachments: [screenshot()],
+        testing: { taskId: 'DELETED-99', environment: 'preview' },
+      }),
+    );
+
+    assert.equal(calls.length, 3);
+    assert.ok(calls[1]!.url.endsWith(`/api/workspaces/${WS}/tasks`));
+    assert.equal(result.externalId, REPORT_ID);
+    assert.equal(result.externalUrl, `https://kolibri.internal/t/${REPORT_ID}`);
+    assert.equal(result.attachmentsUploaded, 1);
+  });
+
+  it('respects testingKinds allowlist so IDEA reports file standalone tasks instead of failed runs', async () => {
+    const { fn, calls } = stubFetch([json({ id: REPORT_ID }, 201)]);
+
+    const result = await new KolibriFeedbackTarget({ ...CONFIG, testingKinds: ['BUG'] }, fn).submit(
+      report({
+        kind: 'IDEA',
+        testing: { taskId: 'WEB-42', environment: 'preview' },
+      }),
+    );
+
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0]!.url.endsWith(`/api/workspaces/${WS}/tasks`));
+    assert.equal(result.externalId, REPORT_ID);
+  });
+
+  it('carries the Testing backlink URL if screenshot upload fails after completing the run', async () => {
+    const { fn } = stubFetch([
+      json({ run: { id: REPORT_ID, task_id: 'resolved-task-uuid' } }),
+      json({ error: 'too big' }, 413),
+    ]);
+
+    const error = await new KolibriFeedbackTarget(CONFIG, fn).submit(
+      report({
+        attachments: [screenshot()],
+        testing: { taskId: 'resolved-task-uuid' },
+      }),
+    ).catch((e) => e);
+
+    assert.ok(error instanceof FeedbackTargetError);
+    assert.equal(error.permanent, true);
+    assert.equal(error.externalId, 'resolved-task-uuid');
+    assert.equal(error.externalUrl, 'https://kolibri.internal/testing/resolved-task-uuid');
+  });
+});

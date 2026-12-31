@@ -104,6 +104,23 @@ export interface FeedbackBacklink {
   label?: string;
 }
 
+export type FeedbackTestEnvironment = 'preview' | 'staging' | 'production' | 'local';
+
+/**
+ * Optional Testing Management link attached to a feedback report (for example,
+ * carried into a preview app via `?kolibri_task=WEB-42` from Kolibri Testing).
+ * Deliberately excludes verdict, run id, and task-move control so browser inputs
+ * can never forge approvals or manipulate workflow state.
+ */
+export interface FeedbackTestingTarget {
+  /** Kolibri task UUID or identifier under test (e.g. from `?kolibri_task=…`). */
+  taskId: string;
+  /** Environment label. Default: 'preview'. */
+  environment?: FeedbackTestEnvironment;
+  /** Optional step id from the test brief. */
+  stepId?: string;
+}
+
 /** The normalized report — the ONLY thing a FeedbackTarget consumes. */
 export interface FeedbackReport<K extends string = string> {
   /**
@@ -120,6 +137,8 @@ export interface FeedbackReport<K extends string = string> {
   /** When the app received the report (server clock). */
   createdAt: Date;
   backlink?: FeedbackBacklink | null;
+  /** When set, KolibriFeedbackTarget completes a TestRun + attaches screenshots on that task. */
+  testing?: FeedbackTestingTarget | null;
 }
 
 /** What the target created. `externalUrl` is the human backlink, when the target has one. */

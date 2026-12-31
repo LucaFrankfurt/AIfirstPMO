@@ -52,12 +52,15 @@ async function furnish(p: Project): Promise<Record<string, any>> {
   write('intake', 'i', { ...mine, title: 'x' });
   write('conversation', 'c', { project_id: p.id, widget_id: 'w', visitor_id: 'v', last_message_at: 1 });
   write('conversationMessage', 'cm', { conversation_id: 'c', body: 'x' });
+  write('testBrief', 'tb', { project_id: p.id, task_id: card.id, summary: 'x' });
+  write('testRun', 'tr', { project_id: p.id, task_id: card.id, round: 1, verdict: 'passed' });
+  write('codeRef', 'cr', { project_id: p.id, task_id: card.id, provider: 'github', kind: 'pr', external_id: 'acme/shop#1', title: 'x', url: 'https://github.com/acme/shop/pull/1' });
   return { card, other, page, budget, kpi, cycle, channel };
 }
 
 describe('the place a thing is in', () => {
   before(async () => {
-    await api(ada, `/api/workspaces/${place.ws}`, { features: { budget: true, kpi: true, decisions: true, infrastructure: true, incidents: true, meetings: true, support: true, products: true, secrets: true } }, 'PATCH');
+    await api(ada, `/api/workspaces/${place.ws}`, { features: { budget: true, kpi: true, decisions: true, infrastructure: true, incidents: true, meetings: true, support: true, products: true, secrets: true, testing: true } }, 'PATCH');
     secret = await project({ visibility: 'private', name: 'Merger' });
     inside = await furnish(secret);
   });

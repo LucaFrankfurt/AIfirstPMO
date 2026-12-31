@@ -78,6 +78,7 @@ export const DESTINATIONS: readonly Destination[] = [
   { to: '/planner', icon: 'planner', label: 'nav.planner', area: 'projects' },
   { to: '/timesheet', icon: 'timer', label: 'nav.timesheet', area: 'projects', feature: 'time' },
   { to: '/teams', icon: 'users', label: 'nav.teams', area: 'projects' },
+  { to: '/testing', icon: 'flask', label: 'nav.testing', area: 'projects', feature: 'testing' },
 
   { to: '/chat', icon: 'chat', label: 'nav.chat', area: 'talk' },
   // With the conversations rather than the reports: a meeting is somewhere
