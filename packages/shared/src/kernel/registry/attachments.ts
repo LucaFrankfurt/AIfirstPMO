@@ -82,6 +82,18 @@ const SUBJECTS = new Set<string>(ATTACHMENT_SUBJECTS);
 export const isAttachmentSubject = (kind: unknown): kind is AttachmentSubject =>
   typeof kind === 'string' && SUBJECTS.has(kind);
 
+/**
+ * Where a stored file is fetched, with its name on the end for whoever reads
+ * the address. The hash alone finds it.
+ *
+ * The brackets too, which `encodeURIComponent` leaves alone: this address is
+ * written into Markdown, where a bare `)` ends the link. `Screenshot (1).png`
+ * — what a browser calls the second download of anything — drew the picture
+ * with a stray `.png)` under it.
+ */
+export const fileAddress = (hash: string, name: string): string =>
+  `/files/${hash}/${encodeURIComponent(name).replace(/\(/g, '%28').replace(/\)/g, '%29')}`;
+
 /** The columns that put an attachment on this subject. The only writer of either spelling. */
 export function attachmentLink(kind: AttachmentSubject, id: string): Record<string, string> {
   const column = NAMED_COLUMN[kind as keyof typeof NAMED_COLUMN];

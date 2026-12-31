@@ -574,12 +574,12 @@ async function picture(seed: number): Promise<Buffer> {
 }
 
 /** A signed visitor who sends one line and one picture. Returns the conversation and the picture's hash. */
-async function visitorWithPicture(sub: string, bytes: Buffer): Promise<{ conversation: string; hash: string; session: string }> {
+async function visitorWithPicture(sub: string, bytes: Buffer, name = 'screen.png'): Promise<{ conversation: string; hash: string; session: string }> {
   resetRateLimits();
   const opened = await visit(`/w/${widget.id}/session`, { token: hostToken(secret, { sub, name: 'Ada', email: 'ada.v@example.com', exp: inAnHour() }) });
   const uploaded = await fetch(`${base}/w/${widget.id}/files`, {
     method: 'POST',
-    headers: { 'content-type': 'image/png', 'x-filename': 'screen.png', 'x-widget-session': opened.json.session },
+    headers: { 'content-type': 'image/png', 'x-filename': encodeURIComponent(name), 'x-widget-session': opened.json.session },
     body: bytes,
   });
   const { file } = await uploaded.json() as { file: { hash: string } };
@@ -692,6 +692,12 @@ describe('a conversation as a task', () => {
     const [link] = task.description.split('\n');
     assert.equal(link, `[From the support chat with Ada via Merchants](/support/${conversation})`);
     assert.match(task.description, new RegExp(`!\\[screen\\.png\\]\\(/files/${hash}/screen\\.png\\)`));
+  });
+
+  it('shows one whose name has brackets, as a second screenshot\'s has', async () => {
+    const { conversation, hash } = await visitorWithPicture('task-brackets', await picture(29), 'Screenshot (1).png');
+    const { task } = await ok(`/api/conversations/${conversation}/task`, {});
+    assert.ok(task.description.includes(`![Screenshot (1).png](/files/${hash}/Screenshot%20%281%29.png)`), task.description);
   });
 
   it('words the link in the language the member is looking at', async () => {

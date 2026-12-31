@@ -275,8 +275,11 @@ export const byValue = (limit: Limit, prefix: string, value: string): Check => (
  *
  * The message says how long to wait rather than just "too many": a person who
  * mistyped their password twice deserves better than a wall.
+ *
+ * `ctx` is where the `Retry-After` header goes; null for a caller that answers
+ * in a body of its own, as an MCP tool does.
  */
-export function enforce(ctx: Ctx, checks: Check[]): void {
+export function enforce(ctx: Ctx | null, checks: Check[]): void {
   const now = Date.now();
   // Check every bucket — a short-circuit would let the others refill for free.
   const results = checks.map((check) => ({ check, allowed: take(check.key, check.limit, now) }));
@@ -286,7 +289,7 @@ export function enforce(ctx: Ctx, checks: Check[]): void {
   // Whichever refused wants the longest wait decides what we promise. In whole
   // seconds, because that is all `Retry-After` can say.
   const seconds = Math.ceil(Math.max(...refused.map((result) => result.check.limit.everySeconds)));
-  ctx.res.setHeader('retry-after', String(seconds));
+  ctx?.res.setHeader('retry-after', String(seconds));
   const wait = seconds > 120 ? `${Math.ceil(seconds / 60)} minutes` : `${seconds} seconds`;
   throw new HttpError(429, `Too many attempts — wait ${wait} and try again`, 'rate_limited');
 }

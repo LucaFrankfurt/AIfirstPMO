@@ -1,4 +1,4 @@
-import { type AttachmentSubject, isAttachmentSubject } from '@kolibri/shared';
+import { type AttachmentSubject, fileAddress, isAttachmentSubject } from '@kolibri/shared';
 import { all, get, limitOf, type Row } from '../../platform/db/index.ts';
 import { env } from '../../platform/env.ts';
 import { requireAuth, requireWorkspace } from '../../identity/auth.ts';
@@ -165,6 +165,6 @@ export function registerFileRoutes(router: Router): void {
       ctx.params.ws, limitOf(ctx.query.get('limit'), 100, 500),
     )
       .filter((row) => canSeeFile(auth.userId, String(row.hash)))
-      .map((row) => ({ ...row, url: `/files/${row.hash}/${encodeURIComponent(row.name)}` }));
+      .map((row) => ({ ...row, url: fileAddress(String(row.hash), String(row.name)) }));
   });
 }

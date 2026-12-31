@@ -71,6 +71,9 @@ const asWidget = (widget: Row): WriteOpts => ({
   workspaceId: String(widget.workspace_id), actorId: String(widget.created_by ?? ''), hlc: serverClock.now(), system: true,
 });
 
+/** What one member may ask of the model for a conversation, however they ask: the allowance a task review has, a person clicking and paced like one. */
+export const SUGGEST_LIMIT = { burst: env.ai.burst, everySeconds: env.ai.everySeconds, deepens: false };
+
 /** A model is configured, the workspace allows it, and the widget asks for it. */
 export function assistantReady(widget: Row | undefined): boolean {
   return !!widget && widget.assistant !== 'off' && !!widget.assistant && env.aiEnabled
@@ -1198,6 +1201,8 @@ export async function answerWithFact(conversation: Row, fact: string, opts: Writ
   const widget = canGiveBack(conversation);
   const id = String(conversation.id);
   if (!modelMayAnswer(conversation)) throw badRequest('Somebody of the team has this conversation; give it back first');
+  // Where nothing waits there is nothing to answer, and the visitor would be told the same twice, or written to in a chat that is done.
+  if (conversation.status === 'resolved' || !['model', 'visitor'].includes(String(conversation.handover_by))) throw badRequest('No question waits for the team in this conversation');
   const before = new Set(waitingLines(id));
   const transcript = await transcriptOf(conversation, { forTeam: true, every: true });
   const answer = await ask(widget, transcript, {

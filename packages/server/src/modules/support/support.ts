@@ -7,7 +7,7 @@
  * at the door, not in here.
  */
 import {
-  SUPPORT_MESSAGE_MAX, SUPPORT_TYPING_MS, cleanContextFields, excerpt, pickContext, visitorLabel,
+  SUPPORT_MESSAGE_MAX, SUPPORT_TYPING_MS, cleanContextFields, excerpt, fileAddress, pickContext, visitorLabel,
   type AnswerRating, type Conversation, type ConversationFile, type WidgetContextField,
 } from '@kolibri/shared';
 import { all, get, nextSeq, run, type Row } from '../../kernel/platform/db/index.ts';
@@ -692,7 +692,7 @@ export function transcript(conversation: Row, names: (userId: string) => string,
         : names(String(message.author_id ?? ''));
     const at = new Date(Number(message.created_at)).toISOString().slice(0, 16).replace('T', ' ');
     const files = parseFiles(message.files)
-      .map((file) => `![${file.name.replace(/[[\]]/g, '')}](/files/${file.hash}/${encodeURIComponent(file.name)})`)
+      .map((file) => `![${file.name.replace(/[[\]]/g, '')}](${fileAddress(file.hash, file.name)})`)
       .join(' ');
     return `**${who}** · ${at}\n\n${[String(message.body ?? ''), files].filter(Boolean).join('\n\n')}`;
   });

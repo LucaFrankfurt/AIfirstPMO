@@ -1186,7 +1186,7 @@ you are considering and judged, is `npm run check:support-model`.
 Every answer stores the pages it rested on (`source_ids`) and every hand-over the question before it,
 and since 2 December 2026 both are read back: `GET /api/workspaces/:id/knowledge-coverage` (admins)
 counts, over thirty days, how many answers named each page, and lists the newest questions the model
-handed over (`modules/support/coverage.ts`). The knowledge screen (*Pages → Public knowledge*)
+handed over, but for those of a project the reader is not in (`modules/support/coverage.ts`). The knowledge screen (*Pages → Public knowledge*)
 shows the count beside each article, how many carried no answer, and *Asked, and handed over* — what
 visitors asked that no page answered, which is the list of pages the knowledge base is missing. The
 library's card says it for the chosen page. Every question handed over because no page answered it is
@@ -1385,14 +1385,15 @@ the wrong page as its source, twice. See `TODO.md`.
 |---|---|
 | `list_conversations`, `get_conversation` | the inbox, or only who waits (`awaiting`); an assistant's line carries its `sources`, or why it handed over (`handover`), what the visitor made of it (`rating`) and the `action` it offered; a visitor's the `page` it was written on; the conversation its `handover_note`, the team's `notes` and `resolved_by` |
 | `reply_to_conversation`, `update_conversation`, `create_task_from_conversation` | the inbox's buttons, giving a conversation back to the assistant among them |
-| `list_widgets` | each widget's model setting and the `model` it asks, `include_subpages`, `knowledge_mode` (`whole` or `chosen`), and per knowledge page: `read`, `chars`, `chars_read`, `sub_page_of`, `skipped` (`deleted`, `private`, `not_public_knowledge`, `superseded`); `usage_today` and `usage_30_days` (below, *What it costs*) |
+| `answer_with_fact` | the assistant answers the visitor from one fact, at once — any member, as its button |
+| `list_unanswered_questions`, `draft_article_from_conversation` | what no page answered, and an article for one of them, which is not public until a person marks it — owners and admins, as the knowledge screen |
+| `list_widgets` | each widget's model setting and the `model` it asks, `include_subpages`, `knowledge_mode` (`whole` or `chosen`), and per knowledge page: `read`, `chars`, `chars_read`, `sub_page_of`, `skipped` (`deleted`, `private`, `not_public_knowledge`, `superseded`), without the title of one the caller may not open; `usage_today` and `usage_30_days` (below, *What it costs*) |
 | `create_widget` | a widget in a project: who may write, sites, and what `update_widget` takes; answers with its `snippet`, never the secret — owners and admins |
 | `update_widget` | name, who may write, sites, live, greeting, model setting, answers a day, knowledge pages in order, `include_subpages`, `customer_fields`, `style`, `app_screens`, `app_actions`, `terms`, `test_questions` — owners and admins; an unmarked page or an unreadable site is refused by name |
 | `try_assistant` | a test question, answered from the pages as a visitor would get it, with an optional sample `customer_data`, `earlier` for what was said before it, and `model` to ask another model of the same provider (an administrator of the instance only); nothing written, nothing counted against the day's answers, and the call's `usage` returned with it — owners and admins |
 | `create_page`, `update_page`, `list_pages` | `public_knowledge` marks, unmarks, filters; `public_url` sets where a visitor can read the page |
 
-A note to the team, a fact for the assistant, an article from an open question and a run of the test
-questions have no tool: they are buttons in the app.
+A note to the team and a run of the test questions have no tool: they are buttons in the app.
 
 Writing knowledge pages with an assistant: `list_widgets` → write or fix a page → `update_page` with
 `public_knowledge: true` → `update_widget` → `try_assistant` with the questions visitors ask.

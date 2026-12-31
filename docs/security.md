@@ -37,7 +37,7 @@ Three questions, asked in this order, in `lib/auth.ts` and `lib/repo.ts`:
    puts in whoever closed it, and its lead. Taking that last person out of the *workspace* is not
    stopped: nobody can open the project then, and only an export of the whole workspace still has it.
 3. **Does the token carry the scope?** API and MCP tokens are `read` or `read,write`. A read-only
-   token is refused by every write path, including all 105 writing MCP tools.
+   token is refused by every write path, including all 107 writing MCP tools.
 4. **Does the row answer for itself?** Most do not — they follow their project, and that is the
    whole of it. Two do: a **secret**, and a **page**, which can be `access: 'private'` inside a
    project everybody can see. `pageIsVisible` in `lib/repo.ts` asks both halves, and it is one
@@ -367,6 +367,7 @@ recognising again.
 | Injection | Registration's email pattern allowed a trailing newline (`$` without `m`), and the invite form validated nothing — SMTP command injection through the instance's relay | A regex that reads as strict and is not |
 | Injection | A row could reference a row in another workspace, and a public share published it | A missing check found by asking what a *public* surface renders |
 | Injection | Outgoing webhooks and push endpoints went straight to `fetch` | SSRF, in the two places a URL is user-supplied |
+| Injection | An address written inside an image's address was read by the next Markdown rule, whose `<a href="` ended the `src` — attributes of the author's own on the image, a script among them in a page exported as HTML | Escaping that covered what the author typed and not what the renderer had written |
 | Request parsing | A malformed escape in a path parameter or a path for the web build, or a `Host` of `[`, ended the process — one request, signed in or not | A `catch` that began after the first line that could throw |
 | Deploy | The address validator refused `kolibri@localhost` — this project's own default sender | Validation that drifted from "is this safe" into "is this tidy" |
 | Feature work | A comment's `body` had no rule on it, so any member who could see the task could rewrite or delete somebody else's words; `edited_at` was writable by the client that was meant to be unable to claim it | A rule written for one of two entities that store the same shape — and a docblock describing a guarantee nothing enforced |
