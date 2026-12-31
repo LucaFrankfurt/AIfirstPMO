@@ -16,8 +16,8 @@ const CATALOGUE = {
     aiNotice: 'An AI assistant answers first. A person takes over whenever you ask.',
     aiSees: 'It sees from your account: {fields}.',
     aiPictures: 'Pictures you send go to it as well.',
-    sources: 'From',
     person: 'Talk to a person',
+    personShort: 'A person',
     personComing: 'A person from the team will answer here.',
     resolve: 'Mark as resolved',
     done: 'Done',
@@ -59,7 +59,7 @@ const CATALOGUE = {
     often: 'Often asked',
     allChats: 'All chats',
     more: 'More',
-    helped: 'That helped',
+    helped: 'Helped',
     copy: 'Copy',
     copied: 'Copied',
     actionDone: 'It is done.',
@@ -81,8 +81,6 @@ const CATALOGUE = {
     saidIncomplete: 'Something is still missing.',
     saidBeside: 'That was not my question.',
     goOn: 'How to go on',
-    pagesReadOne: '1 help page read',
-    pagesReadMany: '{n} help pages read',
     searching: 'Looking through the help pages',
     reading: 'Reading the help pages',
     readingPages: 'Reading: {pages}',
@@ -110,8 +108,8 @@ const CATALOGUE = {
     aiNotice: 'Zuerst antwortet ein KI-Assistent. Ein Mensch übernimmt, sobald du es möchtest.',
     aiSees: 'Er sieht aus deinem Konto: {fields}.',
     aiPictures: 'Bilder, die du schickst, gehen auch an den KI-Assistenten.',
-    sources: 'Aus',
     person: 'Mit einem Menschen sprechen',
+    personShort: 'Mensch',
     personComing: 'Ein Mensch aus dem Team antwortet hier.',
     resolve: 'Als erledigt markieren',
     done: 'Erledigt',
@@ -153,7 +151,7 @@ const CATALOGUE = {
     often: 'Oft gefragt',
     allChats: 'Alle Chats',
     more: 'Mehr',
-    helped: 'Das hat geholfen',
+    helped: 'Hat geholfen',
     copy: 'Kopieren',
     copied: 'Kopiert',
     actionDone: 'Erledigt.',
@@ -175,8 +173,6 @@ const CATALOGUE = {
     saidIncomplete: 'Da fehlt noch etwas.',
     saidBeside: 'Das war nicht meine Frage.',
     goOn: 'So geht es weiter',
-    pagesReadOne: '1 Hilfeseite gelesen',
-    pagesReadMany: '{n} Hilfeseiten gelesen',
     searching: 'Sucht in den Hilfeseiten',
     reading: 'Liest die Hilfeseiten',
     readingPages: 'Liest: {pages}',
@@ -204,8 +200,8 @@ const CATALOGUE = {
     aiNotice: 'Un assistant IA répond d’abord. Une personne prend le relais dès que vous le demandez.',
     aiSees: 'Il voit dans votre compte : {fields}.',
     aiPictures: 'Il reçoit aussi les images que vous envoyez.',
-    sources: 'Source',
     person: 'Parler à une personne',
+    personShort: 'Une personne',
     personComing: 'Une personne de l’équipe va répondre ici.',
     resolve: 'Marquer comme résolu',
     done: 'Terminé',
@@ -247,7 +243,7 @@ const CATALOGUE = {
     often: 'Questions fréquentes',
     allChats: 'Toutes les conversations',
     more: 'Plus',
-    helped: 'Cela m’a aidé',
+    helped: 'Utile',
     copy: 'Copier',
     copied: 'Copié',
     actionDone: 'C’est fait.',
@@ -269,8 +265,6 @@ const CATALOGUE = {
     saidIncomplete: 'Il manque encore quelque chose.',
     saidBeside: 'Ce n’était pas ma question.',
     goOn: 'Pour continuer',
-    pagesReadOne: '1 page d’aide lue',
-    pagesReadMany: '{n} pages d’aide lues',
     searching: 'Cherche dans les pages d’aide',
     reading: 'Lit les pages d’aide',
     readingPages: 'Lit : {pages}',
@@ -305,8 +299,6 @@ export type WidgetWords = Omit<Words, 'typingNamed' | 'onPage'> & ThreadWords & 
   onPage: (page: string) => string;
   /** "Grace and Alan are here." */
   here: (names: string[]) => string;
-  /** "3 help pages read" */
-  pagesRead: (count: number) => string;
   /** What the assistant is at: "Reading: Prices, Billing". Nothing where it is not said. */
   doing: (doing: Doing | null | undefined) => string;
   /** "An answer usually takes 4 minutes.", from a measured number of them. */
@@ -334,7 +326,6 @@ export function widgetWords(locale: WidgetLocale): WidgetWords {
     here: (names) => (names.length === 1 ? words.hereOne : words.hereMany)
       .replace('{names}', new Intl.ListFormat(locale, { type: 'conjunction' }).format(names)),
     onPage: (page) => words.onPage.replace('{page}', page),
-    pagesRead: (count) => (count === 1 ? words.pagesReadOne : words.pagesReadMany.replace('{n}', String(count))),
     doing: (doing) => {
       if (!doing) return '';
       if (doing.step === 'search') return words.searching;

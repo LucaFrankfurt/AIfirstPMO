@@ -26,7 +26,7 @@ import { Icon } from '../../kernel/design-system/ui/icon';
 import { RichText } from '../../kernel/design-system/rich-text';
 import { Face, SiteMark } from './faces';
 import { ChatRows, Home, type Summary, type Team } from './home';
-import { ActionCard, More, Offer, PageMark, Peek, Reach, Sources, Suggestions, TalkBar, Tool, type MenuRow } from './talk';
+import { ActionCard, More, Offer, PageMark, Peek, Reach, Suggestions, TalkBar, Tool, type MenuRow } from './talk';
 import { siteColours } from './site';
 import { hear, merge, type Line } from './lines';
 import { soFar } from './so-far';
@@ -925,7 +925,6 @@ export function VisitorChat() {
     const suggestions = line.author === 'bot' && line === last && !unfinished && !resolved ? line.suggestions ?? [] : [];
     const action = !unfinished && line.action && (canDo.includes(line.action.name) || (line.action.saves && line.action.outcome === 'done')) ? line.action : null;
     const asksBack = suggestions.length > 0 && /\?\s*$/.test(line.body);
-    const sources = unfinished ? [] : line.source_links ?? (line.sources ?? []).map((title) => ({ title, url: null }));
     return [
       ...(arrives ? [{ id: `${line.id}-joined`, note: true, mine: false, at: line.created_at, body: words.joined.replace('{name}', person) }] : []),
       {
@@ -949,18 +948,18 @@ export function VisitorChat() {
         growing: unfinished,
         at: line.created_at,
         pending: line.pending,
-        below: sources.length || offers || suggestions.length || action || line.confirmed_by ? (
+        below: offers || suggestions.length || action || line.confirmed_by ? (
           <>
             {line.confirmed_by && <p className="m-0 mt-1.5 flex items-center gap-1 text-label text-muted"><Icon name="check" size={13} />{words.confirmedBy.replace('{name}', line.confirmed_by)}</p>}
             {action && <ActionCard action={action} state={acts[line.id]} words={words} onRun={() => run(line)} />}
-            {sources.length > 0 && <Sources sources={sources} words={words} />}
             {suggestions.length > 0 && doubted !== line.id && <Suggestions options={suggestions} label={words.goOn} onPick={tap} />}
             {offers && quiet === line.id && doubted !== line.id && <p className="m-0 mt-3.5 text-body" role="status">{words.anythingOpen}</p>}
             {offers && doubted !== line.id && (
-              <div className="mt-2.5 flex flex-wrap gap-2">
+              // Three in one row, a word or two each: a row and a half of them stood higher than a short answer.
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
                 {!asksBack && <Offer onClick={() => { rate(line, 'helped'); resolve(); toField(); }}>{words.helped}</Offer>}
                 {!asksBack && <Offer onClick={() => keepingDown(() => setDoubted(line.id))}>{words.notQuite}</Offer>}
-                <Offer onClick={() => { askPerson(); toField(); }}>{words.person}</Offer>
+                <Offer label={words.person} onClick={() => { askPerson(); toField(); }}>{words.personShort}</Offer>
               </div>
             )}
             {offers && doubted === line.id && (
@@ -979,7 +978,7 @@ export function VisitorChat() {
             {words.sendFailed} {words.retry}
           </button>
         ) : undefined,
-        // Under an answer, so once it is all there: like its sources.
+        // Under an answer, so once it is all there.
         files: unfinished ? [] : line.files.map((file) => ({
           key: file.hash, name: file.name, type: file.type, src: images[file.hash] || null, width: file.width, height: file.height,
         })),

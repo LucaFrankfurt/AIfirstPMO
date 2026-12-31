@@ -941,28 +941,13 @@ describe('links in an answer', () => {
     assert.deepEqual(JSON.parse(line.links), ['https://app.example.com/bookings', 'https://help.example.com/cancelling', 'mailto:support@example.com']);
     assert.deepEqual(JSON.parse(line.source_ids), [help.id], 'by id, which a rename does not change');
 
-    // The visitor's window: the checked addresses, and the source linked where it can be read.
+    // The visitor's window: the checked addresses, and not a word of the pages.
     const thread = (await visit(`/w/${linked.id}/messages`, undefined, opened.session)).json;
     const bot = thread.messages.find((one: any) => one.author === 'bot');
     assert.deepEqual(bot.links, JSON.parse(line.links));
-    assert.deepEqual(bot.source_links, [{ title: 'Cancelling', url: 'https://help.example.com/cancelling' }]);
+    assert.ok(!('sources' in bot) && !('source_links' in bot), 'which pages it rests on is the team\'s to see');
     const mine = thread.messages.find((one: any) => one.author === 'visitor');
     assert.equal(mine.links, undefined, 'only the model\'s lines carry them');
-  });
-
-  it('links a source by its page as it is now: renamed still links, unmarked links nowhere', async () => {
-    resetRateLimits();
-    const opened = (await visit(`/w/${linked.id}/session`, { name: 'Max' })).json;
-    reply = () => '{"answer":"A day before.","sources":["Cancelling"],"handover":false}';
-    await visit(`/w/${linked.id}/messages`, { body: 'When can I cancel?' }, opened.session);
-    await settled();
-    await ok(`/api/pages/${help.id}`, { title: 'Cancelling a booking' }, 'PATCH');
-    let bot = (await visit(`/w/${linked.id}/messages`, undefined, opened.session)).json.messages.find((one: any) => one.author === 'bot');
-    assert.deepEqual(bot.source_links, [{ title: 'Cancelling', url: 'https://help.example.com/cancelling' }], 'the title it was answered with, the address it has now');
-    await ok(`/api/pages/${help.id}`, { public_knowledge: false }, 'PATCH');
-    bot = (await visit(`/w/${linked.id}/messages`, undefined, opened.session)).json.messages.find((one: any) => one.author === 'bot');
-    assert.deepEqual(bot.source_links, [{ title: 'Cancelling', url: null }], 'a page no longer public sends nobody to it');
-    await ok(`/api/pages/${help.id}`, { title: 'Cancelling', public_knowledge: true }, 'PATCH');
   });
 });
 

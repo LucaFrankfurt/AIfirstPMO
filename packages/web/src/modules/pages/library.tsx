@@ -335,7 +335,7 @@ function PageCard({ page, wiki, files, coverage }: { page: Page; wiki: Page[]; f
       {coverage && isPublicKnowledge(page) && (
         <div>
           <div className="text-caption text-muted mb-1">{t('library.assistant', { days: coverage.days })}</div>
-          <div className={`text-label${coverage.sources[page.id] ? '' : ' text-warn'}`}>
+          <div className={`text-label${coverage.sources[page.id] ? '' : ' text-muted'}`}>
             {coverage.sources[page.id]
               ? t('library.sourceOf', { count: coverage.sources[page.id] })
               : t('library.neverSource')}

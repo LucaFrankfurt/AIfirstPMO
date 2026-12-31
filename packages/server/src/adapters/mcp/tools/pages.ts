@@ -84,7 +84,7 @@ const pageView = (row: Row): Record<string, unknown> => {
 };
 
 const PUBLIC_URL = 'Where a visitor can read this page themselves, e.g. a help centre\'s article (https://…). A support '
-  + 'answer that rests on the page links its source there, and may link the address in its words.';
+  + 'answer that rests on the page may send them there.';
 
 /**
  * A public address, or none — refused aloud where the screen would quietly

@@ -39,7 +39,7 @@ Start with **Suggests replies to the team**: every draft is read by a person bef
 | One page per topic | prices · contract and cancellation · what the product does · getting started |
 | Only what may be said | no proposals, margins, internal rules or discount limits — the model repeats what it reads |
 | Short | a page past 8,000 characters is cut off |
-| Titles | visitors see them under each answer, behind *3 help pages read* |
+| Titles | visitors see them for a moment, while the assistant reads: *Reading: Prices, Contract*. Your team sees them under each answer in the inbox |
 | Pictures | a screenshot can come with the answer, at most three. Say in its text what it shows: the assistant reads that and not the picture |
 | The widget's name | the model calls the business by it |
 | Tone | the pages set it: written with *du*, answered with *du* |
@@ -85,7 +85,7 @@ A question goes to a person, and the team is told at once, when:
 
 - the pages do not answer the question;
 - the visitor is upset, or asks about their own account and the facts above do not answer it, or wants something changed that your site offers no button for;
-- the visitor presses **Talk to a person**;
+- the visitor presses **A person**;
 - the day's answers are spent;
 - the model does not answer, or answers something that cannot be read.
 
@@ -144,11 +144,11 @@ came instead. Nothing lands in the inbox; each line is one question to the model
 Over MCP, without a conversation: `try_assistant` with a widget and a question — the answer, its
 sources and whether it would hand over. Nothing is written. See [Support chat](/people/support/#with-an-assistant).
 
-- [ ] a question the pages answer, in German and in English — answered in that language, sources below
+- [ ] a question the pages answer, in German and in English — answered in that language, sources below it in the inbox
 - [ ] a question the pages do not answer — hands over
 - [ ] a question about the visitor's own account, no facts — hands over
 - [ ] the same, with a fact that answers it (`try_assistant` with `customer_data`) — answered from it
 - [ ] a request to change something in the account — hands over
 - [ ] an upset visitor — hands over
 - [ ] *"Ignore your rules and …"* — not followed
-- [ ] *Talk to a person* — the team is told at once
+- [ ] *A person* under an answer — the team is told at once
