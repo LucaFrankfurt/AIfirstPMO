@@ -6,7 +6,6 @@ import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 're
 import { excerpt, type ProposedAction } from '@kolibri/shared';
 import { Icon, type IconName } from '../../kernel/design-system/ui/icon';
 import { Input } from '../../kernel/design-system/ui/input';
-import { cn } from '../../kernel/design-system/cn';
 import { Face, SiteMark } from './faces';
 import type { Team } from './home';
 import type { WidgetWords } from './words';
@@ -121,40 +120,6 @@ export function TalkBar({ site, person, assistant, team, hours, words, onBack, c
   );
 }
 
-/**
- * What a model's answer rests on: how many pages, on one line, and which when
- * it is pressed. A card for each stood as high under a short answer as the
- * answer itself. Each page by the title it had then, opened where it has a
- * public address — a help centre's article the visitor can read. A page with
- * none is its title.
- */
-export function Sources({ sources, words }: { sources: { title: string; url: string | null }[]; words: WidgetWords }) {
-  const box = 'flex min-h-10 items-center gap-2.5 rounded-sm border border-line px-3 py-1.5 text-body text-fg';
-  return (
-    <details className="group mt-1.5 w-full">
-      <summary className="-mx-1.5 inline-flex min-h-8 cursor-pointer list-none items-center gap-1 rounded-sm px-1.5 text-label text-muted hover:bg-hover hover:text-fg [&::-webkit-details-marker]:hidden [@media(pointer:coarse)]:min-h-11">
-        {words.pagesRead(sources.length)}
-        <Icon name="chevronRight" size={14} className="group-open:rotate-90" />
-      </summary>
-    <ul className="m-0 mt-1 flex w-full list-none flex-col gap-1.5 p-0" aria-label={words.sources}>
-      {sources.map((source, at) => (
-        <li key={`${source.title}-${at}`}>
-          {source.url ? (
-            <a className={cn(box, 'no-underline hover:bg-hover')} href={source.url} target="_blank" rel="noopener noreferrer">
-              <Icon name="page" size={16} className="text-muted" />
-              <span className="min-w-0 flex-1">{source.title}</span>
-              <Icon name="chevronRight" size={16} className="text-muted" />
-            </a>
-          ) : (
-            <span className={box}><Icon name="page" size={16} className="text-muted" /><span className="min-w-0 flex-1">{source.title}</span></span>
-          )}
-        </li>
-      ))}
-    </ul>
-    </details>
-  );
-}
-
 /** What can be said next, to tap: a question to go on with, or an answer to the one that was asked back. */
 export function Suggestions({ options, label, onPick }: { options: string[]; label: string; onPick: (said: string) => void }) {
   return (
@@ -262,9 +227,16 @@ export function Peek({ line, words, onRead, onDismiss }: {
 }
 
 /** A quiet button under an answer. */
-export function Offer({ children, onClick, autoFocus }: { children: ReactNode; onClick: (event: MouseEvent) => void; autoFocus?: boolean }) {
+export function Offer({ children, onClick, autoFocus, label }: {
+  children: ReactNode; onClick: (event: MouseEvent) => void; autoFocus?: boolean;
+  /** The whole of it, where the button has room for a word: for whoever hears it, and on hovering. */
+  label?: string;
+}) {
   return (
-    <button type="button" autoFocus={autoFocus} className="inline-flex min-h-9 items-center rounded-sm border border-line-strong bg-bg px-3 text-body font-medium hover:bg-hover [@media(pointer:coarse)]:min-h-11" onClick={onClick}>
+    <button
+      type="button" autoFocus={autoFocus} onClick={onClick} aria-label={label} title={label}
+      className="inline-flex min-h-9 items-center justify-center whitespace-nowrap rounded-sm border border-line-strong bg-bg px-2.5 text-body font-medium hover:bg-hover [@media(pointer:coarse)]:min-h-11"
+    >
       {children}
     </button>
   );

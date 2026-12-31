@@ -2826,7 +2826,7 @@ export const de: Catalogue = {
   'page.publicKnowledge': 'Öffentliche Wissensbasis',
   'page.publicKnowledgeHint': 'Für Menschen außerhalb des Workspace geschrieben: Ein Support-Assistent darf Besuchern alles sagen, was auf dieser Seite steht.',
   'page.publicUrl': 'Öffentliche Adresse',
-  'page.publicUrlHint': 'Wo Besucher diese Seite selbst lesen können, z. B. in deinem Hilfe-Center. Eine Antwort des Assistenten, die auf dieser Seite beruht, verlinkt sie und darf Besucher dorthin schicken.',
+  'page.publicUrlHint': 'Wo Besucher diese Seite selbst lesen können, z. B. in deinem Hilfe-Center. Eine Antwort des Assistenten, die auf dieser Seite beruht, darf Besucher dorthin schicken.',
   'page.publicUrlInvalid': 'Eine Adresse, die mit https:// beginnt – diese wird nicht gespeichert.',
   'page.publicKnowledgeEditing': 'Öffentliche Wissensbasis: Besucher dürfen alles erfahren, was hier steht.',
   'page.newFromTemplate': 'Neu aus einer Vorlage',

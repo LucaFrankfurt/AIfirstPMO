@@ -14,10 +14,6 @@ export interface Line {
   agent: string | null;
   body: string;
   files: ConversationFile[];
-  /** The knowledge pages a model's answer rests on, by title. */
-  sources?: string[];
-  /** The same pages, each with where the visitor can read it — none where it has no public address. */
-  source_links?: { title: string; url: string | null }[];
   /** The addresses a model's line may link to, checked by the server; nothing else in it is a link. */
   links?: string[];
   /** What can be tapped under a model's line: questions to go on with, or answers to the one it asked back. */

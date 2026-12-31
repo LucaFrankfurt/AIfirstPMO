@@ -79,7 +79,7 @@ See [Chat widgets](/people/support-widgets/#replies-by-email).
 |---|---|
 | The team resolves | the visitor's window says so at once |
 | Anybody writes on | it reopens — the visitor with a question, a member with an answer |
-| The visitor presses *That helped* or *Mark as resolved* | resolved, from their side |
+| The visitor presses *Helped* or *Mark as resolved* | resolved, from their side |
 | The visitor starts a new chat | the one they leave is resolved; it stays in *Resolved* for the team |
 | Nobody writes for three days after the last answer | it is resolved by itself, without a message. Not while somebody waits for one of you |
 
@@ -111,9 +111,9 @@ change and send. The visitor hears nothing until you do.
   over on request — and, for a signed-in visitor, which of their facts it sees. Its lines read
   *AI assistant*. Dots show that it is at work from the moment the question is sent, with what it is at,
   and the answer appears as it is written.
-- Under the assistant's answer: the help pages it read, in one line that opens; pictures from them, where
-  one shows what is meant; up to three questions to go on with.
-- **That helped**, **Not quite** and **Talk to a person**. *Not quite* asks what was not right, and the
+- Under the assistant's answer: pictures from the help pages, where one shows what is meant; up to three
+  questions to go on with.
+- **Helped**, **Not quite** and **A person**, in one row. *Not quite* asks what was not right, and the
   assistant tries again.
 - After four minutes without a word, once: *Is anything still open?*
 - **Mark as resolved** and **Full screen** in the window's menu.

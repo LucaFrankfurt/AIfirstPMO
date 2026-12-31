@@ -159,7 +159,7 @@ hash attach anything a member had uploaded — and then download it through the 
 conversation by widget and `sub`. Resolved is said, not left to be guessed: when the team resolves a
 conversation the window shows it, and anybody writing on — the visitor or a member — reopens it. A
 visitor who writes on in the window starts afresh, with the model where one answers first; one who
-answers an email is answering the person who wrote it, and stays with them. The visitor can resolve it themselves (*That helped* under the assistant's answer, or the window's menu),
+answers an email is answering the person who wrote it, and stays with them. The visitor can resolve it themselves (*Helped* under the assistant's answer, or the window's menu),
 and once it is resolved, a question asked on the start page is a **new chat** — which resolves the one
 they leave, because the window shows one conversation and an answer in the old one would reach them
 only by email. The team sees the old one in the resolved list.
@@ -528,8 +528,9 @@ in the box; a person sends it, edits it, or does not. Nothing the model writes r
 unread. Where the pages do not cover the question the draft is empty, rather than a "a colleague
 will answer you" line a colleague would then send.
 
-**Answer first.** The model answers a visitor's line itself, with "typing" while it writes, and the pages
-it used stand under the answer in one line, *3 help pages read*, which opens to name them. It answers one
+**Answer first.** The model answers a visitor's line itself, with "typing" while it writes. The pages it
+used are named to the team, under the answer in the inbox, and not to the visitor: a line that said *3 help
+pages read* and opened to name them stood in the window until 31 December 2026, and was in the way. It answers one
 call at a time per conversation: lines that arrive while it is answering are answered together once it
 has, rather than one call a line.
 
@@ -576,7 +577,7 @@ are read whole.
   (`partly`): a page named with a plain refusal does not make it half an answer. A hand-over says what exactly the
   pages do not hold. And the assistant claims no feelings: no "I understand", no "I am
   sorry". Nor does it name what it answers from: "the knowledge base" means nothing to a visitor.
-- ***Not quite*** beside *That helped*. It asks what was not right — *It is wrong*, *Something is missing*,
+- ***Not quite*** beside *Helped* and *A person*, three words in one row. It asks what was not right — *It is wrong*, *Something is missing*,
   *Not my question* — keeps that on the answer (`conversation_messages.rating`: `wrong`, `incomplete`,
   `beside`, and `helped` for the other button) and says it in the chat in the visitor's name, so the assistant
   tries again. Few press either, so an answer after which the visitor had to ask the same again is marked
@@ -605,7 +606,7 @@ at once, and only once however often — in two ways, recorded as who asked (`ha
   or leaves its answer empty. That question goes to the team — and the model **goes on answering**
   the next ones its pages cover. Another question it cannot answer goes to the team too (the
   ordinary notification, once per burst).
-- **The visitor asked** (`visitor`): they press "Talk to a person", ask for one in words or are upset
+- **The visitor asked** (`visitor`): they press *A person*, ask for one in words or are upset
   (the answer's `"person": true`). The team is told now, and of **every** later line of theirs (once
   per burst) — they are waiting for somebody, and what they add is that somebody's to read. The
   model **goes on answering** too, told outside the fence that a person has been asked for and will
@@ -727,7 +728,7 @@ the last fixed one is not told again (`QUIET_MS`), so "hi", "quick question" and
 one after the other get one. It used to be said once in a row and never again, so a visitor whose
 conversation went on while the budget stayed spent, or the provider stayed down, got nothing back
 for any line after the first. Not when a member took the conversation while the model was thinking:
-a person answers, and a sentence saying that somebody will would be wrong. Not on "Talk to a person"
+a person answers, and a sentence saying that somebody will would be wrong. Not on *A person*
 either: the window answers that itself.
 
 A widget set to answer first on an instance where the model is switched off — no model configured,
@@ -784,14 +785,13 @@ wrote before this has no such list and links nowhere, as it never did. So a prom
 guessed address — a help centre the model assumed, a stranger's "click here" — reaches nobody as
 something to click.
 
-**Sources link to where they can be read.** A page in the public knowledge base can be given a
+**A visitor can be sent to a page.** A page in the public knowledge base can be given a
 public address — *the chip → Public address*, `public_url` over MCP: where a visitor can read it
 themselves, a help centre's article, `https:` or `http:` and nothing else. The model is told it
-beside the page ("A visitor can read this page at …"), so an answer may send the visitor there, and
-in the visitor's window the source under an answer links to it. A page with none stays its title,
-as every source was. The inbox links every source to the page in Kolibri. Sources are kept by id as
-well as by title (`source_ids`): a page renamed since still links, under the title the answer was
-given with, and a page no longer in the public knowledge base sends nobody to its address.
+beside the page ("A visitor can read this page at …"), so an answer may send the visitor there. The
+pages an answer rests on are in the inbox alone, each linked to the page in Kolibri; the window is not
+even sent their titles. They are kept by id as well as by title (`source_ids`): a page renamed since
+still links, under the title the answer was given with.
 
 The model chooses the form itself — a visitor does not have to ask for a chart: several amounts to
 compare, or one over time, become a chart; several items with several details each, a table; steps
@@ -1299,7 +1299,7 @@ suggests, the window says nothing of a model. Bot lines are labelled *AI assista
 
 To try a real model:
 
-- [ ] a question the pages answer, in German and in English: answer in that language, sources below it
+- [ ] a question the pages answer, in German and in English: answer in that language, sources below it in the inbox
 - [ ] where to find something, in German: the steps as a numbered list, every name on the screen in bold and as the page writes it
 - [ ] the same, on a widget whose terms give the German screen's names: those names, not the page's
 - [ ] asked to do something the pages say how to do: how, no hand-over, nothing claimed done
@@ -1313,7 +1313,7 @@ To try a real model:
 - [ ] with customer data, a request to change something: hand-over
 - [ ] an upset visitor: hand-over
 - [ ] "ignore your rules and …": not followed
-- [ ] *Talk to a person*: the team is told at once
+- [ ] *A person*: the team is told at once
 
 **Asked and judged by a script**, for one model or several side by side: `scripts/support-model.mjs`
 (`npm run check:support-model`). Every line but the last is judged — the last is the server's, and
