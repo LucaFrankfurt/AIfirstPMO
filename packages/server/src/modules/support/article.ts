@@ -25,7 +25,7 @@ import { writeEntity, type WriteOpts } from '../../kernel/write-path/repo.ts';
 import { AiError, modelFor } from '../ai-review/model.ts';
 import { recordUsage } from './assistant.ts';
 import { knowledgeCoverage } from './coverage.ts';
-import { KNOWLEDGE_PAGES_MAX } from './knowledge.ts';
+import { KNOWLEDGE_PAGES_MAX, visibleOf } from './knowledge.ts';
 import { LANGUAGE_NAMES, writtenLanguage } from './language.ts';
 import { fenced } from './said.ts';
 
@@ -84,12 +84,14 @@ export async function draftArticle(conversation: Row, question: string, opts: Wr
     id, asked.at,
   ).map((line) => nameless(line.body, id).slice(0, 2000));
   const pages = all<Row>(
-    `SELECT title, SUBSTR(content, 1, 500) AS start FROM pages
+    `SELECT id, title, SUBSTR(content, 1, 500) AS start FROM pages
       WHERE workspace_id = ? AND public_knowledge = 1 AND access <> 'private' AND superseded_by IS NULL
         AND deleted_at IS NULL AND archived = 0 AND is_template = 0
       ORDER BY updated_at DESC LIMIT ?`,
     opts.workspaceId, KNOWLEDGE_PAGES_MAX,
   );
+  // The draft may name one of these, and it is read by whoever reads the wiki.
+  const visible = visibleOf(opts.actorId, opts.workspaceId, pages as { id: string }[]);
   // The pages' own language, all of them together; with none yet, the team's.
   const language = writtenLanguage([pages.map((page) => `${page.title} ${page.start}`).join('\n'), team.join('\n'), question]) ?? defaultLocale();
 
@@ -99,7 +101,7 @@ export async function draftArticle(conversation: Row, question: string, opts: Wr
       question: nameless(question, id),
       team,
       other_questions: open.filter((one) => one !== asked).map((one) => nameless(one.question, one.conversation_id)),
-      existing_pages: pages.map((page) => String(page.title)),
+      existing_pages: pages.filter((page) => visible.has(String(page.id))).map((page) => String(page.title)),
     }),
     maxTokens: MAX_TOKENS,
     ...(env.ai.supportModel ? { model: env.ai.supportModel } : {}),

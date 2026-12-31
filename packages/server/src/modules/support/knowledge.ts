@@ -96,7 +96,7 @@ function textOf(row: Row): string {
  * those words once more, percent-encoded.
  */
 const shortPictures = (text: string): string =>
-  text.replace(/(!\[([^\]\n]*)\]\(\/files\/[0-9a-f]{64})\/(?:\([^()\s]*\)|[^)\s])*/g, (whole, kept: string, words: string) => (words.trim() ? kept : whole));
+  text.replace(/(!\[([^\]\n]*)\]\(\/files\/[0-9a-f]{64})\/(?:\([^()\s]*\)|[^)\s])*(?=\)|\s+")/g, (whole, kept: string, words: string) => (words.trim() ? kept : whole));
 
 /** The headings under which a page lists other pages. */
 const RELATED = /^(?:related|related pages|see also|siehe auch|verwandte seiten|voir aussi)$/i;

@@ -510,6 +510,11 @@ The order is the argument:
    that writes a `style` is the progress bar, and what it writes is a percentage the renderer
    divided out — the pattern behind it admits digits, a separator and `%` or `/`, so there is no
    path from the document into the attribute.
+5. **Set what stands inside a tag aside until the end.** Each rule reads the line as text, and an
+   address already in a `src` was text to the ones after it: a second address written inside it
+   became an `<a href="…">` whose quote ended the `src`, and the rest of it stood as attributes.
+   Escaping first does not stop that, because the quote is the renderer's own. Found on
+   31 December 2026; `markdown-dialect.test.ts` looks at every tag twenty thousand random lines draw.
 
 That is why there is no sanitiser in the dependency list: there is nothing to sanitise, because
 nothing dangerous is ever constructed. External links additionally carry `rel="noopener

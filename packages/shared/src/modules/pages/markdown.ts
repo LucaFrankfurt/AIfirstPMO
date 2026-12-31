@@ -398,6 +398,8 @@ const initial = (name: string): string => [...String(name ?? '').trim()][0]?.toU
 const ADDRESS = String.raw`(?:\([^()\s]*\)|[^)\s])+`;
 /** After it, an optional title — with its quotes escaped, as the whole line is by then. */
 const TITLE = '(?:\\s+&quot;(?:(?!&quot;).)*&quot;)?';
+/** On a link that leaves: a tab of its own, and no way back into this one. */
+const OUTWARD = ' target="_blank" rel="noopener noreferrer"';
 const IMAGE = new RegExp(String.raw`!\[([^\]]*)\]\((${ADDRESS})${TITLE}\)`, 'g');
 const LINK = new RegExp(String.raw`\[([^\]]+)\]\((${ADDRESS})${TITLE}\)`, 'g');
 
@@ -421,6 +423,25 @@ function inline(text: string, refs?: MarkdownOptions): string {
   const pages: string[] = [];
   if (refs?.pageHref) out = pageLinks(out, refs, pages);
 
+  /*
+   * What stands inside a tag, set aside until the end with only its place kept.
+   *
+   * Every rule below reads the line as text, and an address that has just been
+   * put into a `src="…"` was text to them too: `*` in one became an `<em>`, and
+   * a link written inside an image's address became an `<a href="…">` whose
+   * first quote ended the `src` — after which the author was writing the
+   * attributes. The place is filled in only behind a tag's own name, which
+   * nobody can type: a `<` of theirs is `&lt;` by now.
+   */
+  const held: string[] = [];
+  const hold = (attributes: string): string => {
+    held.push(attributes
+      // A page's name or a piece of code in an address or an alt text is its words there.
+      .replace(/(\d+)/g, (_, index: string) => (pages[Number(index)] ?? '').replace(/<[^>]*>/g, ''))
+      .replace(/(\d+)/g, (_, index: string) => codes[Number(index)] ?? ''));
+    return `\u{E006}${held.length - 1}\u{E006}`;
+  };
+
   // The optional title is written `&quot;…&quot;` and not `"…"` because the
   // whole string was escaped on the way in, several rules above. Spelled with a
   // literal quote — which is how it read for a long time — the group simply
@@ -429,7 +450,7 @@ function inline(text: string, refs?: MarkdownOptions): string {
   out = out.replace(IMAGE, (match, alt: string, src: string) => {
     if (refs?.untrusted) return match;
     const url = safeUrl(src);
-    return url ? `<img src="${url}" alt="${alt}" loading="lazy" />` : match;
+    return url ? `<img ${hold(`src="${url}" alt="${alt}" loading="lazy"`)} />` : match;
   });
 
   // A member's line in the support chat: links, but only the kind that leave the window.
@@ -443,7 +464,7 @@ function inline(text: string, refs?: MarkdownOptions): string {
     const app = /^app:(\/(?!\/)[^\s\\"'<>]*)$/i.exec(unescapeHtml(href));
     if (app) {
       return checked?.has(unescapeHtml(href)) && refs?.appLinks
-        ? `<button type="button" class="md-app-link" data-app-path="${escapeHtml(app[1])}">${label}</button>`
+        ? `<button ${hold(`type="button" class="md-app-link" data-app-path="${escapeHtml(app[1])}"`)}>${label}</button>`
         : label;
     }
     if (!allowedHere(href)) return match;
@@ -451,14 +472,14 @@ function inline(text: string, refs?: MarkdownOptions): string {
     if (!url) return match;
     if ((outward || checked) && !/^(https?:|mailto:)/i.test(url)) return match;
     const external = /^https?:/i.test(url);
-    return `<a href="${url}"${external ? ' target="_blank" rel="noopener noreferrer"' : ''}>${label}</a>`;
+    return `<a ${hold(`href="${url}"${external ? OUTWARD : ''}`)}>${label}</a>`;
   });
 
-  if (!refs?.untrusted || outward) out = out.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>');
+  if (!refs?.untrusted || outward) out = out.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, (_, before: string, url: string) => `${before}<a ${hold(`href="${url}"${OUTWARD}`)}>${url}</a>`);
   else if (checked) {
     // A bare address on the list, without the full stop that ends its sentence.
     out = out.replace(/(^|[\s(])(https?:\/\/[^\s<)]+?)([.,;:!?]*)(?=$|[\s<)])/g, (match, before: string, url: string, after: string) =>
-      (checked.has(unescapeHtml(url)) ? `${before}<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>${after}` : match));
+      (checked.has(unescapeHtml(url)) ? `${before}<a ${hold(`href="${url}"${OUTWARD}`)}>${url}</a>${after}` : match));
   }
   // After the links, so a URL that happens to hold braces is already an anchor
   // and is left alone; before the emphasis rules, which have nothing to say
@@ -492,7 +513,8 @@ function inline(text: string, refs?: MarkdownOptions): string {
     // put back on the next line.
     .replace(/(\d+)/g, (_, index: string) => pages[Number(index)])
     .replace(/(\d+)/g, (_, index: string) => `<code>${codes[Number(index)]}</code>`)
-    .replace(new RegExp(BREAK, 'g'), '<br />');
+    .replace(new RegExp(BREAK, 'g'), '<br />')
+    .replace(/<(a|img|button) \u{E006}(\d+)\u{E006}/gu, (_, tag: string, index: string) => `<${tag} ${held[Number(index)]}`);
 }
 
 /**
@@ -974,9 +996,9 @@ function inlineAsText(text: string): string {
     // Held first: `\*literal\*` is two asterisks, not the edges of an emphasis.
     .replace(/\\([\\`*_{}[\]()#+\-.!|>~])/g, (_, char: string) => String.fromCharCode(0xE100 + ESCAPABLE.indexOf(char)))
     .replace(/`([^`]+)`/g, '$1')
-    .replace(new RegExp(String.raw`!\[([^\]]*)\]\((${ADDRESS})[^)]*\)`, 'g'), (_, alt: string, src: string) => (alt.trim() ? `${alt.trim()} (${src})` : src))
+    .replace(new RegExp(String.raw`!\[([^\]]*)\]\((${ADDRESS})(?:\s+\"[^\"]*\")?\)`, 'g'), (_, alt: string, src: string) => (alt.trim() ? `${alt.trim()} (${src})` : src))
     .replace(/\[\[([^[\]|\n]+)(?:\|([^[\]\n]*))?\]\]/g, (_, title: string, alias: string | undefined) => (alias?.trim() || title.trim()))
-    .replace(new RegExp(String.raw`\[([^\]]+)\]\((${ADDRESS})[^)]*\)`, 'g'), (_, label: string, href: string) => {
+    .replace(new RegExp(String.raw`\[([^\]]+)\]\((${ADDRESS})(?:\s+\"[^\"]*\")?\)`, 'g'), (_, label: string, href: string) => {
       // A screen of the visitor's app means nothing outside it: its name is enough.
       if (/^app:/i.test(href)) return label;
       const address = href.replace(/^mailto:/i, '');
@@ -996,13 +1018,13 @@ function inlineAsText(text: string): string {
 export function excerpt(source: string, max = 140): string {
   const text = String(source ?? '')
     .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/!\[[^\]]*\]\((?:\([^()]*\)|[^)])*\)/g, ' ')
+    .replace(new RegExp(String.raw`!\[[^\]]*\]\((?:${ADDRESS}|[^)]*)\)`, 'g'), ' ')
     // A page link reads as what it is called. Before the markdown-link rule,
     // whose `\[([^\]]*)\]` would otherwise take `[[Onboarding]]` apart into a
     // stray bracket and leave the card saying `[Onboarding]`.
     .replace(/\[\[([^[\]|\n]+)(?:\|([^[\]\n]*))?\]\]/g, (_, title: string, alias: string | undefined) =>
       (alias?.trim() || title.trim()))
-    .replace(/\[([^\]]*)\]\((?:\([^()]*\)|[^)])*\)/g, '$1')
+    .replace(new RegExp(String.raw`\[([^\]]*)\]\((?:${ADDRESS}|[^)]*)\)`, 'g'), '$1')
     // A bar reads as its number: `{3/8}` is "3/8". Before the punctuation sweep
     // below, which takes the `-` out of a fraction's braces and leaves them.
     .replace(BAR, (_, left: string, unit: string) =>

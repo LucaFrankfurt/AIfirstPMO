@@ -138,11 +138,16 @@ const knowledgeView = (titles: Map<string, string>) => (page: KnowledgePage) => 
   ...(page.skipped ? { skipped: page.skipped } : {}),
 });
 
+/** The titles of a widget's knowledge pages this caller may open, by id. */
+function titlesFor(row: Row, pages: KnowledgePage[], ctx: McpCtx): Map<string, string> {
+  const visible = visibleOf(ctx.auth.userId, String(row.workspace_id), pages);
+  return new Map(pages.filter((page) => visible.has(page.id)).map((page) => [page.id, page.title]));
+}
+
 /** A widget as its settings show it, minus the signing secret, plus what the model reads. */
 function widgetView(row: Row, ctx: McpCtx) {
   const widget = serialize('widget', row) as Record<string, any>;
   const knowledge = knowledgeOf(row);
-  const visible = visibleOf(ctx.auth.userId, String(row.workspace_id), knowledge.pages);
   const project = get<Row>(`SELECT name FROM projects WHERE id = ?`, row.project_id);
   return {
     id: row.id,
@@ -178,7 +183,7 @@ function widgetView(row: Row, ctx: McpCtx) {
     include_subpages: !!Number(row.knowledge_subpages),
     // Whole while the pages fit, chosen per question once they do not.
     knowledge_mode: knowledge.mode,
-    knowledge: knowledge.pages.map(knowledgeView(new Map(knowledge.pages.filter((page) => visible.has(page.id)).map((page) => [page.id, page.title])))),
+    knowledge: knowledge.pages.map(knowledgeView(titlesFor(row, knowledge.pages, ctx))),
     customer_fields: row.identity === 'signed' ? contextFieldsOf(row) : [],
     // The two script tags for the host's page. Never the secret: that is the
     // one thing here that signs a visitor in as anybody, and a tool's answer
@@ -623,7 +628,7 @@ export const supportTools: ToolDef[] = [
       + 'draft to look at first. Only a fact somebody of the team has decided: the model repeats it as true. `fact` is a plain '
       + 'sentence such as "No, always 14 days."; the model writes the answer in the visitor\'s language and goes on with the '
       + 'conversation. One fact answers one question: where several wait, `awaiting_reply` stays true and the next fact is '
-      + 'given the same way. Not for a conversation a member has taken over — give it back first (`update_conversation`). '
+      + 'given the same way. Refused where no question waits, and in a conversation a member has taken over — give that back first (`update_conversation`). '
       + 'To write to the visitor yourself, `reply_to_conversation`.',
     schema: {
       type: 'object',
@@ -728,7 +733,8 @@ export const supportTools: ToolDef[] = [
     description:
       'The questions visitors asked over the last thirty days that no knowledge page answered, so that the assistant handed '
       + 'them to the team — newest first, at most 50, each with its conversation. The knowledge screen\'s "Asked, and handed over". '
-      + 'One stays listed after somebody has answered it: the page is still missing. '
+      + 'One stays listed for those thirty days whatever became of it — answered, drafted, a page published since — so look for a '
+      + 'page or a draft about it first (`search`). To answer a visitor who waits, `list_conversations` with `awaiting: true` says who does. '
       + '`can_draft` says whether `draft_article_from_conversation` can write one. Only from projects you can see. Owners and admins only.',
     readOnly: true,
     schema: { type: 'object', properties: { workspace_id: { type: 'string' } } },
@@ -890,7 +896,7 @@ export const supportTools: ToolDef[] = [
       + 'the instance\'s key on a model nobody configured. `usage` is what the call used, as the provider counted it, '
       + 'and is added to the widget\'s `try` usage — both calls, where the pages were chosen. `pages_read` are the pages '
       + 'the answer was given: all of them while they fit (`knowledge_mode` `whole`), the ones chosen for this question '
-      + 'once they do not (`chosen`). `links` are the addresses the answer links to: only ones the pages it was given '
+      + 'once they do not (`chosen`); null for one you may not open. `links` are the addresses the answer links to: only ones the pages it was given '
       + 'hold, or where a page can be read (its `public_url`); any other link the model wrote is shown as its words. '
       + '`pictures`, where there are any, are the ones of those pages it would show under the answer. One model call on the instance\'s key. Owners and admins only.',
     readOnly: true,
@@ -931,6 +937,7 @@ export const supportTools: ToolDef[] = [
       if (model && !ctx.auth.isAdmin) {
         throw new McpError('Only an administrator of this instance may ask another model', -32000);
       }
+      const known = new Set(titlesFor(row, knowledgeOf(row).pages, ctx).values());
       try {
         const { usage, mode, pages, pictures, sourceIds: _ids, why: _why, ...answer } = await tryAssistant(row, question, args.customer_data, model, earlierOf(args.earlier));
         return {
@@ -938,7 +945,7 @@ export const supportTools: ToolDef[] = [
           ...answer,
           ...(pictures ? { pictures: pictures.map((file) => file.name) } : {}),
           // What this question was given: every page while they fit, the chosen ones once they do not.
-          pages_read: pages,
+          pages_read: pages.map((title) => (known.has(title) ? title : null)),
           knowledge_mode: mode,
           model: model || env.ai.supportModel || modelFor(env.aiProvider)?.model || null,
           // This one call, as the provider counted it; null where it gave no count.

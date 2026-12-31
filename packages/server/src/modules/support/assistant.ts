@@ -1201,6 +1201,8 @@ export async function answerWithFact(conversation: Row, fact: string, opts: Writ
   const widget = canGiveBack(conversation);
   const id = String(conversation.id);
   if (!modelMayAnswer(conversation)) throw badRequest('Somebody of the team has this conversation; give it back first');
+  // Where nothing waits there is nothing to answer, and the visitor would be told the same twice, or written to in a chat that is done.
+  if (conversation.status === 'resolved' || !['model', 'visitor'].includes(String(conversation.handover_by))) throw badRequest('No question waits for the team in this conversation');
   const before = new Set(waitingLines(id));
   const transcript = await transcriptOf(conversation, { forTeam: true, every: true });
   const answer = await ask(widget, transcript, {

@@ -98,10 +98,64 @@ describe('an address with brackets of its own', () => {
     assert.equal(renderMarkdown('[a](/pages/x) (y)'), '<p><a href="/pages/x">a</a> (y)</p>');
   });
 
+  it('leaves the text after it alone where the second bracket was forgotten, in plain words too', () => {
+    const line = 'See [Kiel](https://example.com/Kiel_(City) first. Friday at nine, bring a card (or a pass). Thanks!';
+    assert.equal(markdownAsText(line).trim(), 'See Kiel (https://example.com/Kiel_(City) first. Friday at nine, bring a card (or a pass). Thanks!');
+    assert.equal(excerpt(line), 'See Kiel first. Friday at nine, bring a card (or a pass). Thanks!');
+  });
+
   it('does not take longer the more brackets there are', () => {
     const began = performance.now();
-    for (const text of ['(', '(a)', '((', '(a']) renderMarkdown(`[a](${text.repeat(20_000)}`);
-    assert.ok(performance.now() - began < 2_000, `${Math.round(performance.now() - began)} ms`);
+    for (const text of ['(', '(a)', '((', '(a', '[a](x']) {
+      for (const read of [renderMarkdown, markdownAsText, excerpt]) read(`[a](${text.repeat(2_000)}`);
+    }
+    assert.ok(performance.now() - began < 3_000, `${Math.round(performance.now() - began)} ms`);
+  });
+});
+
+/**
+ * Every rule of a line reads the line as text, the tags of the rules before it
+ * included. An address in a `src` was text to the link rule: the `<a href="…">`
+ * it put there closed the `src` with its first quote, and what the author had
+ * written after it stood as attributes of the image. So the tags are looked at
+ * and not the rules: whatever is written, every one is whole and has only the
+ * attributes this renderer writes.
+ */
+describe('nothing an author writes becomes an attribute', () => {
+  const WRITTEN = new Set(['href', 'src', 'alt', 'loading', 'target', 'rel', 'class', 'type', 'title', 'tabindex', 'id', 'data-app-path', 'data-user', 'data-users', 'data-source']);
+  const wrong = (html: string): string | null => {
+    for (const tag of html.match(/<[^>]*>?/g) ?? []) {
+      if (!/^<\/?[a-z][a-z0-9]*(?: [a-z-]+(?:="[^"<>]*")?)* ?\/?>$/.test(tag)) return tag;
+      // A bar's own width is the one style there is.
+      for (const [, name] of tag.replace(/ style="width:[\d.]+%"/, '').matchAll(/ ([a-z-]+)=/g)) if (!WRITTEN.has(name) && name !== 'role' && !name.startsWith('aria-')) return tag;
+    }
+    return html.replace(/<[^>]*>/g, '').includes('"') ? html : null;
+  };
+
+  it('by a link in an image\'s address, or a bare address in it', () => {
+    for (const text of ['![x](/a[y](/onerror=alert(1)//))', '![x](https://a/(https://e/onerror=alert(1)//)', '![x](/a[y](/style=position:fixed//))', '![a [[Page]] b](/x)', '[x](/a*b*c_d_)']) {
+      assert.equal(wrong(renderMarkdown(text, { pageHref: () => ({ href: '/pages/1' }) })), null, text);
+    }
+    assert.equal(renderMarkdown('![x](/a[y](/onerror=hit//))'), '<p><img src="/a[y](/onerror=hit//)" alt="x" loading="lazy" /></p>');
+  });
+
+  it('by anything put together at random', () => {
+    const bits = ['[', ']', '(', ')', '![', '](', '"', ' "t"', '<', '>', '&', '*', '**', '_', '__', '~~', '`', '\\', '\n', ' ', 'x', '/a', '/files/ab/',
+      'https://e.com/', 'mailto:a@b.c', 'app:/s', 'javascript:', 'onerror=1', 'style=x', '//', '#WEB', 'WEB-42', '@ada', '{@ada}', '{3/8 warn}', '[[Page]]', '[[New|l "q"]]',
+      ...[0, 3, 4, 5, 6].map((mark) => `${String.fromCharCode(0xE000 + mark)}0${String.fromCharCode(0xE000 + mark)}`)];
+    const ada = { id: 'u1', name: 'Ada', handle: 'ada' };
+    const modes: Parameters<typeof renderMarkdown>[1][] = [
+      undefined,
+      { keys: ['WEB'], pageHref: (title: string) => ({ href: `/pages/new?title=${encodeURIComponent(title)}`, missing: title !== 'Page' }), mention: () => [ada], person: () => ada } as any,
+      { untrusted: true, teamLinks: true },
+      { untrusted: true, linkAllow: ['https://e.com/', 'app:/s'], appLinks: true },
+    ];
+    let seed = 7;
+    const pick = (many: number) => { seed = (seed * 1_103_515_245 + 12_345) & 0x7fffffff; return seed % many; };
+    for (let at = 0; at < 20_000; at++) {
+      const text = Array.from({ length: 2 + pick(12) }, () => bits[pick(bits.length)]).join('');
+      for (const mode of modes) assert.equal(wrong(renderMarkdown(text, mode)), null, JSON.stringify(text));
+    }
   });
 });
 

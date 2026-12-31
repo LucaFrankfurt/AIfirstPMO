@@ -362,6 +362,19 @@ describe('which pages each widget reads', () => {
   });
 });
 
+describe('a picture on a knowledge page', () => {
+  it('is read whole, whatever brackets its file name has', async () => {
+    const { knowledgeOf, picturesOn } = await import('../src/modules/support/knowledge.ts');
+    const hash = 'c'.repeat(64);
+    for (const name of ['Screenshot%20(1).png', 'Plan%20(old.png', 'a%281%29.png', 'plain.png']) {
+      const made = await ok(`/api/workspaces/${workspaceId}/pages`, { title: `Shot ${name}`, content: `![The plan](/files/${hash}/${name})\n\nPress Save.`, public_knowledge: true });
+      const { pages } = knowledgeOf({ workspace_id: workspaceId, knowledge: JSON.stringify([made.id]) } as any);
+      assert.equal(pages[0].text, `![The plan](/files/${hash})\n\nPress Save.`, name);
+      assert.ok(picturesOn(pages, workspaceId) instanceof Map);
+    }
+  });
+});
+
 /**
  * The same three over MCP: what is missing, an article for it, and the one
  * fact that answers a visitor. And the listing of widgets, which named pages
@@ -417,6 +430,13 @@ describe('over MCP', () => {
     assert.deepEqual({ ...line }, { author: 'bot', confirmed_by: get<any>(`SELECT id FROM users WHERE email = 'ada@example.com'`).id }, 'by the model, on her word');
     assert.ok(asked.at(-1)!.user.includes('Dogs are welcome.'));
 
+    const lines = () => get<any>(`SELECT COUNT(*) AS n FROM conversation_messages WHERE conversation_id = ?`, chat.id).n;
+    const said = lines();
+    await assert.rejects(tool('answer_with_fact', { conversation: chat.id, fact: 'Dogs are welcome.' }), /No question waits/, 'said twice, by a client that timed out');
+    const done2 = await asks('Do you take parrots?', REFUSED);
+    await tool('update_conversation', { conversation: done2.id, status: 'resolved' });
+    await assert.rejects(tool('answer_with_fact', { conversation: done2.id, fact: 'No.' }), /No question waits/, 'nor into a chat that is done');
+    assert.equal(lines(), said);
     await assert.rejects(tool('answer_with_fact', { conversation: chat.id, fact: '  ' }), /Write the fact first/);
     await assert.rejects(tool('answer_with_fact', { conversation: chat.id, fact: 'x'.repeat(2001) }), /at most 2000 characters; this is 2001/);
     await member(chat, 'I take over.');
@@ -483,5 +503,17 @@ describe('over MCP', () => {
     assert.ok(both.id);
     assert.deepEqual((await pagesOf('Board', bobs)).map((one: any) => [one.title, one.sub_page_of]), [[null, undefined], ['Open again', board.id]], 'nor through what is under it');
     assert.deepEqual((await tool('update_widget', { widget: 'Board', greeting: 'Hi' }, bobs)).knowledge[0].title, null, 'nor in the answer to a change');
+    const readBy = async (as?: string) => {
+      replies = [answer({ sources: [] })];
+      return (await tool('try_assistant', { widget: 'Board', question: 'What does it cost?' }, as)).pages_read;
+    };
+    assert.deepEqual([await readBy(), await readBy(bobs)], [['Board minutes', 'Open again'], [null, 'Open again']], 'nor among the pages of a trial');
+
+    const chat = await asks('Is there a sun deck?', REFUSED);
+    resetRateLimits();
+    replies = ['# Sun deck\n\n[missing: whether there is one]'];
+    await tool('draft_article_from_conversation', { conversation: chat.id, question: 'Is there a sun deck?' }, bobs);
+    const given = asked.at(-1)!.user;
+    assert.ok(given.includes('Open again') && !given.includes('Board minutes') && !given.includes('secret door'), 'nor to the model that writes his article');
   });
 });
