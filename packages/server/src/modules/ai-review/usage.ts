@@ -81,7 +81,7 @@ export function totalsByKind<K extends string>(rows: Row[]): Partial<Record<K, U
 }
 
 /** What a workspace asks the model for itself, outside any widget. */
-export type WorkspaceUsageKind = 'review' | 'board';
+export type WorkspaceUsageKind = 'review' | 'board' | 'testing';
 
 /**
  * One call's tokens, added to the workspace's day.

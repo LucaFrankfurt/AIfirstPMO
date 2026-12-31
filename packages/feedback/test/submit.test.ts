@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { matches } from './helpers.ts';
-import { buildFeedbackForm, submitFeedback } from '../src/adapters/capture/submit.ts';
+import {
+  buildFeedbackForm,
+  clearTestingContext,
+  readTestingContextFromUrl,
+  submitFeedback,
+} from '../src/adapters/capture/submit.ts';
 import { readFeedbackForm } from '../src/kernel/feedback/input.ts';
 
 describe('buildFeedbackForm', () => {
@@ -33,6 +38,64 @@ describe('buildFeedbackForm', () => {
     );
     matches(read, { kind: 'IDEA', message: 'Filter merken', clientContext: { viewport: '390x844' } });
     assert.deepEqual(Array.from(read.screenshot!.bytes), [7, 8]);
+  });
+
+  it('round-trips testing context alongside the multipart form', async () => {
+    const form = buildFeedbackForm({
+      kind: 'BUG',
+      message: 'Checkout crashed',
+      testing: { taskId: 'CHK-1', environment: 'preview', stepId: 'step-1' },
+    });
+    const read = await readFeedbackForm(
+      new Request('https://app.example/api/feedback', { method: 'POST', body: form }),
+    );
+    assert.deepEqual(read.testing, { taskId: 'CHK-1', environment: 'preview', stepId: 'step-1' });
+  });
+});
+
+describe('readTestingContextFromUrl', () => {
+  it('reads ?kolibri_task from URL, persists to storage within TTL, expires, and clears after submit', async () => {
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v); },
+      removeItem: (k: string) => { store.delete(k); },
+    };
+
+    const t0 = 1_000_000;
+    const fromUrl = readTestingContextFromUrl(
+      'https://preview.example/checkout?kolibri_task=WEB-42&kolibri_env=preview&kolibri_step=step-2',
+      storage,
+      { now: t0 },
+    );
+    assert.deepEqual(fromUrl, { taskId: 'WEB-42', environment: 'preview', stepId: 'step-2' });
+
+    const fromStorage = readTestingContextFromUrl('https://preview.example/another-page', storage, { now: t0 + 60_000 });
+    assert.deepEqual(fromStorage, { taskId: 'WEB-42', environment: 'preview', stepId: 'step-2' });
+
+    // Expired stored context is purged and returns null so unrelated browsing later is not misrouted.
+    assert.equal(
+      readTestingContextFromUrl('https://preview.example/later', storage, { now: t0 + 3 * 60 * 60 * 1000 }),
+      null,
+    );
+    assert.equal(store.has('kolibri:testing-context'), false);
+
+    // Re-seed via URL and verify submitFeedback clears stored testing context on success.
+    const ctx = readTestingContextFromUrl('https://preview.example/checkout?kolibri_task=WEB-42', storage, { now: t0 });
+    assert.ok(ctx);
+    const res = await submitFeedback(
+      '/api/feedback',
+      { kind: 'BUG', message: 'broken', testing: ctx },
+      {
+        fetch: async () => new Response(JSON.stringify({ ok: true, id: 'rep-2' }), { status: 201 }),
+        storage,
+      },
+    );
+    assert.deepEqual(res, { ok: true, id: 'rep-2' });
+    assert.equal(readTestingContextFromUrl('https://preview.example/next', storage, { now: t0 + 1000 }), null);
+
+    clearTestingContext(storage);
+    assert.equal(readTestingContextFromUrl('https://preview.example/another-page', storage), null);
   });
 });
 

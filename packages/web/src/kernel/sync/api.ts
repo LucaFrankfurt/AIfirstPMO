@@ -1,4 +1,7 @@
-import { CLOCK_HEADER, type ImportResult, type SessionInfo, type Task, type TaskReview } from '@kolibri/shared';
+import {
+  CLOCK_HEADER, type ImportResult, type SessionInfo, type Task, type TaskReview,
+  type TestBrief, type TestEnvironment, type TestRun, type TestRunVerdict, type TestStepResult,
+} from '@kolibri/shared';
 import { currentLocale, translate, type Locale, type TranslationKey } from '../i18n/i18n';
 import { observeServerTime } from './clock';
 import { authHeaders, clientHeaders, serverUrl, useSessionToken } from './server';
@@ -244,6 +247,36 @@ export const api = {
    * suggestion the person decides about. See `docs/ai.md`.
    */
   review: (taskId: string) => request<TaskReview>(`/api/tasks/${taskId}/review`, json({})),
+  /** Generate or refresh a plain-language QA/UAT testing brief for a task. */
+  draftTestBrief: (taskId: string) => request<{ brief: TestBrief }>(`/api/tasks/${taskId}/test-brief/draft`, json({})),
+  /** Finalize a test run (pass / fail / blocked) with optional state transition & comment. */
+  completeTestRun: (
+    taskId: string,
+    runId: string,
+    body: {
+      verdict: Exclude<TestRunVerdict, 'in_progress'>;
+      brief_id?: string | null;
+      step_results?: TestStepResult[];
+      notes?: string | null;
+      environment?: TestEnvironment;
+      environment_url?: string | null;
+      commit_sha?: string | null;
+      pr_number?: number | null;
+      move_task?: boolean;
+      post_comment?: boolean;
+      close_feedback_tickets?: boolean;
+      close_all_feedback_tickets?: boolean;
+    },
+  ) => request<{
+    run: TestRun;
+    moved_to: { id: string; name: string } | null;
+    closed_feedback?: { id: string; identifier: string }[];
+    remaining_feedback_count?: number;
+    warning?: string;
+  }>(
+    `/api/tasks/${taskId}/test-runs/${runId}/complete`,
+    json(body),
+  ),
   /** A board drawn — or redrawn — by the configured model. Nothing is written; see `ai-review/board.ts`. */
   draftBoard: (pageId: string, body: { instruction: string; board?: string; w?: number; h?: number; match?: boolean }) =>
     request<{ title: string; html: string; model: string }>(`/api/pages/${pageId}/boards/draft`, json(body)),
@@ -273,7 +306,7 @@ export const api = {
   acceptInvite: (code: string) => request<{ workspaceId: string; session: SessionInfo }>(`/api/invites/${code}/accept`, json({})),
   automationRuns: (id: string) => request<any[]>(`/api/automations/${id}/runs`),
   /** What the template does not have to fill in goes along: see `fromTemplate`. */
-  applyTemplate: (id: string, body: Partial<Task>) =>
+  applyTemplate: (id: string, body: Partial<Task> & { source_task_id?: string }) =>
     request<any>(`/api/templates/${id}/apply`, json(body)),
   pageVersions: (pageId: string) => request<any[]>(`/api/pages/${pageId}/versions`),
   pageVersion: (pageId: string, versionId: string) => request<any>(`/api/pages/${pageId}/versions/${versionId}`),

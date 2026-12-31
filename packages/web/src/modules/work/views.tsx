@@ -14,7 +14,8 @@ import { dueWord, shiftDay, shortDate, today } from '../../kernel/design-system/
 import { useMinute } from '../../kernel/design-system/minute';
 import { idFrom, isDrag, startDrag, STATE_DRAG, TASK_DRAG } from '../../kernel/design-system/drag';
 import { useProjectPeople, useTurnedAway } from '../../kernel/identity/project-people';
-import { useCanWrite, useMe, useMemberMap, useMembers } from '../../kernel/identity/session';
+import { useCanWrite, useFeature, useMe, useMemberMap, useMembers } from '../../kernel/identity/session';
+import { promptMoveToTesting } from '../testing/testing-parts';
 import {
   DueDate, fieldGroupId, groupedField, groupTasks, LabelChips, listOrder, TaskCard, TaskRow,
   useCycles, useDeleteTask, useLabels, useModules, useRefile, useStates,
@@ -620,6 +621,7 @@ export function BoardView({
   const [columnDrop, setColumnDrop] = useState<{ id: string; before: boolean } | null>(null);
 
   const canWrite = useCanWrite();
+  const testingEnabled = useFeature('testing');
   /** One confirmation for the whole board, rather than one waiting in every card. */
   const removal = useDeleteTask();
   const [addingColumn, setAddingColumn] = useState(false);
@@ -721,21 +723,30 @@ export function BoardView({
       // is the one place that clears them, because that is what it says.
       patch.labels = groupId === 'none' ? [] : [...new Set([...(task.labels ?? []), own])];
     }
-    // Not dropped where the column will not have it, and told why.
-    if (!change([task], patch) && patch.state_id !== undefined && patch.state_id !== task.state_id) return;
+    const runUpdate = (assignees?: string[]) => {
+      const nextPatch: Record<string, unknown> = { ...patch, ...(assignees ? { assignees } : {}) };
+      // Not dropped where the column will not have it, and told why.
+      if (!change([task], nextPatch) && nextPatch.state_id !== undefined && nextPatch.state_id !== task.state_id) return;
 
-    const field = byId('field', groupedField(view.groupBy) ?? undefined);
-    if (field) {
-      const current = readFieldValue(field.kind, byId('fieldValue', fieldValueId(task.id, field.id))?.value);
-      // Same rule as labels: a several-of field gains the column it was dropped
-      // on and keeps what it had, so the card stays in the columns it belongs
-      // to rather than losing them to a drag.
-      const next = groupId === 'none'
-        ? emptyValue(field.kind)
-        : field.kind === 'multi_select'
-          ? [...new Set([...(current as string[]), groupId])]
-          : field.kind === 'checkbox' ? true : groupId;
-      setFieldValue(task, field, next);
+      const field = byId('field', groupedField(view.groupBy) ?? undefined);
+      if (field) {
+        const current = readFieldValue(field.kind, byId('fieldValue', fieldValueId(task.id, field.id))?.value);
+        // Same rule as labels: a several-of field gains the column it was dropped
+        // on and keeps what it had, so the card stays in the columns it belongs
+        // to rather than losing them to a drag.
+        const next = groupId === 'none'
+          ? emptyValue(field.kind)
+          : field.kind === 'multi_select'
+            ? [...new Set([...(current as string[]), groupId])]
+            : field.kind === 'checkbox' ? true : groupId;
+        setFieldValue(task, field, next);
+      }
+    };
+
+    if ((view.groupBy === 'state' || view.groupBy === 'none') && typeof patch.state_id === 'string') {
+      promptMoveToTesting([task], patch.state_id, testingEnabled, runUpdate);
+    } else {
+      runUpdate();
     }
   };
 

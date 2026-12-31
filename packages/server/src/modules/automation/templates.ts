@@ -107,6 +107,7 @@ export function instantiateTemplate(template: Row, options: InstantiateOptions):
     assignees: people,
     estimate: template.estimate ?? null,
     due_date: dueDays == null ? null : addDays(todayFor(options.actorId), dueDays),
+    template_id: template.id,
     ...typed,
     ...filed,
   }, opts());

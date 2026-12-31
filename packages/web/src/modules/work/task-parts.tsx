@@ -19,7 +19,8 @@ import { dueClass, dueWord, shiftDay, shortDate, today } from '../../kernel/desi
 import { useOpenedTask } from '../../kernel/design-system/navigation';
 import { priorityKey, useI18n, useT, type Translate } from '../../kernel/i18n/i18n';
 import { useProjectPeople } from '../../kernel/identity/project-people';
-import { useCanWrite, useMemberMap, useMembers, useSession } from '../../kernel/identity/session';
+import { useCanWrite, useFeature, useMemberMap, useMembers, useSession } from '../../kernel/identity/session';
+import { promptMoveToTesting } from '../testing/testing-parts';
 import { EMPTY_SELECTION, SelectBox, useLongPressSelect, type Selection } from '../../kernel/design-system/selection';
 import { cn } from '../../kernel/design-system/cn';
 import { chipDot } from '../../kernel/design-system/ui/chip';
@@ -158,6 +159,7 @@ export function StatePicker({ task, compact }: { task: Task; compact?: boolean }
   const current = stateOf(task);
   const { role } = useSession();
   const change = useChangeTasks();
+  const testingEnabled = useFeature('testing');
   // A column somebody may not move work into is not offered. The server refuses
   // it as well; this is so nobody has to find that out by being told no.
   const items: MenuItem[] = states.filter((state) => mayEnter(state.allowed_roles, role)).map((state) => ({
@@ -167,7 +169,9 @@ export function StatePicker({ task, compact }: { task: Task; compact?: boolean }
     // rows — "Done" over "Done" — were most of the menu.
     icon: <StateDot group={state.group_key} color={state.color} />,
     selected: state.id === task.state_id,
-    onSelect: () => change([task], { state_id: state.id }),
+    onSelect: () => promptMoveToTesting([task], state.id, testingEnabled, (assignees) => {
+      change([task], { state_id: state.id, ...(assignees ? { assignees } : {}) });
+    }),
   }));
   return (
     <MenuButton items={items} variant="ghost" size={compact ? 'iconSm' : 'sm'} title={current?.name ?? t('task.state')}>

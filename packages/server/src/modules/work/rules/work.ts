@@ -393,7 +393,10 @@ const inSight = (projectId: unknown, opts: WriteOpts, asEverybody = opts.cause?.
 const goesAlong = (part: Row, projectId: unknown, whole: Row, opts: WriteOpts): boolean =>
   (!!part.deleted_at && part.deleted_at === whole.deleted_at) || inSight(projectId, opts);
 
-const TASK_PARTS: [EntityName, string][] = [['comment', 'task_id'], ['attachment', 'task_id'], ['fieldValue', 'task_id']];
+const TASK_PARTS: [EntityName, string][] = [
+  ['comment', 'task_id'], ['attachment', 'task_id'], ['fieldValue', 'task_id'],
+  ['testBrief', 'task_id'], ['testRun', 'task_id'], ['codeRef', 'task_id'],
+];
 
 /** `cascadeProject` for a task: otherwise purging it leaves its parts live and unpurgeable. */
 function cascadeTask(task: Row, restoring: boolean, opts: WriteOpts): void {
